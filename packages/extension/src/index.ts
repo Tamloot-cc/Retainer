@@ -1364,6 +1364,8 @@ export type ManagedSourceTask = {
   title: string;
   status: 'open' | 'done';
   contactEmails: string[];
+  /** Tried when no email matches. */
+  contactPhones?: string[];
 };
 export type SourceTaskBatchInput = {
   expectedTaskRevision: number;

@@ -4302,6 +4302,10 @@ msgstr "בהמתנה"
 msgid "pending imports ·"
 msgstr "ייבואים ממתינים ·"
 
+#: src/routes/extensions/detail.tsx
+msgid "People"
+msgstr "אנשים"
+
 #. placeholder {0}: focus.one
 #. placeholder {1}: joinWords(parts, 'and', i18n.locale === 'en' ? undefined : i18n.locale)
 #: src/routes/jobs/plain.ts
@@ -4969,6 +4973,10 @@ msgstr "נשמרה עובדה"
 #: src/routes/jobs/plain.ts
 msgid "Saved a record"
 msgstr "נשמרה רשומה"
+
+#: src/routes/extensions/create-people.tsx
+msgid "Saved as soon as you choose."
+msgstr "נשמר מיד עם הבחירה."
 
 #. placeholder {0}: listWords(facts, i18n)
 #: src/routes/jobs/plain.ts

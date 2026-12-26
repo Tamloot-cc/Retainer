@@ -1,7 +1,7 @@
 import { defineExtension } from '@retainer/extension';
 import { describe, expect, it } from 'vitest';
 import { z } from 'zod';
-import { tamlootSummary } from './tamloot.js';
+import { tamlootParticipants, tamlootSummary } from './tamloot.js';
 import { tamlootManifest, tamlootRevision, tamlootSession } from './tamloot-contract.js';
 import { TamlootProvider } from './tamloot-provider.js';
 
@@ -36,6 +36,37 @@ describe('Tamloot release and provider boundaries', () => {
       ]),
     ).toBe(`## First\n\n${content}\n\nLast`);
     expect(tamlootSession.safeParse({ data: { revision: -1 } }).success).toBe(false);
+  });
+  it('keeps one participant per contact, with usable phones', () => {
+    const session = tamlootSession.parse({
+      data: {
+        id: '12345678-1234-4234-8234-123456789abc',
+        revision: 1,
+        session_date: '2026-12-01T10:00:00Z',
+        title: null,
+        recording_status: 'completed',
+        notes: [],
+        participants: [
+          {
+            name: 'Dana',
+            emails: ['Dana@Example.test', 'dana@home.test'],
+            phones: ['\u202a+972 50-123-4567\u202c', 'ask Noa', '*1234'],
+          },
+          { name: 'Noa', emails: [], phones: ['050-7654321', '611 1234'] },
+          { name: 'Only a name', emails: [] },
+        ],
+      },
+    });
+    expect(tamlootParticipants(session.data)).toEqual([
+      {
+        email: 'dana@example.test',
+        otherEmails: ['dana@home.test'],
+        phones: ['+972501234567'],
+        name: 'Dana',
+        contacted: false,
+      },
+      { phones: ['0507654321', '6111234'], name: 'Noa', contacted: false },
+    ]);
   });
   it('uses the fixed origin, rejects redirects and never exposes response bodies', async () => {
     const calls: unknown[] = [];

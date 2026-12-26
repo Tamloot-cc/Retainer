@@ -179,8 +179,10 @@ person otherwise.
   server checks every action again. Organization owners and admins delete the
   workspace from Settings, Workspace, by typing its name. That tab also lists
   workspace members. Settings, Connections shows the workspace agent's WhatsApp
-  connection when offered, plus API keys and connected apps for workspace
-  admins. Your account lists the signed-in person's connected apps and CLI
+  connection when offered. Workspace admins also see the workspace's phone
+  numbers with the automation that answers each, API keys and connected apps.
+  Numbers are read-only there: the operator adds them, and an automation's
+  Setup chooses who answers. Your account lists the signed-in person's connected apps and CLI
   logins. Each of their own connections has a **Can act for me** switch; the
   WhatsApp one is off until they turn it on.
 - **Settings, Recording** (admins; in key mode an admin key's Settings page

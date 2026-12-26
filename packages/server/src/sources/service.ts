@@ -23,6 +23,7 @@ import { cancelRuns } from '../extension-runtime/locks.js';
 import { requestHash } from '../idempotency.js';
 import { storeEventBody } from '../memory/event-bodies.js';
 import { logEvent, retractEventClaims } from '../memory/events.js';
+import { phoneTail } from '../records/derive.js';
 import { withRead, withWrite } from '../records/service.js';
 import { normalizeFieldValue, prepareValues } from '../records/values.js';
 import {
@@ -47,6 +48,18 @@ import {
 } from './contract.js';
 import { carrySourceEventCorrections } from './corrections.js';
 import { claimedMessageThread, liveThreadFocus } from './job-messages.js';
+import {
+  awaitedItems,
+  awaitPeople,
+  contactHandle,
+  isPlainContact,
+  linkAwaited,
+  matchContacts,
+  participantsByEmail,
+  peopleTarget,
+  type SourceContact,
+  sourceContacts,
+} from './people.js';
 import {
   compareRevision,
   missingEventFields,
@@ -80,6 +93,8 @@ type SourceProjection = {
   /** Existing receipts keep the canonical format accepted before binding plans. */
   canonicalType?: string;
   includeContent?: boolean;
+  /** Digested as contacts, with phones. Earlier receipts hold one participant per email. */
+  contacts?: boolean;
   fields: Record<
     string,
     { field: ValueField; values: Record<string, string>; canonicalKey?: string }
@@ -250,6 +265,22 @@ export class Sources {
         sourceAccountId: binding.account_id,
         provider: binding.provider,
         identity: policy.identity,
+      };
+    });
+  }
+  /** Items with someone who wasn't in the workspace before and now is, for a scan to import again. */
+  async awaited(caller: Caller, id: string) {
+    const run = this.runtime(caller, id);
+    return inWorkspace(this.sql, caller.workspaceId, async (tx) => {
+      await lockSchemaShared(tx, caller.workspaceId);
+      await admitRun(tx, caller.workspaceId, run, false, 'runtime');
+      const { policy } = await this.release(tx, caller),
+        binding = await this.binding(tx, caller);
+      if (!policy.scanFunctionIds?.includes(run.functionId))
+        throw forbidden('only registered source scan functions may list awaited items');
+      const schema = await getSchema(tx, caller.workspaceId);
+      return {
+        items: await awaitedItems(tx, caller.workspaceId, schema, policy, id, binding.account_id),
       };
     });
   }
@@ -567,6 +598,8 @@ export class Sources {
             ? 'deleted'
             : 'unavailable';
         await tx`update source_items set state=${state},updated_at=clock_timestamp() where id=${itemId}`;
+        if (state !== 'unavailable')
+          await tx`delete from source_awaited_people where item_id=${itemId}`;
         return { state, invalidated };
       },
       { asPerson: false },
@@ -591,6 +624,7 @@ export class Sources {
       throw conflict('binding_unavailable', 'The approved event destination is unavailable.');
     const projection: SourceProjection = accepted ?? {
       binding,
+      contacts: true,
       fields: Object.fromEntries(
         Object.entries(destination?.fields ?? {}).flatMap(([key, target]) => {
           const rule = policy.plan.declarations
@@ -664,9 +698,11 @@ export class Sources {
       } else
         canonicalFields[canonicalKey] = isMapped && !projection.canonicalType ? value : normalized;
     }
-    const participants = [
-      ...new Map(input.event.participants.map((p) => [p.email, p])).values(),
-    ].sort((a, b) => a.email.localeCompare(b.email));
+    const contacts = sourceContacts(input.event.participants);
+    const participants =
+      projection.contacts && !contacts.every(isPlainContact)
+        ? contacts
+        : participantsByEmail(input.event.participants);
     const canonical = {
       type: projection.canonicalType ?? binding,
       occurredAt: new Date(input.event.occurredAt).toISOString(),
@@ -679,71 +715,82 @@ export class Sources {
       about: [...new Set(input.event.about)].sort(),
     };
     const digest = requestHash(canonical);
-    return { object, fields, participants, projection, digest };
+    return { object, fields, contacts, projection, digest };
   }
+  /** Matches each contact to a person, creating those the policy allows. Null when nobody was known and `onlyKnown` asks for someone. */
   private async bindParticipants(
     tx: Tx,
     context: WriteContext,
     policy: SourcePolicy,
-    participants: SourceEventInput['event']['participants'],
-  ): Promise<{ handle: string; recordId?: string }[]> {
-    const declaration = policy.plan.declarations.find((entry) => entry.key === policy.people);
-    const binding = declaration && policy.plan.destinations[declaration.key];
-    if (!declaration || !binding || !declaration.match || !binding.fields[declaration.match])
-      return participants.map(({ email }) => ({ handle: email }));
-    const object = context.schema.objectsByUniversalId.get(binding.objects[0] ?? '');
-    const field = object?.activeFields.find(
-      (f) => f.universalId === binding.fields[declaration.match ?? '']?.id,
-    );
+    contacts: readonly SourceContact[],
+    onlyKnown: boolean,
+  ): Promise<{ handle: string; recordId?: string }[] | null> {
+    const target = peopleTarget(context.schema, policy);
+    if (!target)
+      return onlyKnown ? null : contacts.map((contact) => ({ handle: contactHandle(contact) }));
+    const { declaration, binding, object, field } = target;
+    const bound = (key: string) =>
+      object?.activeFields.find((f) => f.universalId === binding.fields[key]?.id);
     if (!object || !field?.id)
       throw conflict('binding_unavailable', 'The approved contact matching field is unavailable.');
-    const name = object.activeFields.find((f) => f.universalId === binding.fields.name?.id);
+    const name = bound('name');
+    const phoneField = bound('phones');
     const mode = policy.plan.createPeople ?? 'never';
-    const output: { handle: string; recordId?: string }[] = [];
-    for (const participant of participants) {
-      const { email } = participant;
-      const rows = await tx<{ record_id: string | null }[]>`
-        select distinct canonical.id as record_id
-        from record_identifiers i
-        join records r on r.id = i.record_id and r.workspace_id = i.workspace_id
-        left join records canonical on canonical.id = coalesce(r.merged_into_id, r.id)
-          and canonical.workspace_id = i.workspace_id and canonical.object_type_id = ${object.id}
-          and canonical.deleted_at is null and canonical.merged_into_id is null
-          and canonical.private_to_user is null
-        where i.workspace_id = ${context.workspaceId} and i.field_id = ${field.id}
-          and i.kind = 'email' and i.value = ${email} and r.object_type_id = ${object.id}
-        order by record_id nulls last limit 2`;
-      const live = rows.flatMap(({ record_id }) => (record_id ? [record_id] : []));
-      if (live.length === 1) {
-        output.push({ handle: email, recordId: live[0] });
-      } else if (
-        rows.length === 0 &&
+    // Match everyone before creating anyone: an event nobody known is in may be skipped.
+    const matched = await matchContacts(tx, context.workspaceId, context.schema, policy, contacts);
+    if (onlyKnown && !matched.some(({ recordId }) => recordId)) return null;
+    let created = false;
+    // Whoever has an email first: someone listed again by phone alone is then found, not added twice.
+    const order = [...matched.keys()].sort(
+      (a, b) =>
+        Number(!matched[a]?.contact.emails.length) - Number(!matched[b]?.contact.emails.length),
+    );
+    for (const index of order) {
+      let match = matched[index];
+      if (created && match?.free && !match.contact.emails.length) {
+        [match] = await matchContacts(tx, context.workspaceId, context.schema, policy, [
+          match.contact,
+        ]);
+        if (match) matched[index] = match;
+      }
+      if (!match?.free || match.recordId) continue;
+      const { contact } = match;
+      const [email, ...otherEmails] = contact.emails;
+      const [phone, ...otherPhones] = contact.phones;
+      if (
+        // Without somewhere to keep the number, the next event would create them again.
+        (email || phoneField) &&
         declaration.access === 'write' &&
         createsRecords(declaration, mode) &&
-        (mode === 'everyone' || (mode === 'contacted_first' && participant.contacted))
+        (mode === 'everyone' || (mode === 'contacted_first' && contact.contacted))
       ) {
         const data: Record<string, unknown> = {
-          [field.name]: { primary: email, additional: [] },
-          ...(name && participant.name
+          ...(email ? { [field.name]: { primary: email, additional: otherEmails } } : {}),
+          ...(phone && phoneField
+            ? {
+                [phoneField.name]: {
+                  primary: { number: phone },
+                  additional: otherPhones.map((number) => ({ number })),
+                },
+              }
+            : {}),
+          ...(name && contact.name
             ? {
                 [name.name]:
-                  name.type === 'full_name'
-                    ? { first: participant.name, last: '' }
-                    : participant.name,
+                  name.type === 'full_name' ? { first: contact.name, last: '' } : contact.name,
               }
             : {}),
         };
-        if (object.activeFields.some((f) => writeRules(f).required && data[f.name] == null)) {
-          output.push({ handle: email });
+        if (object.activeFields.some((f) => writeRules(f).required && data[f.name] == null))
           continue;
-        }
         const values = prepareValues(object, data, 'create');
         const record = await insertRecord(tx, context, object);
         await writeFields(tx, context, object, record, values);
-        output.push({ handle: email, recordId: record.id });
-      } else output.push({ handle: email });
+        match.recordId = record.id;
+        created = true;
+      }
     }
-    return output;
+    return matched.map(({ handle, recordId }) => ({ handle, ...(recordId ? { recordId } : {}) }));
   }
   async taskSchema(caller: Caller, id: string) {
     const run = this.runtime(caller, id);
@@ -909,6 +956,7 @@ export class Sources {
           // Replaying a historical receipt must not mark a different current revision available.
           await tx`update source_items set state='live',updated_at=clock_timestamp() where id=${item.id} and state='unavailable'
             and exists(select 1 from source_revisions where item_id=${item.id} and id=${receipt.response.revisionId} and is_current)`;
+          await linkAwaited(tx, context, policy, item.id);
           return receipt.projection
             ? {
                 ...receipt.response,
@@ -955,6 +1003,7 @@ export class Sources {
           if (
             previous?.projection &&
             (input.event.content === undefined || previous.projection.includeContent !== false) &&
+            (previous.projection.contacts || normalized.contacts.every(isPlainContact)) &&
             Object.keys(input.event.fields).every(
               (key) => !normalized.projection?.fields[key] || !!previous.projection?.fields[key],
             )
@@ -971,6 +1020,7 @@ export class Sources {
         }
         let result: SourceResult;
         if (current && unchanged) {
+          await linkAwaited(tx, context, policy, item.id);
           result = {
             sourceItemId: item.id,
             revisionId: current.id,
@@ -997,16 +1047,34 @@ export class Sources {
                   outbound: !!input.outbound,
                 })
               : undefined;
-          for (const participant of normalized.participants)
-            await tx`select pg_advisory_xact_lock(21066::int4,hashtext(${JSON.stringify([caller.workspaceId, participant.email])}))`;
+          const locks = normalized.contacts.flatMap(({ emails, phones }) => [
+            ...emails,
+            ...phones.flatMap((phone) => phoneTail(phone) ?? []),
+          ]);
+          // Sorted, so two imports with people in common can't wait on each other.
+          for (const key of [...new Set(locks)].sort())
+            await tx`select pg_advisory_xact_lock(21066::int4,hashtext(${JSON.stringify([caller.workspaceId, key])}))`;
           // Writers cite source records before taking target locks. Block new citations before retracting old claims.
           if (current) await tx`select id from records where id=${current.event_id} for update`;
           const participants = await this.bindParticipants(
             tx,
             context,
             policy,
-            normalized.participants,
+            normalized.contacts,
+            !!input.event.onlyKnownPeople && !current,
           );
+          if (input.event.awaitPeople)
+            await awaitPeople(
+              tx,
+              {
+                workspaceId: caller.workspaceId,
+                installationId: id,
+                accountId: binding.account_id,
+              },
+              item.id,
+              normalized.contacts.filter((_, index) => !participants?.[index]?.recordId),
+            );
+          if (!participants) return { skipped: true, sourceItemId: item.id };
           const about = [...input.event.about];
           // A sender nobody knows still shows on the record the thread's job is about.
           if (thread && !participants.some(({ recordId }) => recordId)) {

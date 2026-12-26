@@ -9,6 +9,7 @@ import {
   normalizeDomain,
   normalizeEmail,
   normalizePhone,
+  samePhone,
   searchTextOf,
 } from './derive.js';
 
@@ -40,6 +41,31 @@ describe('normalization (shared by writes and lookups)', () => {
     expect(normalizePhone('050-123-4567', 'IL')).toBe('+972501234567');
     expect(normalizePhone('+1 (415) 555-0100')).toBe('+14155550100');
     expect(normalizePhone('0044 20 7946 0958')).toBe('+442079460958');
+  });
+
+  it('recognizes a phone with or without its country code or plus sign', () => {
+    const same = (a: string, b: string) => {
+      const [x, y] = [normalizePhone(a), normalizePhone(b)];
+      expect(samePhone(x, y)).toBe(samePhone(y, x));
+      return samePhone(x, y);
+    };
+    const forms = [
+      '+972 50-123-4567',
+      '972501234567',
+      '00972501234567',
+      '050-1234567',
+      '501234567',
+    ];
+    for (const a of forms) for (const b of forms) expect(same(a, b), `${a} ${b}`).toBe(true);
+    expect(same('+972 3-123-4567', '03-1234567')).toBe(true);
+    expect(same('+1 (415) 555-0100', '4155550100')).toBe(true);
+    // Iceland's national numbers have seven digits.
+    expect(same('+354 611 1234', '6111234')).toBe(true);
+    expect(same('+972501234567', '+972501234568')).toBe(false);
+    expect(same('0521234567', '+972501234567')).toBe(false);
+    // Two country codes: the same national number is a different line.
+    expect(same('+972501234567', '+966501234567')).toBe(false);
+    expect(same('*1234', '1234567')).toBe(false);
   });
 
   it('keeps digits when a phone cannot be parsed', () => {

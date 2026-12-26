@@ -147,12 +147,28 @@ retracted. Syncing both in one job, revision first, avoids that.
 - `occurredAt: session_date`; `title`; `summary`: the notes as Markdown, in
   the order Tamloot returns them, AI notes and the user's own notes alike,
   with no length cap.
-- `participants`: the emails of every contact Tamloot lists in
-  `participants`. Tamloot already leaves out rooms, group calendars and the
+- `participants`: one entry per contact Tamloot lists in `participants`, with
+  all their emails and phones. Tamloot already leaves out rooms, group calendars and the
   owner's own addresses. Unmatched participants follow the install's
   create-people policy, which uses the participant's `name`.
 - `medium` stays empty, and there is no transcript and no contributed field
   on `conversation` in v1 (see §5).
+- "Only import meetings with someone already in this workspace"
+  (`onlyKnownPeople`, off by default) skips a meeting, with its tasks, when no
+  participant matches. The others in an imported meeting still follow the
+  create-people policy.
+- **People added later.** When a meeting is skipped, or imported with someone
+  unmatched, `source_awaited_people` keeps that contact's normalized emails and
+  phones with the source item: no name, title or notes. Each poll asks
+  `GET source-items/awaited` which items now match a person, by the rules below,
+  and imports them again. A skipped meeting is created then, with its original
+  date; an imported one gets its unresolved participant and task person filled
+  in. The rows are never shown or searched. They go when the person matches, the
+  meeting is deleted in Tamloot or in Retainer, the member disconnects, or the
+  extension is removed.
+- "Days of history" takes 0 for no history. The change feed also reports edits
+  to old meetings, so a meeting from before the chosen history is imported only
+  if it already was. Reconnecting can extend the history, not shorten it.
 - Only sessions with `recording_status: completed` are imported. Scheduled
   and failed sessions are skipped until they complete.
 
@@ -164,8 +180,8 @@ same registration.
 - Each task: `upsert_record` with `match: {tamlootTaskId}`,
   `ifMissing: "create"`, and `source`: the current revision's event. Values:
   `title`: the task content; `status`: `open` becomes `todo`, `done` stays
-  `done`; `person`: the person matched by the task's `contact_emails`, if one
-  exists.
+  `done`; `person`: the person matched by the task's `contact_emails`, else
+  its `contact_phones`, if one exists.
 - Tamloot leaves out requests addressed to Tamloot itself.
 - A Tamloot task that is gone (a tombstone, or missing from the session's
   current task list) has its Retainer task soft-deleted, unless a person has
@@ -183,6 +199,15 @@ logged event (ARCHITECTURE.md 1.2 and 4.1). Matching never uses field names:
   field in `record_identifiers`. With the base schema, that is
   `person.emails`, found by its universal ID. An email claimed by two records
   is reported as `ambiguous` and linked to neither.
+- **Phone is the fallback** (2026-12-26), tried only when none of the contact's
+  emails is known. Numbers compare equal with or without a country code or plus
+  sign: `+972501234567`, `972501234567` and `050-1234567`. Two numbers that both
+  have a plus sign must match in full. A number held by several people matches
+  none of them. The match uses the approved Phones destination or, while that
+  choice is waiting, the person object's only phone field.
+- A contact is one person: with several emails, the first known one decides, and
+  creating the person saves them all. Someone with only a phone is created only
+  once Phones has a destination; otherwise the next meeting would add them again.
 - Renaming objects or fields changes nothing. The base objects and
   `task.status`/`task.dueDate` are protected, and the adapter resolves every
   other field by universal ID through `describe_schema`, never by name.

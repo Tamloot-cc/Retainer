@@ -333,7 +333,7 @@ export class TamlootFixture {
             data: {
               id: MEETING,
               revision: 1,
-              session_date: '2026-11-10T10:00:00Z',
+              session_date: new Date().toISOString(),
               title: 'Weekly',
               recording_status: 'completed',
               participants: [{ name: 'Pat', emails: ['pat@example.test'] }],
@@ -430,6 +430,7 @@ export class RetainerConnection {
         settings: this.settings,
         secrets: Object.fromEntries([...this.secrets.keys()].map((n) => [n, true])),
       });
+    if (path === '/source-items/awaited') return json({ items: [] });
     if (path === '/runtime/oauth-client')
       return this.oauthClient ? json(this.oauthClient) : apiError(409, 'oauth_unavailable');
     const secret = /^\/runtime\/secrets\/([A-Za-z]+)$/.exec(path)?.[1];

@@ -61,6 +61,7 @@ import {
 } from './format.js';
 import { MemberAssignmentsNotice } from './member-assignments.js';
 import { MemoryTab } from './memory.js';
+import { WorkspaceNumbers } from './numbers.js';
 import { SettingsDialog } from './settings-dialog.js';
 import { type SettingsFailure, SettingsWriteError, useSettingsWrite } from './settings-errors.js';
 import { SettingsFrame, useSettingsNavigation } from './settings-navigation.js';
@@ -142,7 +143,7 @@ export function SettingsPage() {
             />
           ) : null}
           {whatsappStatus ? (
-            <SettingsSection title={t`Workspace agent on WhatsApp`}>
+            <SettingsSection title={t`Chat with the agent on WhatsApp`}>
               <AgentWhatsAppSettings
                 key={state.workspace.id}
                 state={state}
@@ -153,6 +154,7 @@ export function SettingsPage() {
           ) : null}
           {admin ? (
             <>
+              <WorkspaceNumbers />
               {/* Hidden, not removed: a key dialog stays open across a level switch. */}
               <WorkspaceKeys state={state} hidden={simple} />
               <SettingsSection

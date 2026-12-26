@@ -1808,6 +1808,12 @@ export class RetainerClient {
       nextCursor: string | null;
     }>(`/v1/extensions/${encodeURIComponent(installationId)}/source-items`, params, signal);
   }
+  /** Items imported or skipped before someone in them was in the workspace, who now is. */
+  awaitedSourceItems(installationId: string) {
+    return this.get<{ items: { sourceItemId: string; people: string[] }[] }>(
+      `/v1/extensions/${encodeURIComponent(installationId)}/source-items/awaited`,
+    );
+  }
   syncSourceEvent(installationId: string, input: import('@retainer/shared').SourceEventImport) {
     return this.post<
       import('@retainer/shared').SourceEventResult | { skipped: true; sourceItemId: string }

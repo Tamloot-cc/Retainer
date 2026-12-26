@@ -16,7 +16,7 @@ import { TAMLOOT_BINDINGS, TAMLOOT_MODEL } from './tamloot-contract.js';
 const SYSTEM = `You set up a meeting recorder's integration with a CRM. The integration writes three kinds of records, called bindings, and you suggest where each one goes in this workspace's schema:
 - meeting: one event per recorded meeting, with its notes and participants.
 - task: an action item from a meeting, with a title, an open or done status, and the contact it concerns.
-- person: a meeting participant, matched or created by email address.
+- person: a meeting participant, matched or created by email address, then phone number.
 
 For each binding, choose one action:
 - "existing": write to an existing object, named in "object" by its API name from the candidates given for that binding. Choose an object only when its meaning matches the binding, not just its name. A "calls" or "conversations" event type can hold meetings; a "deals" object is not tasks even if its records have statuses.
