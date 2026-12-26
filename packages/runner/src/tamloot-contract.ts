@@ -54,7 +54,7 @@ const phones = z
         values.flatMap((value) => {
           if (/\p{L}/u.test(value)) return [];
           const digits = value.replace(/\D/g, '');
-          if (digits.length < 8 || digits.length > 17) return [];
+          if (digits.length < 7 || digits.length > 17) return [];
           return [/^\D*\+/.test(value) ? `+${digits}` : digits];
         }),
       ),

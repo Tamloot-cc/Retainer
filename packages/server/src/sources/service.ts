@@ -740,13 +740,34 @@ export class Sources {
     // Match everyone before creating anyone: an event nobody known is in may be skipped.
     const matched = await matchContacts(tx, context.workspaceId, context.schema, policy, contacts);
     if (onlyKnown && !matched.some(({ recordId }) => recordId)) return null;
-    const output: { handle: string; recordId?: string }[] = [];
-    for (const { contact, handle, recordId, free } of matched) {
+    const output: { handle: string; recordId?: string }[] = matched.map(({ handle, recordId }) => ({
+      handle,
+      ...(recordId ? { recordId } : {}),
+    }));
+    let created = false;
+    // Whoever has an email first: someone listed again by phone alone is then found, not added twice.
+    const order = [...matched.keys()].sort(
+      (a, b) =>
+        Number(!matched[a]?.contact.emails.length) - Number(!matched[b]?.contact.emails.length),
+    );
+    for (const index of order) {
+      let match = matched[index];
+      if (!match || match.recordId || !match.free) continue;
+      if (created && !match.contact.emails.length) {
+        [match] = await matchContacts(tx, context.workspaceId, context.schema, policy, [
+          match.contact,
+        ]);
+        if (!match) continue;
+        output[index] = {
+          handle: match.handle,
+          ...(match.recordId ? { recordId: match.recordId } : {}),
+        };
+        if (match.recordId || !match.free) continue;
+      }
+      const { contact, handle } = match;
       const [email, ...otherEmails] = contact.emails;
       const [phone, ...otherPhones] = contact.phones;
       if (
-        !recordId &&
-        free &&
         // Without somewhere to keep the number, the next event would create them again.
         (email || phoneField) &&
         declaration.access === 'write' &&
@@ -770,15 +791,14 @@ export class Sources {
               }
             : {}),
         };
-        if (object.activeFields.some((f) => writeRules(f).required && data[f.name] == null)) {
-          output.push({ handle });
+        if (object.activeFields.some((f) => writeRules(f).required && data[f.name] == null))
           continue;
-        }
         const values = prepareValues(object, data, 'create');
         const record = await insertRecord(tx, context, object);
         await writeFields(tx, context, object, record, values);
-        output.push({ handle, recordId: record.id });
-      } else output.push({ handle, ...(recordId ? { recordId } : {}) });
+        output[index] = { handle, recordId: record.id };
+        created = true;
+      }
     }
     return output;
   }

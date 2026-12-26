@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import type { Tx } from '../db/tx.js';
 import type { StoredBindingPlan } from '../extension-runtime/bindings.js';
 import { resolveSourceParticipants } from '../memory/events.js';
@@ -21,19 +22,44 @@ export type SourceContact = {
 type Participants = SourceEventInput['event']['participants'];
 type Destination = NonNullable<StoredBindingPlan['destinations'][string]>;
 
-/** Merges repeated addresses, so nobody is listed twice, in an order that doesn't depend on the provider's. */
+/**
+ * One contact per person: entries that share an address are the same one, and
+ * so are entries known only by the same number. The result doesn't depend on
+ * the order the provider lists them in.
+ */
 export function sourceContacts(participants: Participants): SourceContact[] {
-  const seen = new Set<string>();
-  const fresh = (value: string) => !seen.has(value) && !!seen.add(value);
-  return participants
-    .flatMap<SourceContact>((p) => {
-      const emails = [...(p.email ? [p.email] : []), ...(p.otherEmails ?? [])].filter(fresh);
-      const phones = [...new Set((p.phones ?? []).map((phone) => normalizePhone(phone)))];
-      // People can share a number, so only someone known by nothing else is merged on it.
-      if (!emails.length && !phones.filter(fresh).length) return [];
-      return [{ emails, phones, ...(p.name ? { name: p.name } : {}), contacted: p.contacted }];
-    })
-    .sort((a, b) => contactHandle(a).localeCompare(contactHandle(b)));
+  const contacts = participants
+    .map<SourceContact>((p) => ({
+      emails: [...new Set([...(p.email ? [p.email] : []), ...(p.otherEmails ?? [])])],
+      phones: [...new Set((p.phones ?? []).map((phone) => normalizePhone(phone)))],
+      ...(p.name ? { name: p.name } : {}),
+      contacted: p.contacted,
+    }))
+    .map((contact) => ({ contact, key: JSON.stringify(contact) }))
+    .sort((a, b) => (a.key < b.key ? -1 : a.key > b.key ? 1 : 0));
+  const people: SourceContact[] = [];
+  for (const { contact } of contacts) {
+    const same = people.filter((person) => sameContact(person, contact));
+    const [first] = same;
+    if (!first) {
+      people.push(contact);
+      continue;
+    }
+    for (const other of [...same.slice(1), contact]) {
+      first.emails = [...new Set([...first.emails, ...other.emails])];
+      first.phones = [...new Set([...first.phones, ...other.phones])];
+      first.contacted ||= other.contacted;
+      if (!first.name && other.name) first.name = other.name;
+      if (other !== contact) people.splice(people.indexOf(other), 1);
+    }
+  }
+  return people.sort((a, b) => contactHandle(a).localeCompare(contactHandle(b)));
+}
+
+/** People can share a number, so it only joins entries with no address. */
+function sameContact(a: SourceContact, b: SourceContact): boolean {
+  if (a.emails.length || b.emails.length) return a.emails.some((email) => b.emails.includes(email));
+  return a.phones.some((phone) => b.phones.some((other) => samePhone(phone, other)));
 }
 
 export const contactHandle = (contact: SourceContact) =>
@@ -97,7 +123,7 @@ export async function matchPhones(
       and canonical.deleted_at is null and canonical.merged_into_id is null
       and canonical.private_to_user is null
     where i.workspace_id = ${workspaceId} and i.field_id = ${field.id} and i.kind = 'phone'
-      and right(i.value, 8) = any(${tails}::text[]) and r.object_type_id = ${object.id}`;
+      and right(i.value, 7) = any(${tails}::text[]) and r.object_type_id = ${object.id}`;
   const same = rows.filter((row) => phones.some((phone) => samePhone(phone, row.value)));
   return {
     live: [...new Set(same.flatMap((row) => row.record_id ?? []))],
@@ -202,7 +228,8 @@ const awaitedContact = ({ emails, phones }: AwaitedRow): SourceContact => ({
 
 /**
  * Up to 25 items with an awaited person who would match now, by the importer's
- * own rules. `people` changes when someone else in the item becomes known.
+ * own rules. `people` changes when someone else in the item becomes known. The
+ * order is random, so items that keep failing can't hold back the rest.
  */
 export async function awaitedItems(
   tx: Tx,
@@ -224,15 +251,21 @@ export async function awaitedItems(
         union
         select a.item_id, a.handle from source_awaited_people a cross join unnest(a.phones) p(value)
         join record_identifiers i on i.workspace_id = a.workspace_id and i.kind = 'phone'
-          and right(i.value, 8) = right(p.value, 8)
+          and right(i.value, 7) = right(p.value, 7)
         where a.workspace_id = ${workspaceId})
-    order by w.item_id, w.handle`;
+    order by md5(w.item_id::text || ${randomUUID()}), w.item_id, w.handle`;
   const items = new Map<string, string[]>();
+  // The same person is often in many items.
+  const found = new Map<string, string | undefined>();
   for (const row of rows) {
     if (items.size === 25 && !items.has(row.item_id)) break;
-    const [match] = await matchContacts(tx, workspaceId, schema, policy, [awaitedContact(row)]);
-    if (match?.recordId)
-      items.set(row.item_id, [...(items.get(row.item_id) ?? []), match.recordId]);
+    const key = JSON.stringify([row.emails, row.phones]);
+    if (!found.has(key)) {
+      const [match] = await matchContacts(tx, workspaceId, schema, policy, [awaitedContact(row)]);
+      found.set(key, match?.recordId);
+    }
+    const recordId = found.get(key);
+    if (recordId) items.set(row.item_id, [...(items.get(row.item_id) ?? []), recordId]);
   }
   return [...items].map(([sourceItemId, people]) => ({ sourceItemId, people }));
 }

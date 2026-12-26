@@ -36,7 +36,7 @@ export function normalizePhone(raw: string, countryCode?: string): string {
 /** The last digits of a normalized number, the same with or without a country code. Null when too short to tell people apart. */
 export function phoneTail(phone: string): string | null {
   const digits = phone.replace(/\D/g, '');
-  return digits.length < 8 ? null : digits.slice(-8);
+  return digits.length < 7 ? null : digits.slice(-7);
 }
 
 const withoutZeros = (digits: string) => digits.replace(/^0+/, '');

@@ -59,6 +59,8 @@ describe('normalization (shared by writes and lookups)', () => {
     for (const a of forms) for (const b of forms) expect(same(a, b), `${a} ${b}`).toBe(true);
     expect(same('+972 3-123-4567', '03-1234567')).toBe(true);
     expect(same('+1 (415) 555-0100', '4155550100')).toBe(true);
+    // Iceland's national numbers have seven digits.
+    expect(same('+354 611 1234', '6111234')).toBe(true);
     expect(same('+972501234567', '+972501234568')).toBe(false);
     expect(same('0521234567', '+972501234567')).toBe(false);
     // Two country codes: the same national number is a different line.

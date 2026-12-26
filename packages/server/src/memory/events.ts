@@ -433,9 +433,13 @@ export async function resolveSourceParticipants(
   await context.changes?.capture(tx, eventId);
   for (const { id, handle } of open) {
     const target = targets.get(people.get(handle) ?? '');
-    if (target && !target.deleted && !target.isEvent)
-      await tx`update event_links set record_id = ${target.id}, unmatched_reason = null
-        where id = ${id} and record_id is null`;
+    if (!target || target.deleted || target.isEvent) continue;
+    await tx`update event_links set record_id = ${target.id}, unmatched_reason = null
+      where id = ${id} and record_id is null`;
+    // As in addLinks: a record that now takes part loses its about link.
+    await tx`delete from event_links
+      where workspace_id = ${context.workspaceId} and event_id = ${eventId}
+        and link = 'about' and record_id = ${target.id}`;
   }
 }
 

@@ -52,7 +52,7 @@ describe('Tamloot release and provider boundaries', () => {
             emails: ['Dana@Example.test', 'dana@home.test'],
             phones: ['\u202a+972 50-123-4567\u202c', 'ask Noa', '*1234'],
           },
-          { name: 'Noa', emails: [], phones: ['050-7654321'] },
+          { name: 'Noa', emails: [], phones: ['050-7654321', '611 1234'] },
           { name: 'Only a name', emails: [] },
         ],
       },
@@ -65,7 +65,7 @@ describe('Tamloot release and provider boundaries', () => {
         name: 'Dana',
         contacted: false,
       },
-      { phones: ['0507654321'], name: 'Noa', contacted: false },
+      { phones: ['0507654321', '6111234'], name: 'Noa', contacted: false },
     ]);
   });
   it('uses the fixed origin, rejects redirects and never exposes response bodies', async () => {

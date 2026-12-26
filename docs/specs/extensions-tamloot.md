@@ -164,7 +164,8 @@ retracted. Syncing both in one job, revision first, avoids that.
   and imports them again. A skipped meeting is created then, with its original
   date; an imported one gets its unresolved participant and task person filled
   in. The rows are never shown or searched. They go when the person matches, the
-  meeting is deleted in Tamloot, or the member disconnects.
+  meeting is deleted in Tamloot or in Retainer, the member disconnects, or the
+  extension is removed.
 - "Days of history" takes 0 for no history. The change feed also reports edits
   to old meetings, so a meeting from before the chosen history is imported only
   if it already was. Reconnecting can extend the history, not shorten it.
