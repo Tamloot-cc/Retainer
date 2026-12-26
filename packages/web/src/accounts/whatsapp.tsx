@@ -351,7 +351,7 @@ function WhatsAppMembers({
   // Nobody to manage yet: the person's own row above says all there is.
   if (channels.data && members.data && !readError && !rows.length) return null;
   return (
-    <section className="space-y-2">
+    <section className="space-y-2 pt-4">
       <h3 className="text-sm font-medium">
         <Trans>Members using WhatsApp</Trans>
       </h3>

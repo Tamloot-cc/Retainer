@@ -3,10 +3,21 @@ import type { VoiceLineInput } from '@retainer/shared';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
 import { api, useWorkspace } from '../../api/client.js';
+import { staleRead } from '../../api/read-errors.js';
 import { isolate } from '../../locales/format.js';
 import { Badge, Button, Notice, SelectMenu } from '../../ui/index.js';
 import { linkClass } from '../jobs/decision.js';
 import { voiceAgentsKey } from './preview.js';
+
+/** The workspace's phone numbers, and who answers each. */
+export function useVoiceNumbers(enabled = true) {
+  const { session } = useWorkspace();
+  return useQuery({
+    queryKey: [...voiceAgentsKey(session.workspace.id), 'numbers'],
+    queryFn: staleRead(({ signal }) => api.voiceNumbers(signal)),
+    enabled,
+  });
+}
 
 /** The phone numbers a voice agent answers. An Admin chooses them from the workspace's numbers. */
 export function VoiceNumbers({
@@ -23,13 +34,8 @@ export function VoiceNumbers({
   onChange: () => void;
 }) {
   const { t } = useLingui();
-  const { session } = useWorkspace();
   const [chosen, setChosen] = useState<string | null>(null);
-  const all = useQuery({
-    queryKey: [...voiceAgentsKey(session.workspace.id), 'numbers'],
-    queryFn: ({ signal }) => api.voiceNumbers(signal),
-    enabled: admin,
-  });
+  const all = useVoiceNumbers(admin);
   const set = useMutation({
     mutationFn: (line: VoiceLineInput) => api.setVoiceLine(line),
     onSuccess: () => {

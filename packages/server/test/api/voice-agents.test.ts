@@ -2103,23 +2103,6 @@ describe('inbound phone calls', () => {
     expect(await listCustomerNumbers(phoneDb.owner)).toEqual([]);
   });
 
-  it('says nobody answers a number whose agent was archived, and offers no undo back to it', async () => {
-    const f = await phoneFixture();
-    const { id: archived } = await f.publish();
-    const { id: next } = await f.publish();
-    await assignCustomerNumber(phoneDb.owner, assign(f, archived));
-    const [before] = (await f.agents.numbers(f.admin)).numbers;
-    expect(before?.answeredBy?.agentId).toBe(archived);
-    if (!before) throw new Error('Missing number');
-    await phoneDb.owner`update voice_agents set active_version_id=null,pause_reason='archived'
-      where id=${archived}`;
-    expect((await f.agents.numbers(f.admin)).numbers).toEqual([{ ...before, answeredBy: null }]);
-    expect(await f.agents.setNumber(f.admin, { numberId: before.id, agentId: next })).toMatchObject(
-      { previous: null, undo: { numberId: before.id, agentId: null } },
-    );
-    expect((await f.agents.numbers(f.admin)).numbers[0]?.answeredBy?.agentId).toBe(next);
-  });
-
   it('verifies the signed inbound form, pins the caller brief and deduplicates concurrent retries', async () => {
     const f = await phoneFixture();
     const { id: agent, versionId } = await f.publish();

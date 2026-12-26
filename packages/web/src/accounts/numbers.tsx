@@ -1,11 +1,8 @@
 import { Trans, useLingui } from '@lingui/react/macro';
-import { useQuery } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
-import { api, useWorkspace } from '../api/client.js';
-import { staleRead } from '../api/read-errors.js';
 import { linkClass } from '../routes/jobs/decision.js';
-import { failedToLoad, QueryError } from '../routes/state.js';
-import { voiceAgentsKey } from '../routes/voice-agents/preview.js';
+import { QueryError } from '../routes/state.js';
+import { useVoiceNumbers } from '../routes/voice-agents/numbers.js';
 import { Badge, Empty, Muted, Notice, Table, Td, Tr } from '../ui/index.js';
 import { SettingsSection } from '../ui/settings-section.js';
 
@@ -15,18 +12,14 @@ import { SettingsSection } from '../ui/settings-section.js';
  */
 export function WorkspaceNumbers() {
   const { t } = useLingui();
-  const { session } = useWorkspace();
-  const list = useQuery({
-    queryKey: [...voiceAgentsKey(session.workspace.id), 'numbers'],
-    queryFn: staleRead((context) => api.voiceNumbers(context.signal)),
-  });
+  const list = useVoiceNumbers();
   const numbers = list.data?.numbers;
   return (
     <SettingsSection
       title={t`Phone numbers`}
       hint={t`Whoever runs Retainer for you adds numbers. Choose which one an automation answers in its setup.`}
     >
-      {list.error && (numbers || failedToLoad(list)) ? (
+      {list.error ? (
         <QueryError
           error={list.error}
           title={t`Couldn’t load phone numbers`}
@@ -35,7 +28,7 @@ export function WorkspaceNumbers() {
         />
       ) : null}
       {!numbers ? (
-        failedToLoad(list) ? null : (
+        list.error ? null : (
           <Notice>
             <Trans>Loading phone numbers…</Trans>
           </Notice>

@@ -17,8 +17,6 @@ include breaking changes.
 
 ### Fixed
 
-- **Archived automations no longer hold a phone number.** A number whose
-  automation was archived now counts as unanswered, so another can take it.
 - **Resend Inbox recovers from a deleted inbox.** If the inbox was deleted at
   Resend, enabling, upgrading or reinstalling the extension creates a new one at
   the workspace's address. Before, setup kept pointing at the missing one.
