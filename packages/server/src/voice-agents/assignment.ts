@@ -1,4 +1,5 @@
 import {
+  CUSTOMER_WEB_MAX_USES,
   type CustomerAction,
   type CustomerBinding,
   customerTimeMembers,
@@ -167,6 +168,17 @@ type CheckedSlots = Map<
   { start: string; end: string; accountOwner: string; calendar: boolean }
 >;
 
+/** A capability as an agent task pins it: Retainer runs it, or the model's provider does. */
+type OfferedCapability =
+  | {
+      kind: 'retainer';
+      name: string;
+      versionId: string;
+      description: string;
+      inputSchema: ReturnType<typeof customerTool>['parameters'];
+    }
+  | { kind: 'web_search'; name: 'web_search'; maxUses: number };
+
 export class AssignmentCapabilities {
   constructor(
     private readonly sql: Sql,
@@ -201,9 +213,12 @@ export class AssignmentCapabilities {
       const field = activeField(schema, id)?.field;
       return !!field && isMemberSet(field);
     };
-    return actions.flatMap((action) => {
+    return actions.flatMap((action): OfferedCapability[] => {
       if (fence && assignmentLimit(schema, action, fence.types)) return [];
       if (action.kind === 'page_link' && !this.agents.options.pagesOrigin) return [];
+      // The model's provider searches, so a turn already running keeps it until it ends.
+      if (action.kind === 'web_search')
+        return [{ kind: 'web_search', name: action.name, maxUses: CUSTOMER_WEB_MAX_USES }];
       const tool = customerTool(action, version.contracts.tools, { names, several }, true);
       return [
         {

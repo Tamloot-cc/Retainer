@@ -130,6 +130,8 @@ function changeText(item: CustomerDisclosure['change'][number], i18n: I18n) {
       }
     case 'remember':
       return translate(i18n)`Saves facts about ${item.object}`;
+    case 'web_search':
+      return translate(i18n)`Searches the web`;
     case 'page_link':
       return translate(i18n)`Makes personal links to the page ${item.name}`;
     case 'whatsapp_send':

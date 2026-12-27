@@ -565,7 +565,7 @@ it('creates a patient once, scopes the handle to the call, and links the appoint
   const { create, book, rename, draft } = await bookingDraft(f);
   const callback = draft.actions.find(({ name }) => name === 'callback');
   if (!callback) throw new Error('Missing callback action');
-  draft.actions.push({ ...callback, name: 'alternate_callback' });
+  draft.actions.push({ ...callback, name: 'alternate_callback' } as typeof callback);
   const mcp = await f.mcpClient(f.keys.admin);
   try {
     expect((await mcp.call('check_voice_agent', { draft })).body).toMatchObject({

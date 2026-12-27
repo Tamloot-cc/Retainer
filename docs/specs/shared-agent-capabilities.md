@@ -359,7 +359,7 @@ calendar or mailbox it uses must consent again.
 
 | Part | Where |
 | --- | --- |
-| Contract, including the new `list`, `remember`, `conversations`, `page_link` and `whatsapp_send` kinds | `packages/shared/src/voice-agents.ts` |
+| Contract, including the new `list`, `remember`, `conversations`, `page_link`, `whatsapp_send` and `web_search` kinds | `packages/shared/src/voice-agents.ts` |
 | What a capability reads and sends, for both engines | `voice-agents/capabilities.ts` |
 | Live conversations, with links to the person rechecked on every action | `voice-agents/actions.ts`, `scope.ts` |
 | Assignment runs | `voice-agents/assignment.ts`, offered through `jobs/agent-bridge.ts` |
@@ -381,6 +381,14 @@ It is simpler than the design above in these ways.
   request, so a retry has one effect. A send can be repeated in a later run.
   One run has at most 20 effects through capabilities, and the plan's send
   limits still count. Plans with slots work unchanged.
+- **Web search is run by the model's provider.** `web_search` takes only a
+  description and needs no extension. Chats and assignments use Anthropic's
+  `web_search_20250305`, with at most 5 searches in one request to the model.
+  Calls use OpenAI's own `web_search`, because OpenAI's models run the call.
+  Retainer never runs the search, so it cannot check the words searched for:
+  only the prompt says to leave out names and anything else about the person.
+  A turn already running keeps the tool until it ends, unlike the capabilities
+  above.
 - **Consent is checked twice** for a WhatsApp message from an assignment: when
   the agent asks, and again as it goes out.
 - **A page link's key** stays out of conversation summaries and action logs.

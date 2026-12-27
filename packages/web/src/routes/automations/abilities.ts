@@ -109,6 +109,8 @@ export function abilities(
     } else if (action.kind === 'find_times') add('times', t(i18n)`Find free times`, where, limits);
     else if (action.kind === 'conversations')
       add('conversations', t(i18n)`Read past conversations`, where, limits);
+    else if (action.kind === 'web_search')
+      add('web_search', t(i18n)`Search the web`, where, limits);
     else if (action.kind === 'page_link')
       add('pages', t(i18n)`Make a personal page link`, where, limits);
     else add(`action:${action.name}`, sentence, where, limits);

@@ -2378,6 +2378,10 @@ msgstr "Searched the web"
 msgid "Searched the web for {q}"
 msgstr "Searched the web for {q}"
 
+#: src/routes/voice-agents/preview.tsx
+msgid "Searches the web"
+msgstr "Searches the web"
+
 #: src/routes/agent/model.ts
 msgid "Searching"
 msgstr "Searching"

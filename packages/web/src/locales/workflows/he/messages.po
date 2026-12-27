@@ -5164,6 +5164,10 @@ msgstr "חיפוש אוטומציות"
 msgid "Search by name…"
 msgstr "חיפוש לפי שם…"
 
+#: src/routes/automations/abilities.ts
+msgid "Search the web"
+msgstr "חיפוש ברשת"
+
 #. placeholder {0}: listWords(searches, i18n)
 #: src/routes/jobs/plain.ts
 msgid "searches {0}"

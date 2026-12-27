@@ -62,7 +62,7 @@ function fixture(started = true) {
     receive({ type: 'session.started' });
     emit.mockClear();
   }
-  return { model, emit, sent: socket.sent, receive, start, socket };
+  return { model, emit, sent: socket.sent, receive, start, socket, session };
 }
 
 it('keeps the socket open for final events until session.closed', async () => {
@@ -376,5 +376,46 @@ it('does not turn broken arguments into a valid hang-up', () => {
   expect(emit).toHaveBeenCalledExactlyOnceWith({
     type: 'actions',
     actions: [{ id: 'bad', name: 'hang_up', handoff: 'task', input: {}, invalidArguments: true }],
+  });
+});
+
+it('gives the backend OpenAI’s own web search instead of a function', () => {
+  const { session } = fixture();
+  connectOpenAI(
+    'unused-fixture-key',
+    {
+      ...session,
+      tools: [
+        ...session.tools,
+        {
+          name: 'web_search',
+          description: 'Find imaging centers.',
+          effect: 'read',
+          parameters,
+          webSearch: true,
+        },
+      ],
+    },
+    vi.fn(),
+  );
+  const socket = sockets.pop();
+  socket?.emit('open');
+  const [start] = socket?.sent ?? [];
+  expect(start).toMatchObject({
+    session: {
+      // The live model must know it can hand a search over.
+      instructions: expect.stringContaining('- web_search: Find imaging centers.'),
+      delegation: {
+        responses: {
+          instructions: expect.stringContaining('You run web_search yourself'),
+          tools: [
+            { type: 'function', name: 'book' },
+            { type: 'function', name: 'note' },
+            { type: 'function', name: 'hang_up' },
+            { type: 'web_search', search_context_size: 'low' },
+          ],
+        },
+      },
+    },
   });
 });

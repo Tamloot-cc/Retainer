@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { createAnthropic } from '@ai-sdk/anthropic';
 import {
+  CUSTOMER_WEB_MAX_USES,
   type CustomerActionResult,
   type CustomerFile,
   type CustomerFinish,
@@ -10,19 +11,31 @@ import {
 } from '@retainer/shared';
 import { errorFields, logEvent } from './logger.js';
 
+type Model = ReturnType<ReturnType<typeof createAnthropic>>;
+type Prompt = Parameters<Model['doGenerate']>[0]['prompt'];
+type Said = Extract<Prompt[number], { role: 'assistant' }>['content'];
+type Answer = Awaited<ReturnType<Model['doGenerate']>>;
 type Args = Record<string, unknown>;
 type Call = { id: string; name: string; input: Args };
 type ModelFile = { mediaType: string; data: Uint8Array };
 type ModelMessage =
   | { role: 'user' | 'assistant'; text: string; file?: ModelFile }
-  | { calls: Call[]; text: string }
+  | { calls: Call[]; text: string; said?: Said | undefined }
   | { results: Array<Call & { result: CustomerActionResult }> };
 type Usage = Required<NonNullable<CustomerFinish['usage']>>;
 export type CustomerTextModel = (
   session: CustomerSession,
   messages: ModelMessage[],
   signal: AbortSignal,
-) => Promise<{ text: string; calls: Call[]; usage: Usage }>;
+) => Promise<{
+  text: string;
+  calls: Call[];
+  usage: Usage;
+  /** The whole turn, when it searched: the provider needs it back to go on from the results. */
+  said?: Said;
+  /** Anthropic paused a long search. Sending `said` back goes on with it. */
+  paused?: true;
+}>;
 type Action = (
   name: string,
   key: string,
@@ -60,14 +73,71 @@ function systemBlocks({ instructions, sharedLength }: CustomerSession) {
   return blocks;
 }
 
+/** What the model answered, as it goes back to the provider in the same turn. */
+function replay(content: Answer['content']): Said {
+  return content.flatMap((part): Said => {
+    const kept = 'providerMetadata' in part && { providerOptions: part.providerMetadata };
+    switch (part.type) {
+      case 'text':
+        return [{ type: 'text', text: part.text }];
+      case 'reasoning':
+        return [{ type: 'reasoning', text: part.text, ...kept }];
+      case 'tool-call':
+        return [
+          {
+            type: 'tool-call',
+            toolCallId: part.toolCallId,
+            toolName: part.toolName,
+            input: parseArgs(part.input),
+            ...(part.providerExecuted && { providerExecuted: true }),
+            ...kept,
+          },
+        ];
+      case 'tool-result':
+        return [
+          {
+            type: 'tool-result',
+            toolCallId: part.toolCallId,
+            toolName: part.toolName,
+            output: { type: part.isError ? 'error-json' : 'json', value: part.result },
+            ...kept,
+          },
+        ];
+      default:
+        return [];
+    }
+  });
+}
+
+/**
+ * The words of an answer. With search, one sentence comes in pieces, a piece for each source, in
+ * the steps after the search too.
+ */
+function wordsOf(content: Answer['content'], searches: boolean) {
+  if (!searches)
+    return content.flatMap((part) => (part.type === 'text' ? [part.text] : [])).join('\n');
+  const passages = [''];
+  for (const part of content) {
+    if (part.type === 'text') passages.push(`${passages.pop()}${part.text}`);
+    else if (part.type === 'tool-call' || part.type === 'tool-result') passages.push('');
+  }
+  return passages
+    .map((passage) => passage.trim())
+    .filter(Boolean)
+    .join('\n\n');
+}
+
 export function anthropicCustomerModel(): CustomerTextModel {
   const anthropic = createAnthropic();
   return async (session, messages, abortSignal) => {
     const model = anthropic(session.model.model);
-    type Prompt = Parameters<typeof model.doGenerate>[0]['prompt'];
     const prompt: Prompt = systemBlocks(session);
     for (const message of messages) {
       if ('calls' in message) {
+        if (message.said) {
+          prompt.push({ role: 'assistant', content: message.said });
+          continue;
+        }
         prompt.push({
           role: 'assistant',
           content: [
@@ -122,12 +192,22 @@ export function anthropicCustomerModel(): CustomerTextModel {
             ...(session.tools.length > 0 && { cacheControl: CACHED }),
           },
         },
-        tools: session.tools.map((tool) => ({
-          type: 'function',
-          name: tool.name,
-          description: tool.description,
-          inputSchema: tool.parameters,
-        })),
+        tools: session.tools.map((tool) =>
+          tool.webSearch
+            ? {
+                // The version the workspace agent uses too (agent spec §2).
+                type: 'provider',
+                id: 'anthropic.web_search_20250305',
+                name: tool.name,
+                args: { maxUses: CUSTOMER_WEB_MAX_USES },
+              }
+            : {
+                type: 'function',
+                name: tool.name,
+                description: tool.description,
+                inputSchema: tool.parameters,
+              },
+        ),
       })
       .then(undefined, (error: unknown) => {
         const status = (error as { statusCode?: unknown } | null)?.statusCode;
@@ -136,12 +216,18 @@ export function anthropicCustomerModel(): CustomerTextModel {
           throw new CustomerFilesRefused('The provider refused the files', { cause: error });
         throw error;
       });
+    const { content } = response;
+    // A search asked for beside an action runs, and is answered, in the step after it.
+    const searched = content.some(
+      (part) => part.type === 'tool-result' || (part.type === 'tool-call' && part.providerExecuted),
+    );
     return {
-      text: response.content
-        .flatMap((part) => (part.type === 'text' ? [part.text] : []))
-        .join('\n'),
-      calls: response.content.flatMap((part) =>
-        part.type === 'tool-call'
+      text: wordsOf(
+        content,
+        session.tools.some(({ webSearch }) => webSearch),
+      ),
+      calls: content.flatMap((part) =>
+        part.type === 'tool-call' && !part.providerExecuted
           ? [{ id: part.toolCallId, name: part.toolName, input: parseArgs(part.input) }]
           : [],
       ),
@@ -150,9 +236,20 @@ export function anthropicCustomerModel(): CustomerTextModel {
         cacheReadTokens: response.usage.inputTokens.cacheRead ?? 0,
         cacheWriteTokens: response.usage.inputTokens.cacheWrite ?? 0,
         outputTokens: response.usage.outputTokens.total ?? 0,
+        webSearches: searchCount(response.usage.raw),
       },
+      ...(searched && { said: replay(content) }),
+      ...(response.finishReason.raw === 'pause_turn' && { paused: true }),
     };
   };
+}
+
+/** The searches Anthropic bills for, from its own usage report. */
+function searchCount(raw: unknown) {
+  const { server_tool_use: used } = (raw ?? {}) as {
+    server_tool_use?: { web_search_requests?: unknown } | null;
+  };
+  return typeof used?.web_search_requests === 'number' ? used.web_search_requests : 0;
 }
 
 function parseArgs(raw: string): Args {
@@ -204,6 +301,7 @@ export async function runCustomerReply({
     cacheReadTokens: 0,
     cacheWriteTokens: 0,
     outputTokens: 0,
+    webSearches: 0,
   };
   if (Date.now() - receivedAt >= 23 * 60 * 60 * 1000)
     return { status: 'expired' as const, actions, usage };
@@ -234,6 +332,11 @@ export async function runCustomerReply({
         for (const kind of Object.keys(usage) as (keyof Usage)[])
           usage[kind] += response.usage[kind];
         const words = response.text.trim();
+        if (response.paused) {
+          if (words) written.push(words);
+          messages.push({ calls: [], text: response.text, said: response.said });
+          continue;
+        }
         if (!response.calls.length && words)
           return {
             status: 'reply_ready' as const,
@@ -242,7 +345,7 @@ export async function runCustomerReply({
             usage,
           };
         if (!response.calls.length) throw new Error('The model did not reply');
-        messages.push({ calls: response.calls, text: response.text });
+        messages.push({ calls: response.calls, text: response.text, said: response.said });
         const results: Array<Call & { result: CustomerActionResult }> = [];
         const toolFor = (call: Call) => session.tools.find(({ name }) => name === call.name);
         const silent = response.calls.filter((call) => toolFor(call)?.noAnswer);

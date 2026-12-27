@@ -99,6 +99,11 @@ test('one automation has one page: its people, its conversations and its setup',
               },
             },
           },
+          {
+            kind: 'web_search',
+            name: 'web_search',
+            description: 'Find an imaging center near the patient',
+          },
         ],
         handOver: 'callback',
         voice: {
@@ -270,6 +275,8 @@ test('one automation has one page: its people, its conversations and its setup',
   ] as const) {
     await setup.getByRole('button', { name: new RegExp(`^${section}`) }).click();
     await expect(page.getByRole('region', { name: heading, exact: true })).toBeVisible();
+    if (section === 'What the agent can do')
+      await expect(page.getByText('Search the web')).toBeVisible();
     if (section === 'Email')
       await expect(page.getByText('Short emails, signed by the clinic.')).toBeVisible();
     await captureState(page, `automation-setup-${section.toLowerCase().replaceAll(' ', '-')}`);

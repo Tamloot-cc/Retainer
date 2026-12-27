@@ -5164,6 +5164,10 @@ msgstr "Search automations"
 msgid "Search by name…"
 msgstr "Search by name…"
 
+#: src/routes/automations/abilities.ts
+msgid "Search the web"
+msgstr "Search the web"
+
 #. placeholder {0}: listWords(searches, i18n)
 #: src/routes/jobs/plain.ts
 msgid "searches {0}"

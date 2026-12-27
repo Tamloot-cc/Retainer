@@ -74,3 +74,9 @@ it('gives the reason the server gave where the agent lacks a capability', () => 
 it('leaves hanging up out of the list', () => {
   expect(list({ kind: 'end' }, everywhere)).toEqual([]);
 });
+
+it('lists web search by a plain name, wherever the agent works', () => {
+  const row = only(list({ kind: 'web_search' }, everywhere));
+  expect(row.label).toBe('Search the web');
+  expect(abilityNote(row, places)).toBeNull();
+});

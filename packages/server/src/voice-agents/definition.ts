@@ -299,7 +299,7 @@ export function customerTool(
       ? 'send'
       : action.kind === 'tool'
         ? (contracts[action.name]?.effect ?? 'write')
-        : ['read', 'list', 'conversations', 'find_times'].includes(action.kind)
+        : ['read', 'list', 'conversations', 'find_times', 'web_search'].includes(action.kind)
           ? 'read'
           : action.kind === 'end'
             ? 'none'
@@ -321,6 +321,7 @@ export function customerTool(
     },
     effect,
     ...(action.kind === 'end' && { end: true }),
+    ...(action.kind === 'web_search' && { webSearch: true }),
   };
 }
 
@@ -946,6 +947,7 @@ function disclosure(
           },
         ];
       }
+      if (action.kind === 'web_search') return [{ kind: 'web_search', text: 'Search the web' }];
       if (action.kind === 'page_link') {
         const name = pageNames.get(action.page) ?? action.page;
         return [

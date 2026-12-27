@@ -61,12 +61,15 @@ function readAction({ type, call_id, name, arguments: json }: Item): VoiceAction
   return { id: call_id, name, input: input as Record<string, unknown> };
 }
 const functions = (tools: CustomerTool[]) =>
-  tools.map(({ name, description, parameters }) => ({
-    type: 'function',
-    name,
-    description,
-    parameters,
-  }));
+  tools.map(({ name, description, parameters, webSearch }) =>
+    // OpenAI searches and answers by itself. Less context keeps the caller waiting less.
+    webSearch
+      ? { type: 'web_search', search_context_size: 'low' }
+      : { type: 'function', name, description, parameters },
+  );
+/** Added for an agent that can search: a search is not one of its own actions. */
+const SEARCHING =
+  ' You run web_search yourself: when that is what the conversation needs, search, then report what you found in one or two short sentences, with the name of the site and no address or formatting.';
 
 /**
  * A GPT-Live conversation (voice agents spec §6.1). The model listens while
@@ -118,7 +121,7 @@ export function connectOpenAI(
           type: 'responses',
           responses: {
             model: BACKEND_MODEL,
-            instructions: `You run the actions of a voice agent during its call. Call the one action the conversation needs now, with what the customer really said, and report its outcome in a few words. If something it needs is missing, say what to ask. ${DATES} The voice agent follows these instructions:\n\n${session.instructions}`,
+            instructions: `You run the actions of a voice agent during its call. Call the one action the conversation needs now, with what the customer really said, and report its outcome in a few words. If something it needs is missing, say what to ask.${session.tools.some(({ webSearch }) => webSearch) ? SEARCHING : ''} ${DATES} The voice agent follows these instructions:\n\n${session.instructions}`,
             tools: functions(session.tools),
             tool_choice: 'auto',
             parallel_tool_calls: false,
