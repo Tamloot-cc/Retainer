@@ -244,10 +244,10 @@ test('draws long events, Month bars, overlaps, Busy and RSVP in both themes', as
   await expect(more).toBeVisible();
   await expect(allDay.getByRole('button', { name: /^Office day,/ })).toHaveCount(0);
 
-  // A multi-day all-day bar names its dates.
+  // A multi-day all-day bar names its dates, with the years when they differ.
   await expect(
     allDay.getByRole('button', {
-      name: /^Team offsite, All day, \w+ \d+\s–\s(\w+ )?\d+, Anna Display$/,
+      name: /^Team offsite, All day, \w+ \d+(, \d{4})?\s–\s(\w+ )?\d+(, \d{4})?, Anna Display$/,
     }),
   ).toBeVisible();
   // A long Busy block is a neutral bar; a short one is a band named in full.
