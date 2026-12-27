@@ -1,4 +1,4 @@
-import { actionInChannel, isSharedAction, type VoiceAgentDefinition } from '@retainer/shared';
+import type { VoiceAgentDefinition } from '@retainer/shared';
 import type { AgentGoal } from '../db/agent-work.js';
 
 type PromptChannel = 'voice' | 'text' | 'email';
@@ -36,12 +36,8 @@ export function agentCore(agent: VoiceAgentDefinition, work: AgentGoal | undefin
 }
 
 /** The provider's search tool takes no description, so the prompt says what it is for. */
-function searchRules(agent: VoiceAgentDefinition, channel: PromptChannel) {
-  const action = agent.actions.find(
-    (entry) =>
-      entry.kind === 'web_search' &&
-      (channel === 'email' ? isSharedAction(entry) : actionInChannel(entry, channel)),
-  );
+function searchRules(agent: VoiceAgentDefinition) {
+  const action = agent.actions.find(({ kind }) => kind === 'web_search');
   return (
     action &&
     [
@@ -59,11 +55,13 @@ export function agentPrompt(
   agent: VoiceAgentDefinition,
   work: AgentGoal | undefined,
   channel: PromptChannel,
+  /** Whether it is offered web search here. */
+  searches: boolean,
 ) {
   const { style } = agent[channel] ?? {};
   return joined([
     agentCore(agent, work),
-    searchRules(agent, channel),
+    searches && searchRules(agent),
     // A visit may do more than write email, so the style says what it is for.
     channel === 'email'
       ? style && `When you write an email:\n${style}`

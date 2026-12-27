@@ -59,6 +59,7 @@ const usage = () => ({
   cacheReadTokens: 30,
   cacheWriteTokens: 2,
   outputTokens: 5,
+  webSearches: 0,
 });
 
 async function fixture(

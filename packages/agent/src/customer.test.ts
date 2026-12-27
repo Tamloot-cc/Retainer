@@ -29,7 +29,13 @@ const session = (): CustomerSession => ({
   recording: false,
 });
 const call = { id: 'call-1', name: 'callback', input: {} };
-const usage = { inputTokens: 2, cacheReadTokens: 5, cacheWriteTokens: 3, outputTokens: 1 };
+const usage = {
+  inputTokens: 2,
+  cacheReadTokens: 5,
+  cacheWriteTokens: 3,
+  outputTokens: 1,
+  webSearches: 0,
+};
 const result = { text: '', calls: [call], usage };
 const reply = { text: 'I passed your request to the team.', calls: [], usage };
 
@@ -179,7 +185,13 @@ it('leaves a message unanswered on purpose, and says why', async () => {
     status: 'no_answer',
     reason: 'Only a thank you',
     actions: [],
-    usage: { inputTokens: 2, cacheReadTokens: 5, cacheWriteTokens: 3, outputTokens: 1 },
+    usage: {
+      inputTokens: 2,
+      cacheReadTokens: 5,
+      cacheWriteTokens: 3,
+      outputTokens: 1,
+      webSearches: 0,
+    },
   });
   expect(action).not.toHaveBeenCalled();
 });
@@ -369,6 +381,7 @@ it('caches the shared instructions apart from what is specific to the customer',
       cacheReadTokens: 900,
       cacheWriteTokens: 40,
       outputTokens: 3,
+      webSearches: 0,
     });
     expect(bodies[0]).toMatchObject({
       cache_control: { type: 'ephemeral' },
@@ -388,24 +401,69 @@ it('caches the shared instructions apart from what is specific to the customer',
   }
 });
 
-it('searches with Anthropic’s own tool, goes on after a pause, and keeps the results for the next step', async () => {
+/** Anthropic answers each request with the next of these; `null` is an outage. */
+async function searching(answers: (Record<string, unknown> | null)[]) {
   const bodies: Record<string, any>[] = [];
-  const found = [
-    { type: 'server_tool_use', id: 'srv_1', name: 'web_search', input: { query: 'imaging Haifa' } },
-    {
-      type: 'web_search_tool_result',
-      tool_use_id: 'srv_1',
-      content: [
-        {
-          type: 'web_search_result',
-          url: 'https://example.com',
-          title: 'Example',
-          encrypted_content: 'secret',
-          page_age: null,
-        },
-      ],
-    },
-  ];
+  vi.stubEnv('ANTHROPIC_API_KEY', 'test-key');
+  vi.stubGlobal('fetch', async (_url: unknown, init: RequestInit) => {
+    const answer = answers[bodies.length];
+    bodies.push(JSON.parse(String(init.body)));
+    if (!answer) return Response.json({ type: 'error', error: {} }, { status: 400 });
+    return Response.json({
+      type: 'message',
+      id: `msg_${bodies.length}`,
+      model: 'claude-sonnet-5-6',
+      role: 'assistant',
+      stop_sequence: null,
+      ...answer,
+    });
+  });
+  const action = vi.fn().mockResolvedValue({ outcome: 'done' });
+  const base = session();
+  const [callback] = base.tools;
+  if (!callback) throw new Error('Missing callback');
+  try {
+    const outcome = await runCustomerReply({
+      session: {
+        ...base,
+        model: { provider: 'anthropic', model: 'claude-sonnet-5-6' },
+        tools: [
+          callback,
+          { ...callback, name: 'web_search', effect: 'read' as const, webSearch: true },
+        ],
+      },
+      model: anthropicCustomerModel(),
+      action,
+      text: 'Where can I get an X-ray?',
+      messageId: 'message',
+    });
+    return { bodies, outcome, action };
+  } finally {
+    vi.unstubAllGlobals();
+    vi.unstubAllEnvs();
+  }
+}
+const asks = { type: 'server_tool_use', id: 'srv_1', name: 'web_search', input: { query: 'x' } };
+const finds = { type: 'web_search_tool_result', tool_use_id: 'srv_1', content: [] };
+const spent = (searches: number) => ({
+  input_tokens: 7,
+  output_tokens: 3,
+  server_tool_use: { web_search_requests: searches },
+});
+
+it('searches with Anthropic’s own tool, goes on after a pause, and keeps the results for the next step', async () => {
+  const found = {
+    ...finds,
+    content: [
+      {
+        type: 'web_search_result',
+        url: 'https://example.com',
+        title: 'Example',
+        encrypted_content: 'secret',
+        page_age: null,
+      },
+    ],
+  };
   const cited = {
     type: 'text',
     text: 'on Herzl Street',
@@ -419,87 +477,32 @@ it('searches with Anthropic’s own tool, goes on after a pause, and keeps the r
       },
     ],
   };
-  const answers = [
-    { content: found, stop_reason: 'pause_turn', searches: 1 },
+  const text = (words: string) => ({ type: 'text', text: words });
+  const { bodies, outcome, action } = await searching([
+    { content: [asks, found], stop_reason: 'pause_turn', usage: spent(1) },
     {
       content: [
-        { type: 'text', text: 'There is one ' },
+        text('There is one '),
         cited,
-        { type: 'text', text: ', says example.com.' },
+        text(', says example.com.'),
         { type: 'tool_use', id: 'call_1', name: 'callback', input: {} },
       ],
       stop_reason: 'tool_use',
-      searches: 0,
+      usage: spent(0),
     },
     {
       // The answer may cite what an earlier step found.
-      content: [
-        { type: 'text', text: 'I asked the team to call. It is ' },
-        cited,
-        { type: 'text', text: '.' },
-      ],
+      content: [text('I asked the team to call. It is '), cited, text('.')],
       stop_reason: 'end_turn',
+      usage: spent(0),
     },
-  ];
-  vi.stubEnv('ANTHROPIC_API_KEY', 'test-key');
-  vi.stubGlobal('fetch', async (_url: unknown, init: RequestInit) => {
-    bodies.push(JSON.parse(String(init.body)));
-    const answer = answers[bodies.length - 1];
-    return Response.json({
-      type: 'message',
-      id: `msg_${bodies.length}`,
-      model: 'claude-sonnet-5-6',
-      role: 'assistant',
-      content: answer?.content,
-      stop_reason: answer?.stop_reason,
-      stop_sequence: null,
-      usage: {
-        input_tokens: 7,
-        output_tokens: 3,
-        ...(answer?.searches !== undefined && {
-          server_tool_use: { web_search_requests: answer.searches },
-        }),
-      },
-    });
+  ]);
+  expect(outcome).toMatchObject({
+    status: 'reply_ready',
+    // One sentence in pieces stays one sentence.
+    text: 'There is one on Herzl Street, says example.com.\n\nI asked the team to call. It is on Herzl Street.',
+    usage: { inputTokens: 21, outputTokens: 9, webSearches: 1 },
   });
-  const action = vi.fn().mockResolvedValue({ outcome: 'done' });
-  try {
-    const base = session();
-    const outcome = await runCustomerReply({
-      session: {
-        ...base,
-        model: { provider: 'anthropic', model: 'claude-sonnet-5-6' },
-        tools: [
-          ...base.tools,
-          {
-            name: 'web_search',
-            description: 'Find imaging centers.',
-            effect: 'read',
-            parameters: {
-              type: 'object',
-              properties: {},
-              required: [],
-              additionalProperties: false,
-            },
-            webSearch: true,
-          },
-        ],
-      },
-      model: anthropicCustomerModel(),
-      action,
-      text: 'Where can I get an X-ray?',
-      messageId: 'message',
-    });
-    expect(outcome).toMatchObject({
-      status: 'reply_ready',
-      // One sentence in pieces stays one sentence.
-      text: 'There is one on Herzl Street, says example.com.\n\nI asked the team to call. It is on Herzl Street.',
-      usage: { inputTokens: 21, outputTokens: 9, webSearches: 1 },
-    });
-  } finally {
-    vi.unstubAllGlobals();
-    vi.unstubAllEnvs();
-  }
   // Retainer never runs the search, and its own action still runs.
   expect(action).toHaveBeenCalledTimes(1);
   expect(bodies[0]?.tools).toEqual([
@@ -518,55 +521,6 @@ it('searches with Anthropic’s own tool, goes on after a pause, and keeps the r
   expect(turn.content.slice(0, 2)).toEqual(search);
   expect(turn.content.at(-1)).toMatchObject({ type: 'tool_use', id: 'call_1' });
   expect(results.content).toEqual([expect.objectContaining({ tool_use_id: 'call_1' })]);
-});
-
-/** Anthropic answers each request with the next of these; `null` is an outage. */
-async function searching(answers: (Record<string, unknown> | null)[]) {
-  const bodies: Record<string, any>[] = [];
-  vi.stubEnv('ANTHROPIC_API_KEY', 'test-key');
-  vi.stubGlobal('fetch', async (_url: unknown, init: RequestInit) => {
-    const answer = answers[bodies.length];
-    bodies.push(JSON.parse(String(init.body)));
-    if (!answer) return Response.json({ type: 'error', error: {} }, { status: 400 });
-    return Response.json({
-      type: 'message',
-      id: `msg_${bodies.length}`,
-      model: 'claude-sonnet-5-6',
-      role: 'assistant',
-      stop_sequence: null,
-      ...answer,
-    });
-  });
-  const base = session();
-  const [callback] = base.tools;
-  if (!callback) throw new Error('Missing callback');
-  try {
-    const outcome = await runCustomerReply({
-      session: {
-        ...base,
-        model: { provider: 'anthropic', model: 'claude-sonnet-5-6' },
-        tools: [
-          callback,
-          { ...callback, name: 'web_search', effect: 'read' as const, webSearch: true },
-        ],
-      },
-      model: anthropicCustomerModel(),
-      action: vi.fn().mockResolvedValue({ outcome: 'done' }),
-      text: 'Where can I get an X-ray?',
-      messageId: 'message',
-    });
-    return { bodies, outcome };
-  } finally {
-    vi.unstubAllGlobals();
-    vi.unstubAllEnvs();
-  }
-}
-const asks = { type: 'server_tool_use', id: 'srv_1', name: 'web_search', input: { query: 'x' } };
-const finds = { type: 'web_search_tool_result', tool_use_id: 'srv_1', content: [] };
-const spent = (searches: number) => ({
-  input_tokens: 7,
-  output_tokens: 3,
-  server_tool_use: { web_search_requests: searches },
 });
 
 it('counts a paused search that then failed', async () => {

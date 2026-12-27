@@ -644,7 +644,13 @@ export const test = base.extend<
                   ],
                 }
               : { text: 'We are open on weekdays.', calls: [] }),
-            usage: { inputTokens: 4, cacheReadTokens: 0, cacheWriteTokens: 0, outputTokens: 6 },
+            usage: {
+              inputTokens: 4,
+              cacheReadTokens: 0,
+              cacheWriteTokens: 0,
+              outputTokens: 6,
+              webSearches: 0,
+            },
           }),
         }),
       });

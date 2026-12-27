@@ -479,7 +479,12 @@ async function reservedCall(options: AgentWorkerOptions, lease: JobLease, visitD
       request: {
         instructions: agent
           ? joined([
-              agentPrompt(agent.definition, agent.work, 'email'),
+              agentPrompt(
+                agent.definition,
+                agent.work,
+                'email',
+                capabilities.some(({ kind }) => kind === 'web_search'),
+              ),
               `What to do in this visit:\n${request.instructions}`,
             ])
           : request.instructions,

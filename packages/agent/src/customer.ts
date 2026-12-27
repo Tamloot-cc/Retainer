@@ -22,9 +22,7 @@ type ModelMessage =
   | { role: 'user' | 'assistant'; text: string; file?: ModelFile }
   | { calls: Call[]; text: string; said?: Said | undefined }
   | { results: Array<Call & { result: CustomerActionResult }> };
-type Usage = Required<Omit<NonNullable<CustomerFinish['usage']>, 'webSearches'>> & {
-  webSearches?: number;
-};
+type Usage = Required<NonNullable<CustomerFinish['usage']>>;
 export type CustomerTextModel = (
   session: CustomerSession,
   messages: ModelMessage[],
@@ -219,7 +217,6 @@ export function anthropicCustomerModel(): CustomerTextModel {
         throw error;
       });
     const { content } = response;
-    const searches = searchCount(response.usage.raw);
     // A search asked for beside an action runs, and is answered, in the step after it.
     const searched = content.some(
       (part) => part.type === 'tool-result' || (part.type === 'tool-call' && part.providerExecuted),
@@ -239,7 +236,7 @@ export function anthropicCustomerModel(): CustomerTextModel {
         cacheReadTokens: response.usage.inputTokens.cacheRead ?? 0,
         cacheWriteTokens: response.usage.inputTokens.cacheWrite ?? 0,
         outputTokens: response.usage.outputTokens.total ?? 0,
-        ...(searches && { webSearches: searches }),
+        webSearches: searchCount(response.usage.raw),
       },
       ...(searched && { said: replay(content) }),
       ...(response.finishReason.raw === 'pause_turn' && { paused: true }),
@@ -304,6 +301,7 @@ export async function runCustomerReply({
     cacheReadTokens: 0,
     cacheWriteTokens: 0,
     outputTokens: 0,
+    webSearches: 0,
   };
   if (Date.now() - receivedAt >= 23 * 60 * 60 * 1000)
     return { status: 'expired' as const, actions, usage };
@@ -331,8 +329,8 @@ export async function runCustomerReply({
         steps++;
         const signal = AbortSignal.timeout(Math.max(1, deadline - Date.now()));
         const response = await model(session, messages, signal);
-        for (const kind of Object.keys(response.usage) as (keyof Usage)[])
-          usage[kind] = (usage[kind] ?? 0) + (response.usage[kind] ?? 0);
+        for (const kind of Object.keys(usage) as (keyof Usage)[])
+          usage[kind] += response.usage[kind];
         const words = response.text.trim();
         if (response.paused) {
           if (words) written.push(words);

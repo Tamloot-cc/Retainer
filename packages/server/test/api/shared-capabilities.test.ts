@@ -445,6 +445,7 @@ it('offers one list of capabilities in calls and in assignments, or says why not
   const talk = await world.talk();
   const job = await assignment(world);
   const live = talk.session.tools.map(({ name }) => name);
+  expect(talk.session.instructions).toContain('You can search the web with web_search');
   const work = (await job.offer()).map(({ name }) => name);
   const status = await inWorkspace(world.sql, world.workspaceId, async (tx) =>
     agentCapabilities(

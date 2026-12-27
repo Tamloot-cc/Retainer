@@ -115,7 +115,14 @@ export function compileCustomerSession(
   const opener = outbound && (outbound.opening ?? definition.voice.outboundGreeting);
   // The text runtime caches this part, so nothing in it may depend on the customer or the time.
   const shared = joined([
-    agentPrompt(definition, work, channel),
+    agentPrompt(
+      definition,
+      work,
+      channel,
+      definition.actions.some(
+        (action) => action.kind === 'web_search' && actionInChannel(action, channel),
+      ),
+    ),
     liveRules,
     channel === 'text' && textRules,
     outbound
