@@ -134,6 +134,11 @@ export const customerAction = z.discriminatedUnion('kind', [
   baseAction.extend({ kind: z.literal('remember'), object: z.uuid() }),
   /** Dates and summaries of the person's own conversations. */
   baseAction.extend({ kind: z.literal('conversations') }),
+  /**
+   * Search the public web, with the search tool of the model that runs the
+   * conversation. The name is the provider's own.
+   */
+  baseAction.extend({ kind: z.literal('web_search'), name: z.literal('web_search') }),
   /** Make a personal link to a published page. Making it sends nothing. */
   baseAction.extend({ kind: z.literal('page_link'), page: z.uuid(), inputs: bindings }),
   /** Send a registered WhatsApp template to a record of this object. */
@@ -182,6 +187,9 @@ export const voiceAgentDefinition = z.strictObject({
 
 export type VoiceAgentDefinition = z.infer<typeof voiceAgentDefinition>;
 export type CustomerAction = z.infer<typeof customerAction>;
+
+/** The most web searches an agent makes in one request to its model. Anthropic only. */
+export const CUSTOMER_WEB_MAX_USES = 5;
 
 /** Whether a live conversation on this channel offers the action. */
 export function actionInChannel(
@@ -312,6 +320,7 @@ export const customerFinish = z.strictObject({
       /** Written for 5 minutes, the only lifetime the text runtime uses. */
       cacheWriteTokens: z.number().int().min(0).max(1_000_000_000).optional(),
       outputTokens: z.number().int().min(0).max(1_000_000_000),
+      webSearches: z.number().int().min(0).max(1_000_000).optional(),
     })
     .optional(),
 });
@@ -372,6 +381,8 @@ export type CustomerTool = {
   voicemail?: true;
   /** Ends a written turn without an answer. */
   noAnswer?: true;
+  /** The model's provider runs it: the runtime offers the provider's own search instead. */
+  webSearch?: true;
   /** Saves a message for the team: the hand-over action, or another that creates the same object. */
   message?: true;
 };
@@ -562,6 +573,7 @@ export type CustomerDisclosure = {
       }
     | { kind: 'remember'; objectTypeId: string; object: string }
     | { kind: 'page_link'; pageId: string; name: string }
+    | { kind: 'web_search' }
     | { kind: 'whatsapp_send' | 'whatsapp_confirmation'; templateId: string; name: string }
   ))[];
   accounts: string[];

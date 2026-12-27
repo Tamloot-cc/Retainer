@@ -714,6 +714,9 @@ name and a description the builder writes for the model.
   person's own conversations, up to 20. Both say when there are more.
 - **`remember`** saves one fact on a record in scope. It is written with the
   conversation's event, citing it.
+- **`web_search`** searches the public web with the search tool of the model
+  that runs the conversation: Anthropic's in chats, OpenAI's in calls. It has
+  a description and no other settings, and its name is always `web_search`.
 - **`page_link`** makes a personal link to a published page and sends nothing.
   **`whatsapp_send`** sends a registered template to a person in scope who
   agreed to WhatsApp messages.

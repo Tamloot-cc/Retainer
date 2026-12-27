@@ -2378,6 +2378,10 @@ msgstr "בוצע חיפוש ברשת"
 msgid "Searched the web for {q}"
 msgstr "בוצע חיפוש ברשת עבור {q}"
 
+#: src/routes/voice-agents/preview.tsx
+msgid "Searches the web"
+msgstr "מחפש ברשת"
+
 #: src/routes/agent/model.ts
 msgid "Searching"
 msgstr "מתבצע חיפוש"

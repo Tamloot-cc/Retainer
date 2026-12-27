@@ -210,6 +210,9 @@ export async function recordUsage(
           ...(cacheWrite && {
             cache_creation: { ephemeral_5m_input_tokens: cacheWrite, ephemeral_1h_input_tokens: 0 },
           }),
+          ...(usage.webSearches && {
+            server_tool_use: { web_search_requests: usage.webSearches },
+          }),
           channel: row.channel,
           ...(input.seconds === undefined
             ? { replies: input.replies ?? 0 }

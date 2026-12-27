@@ -387,3 +387,211 @@ it('caches the shared instructions apart from what is specific to the customer',
     vi.unstubAllEnvs();
   }
 });
+
+it('searches with Anthropic’s own tool, goes on after a pause, and keeps the results for the next step', async () => {
+  const bodies: Record<string, any>[] = [];
+  const found = [
+    { type: 'server_tool_use', id: 'srv_1', name: 'web_search', input: { query: 'imaging Haifa' } },
+    {
+      type: 'web_search_tool_result',
+      tool_use_id: 'srv_1',
+      content: [
+        {
+          type: 'web_search_result',
+          url: 'https://example.com',
+          title: 'Example',
+          encrypted_content: 'secret',
+          page_age: null,
+        },
+      ],
+    },
+  ];
+  const cited = {
+    type: 'text',
+    text: 'on Herzl Street',
+    citations: [
+      {
+        type: 'web_search_result_location',
+        url: 'https://example.com',
+        title: 'Example',
+        encrypted_index: 'index',
+        cited_text: 'Herzl Street',
+      },
+    ],
+  };
+  const answers = [
+    { content: found, stop_reason: 'pause_turn', searches: 1 },
+    {
+      content: [
+        { type: 'text', text: 'There is one ' },
+        cited,
+        { type: 'text', text: ', says example.com.' },
+        { type: 'tool_use', id: 'call_1', name: 'callback', input: {} },
+      ],
+      stop_reason: 'tool_use',
+      searches: 0,
+    },
+    {
+      // The answer may cite what an earlier step found.
+      content: [
+        { type: 'text', text: 'I asked the team to call. It is ' },
+        cited,
+        { type: 'text', text: '.' },
+      ],
+      stop_reason: 'end_turn',
+    },
+  ];
+  vi.stubEnv('ANTHROPIC_API_KEY', 'test-key');
+  vi.stubGlobal('fetch', async (_url: unknown, init: RequestInit) => {
+    bodies.push(JSON.parse(String(init.body)));
+    const answer = answers[bodies.length - 1];
+    return Response.json({
+      type: 'message',
+      id: `msg_${bodies.length}`,
+      model: 'claude-sonnet-5-6',
+      role: 'assistant',
+      content: answer?.content,
+      stop_reason: answer?.stop_reason,
+      stop_sequence: null,
+      usage: {
+        input_tokens: 7,
+        output_tokens: 3,
+        ...(answer?.searches !== undefined && {
+          server_tool_use: { web_search_requests: answer.searches },
+        }),
+      },
+    });
+  });
+  const action = vi.fn().mockResolvedValue({ outcome: 'done' });
+  try {
+    const base = session();
+    const outcome = await runCustomerReply({
+      session: {
+        ...base,
+        model: { provider: 'anthropic', model: 'claude-sonnet-5-6' },
+        tools: [
+          ...base.tools,
+          {
+            name: 'web_search',
+            description: 'Find imaging centers.',
+            effect: 'read',
+            parameters: {
+              type: 'object',
+              properties: {},
+              required: [],
+              additionalProperties: false,
+            },
+            webSearch: true,
+          },
+        ],
+      },
+      model: anthropicCustomerModel(),
+      action,
+      text: 'Where can I get an X-ray?',
+      messageId: 'message',
+    });
+    expect(outcome).toMatchObject({
+      status: 'reply_ready',
+      // One sentence in pieces stays one sentence.
+      text: 'There is one on Herzl Street, says example.com.\n\nI asked the team to call. It is on Herzl Street.',
+      usage: { inputTokens: 21, outputTokens: 9, webSearches: 1 },
+    });
+  } finally {
+    vi.unstubAllGlobals();
+    vi.unstubAllEnvs();
+  }
+  // Retainer never runs the search, and its own action still runs.
+  expect(action).toHaveBeenCalledTimes(1);
+  expect(bodies[0]?.tools).toEqual([
+    expect.objectContaining({ name: 'callback' }),
+    { type: 'web_search_20250305', name: 'web_search', max_uses: 5 },
+  ]);
+  const search = [
+    expect.objectContaining({ type: 'server_tool_use', id: 'srv_1' }),
+    expect.objectContaining({
+      type: 'web_search_tool_result',
+      content: [expect.objectContaining({ encrypted_content: 'secret' })],
+    }),
+  ];
+  expect(bodies[1]?.messages.at(-1)).toMatchObject({ role: 'assistant', content: search });
+  const [, turn, results] = bodies[2]?.messages ?? [];
+  expect(turn.content.slice(0, 2)).toEqual(search);
+  expect(turn.content.at(-1)).toMatchObject({ type: 'tool_use', id: 'call_1' });
+  expect(results.content).toEqual([expect.objectContaining({ tool_use_id: 'call_1' })]);
+});
+
+/** Anthropic answers each request with the next of these; `null` is an outage. */
+async function searching(answers: (Record<string, unknown> | null)[]) {
+  const bodies: Record<string, any>[] = [];
+  vi.stubEnv('ANTHROPIC_API_KEY', 'test-key');
+  vi.stubGlobal('fetch', async (_url: unknown, init: RequestInit) => {
+    const answer = answers[bodies.length];
+    bodies.push(JSON.parse(String(init.body)));
+    if (!answer) return Response.json({ type: 'error', error: {} }, { status: 400 });
+    return Response.json({
+      type: 'message',
+      id: `msg_${bodies.length}`,
+      model: 'claude-sonnet-5-6',
+      role: 'assistant',
+      stop_sequence: null,
+      ...answer,
+    });
+  });
+  const base = session();
+  const [callback] = base.tools;
+  if (!callback) throw new Error('Missing callback');
+  try {
+    const outcome = await runCustomerReply({
+      session: {
+        ...base,
+        model: { provider: 'anthropic', model: 'claude-sonnet-5-6' },
+        tools: [
+          callback,
+          { ...callback, name: 'web_search', effect: 'read' as const, webSearch: true },
+        ],
+      },
+      model: anthropicCustomerModel(),
+      action: vi.fn().mockResolvedValue({ outcome: 'done' }),
+      text: 'Where can I get an X-ray?',
+      messageId: 'message',
+    });
+    return { bodies, outcome };
+  } finally {
+    vi.unstubAllGlobals();
+    vi.unstubAllEnvs();
+  }
+}
+const asks = { type: 'server_tool_use', id: 'srv_1', name: 'web_search', input: { query: 'x' } };
+const finds = { type: 'web_search_tool_result', tool_use_id: 'srv_1', content: [] };
+const spent = (searches: number) => ({
+  input_tokens: 7,
+  output_tokens: 3,
+  server_tool_use: { web_search_requests: searches },
+});
+
+it('counts a paused search that then failed', async () => {
+  const { outcome } = await searching([
+    { content: [asks, finds], stop_reason: 'pause_turn', usage: spent(5) },
+    null,
+    { content: [{ type: 'text', text: 'On Herzl.' }], stop_reason: 'end_turn', usage: spent(1) },
+  ]);
+  expect(outcome).toMatchObject({
+    status: 'reply_ready',
+    text: 'On Herzl.',
+    usage: { inputTokens: 14, outputTokens: 6, webSearches: 6 },
+  });
+});
+
+it('keeps a search result that arrives after the action asked for beside it', async () => {
+  const action = (id: string) => ({ type: 'tool_use', id, name: 'callback', input: {} });
+  const { bodies, outcome } = await searching([
+    { content: [asks, action('call_1')], stop_reason: 'tool_use', usage: spent(0) },
+    { content: [finds, action('call_2')], stop_reason: 'tool_use', usage: spent(1) },
+    { content: [{ type: 'text', text: 'Done.' }], stop_reason: 'end_turn', usage: spent(0) },
+  ]);
+  expect(outcome).toMatchObject({ status: 'reply_ready', usage: { webSearches: 1 } });
+  expect(bodies[2]?.messages.at(-2).content).toEqual([
+    expect.objectContaining({ type: 'web_search_tool_result', tool_use_id: 'srv_1' }),
+    expect.objectContaining({ type: 'tool_use', id: 'call_2' }),
+  ]);
+});

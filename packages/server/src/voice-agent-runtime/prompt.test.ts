@@ -36,3 +36,26 @@ it('leaves out what an agent does not have', () => {
   const prompt = agentPrompt({ ...rest, knowledge: '' }, undefined, 'email');
   expect(prompt).not.toMatch(/goal|knowledge|undefined|false|tone/);
 });
+
+it('says how to search only where the agent can, and to keep the person out of it', () => {
+  const search = (channels?: ('voice' | 'text')[]) => ({
+    ...agent,
+    actions: [
+      {
+        kind: 'web_search' as const,
+        name: 'web_search' as const,
+        description: 'Find imaging centers.',
+        ...(channels && { channels }),
+      },
+    ],
+  });
+  const told = (candidate: typeof agent) =>
+    channels.filter((channel) => agentPrompt(candidate, work, channel).includes('web_search'));
+  expect(told(agent)).toEqual([]);
+  expect(told(search())).toEqual(['voice', 'text', 'email']);
+  // Kept to chats, it is out of assignments too.
+  expect(told(search(['text']))).toEqual(['text']);
+  expect(agentPrompt(search(), work, 'text')).toMatch(
+    /Find imaging centers\.[\s\S]*no names, phone numbers/,
+  );
+});

@@ -212,6 +212,7 @@ async function clinic(
       object: patient.id,
     },
     { kind: 'conversations', name: 'past_conversations', description: 'Earlier conversations' },
+    { kind: 'web_search', name: 'web_search', description: 'Find an imaging center.' },
     {
       kind: 'page_link',
       name: 'proposal_link',
@@ -430,7 +431,7 @@ async function assignment(world: World, fenced = true) {
       // Whatever works must also fit the arguments the agent is shown.
       const tools = await inWorkspace(sql, workspaceId, (tx) => capabilities.offer(tx, lease));
       const tool = tools.find((entry) => entry.name === name);
-      if (tool) validateInput(tool.inputSchema, input);
+      if (tool?.kind === 'retainer') validateInput(tool.inputSchema, input);
       return used;
     },
   };
@@ -474,7 +475,8 @@ it('offers one list of capabilities in calls and in assignments, or says why not
   const tools = await job.offer();
   for (const tool of talk.session.tools) {
     const other = tools.find(({ name }) => name === tool.name);
-    if (!other) continue;
+    // The provider's own search takes no arguments from us.
+    if (!other || other.kind === 'web_search') continue;
     const properties = (schema: unknown) =>
       Object.keys((schema as { properties: object }).properties).sort();
     expect(properties(other.inputSchema), tool.name).toEqual(properties(tool.parameters));
@@ -815,13 +817,15 @@ it('refuses a shared name that assignments already use', async () => {
   expect([...reservedToolNames].sort()).toEqual([...JOB_AGENT_TOOL_NAMES].sort());
   const world = await clinic();
   await expect(
-    swap(world, 'proposal_link', (action) => [{ ...action, name: 'create_page_link' }]),
+    swap(world, 'proposal_link', (action) => [
+      { ...action, name: 'create_page_link' } as CustomerAction,
+    ]),
   ).rejects.toMatchObject({
     details: { problems: [{ message: expect.stringContaining('Choose another name') }] },
   });
   // Limited to calls, it never meets the assignment's own tool.
   await swap(world, 'proposal_link', (action) => [
-    { ...action, name: 'create_page_link', channels: ['voice'] },
+    { ...action, name: 'create_page_link', channels: ['voice'] } as CustomerAction,
   ]);
 });
 
@@ -1055,6 +1059,13 @@ it('gives an agent turn its capabilities as tools beside the plan, with no slot'
     expect(claimed.status, JSON.stringify(claimed.body)).toBe(200);
     const names = claimed.body.session.tools.map(({ name }: { name: string }) => name);
     expect(names).toEqual(expect.arrayContaining((await job.offer()).map(({ name }) => name)));
+    // Anthropic runs the search, so the turn gets its tool and the rules for using it.
+    expect(claimed.body.session.tools).toContainEqual({
+      kind: 'web_search',
+      name: 'web_search',
+      maxUses: 5,
+    });
+    expect(JSON.stringify(claimed.body)).toContain('You can search the web with web_search');
     const call = (name: string, input: object) =>
       app.request(`${url}/tools/${name}`, {
         key: claimed.body.turnToken,

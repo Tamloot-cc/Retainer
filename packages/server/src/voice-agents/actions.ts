@@ -586,6 +586,7 @@ export class CustomerActions {
   ): Promise<Execution> {
     const { tx, row, schema, caller } = context;
     if (action.kind === 'end') return refused('This action runs in the voice runtime');
+    if (action.kind === 'web_search') return refused('The model runs this search itself');
     if (action.kind === 'whatsapp_template' || action.kind === 'whatsapp_send')
       return this.prepareTemplate(context, action, scope, input, approval);
     const object = 'object' in action ? definitionObject(schema, action.object) : undefined;
