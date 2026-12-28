@@ -89,17 +89,18 @@ async function loadSummary({ tx, schema }: PagesScope, host: PagesHost, id: stri
 }
 
 async function detail(scope: PagesScope, host: PagesHost, id: string): Promise<PageDetail> {
-  const { tx } = scope;
+  const { tx, schema } = scope;
   const page = await loadSummary(scope, host, id);
   const versions = await tx<
     {
       version: number;
       title: string;
+      object_id: string | null;
       revision: number;
       published_by: PageDetail['createdBy'];
       published_at: Date;
     }[]
-  >`select version, title, revision, published_by, published_at
+  >`select version, title, object_id, revision, published_by, published_at
     from page_versions where page_id = ${id} order by version desc limit ${VERSIONS_SHOWN}`;
   const [counts] = await tx<{ versions: number; links: number; submissions: number }[]>`
     select (select count(*)::int from page_versions where page_id = ${id}) as versions,
@@ -111,6 +112,7 @@ async function detail(scope: PagesScope, host: PagesHost, id: string): Promise<P
     versions: versions.map((v) => ({
       version: v.version,
       title: v.title,
+      object: presentFields(schema, { object_id: v.object_id, fields: [] }).object,
       revision: v.revision,
       publishedBy: v.published_by,
       publishedAt: v.published_at.toISOString(),

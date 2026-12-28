@@ -121,11 +121,9 @@ async function shownFor(
   const version = await liveVersion(tx, page.id);
   const unpublishedChanges = page.revision !== version.revision;
   if (version.object_id === null) {
-    if (record !== undefined)
-      throw invalid(
-        'this page is the same for everyone; leave record out, or give the page an object and publish it',
-      );
-    return { id: null, shown: { data: {}, empty: [] }, unpublishedChanges };
+    // A link made while the page showed records still opens, so its record is still checked.
+    const id = record && authorize ? await authorize(record) : (record ?? null);
+    return { id, everyone: true, shown: { data: {}, empty: [] }, unpublishedChanges };
   }
   if (record === undefined)
     throw new AppError(
@@ -135,7 +133,7 @@ async function shownFor(
     );
   const live = authorize ? await authorize(record) : record;
   const { id, ...shown } = await readShown(tx, caller.workspaceId, schema, version, live);
-  return { id, shown, unpublishedChanges };
+  return { id, everyone: false, shown, unpublishedChanges };
 }
 
 /**
@@ -149,10 +147,14 @@ async function openOrCreate(
   authorize?: AuthorizeRecord,
 ) {
   const { tx, caller } = scope;
-  const { id: live, ...rest } = await shownFor(scope, page, record, authorize);
+  const { id: live, everyone, ...rest } = await shownFor(scope, page, record, authorize);
   const records = live === null ? null : await mergedIds(scope, live);
   const open = (await openLinks(tx, [page.id], records)).get(page.id);
   if (open) return { id: open.id, ...rest };
+  if (everyone && live !== null)
+    throw invalid(
+      'this page is the same for everyone; leave record out, or give the page an object and publish it',
+    );
   const [link] = await tx<{ id: string }[]>`
     insert into page_links (workspace_id, page_id, record_id, token, submit_ref, submit_key, created_by)
     values (${caller.workspaceId}, ${page.id}, ${live}, ${newToken()},
@@ -190,10 +192,7 @@ export async function sharedPageLink(
     select l.record_id, p.id, p.version, p.published, p.revision
     from page_links l join pages p on p.id = l.page_id where l.id = ${id}`;
   if (!link) throw notFound('page link', { id });
-  // The page may be the same for everyone by now, and then its links show no record.
-  const { object_id } = link.published ? await liveVersion(scope.tx, link.id) : { object_id: null };
-  const record = object_id === null ? undefined : (link.record_id ?? undefined);
-  const { shown } = await shownFor(scope, link, record, authorize);
+  const { shown } = await shownFor(scope, link, link.record_id ?? undefined, authorize);
   return { id, url: await address(scope, id, origin), ...shown };
 }
 

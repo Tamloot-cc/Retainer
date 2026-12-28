@@ -467,6 +467,13 @@ describe('links', () => {
     const [listed] = (await api(`/pages/${page.id}/links`)).body.items;
     expect(listed.status).toBe('paused');
     expect((await visit(url)).status).toBe(404);
+    // Made the same for everyone, the page opens on the link again, and sharing it returns it.
+    await edit(page.id, { revision: 2, object: null, publish: true });
+    expect((await visit(url)).status).toBe(200);
+    expect((await share(page.id, { record: dana })).body.url).toBe(url);
+    expect((await share(page.id, { record: appointment })).status).toBe(400);
+    const { versions } = (await api<PageDetail>(`/pages/${page.id}`)).body;
+    expect(versions.map(({ object }) => object)).toEqual([null, 'appointment', 'patient']);
     await post(`/pages/${page.id}/use-version`, { version: 1 });
     expect((await visit(url)).status).toBe(200);
   });

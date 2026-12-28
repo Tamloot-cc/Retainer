@@ -155,6 +155,8 @@ export type PageSummary = PageFields & {
 export type PageVersion = {
   version: number;
   title: string;
+  /** The object whose record fills it, or null when it is the same for everyone. */
+  object: string | null;
   /** The draft revision it was published from. */
   revision: number;
   publishedBy: Actor;

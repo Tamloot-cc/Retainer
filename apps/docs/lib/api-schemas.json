@@ -22577,12 +22577,15 @@
               "publishedBy": {
                 "$ref": "#/components/schemas/Actor"
               },
+              "object": {
+                "type": ["string", "null"]
+              },
               "publishedAt": {
                 "type": "string",
                 "format": "date-time"
               }
             },
-            "required": ["version", "title", "revision", "publishedBy", "publishedAt"]
+            "required": ["version", "title", "revision", "publishedBy", "object", "publishedAt"]
           }
         },
         "versionCount": {

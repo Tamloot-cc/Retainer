@@ -146,10 +146,18 @@ function Details({ page, failure }: { page: PageDetail; failure: ReactNode }) {
     unpublish.reset();
     remove.reset();
   };
-  const object = page.object ? objectByName(schema, page.object) : undefined;
+  const objectOf = (number: number) => {
+    const listed = page.versions.find((v) => v.version === number);
+    return listed ? listed.object : page.object;
+  };
+  const shownObject = version ? objectOf(version) : page.object;
+  const object = shownObject ? objectByName(schema, shownObject) : undefined;
   // The first share publishes, so a new page needs one button, not two.
   const publishes = state === 'unpublished' || (state === 'published' && page.unpublishedChanges);
-  const needsRecord = page.object !== null && !shown;
+  // A link shows the live version, which the draft or version on screen may differ from.
+  const sharedObject = page.version === null ? page.object : objectOf(page.version);
+  const shareRecord = shown?.object === sharedObject ? shown?.id : undefined;
+  const needsRecord = sharedObject !== null && !shareRecord;
   const copyForAgent = async () => {
     const words = t`Work on the Retainer page “${title}” (page ID ${id}). Read get_guide("pages"), then get_page.`;
     report((await copyText(words)) ? t`Copied. Paste it to your agent.` : words);
@@ -177,7 +185,7 @@ function Details({ page, failure }: { page: PageDetail; failure: ReactNode }) {
               variant={publishes ? 'outline' : 'primary'}
               touch
               disabled={!available || share.isPending || needsRecord}
-              onClick={() => share.mutate({ page: id, record: shown?.id })}
+              onClick={() => share.mutate({ page: id, record: shareRecord })}
             >
               <Trans>Share</Trans>
             </Button>

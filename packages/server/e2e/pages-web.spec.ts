@@ -191,6 +191,46 @@ test.describe('with a Pages address', () => {
     await expect(page.getByRole('link', { name: /Before your visit/ })).toBeVisible();
   });
 
+  test('sharing follows the live version while the draft shows something else', async ({
+    page,
+    context,
+    retainer,
+  }) => {
+    const { user } = retainer.keys;
+    const patient = await retainer.request(
+      '/objects/patient/records',
+      { values: { name: 'Dana Levi' } },
+      user,
+    );
+    const made = await retainer.request(
+      '/pages',
+      { title: 'Plan', html: '<p>Plan', object: 'patient', fields: ['name'], publish: true },
+      user,
+    );
+    await retainer.request(`/pages/${made.id}`, { revision: 1, object: null }, user, 'PATCH');
+    await context.grantPermissions(['clipboard-read', 'clipboard-write'], { origin: retainer.url });
+    await signIn(page, retainer.url, user);
+    await page.goto(`${retainer.url}/app/pages/${made.id}`);
+    await expect(page.getByText('Unpublished changes')).toBeVisible();
+    // The draft names nobody, and the live page still needs someone.
+    const share = page.getByRole('button', { name: 'Share', exact: true });
+    await expect(share).toBeDisabled();
+    await page.goto(`${retainer.url}/app/pages/${made.id}?version=1`);
+    await expect(page.getByLabel('Patient', { exact: true })).toBeVisible();
+    await share.click();
+    await expect(page.getByText(/^Link for Dana Levi copied/)).toBeVisible();
+
+    // Published for everyone, the link that person holds can still be copied.
+    await retainer.request(`/pages/${made.id}/publish`, { revision: 2 }, user);
+    const { items } = await retainer.request(`/pages/${made.id}/links`, undefined, user);
+    expect(items).toMatchObject([{ status: 'active', record: { id: patient.record.id } }]);
+    await page.goto(`${retainer.url}/app/pages/${made.id}`);
+    await page.getByRole('button', { name: 'Page actions' }).click();
+    await page.getByRole('menuitem', { name: 'Links', exact: true }).click();
+    await page.getByRole('dialog').getByRole('button', { name: 'Copy link' }).click();
+    await expect(page.getByText(/^Link for Dana Levi copied/)).toBeVisible();
+  });
+
   test('a reader sees the page and its answers, and no way to change or share', async ({
     page,
     retainer,

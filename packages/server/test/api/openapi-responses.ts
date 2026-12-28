@@ -956,6 +956,7 @@ const pageDetail = response<PageDetail>()(
         title: text,
         revision: z.int(),
         publishedBy: actorSchema,
+        object: z.string().nullable(),
         publishedAt: timestamp,
       }),
     ),
