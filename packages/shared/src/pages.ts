@@ -225,7 +225,7 @@ export type PublishedPage = PageSummary &
  */
 export type PageRecord = { id: string; record: RecordReference | null };
 
-/** `paused` while the page is unpublished. `stopped` is final. */
+/** `paused`: it opens again once its page is published and its record is back. `stopped` is final. */
 export type PageLinkStatus = 'active' | 'paused' | 'stopped';
 
 export type PageLink = {

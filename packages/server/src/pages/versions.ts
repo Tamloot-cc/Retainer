@@ -61,31 +61,36 @@ export async function countLinks(tx: Tx, page: string): Promise<number> {
   return row?.count ?? 0;
 }
 
-/** Whether a link, `l`, opens now: its page, `p`, is published and shows records of its type. */
-export const linkOpens = (tx: Tx) => tx`(p.published and exists (
+/** The live version of a link's page, `p`, when it takes records of the link's type, or none. */
+const fits = (tx: Tx, record = tx``) => tx`exists (
   select 1 from page_versions v where v.workspace_id = p.workspace_id and v.page_id = p.id
     and v.version = p.version and (v.object_id is null or exists (
-      select 1 from records r join object_types o on o.id = r.object_type_id
-      where r.id = l.record_id and o.universal_id = v.object_id))))`;
+      select 1 from records made join records r on r.id = coalesce(made.merged_into_id, made.id)
+      join object_types o on o.id = r.object_type_id
+      where made.id = l.record_id and o.universal_id = v.object_id ${record})))`;
 
-/** A page's links that nobody stopped, by whether they open. */
+/** Whether a link, `l`, opens now: its page, `p`, is published and its record is live and fits. */
+export const linkOpens = (tx: Tx) =>
+  tx`(p.published and ${fits(tx, tx`and r.deleted_at is null and r.private_to_user is null`)})`;
+
+/** A page's links that nobody stopped: those that open, and those made for another kind of record. */
 export async function countOpening(tx: Tx, page: string) {
-  const [row] = await tx<{ open: number; closed: number }[]>`
-    select count(*) filter (where opens)::int as open,
-      count(*) filter (where not opens)::int as closed
-    from (select ${linkOpens(tx)} as opens from page_links l join pages p on p.id = l.page_id
-      where l.page_id = ${page} and l.revoked_at is null) links`;
-  return row ?? { open: 0, closed: 0 };
+  const [row] = await tx<{ open: number; misfit: number }[]>`
+    select count(*) filter (where ${linkOpens(tx)})::int as open,
+      count(*) filter (where not ${fits(tx)})::int as misfit
+    from page_links l join pages p on p.id = l.page_id
+    where l.page_id = ${page} and l.revoked_at is null`;
+  return row ?? { open: 0, misfit: 0 };
 }
 
 /** Makes one version live on every link. Returns what changes for links already sent. */
 async function goLive({ tx }: PagesScope, page: PageRow, version: number): Promise<string[]> {
   if (!page.published || page.version !== version)
     await tx`update pages set published = true, version = ${version} where id = ${page.id}`;
-  const { closed } = await countOpening(tx, page.id);
-  return closed
+  const { misfit } = await countOpening(tx, page.id);
+  return misfit
     ? [
-        `This version is filled from another kind of record, so links made for the old kind (${closed}) do not open. Share it again for each record.`,
+        `This version is filled from another kind of record, so links made for the old kind (${misfit}) do not open. Share it again for each record.`,
       ]
     : [];
 }

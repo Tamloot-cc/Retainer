@@ -417,8 +417,16 @@ describe('links', () => {
     for (const id of [kept, merged])
       expect((await share(page.id, { record: id })).body.url).toBe(a.body.url);
 
+    const states = async () =>
+      (await api(`/pages/${page.id}/links`)).body.items.map((link: PageLink) => link.status);
+    expect(await states()).toEqual(['active', 'active']);
     await db.owner`update records set deleted_at = now() where id = ${kept}`;
     expect((await visit(a.body.url)).status).toBe(404);
+    expect(await states()).toEqual(['paused', 'paused']);
+    // Nothing opens, and there is no other record type to warn about.
+    const { revision } = (await api<PageDetail>(`/pages/${page.id}`)).body;
+    const live = await post<PublishedPage>(`/pages/${page.id}/publish`, { revision });
+    expect(live.body).toMatchObject({ linkCount: 0, warnings: [] });
     expect((await share(page.id, { record: kept })).status).toBe(404);
     await db.owner`update records set deleted_at = null where id = ${kept}`;
     expect((await visit(a.body.url)).status).toBe(200);
