@@ -1,7 +1,13 @@
 import { msg } from '@lingui/core/macro';
 import { Trans, useLingui } from '@lingui/react/macro';
 import { RetainerApiError } from '@retainer/sdk';
-import type { PageLinkStatus, PageRecord, PageState, PageSummary } from '@retainer/shared';
+import type {
+  PageDetail,
+  PageLinkStatus,
+  PageRecord,
+  PageState,
+  PageSummary,
+} from '@retainer/shared';
 import { useNavigate, useSearch } from '@tanstack/react-router';
 import { useCallback } from 'react';
 import { canMutate, useWorkspace } from '../../api/client.js';
@@ -23,12 +29,24 @@ export function usePagesSearch() {
   return { search, setSearch };
 }
 
-const STATES = { draft: msg`Draft`, published: msg`Published`, unpublished: msg`Unpublished` };
-const STATE_TONES: Record<PageState, BadgeTone> = {
+/** The version its links show, or none while no link opens. */
+export const liveVersion = ({ state, version }: Pick<PageSummary, 'state' | 'version'>) =>
+  state === 'published' ? (version ?? undefined) : undefined;
+
+export function objectOfVersion(page: PageDetail, version: number) {
+  const listed = page.versions.find((v) => v.version === version);
+  return listed ? listed.object : page.object;
+}
+/** What a link is for: the live version's object, which the draft may differ from. */
+export const liveObject = (page: PageDetail) =>
+  page.version === null ? page.object : objectOfVersion(page, page.version);
+
+const STATES = { draft: msg`Draft`, unpublished: msg`Unpublished` };
+const STATE_TONES: Record<Exclude<PageState, 'published'>, BadgeTone> = {
   draft: 'neutral',
-  published: 'quiet',
   unpublished: 'pending',
 };
+/** Only what differs from a page that is live and up to date. */
 export function PageStateBadges({
   page,
 }: {
@@ -37,7 +55,9 @@ export function PageStateBadges({
   const { i18n } = useLingui();
   return (
     <>
-      <Badge tone={STATE_TONES[page.state]}>{i18n._(STATES[page.state])}</Badge>
+      {page.state === 'published' ? null : (
+        <Badge tone={STATE_TONES[page.state]}>{i18n._(STATES[page.state])}</Badge>
+      )}
       {page.unpublishedChanges && page.state !== 'draft' ? (
         <Badge tone="pending">
           <Trans>Unpublished changes</Trans>

@@ -6,7 +6,7 @@ import { Button, Section } from '../../ui/index.js';
 import { byCursor, ReadMore } from '../state.js';
 import { LinkActions } from './links.js';
 import { useSharePage } from './share.js';
-import { PageStateBadges, pagesKey } from './shared.js';
+import { liveVersion, PageStateBadges, pagesKey } from './shared.js';
 
 /** The pages made for this record's type, each with its link to this record. */
 export function RecordPages({ recordId }: { recordId: string }) {
@@ -24,36 +24,39 @@ export function RecordPages({ recordId }: { recordId: string }) {
   return (
     <Section title={t`Pages`} hint={t`Each link shows this record as it is when it opens.`}>
       <ul className="divide-y divide-border rounded-lg border border-border">
-        {pages.map((page) => (
-          <li key={page.id} className="grid gap-2 px-3 py-2.5 text-sm">
-            <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-              <Link
-                to="/pages/$id"
-                params={{ id: page.id }}
-                search={{ record: recordId } as never}
-                className="min-w-0 flex-1 font-medium underline wrap-anywhere"
-                dir="auto"
-              >
-                {page.title}
-              </Link>
-              {page.state === 'published' ? null : <PageStateBadges page={page} />}
-            </div>
-            {page.link ? (
-              <LinkActions link={page.link} />
-            ) : hasScope(session, 'write') && page.state !== 'unpublished' ? (
-              <div>
-                <Button
-                  size="small"
-                  touch
-                  disabled={share.isPending}
-                  onClick={() => share.mutate({ page: page.id, record: recordId })}
+        {pages.map((page) => {
+          const live = liveVersion(page);
+          return (
+            <li key={page.id} className="grid gap-2 px-3 py-2.5 text-sm">
+              <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                <Link
+                  to="/pages/$id/view"
+                  params={{ id: page.id }}
+                  search={{ record: recordId, ...(live ? { version: live } : {}) }}
+                  className="min-w-0 flex-1 font-medium underline wrap-anywhere"
+                  dir="auto"
                 >
-                  <Trans>Share</Trans>
-                </Button>
+                  {page.title}
+                </Link>
+                {page.state === 'published' ? null : <PageStateBadges page={page} />}
               </div>
-            ) : null}
-          </li>
-        ))}
+              {page.link ? (
+                <LinkActions link={page.link} />
+              ) : hasScope(session, 'write') && page.state !== 'unpublished' ? (
+                <div>
+                  <Button
+                    size="small"
+                    touch
+                    disabled={share.isPending}
+                    onClick={() => share.mutate({ page: page.id, record: recordId })}
+                  >
+                    <Trans>Share</Trans>
+                  </Button>
+                </div>
+              ) : null}
+            </li>
+          );
+        })}
       </ul>
       <ReadMore
         compact

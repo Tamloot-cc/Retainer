@@ -22424,6 +22424,18 @@
           "type": "boolean",
           "description": "The draft is newer than what links show."
         },
+        "linkCount": {
+          "type": "integer",
+          "minimum": -9007199254740991,
+          "maximum": 9007199254740991,
+          "description": "Links that have not been stopped."
+        },
+        "submissionCount": {
+          "type": "integer",
+          "minimum": -9007199254740991,
+          "maximum": 9007199254740991,
+          "description": "Answers received, without deleted ones."
+        },
         "object": {
           "description": "The object whose record fills it, or null for everyone.",
           "type": ["string", "null"]
@@ -22521,6 +22533,8 @@
         "revision",
         "version",
         "unpublishedChanges",
+        "linkCount",
+        "submissionCount",
         "object",
         "fields",
         "files",
@@ -22567,6 +22581,18 @@
         "unpublishedChanges": {
           "type": "boolean",
           "description": "The draft is newer than what links show."
+        },
+        "linkCount": {
+          "type": "integer",
+          "minimum": -9007199254740991,
+          "maximum": 9007199254740991,
+          "description": "Links that have not been stopped."
+        },
+        "submissionCount": {
+          "type": "integer",
+          "minimum": -9007199254740991,
+          "maximum": 9007199254740991,
+          "description": "Answers received, without deleted ones."
         },
         "object": {
           "description": "The object whose record fills it, or null for everyone.",
@@ -22694,17 +22720,6 @@
           "minimum": -9007199254740991,
           "maximum": 9007199254740991
         },
-        "linkCount": {
-          "type": "integer",
-          "minimum": -9007199254740991,
-          "maximum": 9007199254740991,
-          "description": "Links that have not been stopped."
-        },
-        "submissionCount": {
-          "type": "integer",
-          "minimum": -9007199254740991,
-          "maximum": 9007199254740991
-        },
         "openInRetainer": {
           "type": "string"
         },
@@ -22826,6 +22841,8 @@
         "revision",
         "version",
         "unpublishedChanges",
+        "linkCount",
+        "submissionCount",
         "object",
         "fields",
         "files",
@@ -22834,9 +22851,7 @@
         "createdAt",
         "updatedAt",
         "versions",
-        "versionCount",
-        "linkCount",
-        "submissionCount"
+        "versionCount"
       ]
     },
     "SavedPage": {
@@ -22876,6 +22891,18 @@
         "unpublishedChanges": {
           "type": "boolean",
           "description": "The draft is newer than what links show."
+        },
+        "linkCount": {
+          "type": "integer",
+          "minimum": -9007199254740991,
+          "maximum": 9007199254740991,
+          "description": "Links that have not been stopped."
+        },
+        "submissionCount": {
+          "type": "integer",
+          "minimum": -9007199254740991,
+          "maximum": 9007199254740991,
+          "description": "Answers received, without deleted ones."
         },
         "object": {
           "description": "The object whose record fills it, or null for everyone.",
@@ -22994,6 +23021,8 @@
         "revision",
         "version",
         "unpublishedChanges",
+        "linkCount",
+        "submissionCount",
         "object",
         "fields",
         "files",
@@ -23042,6 +23071,18 @@
         "unpublishedChanges": {
           "type": "boolean",
           "description": "The draft is newer than what links show."
+        },
+        "linkCount": {
+          "type": "integer",
+          "minimum": -9007199254740991,
+          "maximum": 9007199254740991,
+          "description": "Links that now show this version."
+        },
+        "submissionCount": {
+          "type": "integer",
+          "minimum": -9007199254740991,
+          "maximum": 9007199254740991,
+          "description": "Answers received, without deleted ones."
         },
         "object": {
           "description": "The object whose record fills it, or null for everyone.",
@@ -23141,12 +23182,6 @@
         },
         "openInRetainer": {
           "type": "string"
-        },
-        "linkCount": {
-          "type": "integer",
-          "minimum": -9007199254740991,
-          "maximum": 9007199254740991,
-          "description": "Links that now show this version."
         }
       },
       "required": [
@@ -23156,6 +23191,8 @@
         "revision",
         "version",
         "unpublishedChanges",
+        "linkCount",
+        "submissionCount",
         "object",
         "fields",
         "files",
@@ -23163,8 +23200,7 @@
         "updatedBy",
         "createdAt",
         "updatedAt",
-        "warnings",
-        "linkCount"
+        "warnings"
       ]
     },
     "PagePreview": {
@@ -23325,6 +23361,18 @@
           "type": "string",
           "format": "date-time"
         },
+        "lastAnswerAt": {
+          "anyOf": [
+            {
+              "type": "string",
+              "format": "date-time"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "When the last answer came through it. Deleted answers do not count."
+        },
         "stoppedAt": {
           "anyOf": [
             {
@@ -23354,6 +23402,7 @@
         "status",
         "createdBy",
         "createdAt",
+        "lastAnswerAt",
         "stoppedAt",
         "stoppedBy"
       ]
@@ -23421,6 +23470,18 @@
           "type": "string",
           "format": "date-time"
         },
+        "lastAnswerAt": {
+          "anyOf": [
+            {
+              "type": "string",
+              "format": "date-time"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "When the last answer came through it. Deleted answers do not count."
+        },
         "stoppedAt": {
           "anyOf": [
             {
@@ -23470,6 +23531,7 @@
         "status",
         "createdBy",
         "createdAt",
+        "lastAnswerAt",
         "stoppedAt",
         "stoppedBy",
         "url",

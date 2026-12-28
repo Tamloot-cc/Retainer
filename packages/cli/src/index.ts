@@ -966,7 +966,7 @@ async function execute(ctx: CommandContext, command: string, args: string[]): Pr
     case 'page share':
       return wrap(await api.sharePage(first(), { record: options.record?.[0] }));
     case 'page links':
-      return wrap(await api.pageLinks(first(), { cursor: options.cursor }));
+      return wrap(await api.pageLinks(first(), { query: options.query, cursor: options.cursor }));
     case 'page stop-link':
       return wrap(await api.stopPageLink(first()));
     case 'page use-version':

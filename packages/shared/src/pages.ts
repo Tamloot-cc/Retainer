@@ -211,6 +211,10 @@ export type PageSummary = PageFields & {
   version: number | null;
   /** The draft is newer than what links show. */
   unpublishedChanges: boolean;
+  /** Links that have not been stopped. */
+  linkCount: number;
+  /** Answers received, without deleted ones. */
+  submissionCount: number;
   createdBy: Actor;
   updatedBy: Actor;
   createdAt: string;
@@ -249,9 +253,6 @@ export type PageDetail = PageSummary & {
   /** Newest first, at most 100; `versionCount` counts them all. */
   versions: PageVersion[];
   versionCount: number;
-  /** Links that have not been stopped. */
-  linkCount: number;
-  submissionCount: number;
   /** Where a person sees and decides about it. */
   openInRetainer?: string;
   source?: PageSource;
@@ -305,6 +306,8 @@ export type PageLink = {
   status: PageLinkStatus;
   createdBy: Actor;
   createdAt: string;
+  /** When the last answer came through it, or null. Deleted answers do not count. */
+  lastAnswerAt: string | null;
   stoppedAt: string | null;
   stoppedBy: Actor | null;
 };

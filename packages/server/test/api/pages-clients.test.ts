@@ -105,6 +105,14 @@ it('runs the guide’s example from an agent’s draft to an answer every client
     reader.call<any>('get_page', { id: draft.id, source: true, links: true, record: dana }),
   );
   expect(seen.links).toEqual([expect.objectContaining({ id: link.id, status: 'active' })]);
+  for (const [linksQuery, count] of [
+    ['levi', 1],
+    ['nobody', 0],
+  ] as const) {
+    const found = await ok(reader.call<any>('get_page', { id: draft.id, linksQuery }));
+    expect(found.links).toHaveLength(count);
+    expect((await viewer.pageLinks(draft.id, { query: linksQuery })).items).toHaveLength(count);
+  }
   expect(seen.source.html).toContain('Before we meet');
   expect(seen.preview.data).toEqual({ name: 'Dana Levi' });
   const forDana = await ok(reader.call<any>('list_pages', { record: dana }));

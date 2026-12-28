@@ -37,7 +37,7 @@ test('a person asks the chat for a page, then changes it beside the page', async
 
   const frame = page.frameLocator('iframe[title="Before your visit"]');
   await expect(frame.getByRole('button', { name: 'Send' })).toBeVisible();
-  const id = new URL(page.url()).pathname.split('/').at(-1) ?? '';
+  const id = new URL(page.url()).pathname.split('/').at(-2) ?? '';
 
   // The chat opens beside the page, which shows each saved draft without a reload.
   await page.getByRole('button', { name: 'Edit with agent' }).click();
@@ -57,8 +57,13 @@ test('a person asks the chat for a page, then changes it beside the page', async
   await expect(frame.getByRole('button', { name: 'Send it' })).toBeVisible({ timeout: 15_000 });
   await expect(panel.getByRole('link', { name: 'Before your visit' })).toHaveCount(0);
   expect(await page.evaluate('document.documentElement.scrollHeight - innerHeight')).toBe(0);
+  if (shots) await page.screenshot({ path: `${shots}/chat-beside.png` });
+  // From the page's own screen, the button opens the page with its chat.
+  await page.goto(`${r.url}/app/pages/${id}`);
+  await page.getByRole('button', { name: 'Edit with agent' }).click();
+  await expect(panel.getByText('The button is green now.')).toBeVisible();
+  await expect(frame.getByRole('button', { name: 'Send it' })).toBeVisible();
   if (shots) {
-    await page.screenshot({ path: `${shots}/chat-beside.png` });
     await chooseKeyLanguage(page, 'he');
     await page.goto(`${r.url}/app/pages/${id}`);
     await page.getByRole('button', { name: 'עריכה עם הסוכן' }).click();

@@ -148,6 +148,11 @@ export function registerPageTools(server: McpServer, host: PagesHost, caller: Ca
           .boolean()
           .default(false)
           .describe('Also list its links, newest first, 50 at a time.'),
+        linksQuery: z
+          .string()
+          .max(200)
+          .optional()
+          .describe('Part of a record’s name. Lists only the links made for records it fits.'),
         linksCursor: z
           .string()
           .optional()
@@ -155,7 +160,7 @@ export function registerPageTools(server: McpServer, host: PagesHost, caller: Ca
       }),
       annotations: read,
     },
-    ({ id, source, offset, version, preview, record, links, linksCursor }) =>
+    ({ id, source, offset, version, preview, record, links, linksQuery, linksCursor }) =>
       run(caller, 'read', async () => {
         const page = await getPage(host, caller, id, {
           source,
@@ -164,8 +169,12 @@ export function registerPageTools(server: McpServer, host: PagesHost, caller: Ca
           limit: PAGE_LIMITS.sourcePart,
         });
         const listed =
-          links || linksCursor
-            ? await listPageLinks(host, caller, id, { limit: 50, cursor: linksCursor })
+          links || linksQuery || linksCursor
+            ? await listPageLinks(host, caller, id, {
+                limit: 50,
+                query: linksQuery,
+                cursor: linksCursor,
+              })
             : undefined;
         return {
           ...page,

@@ -19,11 +19,20 @@ Later, "Yossi's link" is one more request. "Make the button green" changes every
 link already sent. When Dana's price changes on the record, Dana's link shows
 the new price by itself.
 
-In the web app, **Pages** is for looking and deciding. Open a page to see it as a
-visitor will. **Share** copies the link for the record on screen, and **Publish
-changes** makes the newest draft live. **Edit with agent** opens a chat beside
-the page, and each change shows there at once. The menu has links, earlier versions,
-unpublish and delete. A record lists the pages made for its type.
+In the web app, **Pages** is for looking and deciding. The list says who each
+page is for, how many people have it, and how many answers came back. Open one
+to see who it is shared with, its versions, and a small picture of it:
+
+- **Share** asks who it is for, then copies their link.
+- **Open page** shows it whole, as a visitor sees it. A name under **Shared
+  with** opens that person's.
+- **Publish changes** makes the newest draft live on every link.
+- **Edit with agent** opens a chat beside the page, and each change shows there
+  at once.
+- **Answers** appears once someone has answered.
+
+A record lists the pages made for its type, and the answers sent through its
+links.
 
 ## How a page is written
 

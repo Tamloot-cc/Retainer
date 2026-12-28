@@ -18,7 +18,7 @@ caller's own.
 
 | Request | Body or query | Notes |
 | --- | --- | --- |
-| `GET /pages` | `deleted`, `record`, `cursor`, `limit` | `deleted=true` lists what can still be restored. `record` lists the pages that fit it, each with its open `link` or null |
+| `GET /pages` | `deleted`, `record`, `cursor`, `limit` | `deleted=true` lists what can still be restored. `record` lists the pages that fit it, each with its open `link` or null. Every page has `linkCount` and `submissionCount` |
 | `POST /pages` | `title`, `html`, `object`, `fields`, `record`, `publish` | 201; `Idempotency-Key`; returns `preview` and `warnings` |
 | `GET /pages/:id` | `include=source`, `version`, `offset`, `length` | The draft, or the version named. `nextOffset` is where the next part starts |
 | `PATCH /pages/:id` | `revision` and the changes: `html` or `edits`, `title`, `object`, `fields`, `record`, `publish` | 409 `page_changed` with the current `revision`; 422 `page_edit_failed` names the edit |
@@ -28,7 +28,7 @@ caller's own.
 | `POST /pages/:id/share` | `record` | Returns `url` and `data`. The same page and record give the same address. Publishes a page that never was; 409 `page_not_published` when it is unpublished |
 | `POST /pages/:id/unpublish` | none | Pauses every link |
 | `DELETE /pages/:id`, `POST /pages/:id/restore` | none | Deletion returns `affected`, `restoreBy` and `undo`; 410 `restore_expired` after 30 days |
-| `GET /pages/:id/links` | `cursor`, `limit` | Never a URL |
+| `GET /pages/:id/links` | `query`, `cursor`, `limit` | Never a URL. `query` is part of a record's name. `lastAnswerAt` says when it was last answered |
 | `POST /page-links/:id/stop` | none | Permanent |
 | `GET /page-submissions` | `page`, `version` (with `page`), `link`, `record`, `deleted`, `cursor`, `limit` | The first three answers, shortened |
 | `GET /page-submissions/:id` | none | Every answer, and what the page's fields held when it arrived |

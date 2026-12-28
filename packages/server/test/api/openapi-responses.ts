@@ -919,6 +919,9 @@ const pageLink = response<PageLink>()(
     status: z.enum(['active', 'paused', 'stopped']),
     createdBy: actorSchema,
     createdAt: timestamp,
+    lastAnswerAt: timestamp
+      .nullable()
+      .describe('When the last answer came through it. Deleted answers do not count.'),
     stoppedAt: timestamp.nullable(),
     stoppedBy: actorSchema.nullable(),
   }),
@@ -942,6 +945,8 @@ const pageSummary = response<PageSummary>()(
     revision: z.int().describe('The draft revision. Send it back to save or publish.'),
     version: z.int().nullable().describe('The version every link shows, or null before a publish.'),
     unpublishedChanges: z.boolean().describe('The draft is newer than what links show.'),
+    linkCount: z.int().describe('Links that have not been stopped.'),
+    submissionCount: z.int().describe('Answers received, without deleted ones.'),
     ...pageFields,
     files: pageFiles,
     createdBy: actorSchema,
@@ -965,8 +970,6 @@ const pageDetail = response<PageDetail>()(
       }),
     ),
     versionCount: z.int(),
-    linkCount: z.int().describe('Links that have not been stopped.'),
-    submissionCount: z.int(),
     openInRetainer: text.optional(),
     source: z
       .object({

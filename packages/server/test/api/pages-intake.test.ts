@@ -527,7 +527,14 @@ describe('reviewing', () => {
     const page = await publish();
     const target = await open((await issue(page.id)).url);
     await send(target, 'a=1');
-    const id = (await inbox(`page=${page.id}`)).items[0]?.id ?? '';
+    const [answer] = (await inbox(`page=${page.id}`)).items;
+    const id = answer?.id ?? '';
+    // Its link and its page say it was answered, until the answer is deleted.
+    const known = async () => [
+      (await api(`/pages/${page.id}/links`)).body.items[0].lastAnswerAt,
+      (await api(`/pages/${page.id}`)).body.submissionCount,
+    ];
+    expect(await known()).toEqual([answer?.receivedAt, 1]);
     expect(
       (await api(`/page-submissions/${id}`, { method: 'DELETE', key: keys.viewer })).status,
     ).toBe(403);
@@ -535,6 +542,7 @@ describe('reviewing', () => {
     expect(gone.body.undo).toContain(`/v1/page-submissions/${id}/restore`);
     expect(await refusal(await send(target, 'a=1'))).toEqual(unavailable);
     expect((await inbox(`page=${page.id}`)).items).toEqual([]);
+    expect(await known()).toEqual([null, 0]);
     expect((await inbox(`page=${page.id}&deleted=true`)).items).toMatchObject([
       { id, deleted: { deletedBy: { id: 'desk' } } },
     ]);

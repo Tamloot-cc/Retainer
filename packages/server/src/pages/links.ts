@@ -11,6 +11,7 @@ import type { Caller } from '../caller.js';
 import type { Tx } from '../db/tx.js';
 import { AppError, invalid, notFound } from '../errors.js';
 import { pageAddress } from '../page-address.js';
+import { likeLiteral } from '../records/query.js';
 import { inPages, type PagesHost, type PagesScope, requireOrigin } from './access.js';
 import { before, pageOf, readCursor } from './cursor.js';
 import { readShown, type StoredFields } from './fields.js';
@@ -27,6 +28,7 @@ export type LinkRow = {
   record_id: string | null;
   created_by: Actor;
   created_at: Date;
+  last_answer_at: Date | null;
   revoked_at: Date | null;
   revoked_by: Actor | null;
 };
@@ -34,7 +36,9 @@ export type LinkRow = {
 /** Never the token: only `address` reads it. */
 const linkColumns = (tx: Tx) => tx`
   l.id, l.page_id, p.title as page_title, ${linkOpens(tx)} as opens, l.record_id,
-  l.created_by, l.created_at, l.revoked_at, l.revoked_by`;
+  l.created_by, l.created_at, l.revoked_at, l.revoked_by,
+  (select max(s.received_at) from page_submissions s
+    where s.link_id = l.id and s.deleted_at is null) as last_answer_at`;
 
 const statusOf = (row: LinkRow): PageLinkStatus =>
   row.revoked_at ? 'stopped' : row.opens ? 'active' : 'paused';
@@ -47,6 +51,7 @@ export function presentLink(row: LinkRow, record: PageLink['record']): PageLink 
     status: statusOf(row),
     createdBy: row.created_by,
     createdAt: row.created_at.toISOString(),
+    lastAnswerAt: row.last_answer_at?.toISOString() ?? null,
     stoppedAt: row.revoked_at?.toISOString() ?? null,
     stoppedBy: row.revoked_by,
   };
@@ -233,23 +238,36 @@ async function loadLink(scope: PagesScope, id: string): Promise<PageLink> {
   return presentLink(row, (await pageRecords(scope, [row.record_id]))(row.record_id));
 }
 
-/** A page's links, newest first. Addresses are left out: sharing again returns one. */
+/**
+ * A page's links, newest first. `query` keeps those of records whose name holds
+ * it. Addresses are left out: sharing again returns one.
+ */
 export function listPageLinks(
   host: PagesHost,
   caller: Caller,
   pageId: string,
-  options: { cursor?: string | undefined; limit: number },
+  options: { query?: string | undefined; cursor?: string | undefined; limit: number },
 ): Promise<PagesPage<PageLink>> {
   return inPages(host, caller, 'read', async (scope) => {
-    const { tx } = scope;
+    const { tx, schema } = scope;
+    const query = options.query?.trim() || undefined;
     const [page] = await tx`select 1 from pages where id = ${pageId} and deleted_at is null`;
     if (!page) throw notFound('page', { id: pageId });
-    const filters = { list: 'links', pageId };
+    const filters = { list: 'links', pageId, query };
     const after = readCursor(options.cursor, filters);
     const rows = await tx<(LinkRow & { stamp: string })[]>`
       select ${linkColumns(tx)}, l.created_at::text as stamp
       from page_links l join pages p on p.id = l.page_id
       where l.page_id = ${pageId}
+        ${
+          query
+            ? tx`and exists (select 1 from records made
+                join records r on r.id = coalesce(made.merged_into_id, made.id)
+                where made.id = l.record_id and r.deleted_at is null
+                  and r.object_type_id = any(${schema.visibleObjectIds}::uuid[])
+                  and r.label ilike ${`%${likeLiteral(query)}%`})`
+            : tx``
+        }
         ${before(tx, 'l.created_at', 'l.id', after)}
       order by l.created_at desc, l.id desc limit ${options.limit + 1}`;
     const records = await pageRecords(

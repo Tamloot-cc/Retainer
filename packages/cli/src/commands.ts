@@ -417,9 +417,9 @@ export const commandGroups = [
       ],
       [
         'page links',
-        '<page> [--cursor <cursor>]',
-        'Workspace · read, without addresses',
-        'page links <page>',
+        '<page> [--query <text>] [--cursor <cursor>]',
+        'Workspace · read, without addresses. --query finds a record by name',
+        'page links <page> --query dana',
       ],
       [
         'page stop-link',
