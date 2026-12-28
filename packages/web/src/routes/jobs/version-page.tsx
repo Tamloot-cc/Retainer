@@ -15,8 +15,8 @@ import {
   SelectMenu,
   SidePanelLayout,
 } from '../../ui/index.js';
-import { AutomationChatPanel, EditChatToggle, useEditChat } from '../agent/automation.js';
 import { AutomationBreadcrumbs } from '../agent/automation-breadcrumbs.js';
+import { EditChatPanel, EditChatToggle, useEditChat } from '../agent/edit-chat.js';
 import { decisionLink } from '../automations/decision-link.js';
 import { OperationFailure } from '../automations/failure.js';
 import { AutomationLink } from '../automations/link.js';
@@ -175,7 +175,7 @@ function VersionLayout({
   const problems = version.validation.status === 'valid' ? [] : (version.validation.problems ?? []);
   const voice = version.grantCeiling.calls;
   return (
-    <SidePanelLayout panel={<AutomationChatPanel chat={chat} name={version.name} />}>
+    <SidePanelLayout panel={<EditChatPanel chat={chat} name={version.name} />}>
       <Page
         breadcrumbs={
           overview ? (

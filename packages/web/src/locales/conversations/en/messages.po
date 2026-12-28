@@ -186,7 +186,7 @@ msgstr "{minutes, plural, one {# minute} other {# minutes}}"
 msgid "{name} ·"
 msgstr "{name} ·"
 
-#: src/routes/agent/automation.tsx
+#: src/routes/agent/edit-chat.tsx
 msgid "{name} chat"
 msgstr "{name} chat"
 
@@ -1160,7 +1160,7 @@ msgstr "Edit and send again"
 msgid "Edit fields"
 msgstr "Edit fields"
 
-#: src/routes/agent/automation.tsx
+#: src/routes/agent/edit-chat.tsx
 msgid "Edit with agent"
 msgstr "Edit with agent"
 
@@ -1900,7 +1900,7 @@ msgstr "Opened a record"
 msgid "Opening a record"
 msgstr "Opening a record"
 
-#: src/routes/agent/automation.tsx
+#: src/routes/agent/edit-chat.tsx
 msgid "Opening chat…"
 msgstr "Opening chat…"
 

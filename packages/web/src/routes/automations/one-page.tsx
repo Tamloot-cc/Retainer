@@ -18,8 +18,8 @@ import {
   SidePanelLayout,
   Tabs,
 } from '../../ui/index.js';
-import { AutomationChatPanel, EditChatToggle, useEditChat } from '../agent/automation.js';
 import { AutomationBreadcrumbs } from '../agent/automation-breadcrumbs.js';
+import { EditChatPanel, EditChatToggle, useEditChat } from '../agent/edit-chat.js';
 import { buttonLinkClass, Strip } from '../jobs/decision.js';
 import { notAllowed, useJobPlan, useJobPlanStats, useJobWords } from '../jobs/model.js';
 import {
@@ -254,7 +254,7 @@ function AutomationView({
   const blocked = plan?.triggers.filter(({ status }) => status === 'blocked') ?? [];
   const recentNote = changes.details?.recentChange?.note ?? active?.note;
   return (
-    <SidePanelLayout panel={<AutomationChatPanel chat={chat} name={name} note={recentNote} />}>
+    <SidePanelLayout panel={<EditChatPanel chat={chat} name={name} note={recentNote} />}>
       <Page
         title={<bdi>{name}</bdi>}
         breadcrumbs={<AutomationBreadcrumbs />}

@@ -34,7 +34,7 @@ import {
 } from '../../ui/index.js';
 import { SAVE_OR_SUBMIT_SHORTCUT, submitOnShortcut } from '../../ui/keyboard.js';
 import { usePageShortcuts } from '../../ui/shortcut-page.js';
-import { EditWithAgent } from '../agent/automation.js';
+import { EditWithAgent } from '../agent/edit-chat.js';
 import { newChat } from '../agent/first-message.js';
 import { EventNotes } from '../recordings/event-notes.js';
 import { EventRecording } from '../recordings/event-recording.js';

@@ -1,15 +1,8 @@
 import type { Sql } from '../db/client.js';
-import { inWorkspace, type Tx } from '../db/tx.js';
+import { inWorkspace } from '../db/tx.js';
 import type { FileStorage } from '../file-storage/contract.js';
 import { queueFileErasure } from '../files/erasure.js';
 
-/** No page's draft or version uses the file, and no preview still open to a visitor does. */
-const unusedByPages = (tx: Tx) => tx`(
-  not exists (select 1 from page_files used where used.file_id = f.id)
-  and not exists (select 1 from page_previews shown where shown.expires_at > clock_timestamp()
-    and shown.files @> jsonb_build_array(jsonb_build_object('file', f.id))))`;
-
-/** Durable erasure survives both crashes and workspace deletion; storage calls hold no DB transaction. */
 export class FileMaintenance {
   private stopped = false;
   private readonly shutdown = new AbortController();
@@ -40,7 +33,7 @@ export class FileMaintenance {
           { id: string }[]
         >`select f.id from files f where f.storage_id=${this.storage.id} and f.state in ('pending','ready') and f.expires_at<=clock_timestamp()
           and not exists(select 1 from file_references ref where ref.file_id=f.id)
-            and ${unusedByPages(tx)}
+            and not exists(select 1 from page_files used where used.file_id=f.id)
           order by f.expires_at,f.id limit 100 for update skip locked`;
         // A record write can attach a file after that statement's snapshot and
         // commit before the row lock is taken; Postgres rechecks the row only
@@ -51,7 +44,7 @@ export class FileMaintenance {
               { id: string }[]
             >`select f.id from files f where f.id=any(${expired.map((r) => r.id)}::uuid[])
             and not exists(select 1 from file_references ref where ref.file_id=f.id)
-            and ${unusedByPages(tx)}`
+            and not exists(select 1 from page_files used where used.file_id=f.id)`
           : [];
         await queueFileErasure(
           tx,

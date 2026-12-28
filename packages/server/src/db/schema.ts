@@ -12,6 +12,7 @@ import type {
   ObjectClass,
   OrganizationRole,
   PageAnswer,
+  PageFile,
   SchemaChangeStatus,
   SchemaIssue,
   SchemaOwner,
@@ -6265,7 +6266,6 @@ export const jobQuestions = pgTable(
 
 /** A field a page shows: its stable `fields.key`, and its name in `window.retainer.data`. */
 export type StoredPageField = { key: string; name: string };
-export type StoredPageFile = { name: string; file: string; bytes: number; sha256: string };
 
 export const pages = pgTable(
   'pages',
@@ -6277,7 +6277,7 @@ export const pages = pgTable(
     /** The one record type it shows, by universal ID, and the fields its visitors see. */
     objectId: uuid('object_id'),
     fields: jsonb('fields').$type<StoredPageField[]>().notNull().default([]),
-    files: jsonb('files').$type<StoredPageFile[]>().notNull().default([]),
+    files: jsonb('files').$type<PageFile[]>().notNull().default([]),
     /** The record last previewed, which the next preview shows again. */
     previewedRecordId: uuid('previewed_record_id'),
     revision: integer('revision').notNull().default(1),
@@ -6312,7 +6312,7 @@ export const pageVersions = pgTable(
     html: text('html').notNull(),
     objectId: uuid('object_id'),
     fields: jsonb('fields').$type<StoredPageField[]>().notNull().default([]),
-    files: jsonb('files').$type<StoredPageFile[]>().notNull().default([]),
+    files: jsonb('files').$type<PageFile[]>().notNull().default([]),
     /** The draft revision it copies. */
     revision: integer('revision').notNull(),
     publishedBy: jsonb('published_by').$type<Actor>().notNull(),
@@ -6388,7 +6388,7 @@ export const pagePreviews = pgTable(
     pageId: uuid('page_id').notNull(),
     token: text('token').notNull(),
     html: text('html').notNull(),
-    files: jsonb('files').$type<StoredPageFile[]>().notNull().default([]),
+    files: jsonb('files').$type<PageFile[]>().notNull().default([]),
     data: jsonb('data').$type<Record<string, unknown>>().notNull(),
     createdBy: jsonb('created_by').$type<Actor>().notNull(),
     createdAt: createdAt(),

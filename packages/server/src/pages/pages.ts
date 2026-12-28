@@ -1,3 +1,4 @@
+import type { PageFile } from '@retainer/shared';
 import {
   type CreatePageInput,
   type DeletedPage,
@@ -14,7 +15,7 @@ import {
   type UpdatePageInput,
 } from '@retainer/shared';
 import type { Caller } from '../caller.js';
-import type { StoredPageField, StoredPageFile } from '../db/schema.js';
+import type { StoredPageField } from '../db/schema.js';
 import { jsonValue, type Tx } from '../db/tx.js';
 import { AppError, notFound } from '../errors.js';
 import { claimIdempotencyKey, requestHash, storeIdempotentResult } from '../idempotency.js';
@@ -56,7 +57,7 @@ const VERSIONS_SHOWN = 100;
 
 type SummaryRow = Omit<PageRow, 'previewed_record_id'> & {
   fields: StoredPageField[];
-  files: StoredPageFile[];
+  files: PageFile[];
   published_revision: number | null;
 };
 
@@ -374,7 +375,7 @@ export async function createPage(
           ${tx.json(jsonValue(stored.fields))}, ${tx.json(caller.actor)}, ${tx.json(caller.actor)})
         returning id`;
       if (!row) throw new Error('the page insert returned no row');
-      await keepFiles(tx, caller.workspaceId, row.id);
+      if (files.length) await keepFiles(tx, caller.workspaceId, row.id);
       return row.id;
     });
     // A replay changes nothing: the page may have been edited or unpublished since.
@@ -402,13 +403,14 @@ export async function updatePage(
       files: input.files ? await storeFiles(scope, host, id, input.files) : draft.files,
       ...storeFields(schema, { object_id: draft.object_id, fields: draft.fields }, input),
     };
+    const newFiles = stableJson(next.files) !== stableJson(draft.files);
     // Saving the same draft again is not a change waiting to be published.
     const changed =
       next.title !== draft.title ||
       next.html !== draft.html ||
       next.object_id !== draft.object_id ||
       stableJson(next.fields) !== stableJson(draft.fields) ||
-      stableJson(next.files) !== stableJson(draft.files);
+      newFiles;
     if (changed)
       await tx`update pages set title = ${next.title},
         ${next.html === draft.html ? tx`` : tx`html = ${next.html},`}
@@ -416,7 +418,7 @@ export async function updatePage(
         files = ${tx.json(next.files)},
         revision = revision + 1, updated_by = ${tx.json(caller.actor)},
         updated_at = clock_timestamp() where id = ${id}`;
-    if (input.files) await keepFiles(tx, caller.workspaceId, id);
+    if (newFiles) await keepFiles(tx, caller.workspaceId, id);
     return saved(scope, host, id, input);
   });
 }

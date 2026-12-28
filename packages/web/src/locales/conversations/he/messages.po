@@ -186,7 +186,7 @@ msgstr "{minutes, plural, one {דקה אחת} two {שתי דקות} other {# ד�
 msgid "{name} ·"
 msgstr "{name} ·"
 
-#: src/routes/agent/automation.tsx
+#: src/routes/agent/edit-chat.tsx
 msgid "{name} chat"
 msgstr "צ׳אט של {name}"
 
@@ -1160,7 +1160,7 @@ msgstr "עריכה ושליחה מחדש"
 msgid "Edit fields"
 msgstr "עריכת שדות"
 
-#: src/routes/agent/automation.tsx
+#: src/routes/agent/edit-chat.tsx
 msgid "Edit with agent"
 msgstr "עריכה עם הסוכן"
 
@@ -1900,7 +1900,7 @@ msgstr "נפתחה רשומה"
 msgid "Opening a record"
 msgstr "פתיחת רשומה"
 
-#: src/routes/agent/automation.tsx
+#: src/routes/agent/edit-chat.tsx
 msgid "Opening chat…"
 msgstr "פתיחת צ׳אט…"
 

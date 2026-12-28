@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
+import type { PageFile } from '@retainer/shared';
 import { type Actor, PAGE_LIMITS, type PageAnswer } from '@retainer/shared';
 import type { Sql } from '../db/client.js';
-import type { StoredPageFile } from '../db/schema.js';
 import { inWorkspace, jsonValue, type Tx } from '../db/tx.js';
 import { AppError } from '../errors.js';
 import type { FileStorage } from '../file-storage/contract.js';
@@ -9,7 +9,7 @@ import { getSchema } from '../schema/compiled.js';
 import { answersDigest } from './answers.js';
 import { renderDocument } from './document.js';
 import { readShown, type StoredFields } from './fields.js';
-import { findShownFile, openShownFile, type ShownFile } from './files.js';
+import { findShownFile, openFile, type ShownFile } from './files.js';
 import { type Handle, isToken, mintHandle, parseHandle, verifyHandle } from './tokens.js';
 
 /** Who writes an answer set: the server. Never the visitor, the recipient or the publisher. */
@@ -84,7 +84,7 @@ export async function openPreview(
 
 async function serveFile(storage: FileStorage | undefined, file: ShownFile | undefined) {
   if (!file) throw pageUnavailable();
-  return { type: file.type, body: await openShownFile({ storage }, file) };
+  return { type: file.type, body: await openFile({ storage }, file) };
 }
 
 /** A file beside the version this handle's visitor opened, while its link opens. */
@@ -97,7 +97,7 @@ export async function openPageFile(
   const handle = parseHandle(rawHandle);
   if (!handle) throw pageUnavailable();
   const file = await inWorkspace(sql, await workspaceOf(sql, handle.ref), async (tx) => {
-    const [row] = await tx<{ submit_key: string; files: StoredPageFile[] }[]>`
+    const [row] = await tx<{ submit_key: string; files: PageFile[] }[]>`
       select l.submit_key, v.files from page_links l
       join pages p on p.id = l.page_id and p.published and p.deleted_at is null
       join page_versions v on v.page_id = p.id and v.version = ${handle.version}
@@ -117,9 +117,9 @@ export async function openPreviewFile(
 ) {
   if (!isToken(token)) throw pageUnavailable();
   const file = await inWorkspace(sql, await workspaceOf(sql, token), async (tx) => {
-    const [row] = await tx<{ files: StoredPageFile[] }[]>`
+    const [row] = await tx<{ files: PageFile[] }[]>`
       select files from page_previews where token = ${token} and expires_at > clock_timestamp()`;
-    return row && findShownFile(tx, row.files, name);
+    return findShownFile(tx, row?.files, name);
   });
   return serveFile(storage, file);
 }

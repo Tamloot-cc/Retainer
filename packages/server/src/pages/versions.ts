@@ -1,5 +1,4 @@
-import type { Actor } from '@retainer/shared';
-import type { StoredPageFile } from '../db/schema.js';
+import type { Actor, PageFile } from '@retainer/shared';
 import { jsonValue, type Tx } from '../db/tx.js';
 import { AppError, notFound } from '../errors.js';
 import type { PagesScope } from './access.js';
@@ -25,7 +24,7 @@ export type PageRow = {
 export type Source = StoredFields & {
   title: string;
   html: string;
-  files: StoredPageFile[];
+  files: PageFile[];
   revision: number;
 };
 

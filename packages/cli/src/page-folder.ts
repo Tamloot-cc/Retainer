@@ -73,7 +73,7 @@ async function besides(dir: string) {
 
 /** The bytes at a signed address, which gets none of the client's credentials. */
 async function transfer(url: string, init: RequestInit, name: string) {
-  const response = await fetch(url, init);
+  const response = await fetch(url, { ...init, redirect: 'error' });
   if (!response.ok)
     throw new Error(`File storage refused ${name} (${response.status}). Try again.`);
   return new Uint8Array(await response.arrayBuffer());
@@ -85,26 +85,24 @@ async function uploadFiles(
   local: ReadonlyMap<string, Buffer>,
   stored: readonly StoredFile[],
 ) {
+  const entries = [...local];
   const files: { name: string; file: string }[] = [];
-  for (const [name, bytes] of local) {
+  const upload = async ([name, bytes]: [string, Buffer]) => {
     const hash = sha256(bytes);
-    let file = stored.find((entry) => entry.sha256 === hash)?.file;
-    if (file === undefined) {
-      const mediaType = pageFileType(name) ?? 'application/octet-stream';
-      const { id, upload } = await api.createFileIntent(
-        { name, mediaType, bytes: bytes.length, sha256: hash },
-        randomUUID(),
-      );
-      await transfer(
-        upload.url,
-        { method: 'PUT', headers: upload.headers, body: new Uint8Array(bytes) },
-        name,
-      );
-      await api.finalizeFile(id);
-      file = id;
-    }
-    files.push({ name, file });
-  }
+    const known = stored.find((entry) => entry.sha256 === hash);
+    if (known) return { name, file: known.file };
+    const mediaType = pageFileType(name) ?? 'application/octet-stream';
+    const { id, upload } = await api.createFileIntent(
+      { name, mediaType, bytes: bytes.length, sha256: hash },
+      randomUUID(),
+    );
+    const { url, headers } = upload;
+    await transfer(url, { method: 'PUT', headers, body: new Uint8Array(bytes) }, name);
+    await api.finalizeFile(id);
+    return { name, file: id };
+  };
+  // A few at a time: each upload waits for the workspace's file budget.
+  while (entries.length) files.push(...(await Promise.all(entries.splice(0, 5).map(upload))));
   return files;
 }
 

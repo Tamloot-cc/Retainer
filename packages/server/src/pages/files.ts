@@ -1,13 +1,11 @@
-import { type CreatePageInput, PAGE_LIMITS, pageFileType } from '@retainer/shared';
+import { type CreatePageInput, PAGE_LIMITS, type PageFile, pageFileType } from '@retainer/shared';
 import type { Caller } from '../caller.js';
-import type { StoredPageFile } from '../db/schema.js';
 import type { Tx } from '../db/tx.js';
 import { AppError, notFound } from '../errors.js';
 import type { FileMetadata, FileStorage } from '../file-storage/contract.js';
 import { openObject } from '../file-storage/read.js';
 import { lockUsableFiles } from '../files/usable.js';
 import { inPages, type PagesHost, type PagesScope } from './access.js';
-import { loadDraft, loadVersion } from './versions.js';
 
 type Files = NonNullable<CreatePageInput['files']>;
 
@@ -34,7 +32,7 @@ export async function storeFiles(
   host: PagesHost,
   page: string | null,
   files: Files,
-): Promise<StoredPageFile[]> {
+): Promise<PageFile[]> {
   if (!files.length) return [];
   const storage = requireStorage(host);
   const ids = files.map(({ file }) => file);
@@ -69,7 +67,10 @@ export async function storeFiles(
   return stored.sort((a, b) => (a.name < b.name ? -1 : 1));
 }
 
-/** Keeps every file the draft or a version uses, and lets go of the rest. */
+/**
+ * Keeps every file the draft or a version uses, and lets go of the rest once
+ * the previews that may still show them have expired.
+ */
 export async function keepFiles(tx: Tx, workspace: string, page: string) {
   await tx`
     insert into page_files (workspace_id, page_id, file_id)
@@ -77,22 +78,28 @@ export async function keepFiles(tx: Tx, workspace: string, page: string) {
     from pages p, jsonb_array_elements(p.files) f where p.id = ${page}
     on conflict do nothing`;
   await tx`
-    delete from page_files used where used.page_id = ${page} and not exists (
+    with dropped as (delete from page_files used where used.page_id = ${page} and not exists (
       select 1 from (select files from pages where id = ${page}
         union all select files from page_versions where page_id = ${page}) kept,
         jsonb_array_elements(kept.files) f
-      where (f ->> 'file')::uuid = used.file_id)`;
+      where (f ->> 'file')::uuid = used.file_id) returning file_id)
+    update files set expires_at = greatest(expires_at,
+      clock_timestamp() + make_interval(mins => ${PAGE_LIMITS.previewMinutes}))
+    where id in (select file_id from dropped)`;
 }
 
 type StoredObject = { storage_id: string; object_key: string; metadata: FileMetadata };
 
-async function objectOf(tx: Tx, file: string): Promise<StoredObject | undefined> {
+/** Where one of these files is kept, if it is among them. */
+async function objectNamed(tx: Tx, files: readonly PageFile[] | undefined, name: string) {
+  const file = files?.find((entry) => entry.name === name)?.file;
+  if (!file) return undefined;
   const [row] = await tx<StoredObject[]>`
     select storage_id, object_key, metadata from files where id = ${file} and state = 'ready'`;
   return row;
 }
 
-async function open(host: Pick<PagesHost, 'storage'>, row: StoredObject) {
+export async function openFile(host: Pick<PagesHost, 'storage'>, row: StoredObject) {
   const storage = requireStorage(host, row.storage_id);
   try {
     return await openObject(storage, row.object_key, row.metadata);
@@ -116,7 +123,7 @@ export async function uploadedHtml(host: PagesHost, caller: Caller, id: string):
       `the HTML is ${row.metadata.bytes} bytes; a page takes at most ${PAGE_LIMITS.htmlBytes}. Move its images to files`,
       { bytes: row.metadata.bytes, limit: PAGE_LIMITS.htmlBytes },
     );
-  const stream = await open(host, row);
+  const stream = await openFile(host, row);
   try {
     return new TextDecoder('utf-8', { fatal: true }).decode(
       await new Response(stream).arrayBuffer(),
@@ -137,12 +144,11 @@ export async function downloadPageFile(
   version?: number,
 ) {
   return inPages(host, caller, 'read', async ({ tx }) => {
-    const [live] = await tx`select 1 from pages where id = ${page} and deleted_at is null`;
-    if (!live) throw notFound('page', { id: page });
-    const { files } =
-      version === undefined ? await loadDraft(tx, page) : await loadVersion(tx, page, version);
-    const file = files.find((entry) => entry.name === name);
-    const row = file && (await objectOf(tx, file.file));
+    const [live] = await tx<{ files: PageFile[] }[]>`
+      select ${version === undefined ? tx`p.files` : tx`v.files`} from pages p
+      ${version === undefined ? tx`` : tx`join page_versions v on v.page_id = p.id and v.version = ${version}`}
+      where p.id = ${page} and p.deleted_at is null`;
+    const row = await objectNamed(tx, live?.files, name);
     if (!row) throw notFound('file of this page', { page, name });
     try {
       return await requireStorage(host, row.storage_id).download(row.object_key, row.metadata);
@@ -153,12 +159,9 @@ export async function downloadPageFile(
 }
 
 /** A file a visitor's page asks for: its place in storage, found inside their transaction. */
-export async function findShownFile(tx: Tx, files: readonly StoredPageFile[], name: string) {
+export async function findShownFile(tx: Tx, files: readonly PageFile[] | undefined, name: string) {
   const type = pageFileType(name);
-  const file = files.find((entry) => entry.name === name);
-  const row = file && (await objectOf(tx, file.file));
+  const row = await objectNamed(tx, files, name);
   return row && type ? { ...row, type } : undefined;
 }
 export type ShownFile = NonNullable<Awaited<ReturnType<typeof findShownFile>>>;
-
-export const openShownFile = open;

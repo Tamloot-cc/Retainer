@@ -290,13 +290,12 @@ export class AgentSessions {
       await admitStaff(tx, caller);
       // Locked, so two clicks at once open one chat.
       await lockPage(tx, id);
-      const [open] = await tx<SessionRow[]>`
-        select * from agent_sessions where owner = ${owned.owner} and page_id = ${id}
+      const [open] = await tx<Pick<SessionRow, 'id' | 'title' | 'created_at'>[]>`
+        select id, title, created_at from agent_sessions where owner = ${owned.owner} and page_id = ${id}
           and kind = 'chat' and status = 'open'
           and access_kind = ${caller.staff ? 'staff' : 'ordinary'}
         order by created_at desc limit 1`;
-      const row = open ?? (await this.insertChat(tx, caller, owned, 'web'));
-      if (!open) await tx`update agent_sessions set page_id = ${id} where id = ${row.id}`;
+      const row = open ?? (await this.insertChat(tx, caller, owned, 'web', id));
       return { id: row.id, title: row.title, createdAt: row.created_at.toISOString() };
     });
   }
@@ -382,6 +381,7 @@ export class AgentSessions {
     caller: Caller,
     owned: { owner: string; personId: string | null },
     client: 'web' | 'cli' | 'whatsapp' | undefined,
+    page: string | null = null,
   ) {
     const { tools, extensionTools } = await pinnedTools(
       tx,
@@ -397,8 +397,8 @@ export class AgentSessions {
           (client === 'cli' && !!jobCliIdentity(caller))),
     );
     const [row] = await tx<SessionRow[]>`
-      insert into agent_sessions (workspace_id, kind, client, access_kind, owner, person_id, tools, extension_tools, system_blocks, limits)
-      values (${caller.workspaceId}, 'chat', ${client ?? null}, ${caller.staff ? 'staff' : 'ordinary'}, ${owned.owner}, ${owned.personId},
+      insert into agent_sessions (workspace_id, kind, client, access_kind, owner, person_id, page_id, tools, extension_tools, system_blocks, limits)
+      values (${caller.workspaceId}, 'chat', ${client ?? null}, ${caller.staff ? 'staff' : 'ordinary'}, ${owned.owner}, ${owned.personId}, ${page},
         ${tx.json(jsonValue(tools))}, ${tx.json(jsonValue(extensionTools))},
         ${tx.json(offersReplies(client) ? [BASE_SYSTEM_PROMPT, SUGGESTED_REPLIES_PROMPT] : [BASE_SYSTEM_PROMPT])},
         ${tx.json(jsonValue(CHAT_LIMITS))})

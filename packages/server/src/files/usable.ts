@@ -10,6 +10,17 @@ export type UsableFile = {
   metadata: FileMetadata;
 };
 
+/** Whether this caller made the upload. Until it is used, nobody else may. */
+export const ownsUpload = (
+  file: { installation_id: string | null; created_by: { type: string; id: string } },
+  { actor, run, installation }: Pick<Caller, 'actor' | 'run' | 'installation'>,
+) =>
+  run || installation
+    ? file.installation_id === (run?.installationId ?? installation?.installationId)
+    : file.installation_id === null &&
+      file.created_by.type === actor.type &&
+      file.created_by.id === actor.id;
+
 /**
  * Finished uploads this caller may put to use, locked so the collector of
  * unused files waits. An upload belongs to whoever made it, unless `shared`
@@ -30,11 +41,7 @@ export async function lockUsableFiles(
   const found = new Map(rows.map((row) => [row.id, row]));
   for (const id of wanted) {
     const file = found.get(id);
-    const own =
-      file?.installation_id === null &&
-      file.created_by.type === caller.actor.type &&
-      file.created_by.id === caller.actor.id;
-    if (file?.state !== 'ready' || !(own || shared.has(id)))
+    if (file?.state !== 'ready' || !(ownsUpload(file, caller) || shared.has(id)))
       throw new AppError(
         422,
         'invalid_files',

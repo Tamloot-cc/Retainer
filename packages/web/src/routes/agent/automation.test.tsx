@@ -2,7 +2,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, fireEvent, screen } from '@testing-library/react';
 import { expect, it, vi } from 'vitest';
 import { renderLocalized as render } from '../../test-render.js';
-import { EditChatToggle, useEditChat } from './automation.js';
+import { EditChatToggle, useEditChat } from './edit-chat.js';
 
 function Page({ start, canStart }: { start: () => Promise<{ id: string }>; canStart: boolean }) {
   const chat = useEditChat(start);

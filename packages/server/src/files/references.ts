@@ -2,6 +2,7 @@ import type { Caller } from '../caller.js';
 import type { Tx } from '../db/tx.js';
 import { AppError } from '../errors.js';
 import type { FieldState } from '../schema/types.js';
+import { ownsUpload } from './usable.js';
 
 /** Called while the record is locked. File row locks serialize attachment against orphan collection. */
 export async function validateFileReferences(
@@ -48,20 +49,13 @@ export async function validateFileReferences(
           'forbidden',
           'managed source uploads may be attached only to their source revision',
         );
-      if (
-        file.installation_id !==
-        (context.run?.installationId ?? context.installation?.installationId)
-      )
+      if (!ownsUpload(file, context))
         throw new AppError(
           403,
           'forbidden',
           'a run can attach only files owned by its installation',
         );
-    } else if (
-      file.installation_id !== null ||
-      file.created_by.type !== context.actor.type ||
-      file.created_by.id !== context.actor.id
-    ) {
+    } else if (!ownsUpload(file, context)) {
       // A shared attachment may be reused by another authorized workspace member,
       // but an unbound upload is private to its creator until first attachment.
       const [visible] =

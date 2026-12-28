@@ -194,9 +194,9 @@ it('keeps a file while a draft or version uses it, and collects it after', async
     revision: 1,
     files: [{ name: 'b.css', file: dropped }],
   });
-  await sdk.updatePage(id, { revision: 2, files: [] });
   await db.owner`update files set expires_at = clock_timestamp() - interval '1 hour'
     where id in (${kept}, ${dropped})`;
+  await sdk.updatePage(id, { revision: 2, files: [] });
   const maintenance = new FileMaintenance(
     app.sql,
     db.connect({ role: 'retainer_executor' }),
@@ -205,7 +205,7 @@ it('keeps a file while a draft or version uses it, and collects it after', async
   // The earlier preview is still open, with the file it shows.
   expect(await maintenance.tick()).toEqual({ erased: 0, failed: 0 });
   expect(await read(await visit(`${preview?.url}/b.css`))).toBe('b{}');
-  await db.owner`update page_previews set expires_at = clock_timestamp() where page_id = ${id}`;
+  await db.owner`update files set expires_at = expires_at - interval '15 minutes' where id = ${dropped}`;
   expect(await maintenance.tick()).toEqual({ erased: 1, failed: 0 });
   const states = await db.owner`select id, state from files where id in (${kept}, ${dropped})`;
   expect(new Map(states.map((row) => [row.id, row.state]))).toEqual(

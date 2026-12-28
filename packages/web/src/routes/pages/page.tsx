@@ -18,7 +18,7 @@ import {
   Tabs,
 } from '../../ui/index.js';
 import { Menu, MenuAction } from '../../ui/menu.js';
-import { AutomationChatPanel, EditChatToggle, useEditChat } from '../agent/automation.js';
+import { EditChatPanel, EditChatToggle, useEditChat } from '../agent/edit-chat.js';
 import { objectByName, QueryError, recordTitle, useReport } from '../state.js';
 import { AgentLine } from '../view.js';
 import { LinksDialog } from './links.js';
@@ -181,7 +181,7 @@ function Details({ page, failure }: { page: PageDetail; failure: ReactNode }) {
     report((await copyText(words)) ? t`Copied. Paste it to your agent.` : words);
   };
   return (
-    <SidePanelLayout panel={<AutomationChatPanel chat={chat} name={title} />}>
+    <SidePanelLayout panel={<EditChatPanel chat={chat} name={title} />}>
       <Page
         layout="fill"
         title={<bdi>{title}</bdi>}
