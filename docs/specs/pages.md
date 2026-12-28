@@ -1,7 +1,11 @@
 # Pages
 
-**Status** · Built as v1. How to use it is in the [guide](../pages.md), and how
-clients and hosts use it in the [interface](pages-interface.md).
+**Status** · Built as v1, then changed by [Pages, agent first](pages-agent-first.md),
+which replaces §§2, 4, 5 and 8 and the agent authority in §9. Links now read
+their record live and always show the published version, and nothing in Pages
+waits for a person. Those sections stay as the record of v1. How to use Pages is
+in the [guide](../pages.md), and how clients and hosts use it in the
+[interface](pages-interface.md).
 
 A coding agent writes ordinary HTML once. A teammate can preview it, publish
 it and create a link for each client without asking the agent again. A visitor
@@ -315,18 +319,13 @@ access and link status before returning a URL on replay.
   Enforce source record visibility before projecting data. Explain that copied
   values and responses will be workspace-readable. Restrict v1 projections
   to workspace-visible data. Apply existing credential and tool restrictions.
-- **Agent authority.** Under the accepted [agent trust model](agent-trust.md),
-  draft edits, pausing, revocation, recoverable deletion and restore are ordinary
-  actions. Publishing, resuming public access and issuing or revealing
-  bearer links require a trusted agent acting for a permitted user. No extra
-  per-action human gate. Until trust ships, use current authorization rules.
-  Do not widen unattended tool sets.
+- **Agent authority.** Everything in Pages is an ordinary write, publishing and
+  sharing included ([decision](pages-agent-first.md#2-decided)). There is no
+  human gate and no trust check. Do not widen unattended tool sets.
 - **Automations.** Since 2026-12-24 a job plan may name published pages in
   its grant (`pages`), and its jobs may then issue links to those pages only
-  ([jobs-contract.md](jobs-contract.md) §6). Whoever approves the plan makes
-  the publishing decision, and adding a page to a live plan needs that
-  decision again. The link records the job as its creator. Jobs cannot
-  draft, publish, reveal or revoke anything else.
+  ([jobs-contract.md](jobs-contract.md) §6). The link records the job as its
+  creator. Jobs cannot draft, publish or stop anything.
 - **Public surface.** Anyone holding an active link can see its display
   data and submit. Use HTTPS in production, no shared cookies, no referrers
   or shared caching, and no access to privileged APIs. Isolate author scripts

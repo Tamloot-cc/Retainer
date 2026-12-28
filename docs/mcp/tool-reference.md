@@ -13,10 +13,10 @@ Start with `describe_schema` for workspace objects, fields, and views. Your clie
 | Find out why a voice agent's conversation went as it did | `get_voice_conversation` |
 | Save or delete a view or dashboard | `check_view`, `save_view`, `delete_view`, `check_dashboard`, `save_dashboard`, `delete_dashboard` |
 | Undo a saved view, dashboard or automation change | `undo_change` |
-| Write and preview a page for people outside the workspace | `list_pages`, `get_page`, `create_page`, `update_page`, `preview_page` |
-| Publish or pause a page, delete or restore it | `publish_page`, `unpublish_page`, `delete_page`, `restore_page` |
-| Share a page and manage its links | `create_page_link`, `list_page_links`, `get_page_link`, `revoke_page_link` |
-| Read, delete or restore a page's answers | `list_page_submissions`, `get_page_submission`, `delete_page_submission`, `restore_page_submission` |
+| Make, change and preview a page for people outside the workspace | `list_pages`, `get_page`, `save_page` |
+| Publish a page and get its permanent link, for everyone or for a record | `publish_page`, `share_page` |
+| Unpublish a page, stop a link, go back a version, delete or restore | `change_page` |
+| Read a page's answers | `list_page_answers` |
 | Read the workspace's WhatsApp chats | `list_whatsapp_chats`, `get_whatsapp_chat` |
 | See whether the WhatsApp page is on, or turn it on or off for an Admin | `get_whatsapp_page`, `set_whatsapp_page` |
 | Prepare a draft for the person to look at first | `prepare_build`, `get_build_status` |
@@ -38,7 +38,7 @@ Tool availability depends on server features and scopes such as `write` and `sch
 
 `describe_schema` returns `canActForYourPerson`. When the person turned on **Can act for me** for this connection, the agent makes the decisions they ask for. Without it, builds, jobs and decisions return a link for the person. A few things always take a person: keys, connected apps and accounts, members and roles, another member's account, and permanent deletion. Those answer `person_required`, with the reason, who decides and where.
 
-Publishing a page, making its link and revealing the address need **Can act for me**. Read `get_guide("pages")` first, or the [Pages guide](../pages.md).
+Making, publishing and sharing a page need only write access. Read `get_guide("pages")` first, or the [Pages guide](../pages.md).
 
 The [agent guide](../agents.md#tools) covers additional tools and their behavior. Use [the API reference](../api/index.mdx) for HTTP clients.
 

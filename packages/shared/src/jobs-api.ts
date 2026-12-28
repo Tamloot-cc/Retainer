@@ -5,7 +5,7 @@ import { normalizeEmail } from './domain.js';
 import { INPUT_SCHEMA_RULES } from './input-schema.js';
 import { JOB_RUNTIME_LIMITS, type JobPreviewEvidence } from './job-runtime.js';
 import { type JobStartAt, jobStartAt } from './job-start-time.js';
-import type { PageParameter } from './pages.js';
+import type { PageFields } from './pages.js';
 import type { CustomerOutcome } from './voice-agents.js';
 import {
   type WhatsAppDeliveryStatus,
@@ -652,7 +652,7 @@ export type JobCapabilities = {
     templates: WhatsAppTemplate[];
   };
   /** Published pages a plan may make links to (`grantCeiling.pages`), and what fills each one. */
-  pages: { id: string; title: string; parameters: PageParameter[] }[];
+  pages: ({ id: string; title: string } & PageFields)[];
   tools: (JobGrantCeiling['tools'][number] & {
     label: string;
     inputSchema: unknown;

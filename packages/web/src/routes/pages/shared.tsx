@@ -1,13 +1,7 @@
 import { msg } from '@lingui/core/macro';
 import { Trans, useLingui } from '@lingui/react/macro';
 import { RetainerApiError } from '@retainer/sdk';
-import type {
-  PageLink,
-  PageLinkStatus,
-  PageRecord,
-  PageState,
-  PageSummary,
-} from '@retainer/shared';
+import type { PageLinkStatus, PageRecord, PageState, PageSummary } from '@retainer/shared';
 import { useNavigate, useSearch } from '@tanstack/react-router';
 import { useCallback } from 'react';
 import { canMutate, useWorkspace } from '../../api/client.js';
@@ -38,15 +32,15 @@ const STATE_TONES: Record<PageState, BadgeTone> = {
 export function PageStateBadges({
   page,
 }: {
-  page: Pick<PageSummary, 'state' | 'unpublishedEdits'>;
+  page: Pick<PageSummary, 'state' | 'unpublishedChanges'>;
 }) {
   const { i18n } = useLingui();
   return (
     <>
       <Badge tone={STATE_TONES[page.state]}>{i18n._(STATES[page.state])}</Badge>
-      {page.unpublishedEdits && page.state !== 'draft' ? (
+      {page.unpublishedChanges && page.state !== 'draft' ? (
         <Badge tone="pending">
-          <Trans>Unpublished edits</Trans>
+          <Trans>Unpublished changes</Trans>
         </Badge>
       ) : null}
     </>
@@ -56,27 +50,16 @@ export function PageStateBadges({
 const LINK_STATUS = {
   active: msg({ context: 'page link', message: 'Active' }),
   paused: msg`Paused`,
-  expired: msg`Expired`,
-  revoked: msg`Revoked`,
+  stopped: msg({ context: 'page link', message: 'Stopped' }),
 };
 const LINK_TONES: Record<PageLinkStatus, BadgeTone> = {
   active: 'quiet',
   paused: 'pending',
-  expired: 'neutral',
-  revoked: 'neutral',
+  stopped: 'neutral',
 };
 export function LinkStatusBadge({ status }: { status: PageLinkStatus }) {
   const { i18n } = useLingui();
   return <Badge tone={LINK_TONES[status]}>{i18n._(LINK_STATUS[status])}</Badge>;
-}
-
-/** What to call a link: its note, who it is for, or its kind. */
-export function usePageLinkName() {
-  const { t } = useLingui();
-  return ({ label, mode, recipient }: Pick<PageLink, 'label' | 'mode' | 'recipient'>) =>
-    label ??
-    recipient?.record?.label ??
-    (mode === 'public' ? t`Public link` : t`Personalized link`);
 }
 
 /** Where a record is now, or that it is gone. */
@@ -100,17 +83,13 @@ export function PageRecordLink({ record }: { record: PageRecord }) {
 }
 
 const FAILURES: Record<string, ReturnType<typeof msg>> = {
-  page_changed: msg`Someone else changed this page. Load the latest draft and redo your change.`,
-  page_not_published: msg`This page isn’t published. Publish it before creating a link.`,
-  page_version_superseded: msg`A newer version was published. Review the link again before creating it.`,
+  page_changed: msg`Someone saved a newer draft. Look at it, then publish.`,
+  page_not_published: msg`This page isn’t published. Publish it before sharing.`,
+  page_record_required: msg`Choose the record this link is for.`,
+  invalid_page_record: msg`This record is of another type than the page shows.`,
   restore_expired: msg`More than 30 days have passed, so this can’t be restored.`,
-  page_data_changed: msg`The records changed since you checked this link. Go back and check it again.`,
-  page_too_large: msg`The HTML is larger than 512 KB. Make the images smaller or remove some.`,
-  page_data_too_large: msg`The personalization is larger than 32 KB. Send less.`,
+  page_data_too_large: msg`This record holds too much text for the page to show.`,
 };
-
-/** Thrown for display data that isn't one JSON object, before anything is sent. */
-export class InvalidJson extends Error {}
 
 /** The server's own sentences, which are always English. */
 function EnglishList({ items }: { items: readonly string[] }) {
@@ -124,41 +103,22 @@ function EnglishList({ items }: { items: readonly string[] }) {
   );
 }
 
-/** What the server says will not work in this HTML. */
-export function PageWarnings({
-  warnings,
-  saved,
-  onDismiss,
-}: {
-  warnings: readonly string[];
-  /** Right after a save, which it then confirms. */
-  saved?: boolean;
-  onDismiss?: () => void;
-}) {
+/** What the server says will not work for visitors of a page just published. */
+export function PageWarnings({ warnings }: { warnings: readonly string[] }) {
   if (!warnings.length) return null;
   return (
-    <Notice warning {...(onDismiss ? { onDismiss } : {})}>
-      {saved ? (
-        <Trans>Saved. Some of this page won’t work for visitors:</Trans>
-      ) : (
-        <Trans>Some of this page won’t work for visitors:</Trans>
-      )}
+    <span className="block">
+      <Trans>Some of it won’t work for visitors:</Trans>
       <EnglishList items={warnings} />
-    </Notice>
+    </span>
   );
 }
 
-/** What went wrong, and the server's list of the inputs or fields behind it. */
+/** What went wrong, and the server's list of the fields behind it. */
 export function PagesFailure({ error }: { error: unknown }) {
   const { i18n } = useLingui();
   const api = error instanceof RetainerApiError ? error : undefined;
   if (api?.code === 'pages_not_configured') return <PagesNotConfigured error />;
-  if (error instanceof InvalidJson)
-    return (
-      <Notice error>
-        <Trans>Write the personalization as one JSON object.</Trans>
-      </Notice>
-    );
   const known = api && FAILURES[api.code];
   const details = (api?.details as { issues?: { message?: string }[] } | undefined)?.issues;
   const issues = Array.isArray(details) ? details.flatMap((issue) => issue.message ?? []) : [];
@@ -191,15 +151,9 @@ export function PagesNotConfigured({ error = false }: { error?: boolean }) {
   );
 }
 
-/** Every value a visitor can see, as plain text. */
+/** Every value a page shows, as plain text. */
 export function VisibleData({ data }: { data: Record<string, unknown> }) {
   const entries = Object.entries(data);
-  if (!entries.length)
-    return (
-      <Muted small>
-        <Trans>Nothing personal: every visitor sees the same page.</Trans>
-      </Muted>
-    );
   return (
     <dl className="grid gap-x-4 gap-y-1 text-sm sm:grid-cols-[minmax(6rem,auto)_1fr]">
       {entries.map(([name, value]) => (

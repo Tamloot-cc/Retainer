@@ -1,4 +1,4 @@
-import type { PageLinkDetail, PublishedPage, SavedPage } from '@retainer/shared';
+import type { SavedPage, SharedPage } from '@retainer/shared';
 import { beforeAll, expect, it } from 'vitest';
 import { createApiKey } from '../../src/auth/keys.js';
 import { loadConfig, RUNTIME_ROLE } from '../../src/config.js';
@@ -73,10 +73,9 @@ const send = (target: string, handler = writer) =>
 
 it('opens, answers, survives a read-only pause and retries without a duplicate', async () => {
   const { body: page } = await api<SavedPage>('/pages', { title: 'Intake', html: INTAKE_HTML });
-  await api<PublishedPage>(`/pages/${page.id}/publish`, { revision: 1 });
-  const { body: link } = await api<PageLinkDetail>(`/pages/${page.id}/links`, { version: 1 });
-  const path = new URL(link.url ?? '').pathname;
-  expect(new URL(link.url ?? '').host).toBe(PAGES);
+  const { body: link } = await api<SharedPage>(`/pages/${page.id}/share`, {});
+  const path = new URL(link.url).pathname;
+  expect(new URL(link.url).host).toBe(PAGES);
 
   // During a migration the read-only function still opens the page.
   const opened = await visit(path, {}, reader);
@@ -99,7 +98,6 @@ it('opens, answers, survives a read-only pause and retries without a duplicate',
       '/pages',
       `/pages/${page.id}?include=source`,
       `/pages/${page.id}/links`,
-      `/page-links/${link.id}`,
       `/page-submissions/${body.items[0]?.id}`,
     ])
       expect((await api(read, undefined, handler)).status, read).toBe(200);

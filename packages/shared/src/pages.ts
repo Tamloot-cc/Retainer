@@ -2,21 +2,23 @@ import { z } from 'zod';
 import type { Actor } from './actor.js';
 import type { RecordReference } from './api.js';
 import type { FieldType } from './field-types.js';
-import { isoDateTimeSchema } from './values.js';
 
-/** Limits of one page, link and answer set (docs/specs/pages.md §6). */
+/** Limits of one page, link and answer set (docs/specs/pages.md §6, pages-agent-first.md). */
 export const PAGE_LIMITS = {
   htmlBytes: 512 * 1024,
-  /** The display data of one link, as JSON. */
-  dataBytes: 32 * 1024,
+  /** What one record gives a page, as JSON. */
+  dataBytes: 256 * 1024,
   /** Fields in one answer set, repeated names included. */
   answerFields: 256,
   /** The decoded names and values of one answer set. */
   answerBytes: 128 * 1024,
   /** The encoded request: percent-encoding triples most non-Latin text. */
   requestBytes: 512 * 1024,
-  parameters: 50,
-  contextRecords: 10,
+  fields: 50,
+  /** Replacements in one save. */
+  edits: 100,
+  /** The most HTML an agent reads in one part, in characters. */
+  sourcePart: 60_000,
   submissionsPerLinkPerMinute: 120,
   previewMinutes: 15,
   restoreDays: 30,
@@ -36,9 +38,6 @@ export const PAGE_FIELD_TYPES = [
   'phones',
 ] as const satisfies readonly FieldType[];
 
-/** A name in `window.retainer.data`, as an input's `pattern` too. */
-export const PAGE_KEY_PATTERN = '[A-Za-z][A-Za-z0-9_]{0,63}';
-
 /** Postgres stores neither a NUL nor half of a surrogate pair, which is what `Surrogate` matches. */
 export const isStorableText = (text: string) =>
   !text.includes('\0') && !/\p{Surrogate}/u.test(text);
@@ -49,134 +48,73 @@ const shortText = z
   .max(200)
   .refine(isStorableText, 'remove the NUL character or broken Unicode');
 
-/** Names in `window.retainer.data`, and the inputs that fill them. */
-const parameterKey = z
-  .string()
-  .regex(
-    new RegExp(`^${PAGE_KEY_PATTERN}$`),
-    'start with a letter, then use letters, digits and underscores (at most 64)',
-  );
-const common = {
-  key: parameterKey,
-  label: shortText,
-  required: z.boolean().optional(),
-};
-
-const pageParameterSchema = z.discriminatedUnion('type', [
-  z.strictObject({ ...common, type: z.literal('text') }),
-  z.strictObject({ ...common, type: z.literal('number') }),
-  z.strictObject({ ...common, type: z.literal('boolean') }),
-  z.strictObject({ ...common, type: z.literal('date') }),
-  z.strictObject({
-    ...common,
-    type: z.literal('record'),
-    /** The object's API name, singular or plural. */
-    object: z.string().min(1).max(200),
-    /** Each output name, and the field that fills it, by API name or stable key. */
-    fields: z.record(parameterKey, z.string().min(1).max(200)).optional(),
-    /** The person the link is for. At most one; it is always required. */
-    recipient: z.boolean().optional(),
-  }),
-]);
-export type PageParameter = z.infer<typeof pageParameterSchema>;
-
-export const pageParametersSchema = z
-  .array(pageParameterSchema)
-  .max(PAGE_LIMITS.parameters)
-  .superRefine((parameters, context) => {
-    const issue = (path: (string | number)[], message: string) =>
-      context.addIssue({ code: 'custom', path, message });
-    const keys = new Set<string>();
-    const outputs = new Set<string>();
-    let recipients = 0;
-    for (const [index, parameter] of parameters.entries()) {
-      if (keys.has(parameter.key)) issue([index, 'key'], `"${parameter.key}" is used twice`);
-      keys.add(parameter.key);
-      if (parameter.type === 'record' && parameter.recipient && ++recipients > 1)
-        issue([index, 'recipient'], 'only one parameter can be the recipient');
-      const names =
-        parameter.type === 'record' ? Object.keys(parameter.fields ?? {}) : [parameter.key];
-      for (const name of names) {
-        if (outputs.has(name))
-          issue([index], `"${name}" is filled twice in window.retainer.data; rename one`);
-        outputs.add(name);
-      }
-    }
-  });
-
 const html = z.string().min(1);
 const revision = z.number().int().positive();
 const version = z.number().int().positive();
 
-export const createPageSchema = z.strictObject({
+const common = {
   title: shortText,
+  /** The one object whose record fills the page, by API name. */
+  object: z.string().min(1).max(200),
+  /** Every field a visitor may see, by API name. Nothing else reaches the page. */
+  fields: z.array(z.string().min(1).max(200)).max(PAGE_LIMITS.fields),
+  /** The record to show in the preview. */
+  record: z.uuid(),
+  /** Also make the saved draft live on every link. */
+  publish: z.boolean(),
+};
+
+export const createPageSchema = z.strictObject({
+  title: common.title,
   html,
-  parameters: pageParametersSchema.optional(),
+  object: common.object.optional(),
+  fields: common.fields.optional(),
+  record: common.record.optional(),
+  publish: common.publish.optional(),
 });
 export type CreatePageInput = z.infer<typeof createPageSchema>;
 
+export const pageEditSchema = z.strictObject({
+  /** Text that occurs exactly once in the page's HTML. */
+  oldText: z.string().min(1),
+  newText: z.string(),
+});
+export type PageEdit = z.infer<typeof pageEditSchema>;
+
 export const updatePageSchema = z
   .strictObject({
-    /** The draft revision this edit started from. */
+    /** The draft revision this change started from. */
     revision,
-    title: shortText.optional(),
+    title: common.title.optional(),
+    /** The whole document. */
     html: html.optional(),
-    parameters: pageParametersSchema.optional(),
+    /** Replacements, applied in order: all of them or none. */
+    edits: z.array(pageEditSchema).min(1).max(PAGE_LIMITS.edits).optional(),
+    /** `null` makes the page the same for everyone. */
+    object: common.object.nullable().optional(),
+    fields: common.fields.optional(),
+    record: common.record.optional(),
+    publish: common.publish.optional(),
   })
-  .refine(
-    (input) =>
-      input.title !== undefined || input.html !== undefined || input.parameters !== undefined,
-    'send title, html or parameters',
-  );
+  .refine((input) => input.html === undefined || input.edits === undefined, {
+    message: 'send html or edits, not both',
+  });
 export type UpdatePageInput = z.infer<typeof updatePageSchema>;
 
-/**
- * What fills a page. With declared parameters, `inputs` holds one value for
- * each parameter, and a record's ID for a record. Without them it is the
- * display data itself: any JSON object.
- */
-const personalization = {
-  inputs: z.record(z.string(), z.unknown()).optional(),
-  /** A record ID, for a page with no recipient parameter. */
-  recipient: z.uuid().optional(),
-  /** IDs of related records, such as an appointment. They add no display data. */
-  context: z.array(z.uuid()).max(PAGE_LIMITS.contextRecords).optional(),
-};
-
-export const previewPageSchema = z
-  .strictObject({
-    /** The draft revision to preview; the current draft when unset. */
-    revision: revision.optional(),
-    /** A published version instead of the draft: how a new link would look. */
-    version: version.optional(),
-    ...personalization,
-    /** Sample display data used as it is, instead of `inputs`. */
-    data: z.record(z.string(), z.unknown()).optional(),
-  })
-  .refine((input) => input.revision === undefined || input.version === undefined, {
-    message: 'send revision or version, not both',
-  })
-  .refine(
-    (input) =>
-      input.data === undefined ||
-      (input.inputs === undefined && input.recipient === undefined && input.context === undefined),
-    { message: 'send sample data, or inputs and records, not both' },
-  );
+export const previewPageSchema = z.strictObject({
+  record: common.record.optional(),
+  /** A published version instead of the draft. */
+  version: version.optional(),
+});
 export type PreviewPageInput = z.infer<typeof previewPageSchema>;
 
 export const publishPageSchema = z.strictObject({ revision });
-
-export const createPageLinkSchema = z.strictObject({
-  /** The published version the creator reviewed. */
-  version,
-  ...personalization,
-  /** The preview's `data`, once reviewed. The link is refused if the records give something else now. */
-  reviewed: z.record(z.string(), z.unknown()).optional(),
-  expiresAt: isoDateTimeSchema.optional(),
-  /** Where the link will be used, in the creator's words. Never shown to visitors. */
-  label: shortText.optional(),
+export const pageVersionSchema = z.strictObject({ version });
+export const sharePageSchema = z.strictObject({
+  /** The record the link shows. Needed when the page has an object. */
+  record: common.record.optional(),
 });
-export type CreatePageLinkInput = z.infer<typeof createPageLinkSchema>;
+export type SharePageInput = z.infer<typeof sharePageSchema>;
 
 /** `draft`: never published. `unpublished`: published before, and paused. */
 export type PageState = 'draft' | 'published' | 'unpublished';
@@ -184,20 +122,33 @@ export type PageState = 'draft' | 'published' | 'unpublished';
 /** Something that can be put back until `restoreBy`. */
 export type PageDeletion = { deletedAt: string; deletedBy: Actor; restoreBy: string };
 
-export type PageSummary = {
+/** What fills a page. */
+export type PageFields = {
+  /** The object whose record fills it, or null when it is the same for everyone. */
+  object: string | null;
+  /** The fields a visitor may see. */
+  fields: string[];
+  /** Fields whose name in `window.retainer.data` is not their API name, as they were renamed since. */
+  dataNames?: Record<string, string>;
+};
+
+export type PageSummary = PageFields & {
   id: string;
   title: string;
   state: PageState;
   /** The draft's revision; send it back to save or publish. */
   revision: number;
-  /** The version new links use, or null before the first publish. */
+  /** The version every link shows, or null before the first publish. */
   version: number | null;
-  unpublishedEdits: boolean;
+  /** The draft is newer than what links show. */
+  unpublishedChanges: boolean;
   createdBy: Actor;
   updatedBy: Actor;
   createdAt: string;
   updatedAt: string;
   deleted?: PageDeletion;
+  /** When listing the pages for one record: its open link, or null when it is not shared. */
+  link?: PageLink | null;
 };
 
 export type PageVersion = {
@@ -207,14 +158,16 @@ export type PageVersion = {
   revision: number;
   publishedBy: Actor;
   publishedAt: string;
-  /** Unexpired, unrevoked links pinned to it. They open only while the page is published. */
-  openLinks: number;
 };
 
-export type PageSource = {
+export type PageSource = PageFields & {
   title: string;
+  /** The document, or the part of it asked for. */
   html: string;
-  parameters: PageParameter[];
+  /** Where this part starts, and where the next one does: null at the end. In characters. */
+  offset: number;
+  nextOffset: number | null;
+  length: number;
   /** The draft revision, or the revision the version was published from. */
   revision: number;
   version: number | null;
@@ -224,59 +177,74 @@ export type PageDetail = PageSummary & {
   /** Newest first, at most 100; `versionCount` counts them all. */
   versions: PageVersion[];
   versionCount: number;
+  /** Links that have not been stopped. */
+  linkCount: number;
   submissionCount: number;
+  /** Where a person sees and decides about it. */
+  openInRetainer?: string;
   source?: PageSource;
 };
 
-/** What in the source will not work once served, such as an external image. */
+/** What will not work once served, or changes for links already sent. */
 export type PageWarnings = { warnings: string[] };
-export type SavedPage = PageDetail & PageWarnings;
 
-export type PublishedPage = PageDetail &
-  PageWarnings & {
-    /** Links this call reopened, on the versions they were created from. */
-    resumedLinks: { version: number; links: number }[];
-  };
-
-export type PagePreview = PageWarnings & {
+export type PagePreview = {
   /** Opens without signing in until `expiresAt`. Its form never saves answers. */
   url: string;
   expiresAt: string;
   revision: number;
   version: number | null;
+  /** The record shown, or null when the page has no object or there is no record yet. */
+  record: RecordReference | null;
   /** Exactly what a visitor would see in window.retainer.data. */
   data: Record<string, unknown>;
+  /** Listed fields this record has no value for. They are absent from `data`. */
+  empty: string[];
 };
 
+export type SavedPage = PageSummary &
+  PageWarnings & {
+    openInRetainer?: string;
+    /** Null when the server has no address for Pages. */
+    preview: PagePreview | null;
+  };
+
+export type PublishedPage = PageSummary &
+  PageWarnings & {
+    openInRetainer?: string;
+    /** Links that now show this version. */
+    linkCount: number;
+  };
+
 /**
- * A record a link was issued for. `id` is the original; `record` is where it
+ * A record a link was made for. `id` is the original; `record` is where it
  * lives now, after merges, or null when it was deleted or is not visible.
  */
-export type PageRecord = { id: string; parameter?: string; record: RecordReference | null };
+export type PageRecord = { id: string; record: RecordReference | null };
 
-export type PageLinkStatus = 'active' | 'paused' | 'expired' | 'revoked';
+/** `paused` while the page is unpublished. `stopped` is final. */
+export type PageLinkStatus = 'active' | 'paused' | 'stopped';
 
 export type PageLink = {
   id: string;
   page: { id: string; title: string };
-  version: number;
-  mode: 'public' | 'personalized';
+  /** The record it shows, or null for a page that is the same for everyone. */
+  record: PageRecord | null;
   status: PageLinkStatus;
-  label: string | null;
-  /** Who the link was made for: not proof of who opened or answered it. */
-  recipient: PageRecord | null;
-  context: PageRecord[];
-  expiresAt: string | null;
   createdBy: Actor;
   createdAt: string;
-  revokedAt: string | null;
-  revokedBy: Actor | null;
+  stoppedAt: string | null;
+  stoppedBy: Actor | null;
 };
 
-export type PageLinkDetail = PageLink & {
+export type SharedPage = PageLink & {
+  /** The visitor's address. It stays the same for this page and record. */
+  url: string;
+  /** What it shows now. It follows the record. */
   data: Record<string, unknown>;
-  /** The visitor's address. Present when asked for with write access, while the link can still open. */
-  url?: string;
+  empty: string[];
+  /** The draft is newer than what this link shows. */
+  unpublishedChanges: boolean;
 };
 
 export type PageAnswer = { name: string; value: string };
@@ -284,11 +252,11 @@ export type PageAnswer = { name: string; value: string };
 export type PageSubmission = {
   id: string;
   page: { id: string; title: string };
+  /** The version the visitor saw. */
   version: number;
-  link: { id: string; label: string | null; mode: 'public' | 'personalized' };
-  /** Who the link was made for. Whoever answered is not verified. */
-  intendedRecipient: PageRecord | null;
-  context: PageRecord[];
+  link: { id: string };
+  /** The record the link shows. Whoever answered is not verified. */
+  record: PageRecord | null;
   respondentVerified: false;
   receivedAt: string;
   answerCount: number;
@@ -300,6 +268,8 @@ export type PageSubmission = {
 export type PageSubmissionDetail = Omit<PageSubmission, 'preview'> & {
   /** Every answer, in the order sent, repeated names included. Untrusted text. */
   answers: PageAnswer[];
+  /** What the page's fields held when the answers arrived. */
+  data: Record<string, unknown>;
 };
 
 export type PagesPage<T> = { items: T[]; nextCursor: string | null };

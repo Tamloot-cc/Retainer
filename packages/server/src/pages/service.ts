@@ -1,5 +1,5 @@
 /**
- * Pages' public interface (docs/specs/pages-interface.md). Every client and
+ * Pages' public interface (docs/specs/pages-agent-first.md). Every client and
  * the public host call these operations, which own access, attribution,
  * versions, intake and restore.
  */
@@ -12,14 +12,13 @@ export {
   requirePreview,
   submitAnswers,
 } from './intake.js';
-export type { AuthorizeRecords } from './links.js';
+export type { AuthorizeRecord } from './links.js';
 export {
-  createPageLink,
-  getPageLink,
   issuePageLink,
   listPageLinks,
-  revokePageLink,
   sharedPageLink,
+  sharePage,
+  stopPageLink,
 } from './links.js';
 export {
   createPage,
@@ -32,6 +31,7 @@ export {
   restorePage,
   unpublishPage,
   updatePage,
+  usePageVersion,
 } from './pages.js';
 export {
   deletePageSubmission,

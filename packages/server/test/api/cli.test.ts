@@ -1808,7 +1808,7 @@ it('never lets a decision through after the person ends the window, while others
   }
 });
 
-it('lets the CLI draft pages, and share them only when the person trusts it', async () => {
+it('lets the CLI make, publish and share pages without a person’s trust', async () => {
   const t = await fixture('editor');
   const json = async <T = any>(path: string, method = 'GET', body?: unknown) => {
     const response = await t.request(`/v1${path}`, method, body);
@@ -1819,20 +1819,12 @@ it('lets the CLI draft pages, and share them only when the person trusts it', as
   const page = `/pages/${made.body.id}`;
   expect((await json(page, 'PATCH', { revision: 1, title: 'Two' })).body.revision).toBe(2);
   expect((await json(`${page}/preview`, 'POST', {})).status).toBe(201);
-  const refused = await json(`${page}/publish`, 'POST', { revision: 2 });
-  expect(refused).toMatchObject({ status: 403, body: { error: { code: 'trust_required' } } });
-
-  await db.owner`update cli_logins set trusted_at=now() where user_id=${t.person.userId}`;
-  expect((await json(`${page}/publish`, 'POST', { revision: 2 })).body).toMatchObject({
-    state: 'published',
-    versions: [{ publishedBy: { type: 'user', id: t.person.userId } }],
-  });
-  const link = await json(`${page}/links`, 'POST', { version: 1 });
+  expect((await json(`${page}/publish`, 'POST', { revision: 2 })).body.state).toBe('published');
+  const link = await json(`${page}/share`, 'POST', {});
   expect(link.body.url).toContain('https://pages.test/p/');
-  const reveal = `/page-links/${link.body.id}?include=url`;
-  expect((await json(reveal)).body.url).toBe(link.body.url);
-  expect((await json(`/page-links/${link.body.id}`)).body.url).toBeUndefined();
+  expect((await json(`${page}/use-version`, 'POST', { version: 1 })).status).toBe(200);
   expect((await json(`${page}/links`)).body.items).toHaveLength(1);
+  expect((await json(`/page-links/${link.body.id}/stop`, 'POST', {})).status).toBe(200);
   expect((await json(`/page-submissions?page=${made.body.id}`)).body.items).toEqual([]);
 
   await setWorkspaceMember(db.owner, {
@@ -1841,8 +1833,9 @@ it('lets the CLI draft pages, and share them only when the person trusts it', as
     role: 'viewer',
   });
   expect((await json(page)).status).toBe(200);
+  expect((await json(`${page}/preview`, 'POST', {})).status).toBe(201);
   for (const [path, method, body] of [
-    [reveal, 'GET'],
+    [`${page}/share`, 'POST', {}],
     ['/pages', 'POST', { title: 'x', html: 'x' }],
     [`${page}/unpublish`, 'POST', {}],
     [page, 'DELETE'],
@@ -1886,15 +1879,13 @@ it('lets the CLI read WhatsApp chats, and use the switch only when an Admin trus
 
 it('records what unattended work does with pages, without any address', async () => {
   const t = await unattendedFixture();
-  await db.owner`update cli_logins set trusted_at=now() where user_id=${t.person.userId}`;
   const json = async (path: string, method = 'GET', body?: unknown) =>
     (await (await t.request(`/v1${path}`, method, body)).json()) as any;
   const { id } = await json('/pages', 'POST', { title: 'Survey', html: '<p>Hi' });
   await json(`/pages/${id}/publish`, 'POST', { revision: 1 });
-  const link = await json(`/pages/${id}/links`, 'POST', { version: 1 });
-  expect((await json(`/page-links/${link.id}?include=url`)).url).toBe(link.url);
-  await json(`/page-links/${link.id}`);
-  await json(`/page-links/${link.id}/revoke`, 'POST', {});
+  const link = await json(`/pages/${id}/share`, 'POST', {});
+  await json(`/pages/${id}/preview`, 'POST', {});
+  await json(`/page-links/${link.id}/stop`, 'POST', {});
   const notices = await db.owner<{ kind: string; detail: string }[]>`
     select kind, detail from cli_notices where window_id=${t.window} order by created_at, id`;
   expect(notices.map(({ kind }) => kind).sort()).toEqual([
@@ -1902,7 +1893,6 @@ it('records what unattended work does with pages, without any address', async ()
     'Changed pages',
     'Changed pages',
     'Changed pages',
-    'Revealed a page link',
   ]);
   expect(JSON.stringify(notices)).not.toContain('/p/');
 });

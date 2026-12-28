@@ -5,11 +5,11 @@ import {
   actionInChannel,
   type CustomerAction,
   type CustomerActionResult,
-  createPageLinkSchema,
   customerTimeMembers,
   isMemberSet,
   isSharedAction,
   memberHandleIndex,
+  sharePageSchema,
   type VoiceAgentDefinition,
 } from '@retainer/shared';
 import { z } from 'zod';
@@ -25,7 +25,7 @@ import { lockJobConfiguration } from '../job-runtime/delivery.js';
 import { lockWorkspaceTemplates, workspaceTemplates } from '../job-runtime/whatsapp.js';
 import { log } from '../log.js';
 import { logWhatsAppEvent } from '../memory/whatsapp-event.js';
-import { type AuthorizeRecords, issuePageLink, sharedPageLink } from '../pages/service.js';
+import { type AuthorizeRecord, issuePageLink, sharedPageLink } from '../pages/service.js';
 import { memberIdsIn, memberReferences } from '../records/members.js';
 import { prepareValues } from '../records/values.js';
 import {
@@ -1136,28 +1136,18 @@ export class CustomerActions {
     const origin = this.conversations.agents.options.pagesOrigin;
     if (!origin) throw new RefusedInput(422, 'pages_not_configured', 'Page links are unavailable');
     const pages = { tx, caller, schema };
-    const authorize: AuthorizeRecords = async (named) => {
+    const authorize: AuthorizeRecord = async (record) => {
       const live = await scopedData(
         tx,
-        scope.filter(({ id }) => named.some((record) => record.id === id)),
+        scope.filter(({ id }) => id === record),
       );
-      return new Map(
-        named.map(({ id }) => {
-          if (!live.has(id))
-            throw new RefusedInput(422, 'unknown_handle', 'This record is no longer available');
-          return [id, id];
-        }),
-      );
+      if (!live.has(record))
+        throw new RefusedInput(422, 'unknown_handle', 'This record is no longer available');
+      return record;
     };
     return 'link' in source
       ? sharedPageLink(pages, source.link, origin, authorize)
-      : issuePageLink(
-          pages,
-          action.page,
-          { inputs: createPageLinkSchema.shape.inputs.parse(source.inputs) },
-          origin,
-          authorize,
-        );
+      : issuePageLink(pages, action.page, sharePageSchema.parse(source.inputs), origin, authorize);
   }
 
   private async dispatchTemplate(dispatch: TemplateDispatch): Promise<CustomerActionResult> {

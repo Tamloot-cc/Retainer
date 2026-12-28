@@ -726,12 +726,16 @@ export async function checkDefinition(
         if (!page) at('page', 'Choose a published page from get_automation_capabilities');
         else {
           pageNames.set(action.page, page.title);
-          for (const parameter of page.parameters)
-            if (parameter.required && !Object.hasOwn(action.inputs, parameter.key))
-              at(`inputs.${parameter.key}`, 'Bind this required page input');
+          if (page.object && !Object.hasOwn(action.inputs, 'record'))
+            at('inputs.record', `Bind record to the ${page.object} this page shows`);
           for (const key of Object.keys(action.inputs))
-            if (!page.parameters.some((parameter) => parameter.key === key))
-              at(`inputs.${key}`, 'Bind an input declared by the page');
+            if (key !== 'record' || !page.object)
+              at(
+                `inputs.${key}`,
+                page.object
+                  ? 'A page link takes only record. The page reads its fields from that record'
+                  : 'This page is the same for everyone; leave inputs empty',
+              );
         }
       }
     }

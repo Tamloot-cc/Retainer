@@ -1074,21 +1074,26 @@ Conversations tab shows it for every call and chat, as **What it did**.
 
 ### 5.15 Pages — `/app/pages`
 
-The list shows each page's state, and a second tab every answer in the
-workspace. A page has four tabs: **Content**, **Preview**, **Links** and
-**Answers**. The tab, the filters and the open answer are in the address.
+These screens are for looking and deciding. Agents make and change pages, so
+there are no fields for HTML, mappings or inputs, and **New page** only gives
+words to paste into the person's own agent.
 
-- **Content** edits the title, HTML and inputs. Unsaved work is never
-  published, and a draft someone else saved since is never overwritten.
-- **Preview** frames the saved draft from the Pages address. Messages from it
-  count only when they come from that frame, and their text is shown as text.
-- **Create link** first shows exactly what the visitor will see. The request
-  key belongs to that check, so trying again cannot make a second link.
-- **Answers** says who a link was made for, never that they answered.
+- **A page** opens as a visitor sees it, filled with a record the server picks.
+  The name at the top switches the record. It asks again every few seconds, so
+  an agent's saved draft shows by itself.
+- **Publish changes** shows when the draft is newer than what is live. **Share**
+  copies the link for the record on screen, and publishes a page that never was.
+  Neither asks for confirmation, because both can be taken back.
+- The menu has **Links**, **Versions**, **Copy for my agent**, **Unpublish** and
+  **Delete**. **Answers** shows once there are any, and says whose link was
+  used, never that they answered.
+- **A record** lists the pages made for its type, each with its own link.
+- The preview comes from the Pages address. Messages from it count only when
+  they come from that frame, and their text is shown as text.
 - Without a Pages address the sidebar has no entry. ⌘K still opens the screen,
   which says what the operator must set and keeps drafts and answers readable.
 
-Screens are in `routes/pages/`. See the [Pages spec](docs/specs/pages.md).
+Screens are in `routes/pages/`. See [Pages, agent first](docs/specs/pages-agent-first.md).
 
 ### 5.16 WhatsApp — `/app/whatsapp`
 

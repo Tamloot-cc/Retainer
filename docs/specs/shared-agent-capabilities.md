@@ -127,7 +127,7 @@ capabilities:
   - id: treatment_proposal
     operation: create_page_link
     page: treatment_proposal
-    inputs: { patient: current_patient }
+    inputs: { record: current_patient }
   - id: send_proposal
     operation: whatsapp.send
     account: clinic_number

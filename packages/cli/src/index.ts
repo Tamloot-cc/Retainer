@@ -25,7 +25,6 @@ import {
   type CreateDashboard,
   jobState,
   jobTriggerPreviewInput,
-  type PageParameter,
   pinnedMcpAddress,
 } from '@retainer/shared';
 import { interactiveChat, sendMessage, startFailure } from './agent-chat.js';
@@ -39,6 +38,7 @@ import {
   refreshWhileLocked,
   serverOrigin,
 } from './oauth.js';
+import { PageFolderError, pullPage, pushPage } from './page-folder.js';
 import { credentials, locked, loginFile, readJson, updateCredentials } from './store.js';
 import { approvalExit } from './wait.js';
 
@@ -80,8 +80,7 @@ const noArguments = new Set([
   'event log',
   'records delete-impact',
   'page list',
-  'page create',
-  'page submissions',
+  'page answers',
   'whatsapp chats',
 ]);
 const twoArguments = new Set([
@@ -90,6 +89,8 @@ const twoArguments = new Set([
   'job-plan preview',
   'job-plan approve',
   'job-plan withdraw',
+  'page pull',
+  'page use-version',
 ]);
 const fileCommands = new Set([
   'schema-changes propose',
@@ -115,20 +116,16 @@ const fileCommands = new Set([
   'view update',
   'dashboard create',
   'dashboard update',
-  'page create',
 ]);
 
 /** Options that only these commands take. Anywhere else they are refused, never ignored. */
 const ownOptions: Record<string, readonly (keyof Options)[]> = {
   'page list': ['deleted'],
-  'page get': ['source', 'version'],
-  'page create': ['title', 'parameters'],
-  'page update': ['revision', 'title', 'parameters'],
-  'page preview': ['inputs', 'data', 'recipient', 'context', 'revision', 'version'],
+  'page pull': ['version', 'force'],
+  'page push': ['publish'],
   'page publish': ['revision'],
-  'page link': ['version', 'reviewed', 'inputs', 'recipient', 'context', 'expires', 'label'],
-  'page get-link': ['url'],
-  'page submissions': ['page', 'version', 'link', 'deleted'],
+  'page answers': ['page', 'deleted'],
+  'page answer': ['delete', 'restore'],
   'whatsapp chats': ['unmatched'],
 };
 /** Every option these commands take, besides the ones all commands share. */
@@ -165,6 +162,8 @@ function validateArguments(command: string, args: string[], options: Options) {
     command === 'extension address' ||
     command === 'elevate' ||
     command === 'automation preview' ||
+    command === 'page push' ||
+    (command === 'page pull' && args.length > 0) ||
     command === 'whatsapp page';
   const many = command === 'record delete' && args.length > 0;
   if (many) required(options.reason, '--reason');
@@ -212,12 +211,11 @@ function validateArguments(command: string, args: string[], options: Options) {
       : allOwnOptions.includes(name) && !ownOptions[command]?.includes(name),
   );
   if (misplaced) throw new Usage(`--${misplaced} does not apply to retainer ${command}.`);
-  if (command === 'page create') required(options.title, '--title <title>');
-  if (command === 'page update' || command === 'page publish')
-    required(options.revision, '--revision <n>');
-  if (command === 'page link') required(options.version, '--version <n>');
+  if (command === 'page publish') required(options.revision, '--revision <n>');
+  if (command === 'page answer' && options.delete && options.restore)
+    throw new Usage('Give --delete or --restore, not both.');
   if (
-    (command === 'page submissions' || command === 'whatsapp chats') &&
+    (command.startsWith('page ') || command === 'whatsapp chats') &&
     (options.record?.length ?? 0) > 1
   )
     throw new Usage('Give one --record <id>.');
@@ -269,20 +267,12 @@ function parse(argv: string[]) {
       'remove-link': { type: 'string' },
       version: { type: 'string' },
       revision: { type: 'string' },
-      title: { type: 'string' },
-      parameters: { type: 'string' },
-      inputs: { type: 'string' },
-      reviewed: { type: 'string' },
-      data: { type: 'string' },
-      recipient: { type: 'string' },
-      expires: { type: 'string' },
-      label: { type: 'string' },
       page: { type: 'string' },
-      link: { type: 'string' },
-      context: { type: 'string', multiple: true },
-      source: { type: 'boolean' },
+      force: { type: 'boolean' },
+      publish: { type: 'boolean' },
+      delete: { type: 'boolean' },
+      restore: { type: 'boolean' },
       deleted: { type: 'boolean' },
-      url: { type: 'boolean' },
     },
   });
 }
@@ -304,29 +294,6 @@ const quote = (value: string) => `'${value.replaceAll("'", "'\\''")}'`;
 const uuid = /^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/i;
 
 const fileText = (path: string) => (path === '-' ? text(process.stdin) : readFile(path, 'utf8'));
-
-/** A JSON flag: the JSON itself, or @path to read it from a file or stdin (@-). */
-async function jsonFlag<T>(name: string, value: string | undefined): Promise<T | undefined> {
-  if (value === undefined) return undefined;
-  if (value.startsWith('@')) return (await jsonInput(value.slice(1))) as T;
-  try {
-    return JSON.parse(value) as T;
-  } catch {
-    throw new Usage(`Give --${name} as JSON, or as @path to a JSON file.`);
-  }
-}
-
-/** `[...]`, or the `{"parameters": [...]}` a page's source is returned with. */
-async function parametersFlag(value: string | undefined): Promise<PageParameter[] | undefined> {
-  const given = await jsonFlag<PageParameter[] | { parameters?: PageParameter[] }>(
-    'parameters',
-    value,
-  );
-  if (given === undefined) return undefined;
-  const list = Array.isArray(given) ? given : given?.parameters;
-  if (!Array.isArray(list)) throw new Usage('Give --parameters as a JSON list of parameters.');
-  return list;
-}
 
 function wholeNumber(value: string | undefined, name: string): number | undefined {
   if (value === undefined) return undefined;
@@ -844,16 +811,9 @@ async function execute(ctx: CommandContext, command: string, args: string[]): Pr
   };
   const extensionPath = (suffix: string) =>
     ctx.workspacePage(workspace, `extensions/${encodeURIComponent(first())}${suffix}`);
-  const pageNumber = (name: 'revision' | 'version') =>
-    wholeNumber(required(options[name], `--${name} <n>`), name) as number;
-  const pageInputs = async () => ({
-    inputs: await jsonFlag<Record<string, unknown>>('inputs', options.inputs),
-    recipient: options.recipient,
-    context: options.context,
-  });
   /** Runs as it is; `restoreBy` in the same answer says until when. */
-  const restoreCommand = (restore: string, { id }: { id: string }) =>
-    `retainer ${restore} ${id} --workspace ${quote(workspace.slug)}`;
+  const undoCommand = (command: string) =>
+    `retainer ${command} --workspace ${quote(workspace.slug)}`;
   const jobVersion = () => required(args[1], '<version>');
   const jobRequestKey = () => required(options['idempotency-key'], '--idempotency-key <key>');
   switch (command) {
@@ -973,96 +933,72 @@ async function execute(ctx: CommandContext, command: string, args: string[]): Pr
     case 'undo':
       return wrap(await api.undo(first()));
     case 'page list':
-      return wrap(await api.pages({ deleted: options.deleted, cursor: options.cursor }));
-    case 'page get':
-      if (options.version && !options.source) throw new Usage('--version needs --source.');
       return wrap(
-        await api.page(first(), {
-          source: options.source,
-          version: wholeNumber(options.version, 'version'),
+        await api.pages({
+          deleted: options.deleted,
+          record: options.record?.[0],
+          cursor: options.cursor,
         }),
       );
-    case 'page create':
-      return wrap(
-        await api.createPage(
-          {
-            title: required(options.title, '--title <title>'),
-            html: await fileText(required(options.file, '--file <path|->')),
-            parameters: await parametersFlag(options.parameters),
-          },
-          options['idempotency-key'],
-        ),
-      );
-    case 'page update': {
-      if (!options.file && !options.title && !options.parameters)
-        throw new Usage('Give --file, --title or --parameters to change.');
-      return wrap(
-        await api.updatePage(first(), {
-          revision: pageNumber('revision'),
-          title: options.title,
-          html: options.file ? await fileText(options.file) : undefined,
-          parameters: await parametersFlag(options.parameters),
-        }),
-      );
+    case 'page show': {
+      const page = await api.page(first());
+      const record = options.record?.[0];
+      return wrap(record ? { ...page, preview: await api.previewPage(page.id, { record }) } : page);
     }
-    case 'page preview':
+    case 'page pull':
       return wrap(
-        await api.previewPage(first(), {
-          ...(await pageInputs()),
-          data: await jsonFlag<Record<string, unknown>>('data', options.data),
-          revision: wholeNumber(options.revision, 'revision'),
+        await pullPage(api, first(), args[1], {
           version: wholeNumber(options.version, 'version'),
+          force: options.force,
         }),
+      );
+    case 'page push':
+      return wrap(
+        await pushPage(api, args[0], { record: options.record?.[0], publish: options.publish }),
       );
     case 'page publish':
-      return wrap(await api.publishPage(first(), pageNumber('revision')));
+      return wrap(
+        await api.publishPage(
+          first(),
+          wholeNumber(required(options.revision, '--revision <n>'), 'revision') as number,
+        ),
+      );
+    case 'page share':
+      return wrap(await api.sharePage(first(), { record: options.record?.[0] }));
+    case 'page links':
+      return wrap(await api.pageLinks(first(), { cursor: options.cursor }));
+    case 'page stop-link':
+      return wrap(await api.stopPageLink(first()));
+    case 'page use-version':
+      return wrap(
+        await api.makePageVersionLive(
+          first(),
+          wholeNumber(required(args[1], '<version>'), 'version') as number,
+        ),
+      );
     case 'page unpublish':
       return wrap(await api.unpublishPage(first()));
     case 'page delete': {
       const deleted = await api.deletePage(first());
-      return wrap({ ...deleted, undo: restoreCommand('page restore', deleted) });
+      return wrap({ ...deleted, undo: undoCommand(`page restore ${deleted.id}`) });
     }
     case 'page restore':
       return wrap(await api.restorePage(first()));
-    case 'page link':
-      return wrap(
-        await api.createPageLink(
-          first(),
-          {
-            ...(await pageInputs()),
-            version: pageNumber('version'),
-            reviewed: await jsonFlag<Record<string, unknown>>('reviewed', options.reviewed),
-            expiresAt: options.expires,
-            label: options.label,
-          },
-          options['idempotency-key'],
-        ),
-      );
-    case 'page links':
-      return wrap(await api.pageLinks(first(), { cursor: options.cursor }));
-    case 'page get-link':
-      return wrap(await api.pageLink(first(), { url: options.url }));
-    case 'page revoke-link':
-      return wrap(await api.revokePageLink(first()));
-    case 'page submissions':
+    case 'page answers':
       return wrap(
         await api.pageSubmissions({
           page: options.page,
-          version: wholeNumber(options.version, 'version'),
-          link: options.link,
           record: options.record?.[0],
           deleted: options.deleted,
           cursor: options.cursor,
         }),
       );
-    case 'page submission':
-      return wrap(await api.pageSubmission(first()));
-    case 'page delete-submission': {
+    case 'page answer': {
+      if (options.restore) return wrap(await api.restorePageSubmission(first()));
+      if (!options.delete) return wrap(await api.pageSubmission(first()));
       const deleted = await api.deletePageSubmission(first());
-      return wrap({ ...deleted, undo: restoreCommand('page restore-submission', deleted) });
+      return wrap({ ...deleted, undo: undoCommand(`page answer ${deleted.id} --restore`) });
     }
-    case 'page restore-submission':
-      return wrap(await api.restorePageSubmission(first()));
     case 'whatsapp chats':
       return wrap(
         await api.whatsAppChats({
@@ -1559,6 +1495,7 @@ async function main(argv: string[]) {
       (unauthorized(error) && ctx !== undefined && (await loginRefused(ctx)));
     const usage =
       error instanceof Usage ||
+      error instanceof PageFolderError ||
       (error instanceof Error &&
         'code' in error &&
         String(error.code).startsWith('ERR_PARSE_ARGS'));

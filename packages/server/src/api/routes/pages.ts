@@ -1,11 +1,12 @@
 import {
-  createPageLinkSchema,
   createPageSchema,
   type DeletedPage,
   type DeletedPageSubmission,
   PAGE_LIMITS,
+  pageVersionSchema,
   previewPageSchema,
   publishPageSchema,
+  sharePageSchema,
   updatePageSchema,
 } from '@retainer/shared';
 import type { Context, Hono } from 'hono';
@@ -15,11 +16,9 @@ import { idParam, limitParam, queryFlag, readBody, readQuery } from '../../http/
 import type { AppEnv } from '../../http/response.js';
 import {
   createPage,
-  createPageLink,
   deletePage,
   deletePageSubmission,
   getPage,
-  getPageLink,
   getPageSubmission,
   listPageLinks,
   listPageSubmissions,
@@ -29,9 +28,11 @@ import {
   publishPage,
   restorePage,
   restorePageSubmission,
-  revokePageLink,
+  sharePage,
+  stopPageLink,
   unpublishPage,
   updatePage,
+  usePageVersion,
 } from '../../pages/service.js';
 
 /** JSON escapes can double a source's size on the way in. */
@@ -43,14 +44,29 @@ const number = z
   .regex(/^[1-9]\d{0,8}$/)
   .transform(Number);
 const listQuery = { cursor: z.string().max(500).optional(), limit: z.string().optional() };
-const pagesQuery = z.strictObject({ ...listQuery, deleted: queryFlag.default(false) });
+const pagesQuery = z.strictObject({
+  ...listQuery,
+  deleted: queryFlag.default(false),
+  record: z.uuid().optional(),
+});
 const pageQuery = z
-  .strictObject({ include: z.literal('source').optional(), version: number.optional() })
-  .refine((query) => query.version === undefined || query.include, {
-    message: 'version selects a source; add include=source',
-  });
+  .strictObject({
+    include: z.literal('source').optional(),
+    version: number.optional(),
+    offset: z
+      .string()
+      .regex(/^\d{1,9}$/)
+      .transform(Number)
+      .optional(),
+    length: number.optional(),
+  })
+  .refine(
+    (query) =>
+      query.include ||
+      (query.version === undefined && query.offset === undefined && query.length === undefined),
+    { message: 'version, offset and length select a source; add include=source' },
+  );
 const linksQuery = z.strictObject(listQuery);
-const linkQuery = z.strictObject({ include: z.literal('url').optional() });
 const submissionsQuery = z.strictObject({
   ...listQuery,
   page: z.uuid().optional(),
@@ -67,14 +83,16 @@ const key = (c: Context) => c.req.header('idempotency-key');
 const undo = (path: string, { id, restoreBy }: { id: string; restoreBy: string }) =>
   `POST /v1/${path}/${id}/restore before ${restoreBy}`;
 
-/** Pages' management routes under /v1 (docs/specs/pages.md §8). */
+/** Pages' management routes under /v1 (docs/specs/pages-agent-first.md §6). */
 export function pageRoutes(app: Hono<AppEnv>, host: PagesHost) {
   const read = requireScope('read');
   const write = requireScope('write');
 
   app.get('/pages', read, async (c) => {
-    const { deleted, cursor } = readQuery(c, pagesQuery);
-    return c.json(await listPages(host, c.get('caller'), { deleted, cursor, limit: pageSize(c) }));
+    const { deleted, record, cursor } = readQuery(c, pagesQuery);
+    return c.json(
+      await listPages(host, c.get('caller'), { deleted, record, cursor, limit: pageSize(c) }),
+    );
   });
   app.post('/pages', write, async (c) =>
     c.json(
@@ -88,8 +106,15 @@ export function pageRoutes(app: Hono<AppEnv>, host: PagesHost) {
     ),
   );
   app.get('/pages/:id', read, async (c) => {
-    const { include, version } = readQuery(c, pageQuery);
-    return c.json(await getPage(host, c.get('caller'), idParam(c), { source: !!include, version }));
+    const { include, version, offset, length } = readQuery(c, pageQuery);
+    return c.json(
+      await getPage(host, c.get('caller'), idParam(c), {
+        source: !!include,
+        version,
+        offset,
+        limit: length,
+      }),
+    );
   });
   app.patch('/pages/:id', write, async (c) =>
     c.json(
@@ -108,7 +133,8 @@ export function pageRoutes(app: Hono<AppEnv>, host: PagesHost) {
   app.post('/pages/:id/restore', write, async (c) =>
     c.json(await restorePage(host, c.get('caller'), idParam(c))),
   );
-  app.post('/pages/:id/preview', write, async (c) =>
+  // A preview only copies what its reader can already see, for 15 minutes.
+  app.post('/pages/:id/preview', read, async (c) =>
     c.json(
       await previewPage(
         host,
@@ -123,6 +149,20 @@ export function pageRoutes(app: Hono<AppEnv>, host: PagesHost) {
     const { revision } = await readBody(c, publishPageSchema, INPUT_BYTES);
     return c.json(await publishPage(host, c.get('caller'), idParam(c), revision));
   });
+  app.post('/pages/:id/use-version', write, async (c) => {
+    const { version } = await readBody(c, pageVersionSchema, INPUT_BYTES);
+    return c.json(await usePageVersion(host, c.get('caller'), idParam(c), version));
+  });
+  app.post('/pages/:id/share', write, async (c) =>
+    c.json(
+      await sharePage(
+        host,
+        c.get('caller'),
+        idParam(c),
+        await readBody(c, sharePageSchema, INPUT_BYTES),
+      ),
+    ),
+  );
   app.post('/pages/:id/unpublish', write, async (c) =>
     c.json(await unpublishPage(host, c.get('caller'), idParam(c))),
   );
@@ -133,25 +173,8 @@ export function pageRoutes(app: Hono<AppEnv>, host: PagesHost) {
       await listPageLinks(host, c.get('caller'), idParam(c), { cursor, limit: pageSize(c) }),
     );
   });
-  app.post('/pages/:id/links', write, async (c) =>
-    c.json(
-      await createPageLink(
-        host,
-        c.get('caller'),
-        idParam(c),
-        await readBody(c, createPageLinkSchema, INPUT_BYTES),
-        key(c),
-      ),
-      201,
-    ),
-  );
-  // `include=url` reveals the visitor's address, which the service limits to writers.
-  app.get('/page-links/:id', read, async (c) => {
-    const { include } = readQuery(c, linkQuery);
-    return c.json(await getPageLink(host, c.get('caller'), idParam(c), { reveal: !!include }));
-  });
-  app.post('/page-links/:id/revoke', write, async (c) =>
-    c.json(await revokePageLink(host, c.get('caller'), idParam(c))),
+  app.post('/page-links/:id/stop', write, async (c) =>
+    c.json(await stopPageLink(host, c.get('caller'), idParam(c))),
   );
 
   app.get('/page-submissions', read, async (c) => {

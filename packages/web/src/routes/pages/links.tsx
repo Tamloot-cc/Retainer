@@ -1,66 +1,37 @@
-import { Plural, Trans, useLingui } from '@lingui/react/macro';
-import type { CreatePageLinkInput, PageDetail, PageLink } from '@retainer/shared';
-import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useId, useState } from 'react';
+import { Trans, useLingui } from '@lingui/react/macro';
+import type { PageDetail, PageLink } from '@retainer/shared';
+import { useInfiniteQuery, useMutation, useQueryClient } from '@tanstack/react-query';
+import { useState } from 'react';
 import { api, hasScope, useWorkspace } from '../../api/client.js';
 import { readWithStaleData } from '../../api/read-errors.js';
 import { useUiFormat } from '../../locales/format.js';
-import { actorLabel } from '../../provenance/actor.js';
-import {
-  ActionGroup,
-  Button,
-  CopyButton,
-  copyText,
-  Dialog,
-  Empty,
-  ExternalLink,
-  FormField,
-  Input,
-  Loading,
-  Segmented,
-} from '../../ui/index.js';
+import { ActorBadge } from '../../provenance/index.js';
+import { ActionGroup, Button, Dialog, Empty, Loading } from '../../ui/index.js';
 import { byCursor, QueryError, ReadMore } from '../state.js';
-import {
-  EMPTY_PERSONAL,
-  missingInput,
-  mustFill,
-  type Personal,
-  PersonalizeFields,
-  personalization,
-} from './personalize.js';
-import {
-  LinkStatusBadge,
-  PageRecordLink,
-  PagesFailure,
-  pagesKey,
-  usePageLinkName,
-  VisibleData,
-} from './shared.js';
+import { useSharePage } from './share.js';
+import { LinkStatusBadge, PageRecordLink, PagesFailure, pagesKey } from './shared.js';
 
-export function usePageLinks(page: string) {
+export function LinksDialog({ page, onClose }: { page: PageDetail; onClose: () => void }) {
+  const { t } = useLingui();
   const { session } = useWorkspace();
-  return useInfiniteQuery({
-    queryKey: [...pagesKey(session.workspace.id), 'links', page],
+  const links = useInfiniteQuery({
+    queryKey: [...pagesKey(session.workspace.id), 'links', page.id],
     queryFn: (context) =>
       readWithStaleData(context, () =>
-        api.pageLinks(page, { cursor: context.pageParam, limit: 50, signal: context.signal }),
+        api.pageLinks(page.id, { cursor: context.pageParam, limit: 50, signal: context.signal }),
       ),
     ...byCursor,
   });
-}
-
-export function LinksTab({
-  page,
-  onCreate,
-}: {
-  page: PageDetail;
-  onCreate?: (() => void) | undefined;
-}) {
-  const { t } = useLingui();
-  const links = usePageLinks(page.id);
   const items = links.data?.pages.flatMap((part) => part.items) ?? [];
   return (
-    <div className="grid gap-4">
+    <Dialog
+      open
+      onOpenChange={(open) => {
+        if (!open) onClose();
+      }}
+      title={t`Links`}
+      description={t`Anyone with a link can open it. It shows the record as it is now.`}
+    >
       {links.error && !links.isFetchNextPageError ? (
         <QueryError
           error={links.error}
@@ -81,357 +52,91 @@ export function LinksTab({
           ))}
         </ul>
       ) : links.isSuccess ? (
-        <Empty
-          title={t`No links yet`}
-          description={page.state === 'published' ? undefined : t`Publish the page first.`}
-          action={
-            onCreate ? (
-              <Button touch onClick={onCreate}>
-                <Trans>Create link</Trans>
-              </Button>
-            ) : undefined
-          }
-        />
+        <Empty title={t`No links yet`} />
       ) : null}
       <ReadMore query={links} label={t`Show more links`} failure={t`Couldn’t load more links`} />
-    </div>
-  );
-}
-
-function LinkRow({ link }: { link: PageLink }) {
-  const { t, i18n } = useLingui();
-  const format = useUiFormat();
-  const { session } = useWorkspace();
-  const client = useQueryClient();
-  const [confirming, setConfirming] = useState(false);
-  const nameOf = usePageLinkName();
-  const editable = hasScope(session, 'write');
-  const opens = link.status === 'active' || link.status === 'paused';
-  // The list never holds addresses, so copying asks for this one.
-  const copy = useMutation({
-    mutationFn: async () => {
-      const { url } = await api.pageLink(link.id, { url: true });
-      return { url, copied: !!url && (await copyText(url)) };
-    },
-  });
-  const copied = !!copy.data?.copied;
-  const revoke = useMutation({
-    mutationFn: () => api.revokePageLink(link.id),
-    onSuccess: () => {
-      setConfirming(false);
-      void client.invalidateQueries({ queryKey: pagesKey(session.workspace.id) });
-    },
-  });
-  const created = format.date(new Date(link.createdAt), { dateStyle: 'medium' });
-  const expires =
-    link.expiresAt &&
-    format.timestamp(new Date(link.expiresAt), { dateStyle: 'medium' }, { timeStyle: 'short' });
-  const version = link.version;
-  const author = actorLabel(link.createdBy, i18n);
-  return (
-    <li className="grid gap-2 px-4 py-3 text-sm">
-      <div className="flex flex-wrap items-center gap-2">
-        <span className="min-w-0 flex-1 font-medium wrap-anywhere" dir="auto">
-          {nameOf(link)}
-        </span>
-        <LinkStatusBadge status={link.status} />
-      </div>
-      <div className="flex flex-wrap gap-x-3 gap-y-1 text-xs text-muted-foreground">
-        <span>{link.mode === 'public' ? t`Public` : t`Personalized`}</span>
-        <span>{t`Version ${version}`}</span>
-        <span>{expires ? t`Expires ${expires}` : t`No expiry`}</span>
-        <span>{t`Created ${created} by ${author}`}</span>
-      </div>
-      {link.recipient || link.context.length ? (
-        <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-          {link.recipient ? (
-            <span className="flex min-w-0 items-center gap-1">
-              <Trans>For</Trans> <PageRecordLink record={link.recipient} />
-            </span>
-          ) : null}
-          {link.context.length ? (
-            <span className="flex min-w-0 flex-wrap items-center gap-x-2">
-              <Trans>About</Trans>
-              {link.context.map((record) => (
-                <PageRecordLink key={record.id} record={record} />
-              ))}
-            </span>
-          ) : null}
-        </div>
-      ) : null}
-      {editable && opens ? (
-        <ActionGroup>
-          <Button size="small" touch disabled={copy.isPending} onClick={() => copy.mutate()}>
-            {copied ? <Trans>Copied</Trans> : <Trans>Copy link</Trans>}
-          </Button>
-          <Button size="small" variant="ghost" touch onClick={() => setConfirming(true)}>
-            <Trans context="page link">Revoke</Trans>
-          </Button>
-        </ActionGroup>
-      ) : null}
-      <span className="sr-only" role="status">
-        {copied ? t`Copied` : ''}
-      </span>
-      {copy.error ? <PagesFailure error={copy.error} /> : null}
-      {copy.data?.url && !copied ? (
-        <Input readOnly dir="ltr" aria-label={t`Link address`} value={copy.data.url} />
-      ) : null}
-      <Dialog
-        open={confirming}
-        onOpenChange={(open) => {
-          if (!revoke.isPending) setConfirming(open);
-        }}
-        closeDisabled={revoke.isPending}
-        title={t`Revoke this link?`}
-        description={t`It stops working for good. Answers already sent stay.`}
-      >
-        {revoke.error ? <PagesFailure error={revoke.error} /> : null}
-        <ActionGroup className="justify-end">
-          <Button disabled={revoke.isPending} onClick={() => setConfirming(false)}>
-            <Trans>Cancel</Trans>
-          </Button>
-          <Button variant="destructive" disabled={revoke.isPending} onClick={() => revoke.mutate()}>
-            <Trans>Revoke link</Trans>
-          </Button>
-        </ActionGroup>
-      </Dialog>
-    </li>
-  );
-}
-
-type Review = {
-  input: CreatePageLinkInput;
-  key: string;
-  data: Record<string, unknown>;
-  url: string;
-};
-
-/** Public or personalized, then exactly what the visitor will see, then the address. */
-export function CreateLinkDialog({
-  page,
-  version,
-  onClose,
-}: {
-  page: PageDetail;
-  /** The version the person sees as current when they open this. */
-  version: number;
-  onClose: () => void;
-}) {
-  const { t } = useLingui();
-  const id = useId();
-  const { session } = useWorkspace();
-  const client = useQueryClient();
-  const source = useQuery({
-    // Outside `pagesKey`: a published version doesn't change when a link is made from it.
-    queryKey: [session.workspace.id, 'pageVersion', page.id, version],
-    queryFn: ({ signal }) => api.page(page.id, { source: true, version, signal }),
-  });
-  const parameters = source.data?.source?.parameters ?? [];
-  // A page that must be filled in for each person has no public link.
-  const personalOnly = parameters.some(mustFill);
-  const [picked, setMode] = useState<'public' | 'personalized'>();
-  const mode = personalOnly ? 'personalized' : (picked ?? 'public');
-  const [personal, setPersonal] = useState<Personal>(EMPTY_PERSONAL);
-  const [label, setLabel] = useState('');
-  const [expiry, setExpiry] = useState('');
-  const review = useMutation({
-    mutationFn: async (): Promise<Review> => {
-      const filled = mode === 'personalized' ? personalization(parameters, personal) : {};
-      const { data, url } = await api.previewPage(page.id, { version, ...filled });
-      return {
-        input: {
-          version,
-          ...filled,
-          reviewed: data,
-          ...(label.trim() ? { label: label.trim() } : {}),
-          ...(expiry ? { expiresAt: new Date(expiry).toISOString() } : {}),
-        },
-        // One key per review, so trying again after a lost reply can't issue a second link.
-        key: crypto.randomUUID(),
-        data,
-        url,
-      };
-    },
-  });
-  const reviewed = review.data;
-  const create = useMutation({
-    mutationFn: ({ input, key }: Review) => api.createPageLink(page.id, input, key),
-    onSuccess: () => client.invalidateQueries({ queryKey: pagesKey(session.workspace.id) }),
-  });
-  const url = create.data?.url;
-  const past = !!expiry && new Date(expiry).getTime() <= Date.now();
-  const step = create.data ? 'done' : reviewed ? 'review' : 'form';
-  return (
-    <Dialog
-      open
-      onOpenChange={(open) => {
-        if (!open && !create.isPending) onClose();
-      }}
-      closeDisabled={create.isPending}
-      title={
-        step === 'done' ? t`Link created` : step === 'review' ? t`Check the link` : t`Create link`
-      }
-      description={
-        step === 'done'
-          ? t`Copy it and send it yourself.`
-          : step === 'review'
-            ? t`The link keeps these values, even if the records change or are deleted.`
-            : t`The link always opens version ${version}, even after you publish a newer one.`
-      }
-    >
-      {source.error ? (
-        <QueryError
-          error={source.error}
-          title={t`Couldn’t load this version`}
-          retry={() => void source.refetch()}
-          retrying={source.isFetching}
-        />
-      ) : source.isPending ? (
-        <Loading>
-          <Trans>Loading…</Trans>
-        </Loading>
-      ) : step === 'done' ? (
-        <div className="grid gap-4">
-          {url ? (
-            <div className="flex items-center gap-2">
-              <Input
-                touch
-                readOnly
-                dir="ltr"
-                aria-label={t`Link address`}
-                value={url}
-                onFocus={(event) => event.target.select()}
-              />
-              <CopyButton value={url} label={t`Copy link`} />
-            </div>
-          ) : null}
-          <ActionGroup className="justify-end">
-            <Button variant="primary" onClick={onClose}>
-              <Trans>Done</Trans>
-            </Button>
-          </ActionGroup>
-        </div>
-      ) : reviewed ? (
-        <div className="grid gap-4">
-          <h3 className="text-sm font-semibold">
-            <Trans>The visitor can see</Trans>
-          </h3>
-          <VisibleData data={reviewed.data} />
-          <div className="text-sm">
-            <ExternalLink href={reviewed.url}>
-              <Trans>Open a preview</Trans>
-            </ExternalLink>
-          </div>
-          {create.error ? <PagesFailure error={create.error} /> : null}
-          <ActionGroup className="justify-end">
-            <Button
-              disabled={create.isPending}
-              onClick={() => {
-                create.reset();
-                review.reset();
-              }}
-            >
-              <Trans>Back</Trans>
-            </Button>
-            <Button
-              variant="primary"
-              disabled={create.isPending}
-              onClick={() => create.mutate(reviewed)}
-            >
-              <Trans>Create link</Trans>
-            </Button>
-          </ActionGroup>
-        </div>
-      ) : (
-        <form
-          className="grid gap-4"
-          onSubmit={(event) => {
-            event.preventDefault();
-            review.mutate();
-          }}
-        >
-          {personalOnly ? null : (
-            <Segmented
-              className="w-fit"
-              label={t`Who is it for?`}
-              value={mode}
-              options={[
-                { value: 'public', label: t`Public` },
-                { value: 'personalized', label: t`Personalized` },
-              ]}
-              onChange={setMode}
-            />
-          )}
-          <p className="text-sm text-muted-foreground">
-            {mode === 'public'
-              ? t`Everyone sees the same page.`
-              : t`For one person, but anyone with the link can open it and answer.`}
-          </p>
-          {mode === 'personalized' ? (
-            <PersonalizeFields parameters={parameters} value={personal} onChange={setPersonal} />
-          ) : null}
-          <FormField label={t`Your note`} note={t`Optional. Visitors never see it.`}>
-            <Input
-              touch
-              aria-label={t`Your note`}
-              dir="auto"
-              maxLength={200}
-              value={label}
-              onChange={(event) => setLabel(event.target.value)}
-            />
-          </FormField>
-          <FormField
-            label={t`Stops working on`}
-            note={t`Optional, in your time zone`}
-            {...(past ? { error: t`Choose a time in the future.`, errorId: `${id}-past` } : {})}
-          >
-            <Input
-              touch
-              type="datetime-local"
-              aria-label={t`Stops working on`}
-              aria-invalid={past || undefined}
-              aria-describedby={past ? `${id}-past` : undefined}
-              value={expiry}
-              onChange={(event) => setExpiry(event.target.value)}
-            />
-          </FormField>
-          {review.error ? <PagesFailure error={review.error} /> : null}
-          <ActionGroup className="justify-end">
-            <Button onClick={onClose}>
-              <Trans>Cancel</Trans>
-            </Button>
-            <Button
-              type="submit"
-              variant="primary"
-              disabled={
-                review.isPending ||
-                past ||
-                (mode === 'personalized' && missingInput(parameters, personal))
-              }
-            >
-              <Trans>Check link</Trans>
-            </Button>
-          </ActionGroup>
-        </form>
-      )}
     </Dialog>
   );
 }
 
-/** Links a publish reopens, on the versions they were made from. */
-export function ResumedLinks({ links }: { links: { version: number; links: number }[] }) {
-  if (!links.length) return null;
+function LinkRow({ link }: { link: PageLink }) {
+  const format = useUiFormat();
+  const created = format.date(new Date(link.createdAt), { dateStyle: 'medium' });
   return (
-    <ul className="list-disc ps-5 text-sm">
-      {links.map(({ version, links: count }) => (
-        <li key={version}>
-          <Plural
-            value={count}
-            one={`# link opens again on version ${version}`}
-            other={`# links open again on version ${version}`}
-          />
-        </li>
-      ))}
-    </ul>
+    <li className="grid gap-2 px-4 py-3 text-sm">
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+        <span className="min-w-0 flex-1 basis-40 font-medium wrap-anywhere">
+          {link.record ? <PageRecordLink record={link.record} /> : <Trans>For everyone</Trans>}
+        </span>
+        <LinkStatusBadge status={link.status} />
+        <span className="inline-flex items-center gap-1.5 text-xs text-muted-foreground">
+          {created} <ActorBadge actor={link.createdBy} />
+        </span>
+      </div>
+      <LinkActions link={link} />
+    </li>
+  );
+}
+
+/** Copy and stop, for a link that is open. Stopping is final, so it asks once. */
+export function LinkActions({ link }: { link: PageLink }) {
+  const { session } = useWorkspace();
+  const client = useQueryClient();
+  const [confirming, setConfirming] = useState(false);
+  const share = useSharePage();
+  const stop = useMutation({
+    mutationFn: () => api.stopPageLink(link.id),
+    onSuccess: () => {
+      setConfirming(false);
+      return client.invalidateQueries({ queryKey: pagesKey(session.workspace.id) });
+    },
+  });
+  if (link.status === 'stopped' || !hasScope(session, 'write')) return null;
+  return (
+    <>
+      {confirming ? (
+        <div className="grid gap-2">
+          <p className="text-xs text-secondary-foreground">
+            <Trans>This address stops working for good. Sharing again makes a new one.</Trans>
+          </p>
+          <ActionGroup>
+            <Button
+              size="small"
+              variant="destructive"
+              touch
+              disabled={stop.isPending}
+              onClick={() => stop.mutate()}
+            >
+              <Trans>Stop link</Trans>
+            </Button>
+            <Button
+              size="small"
+              touch
+              disabled={stop.isPending}
+              onClick={() => setConfirming(false)}
+            >
+              <Trans>Cancel</Trans>
+            </Button>
+          </ActionGroup>
+        </div>
+      ) : (
+        <ActionGroup>
+          {link.status === 'active' && session.pagesAvailable ? (
+            <Button
+              size="small"
+              touch
+              disabled={share.isPending}
+              onClick={() => share.mutate({ page: link.page.id, record: link.record?.id })}
+            >
+              <Trans>Copy link</Trans>
+            </Button>
+          ) : null}
+          <Button size="small" variant="ghost" touch onClick={() => setConfirming(true)}>
+            <Trans>Stop sharing</Trans>
+          </Button>
+        </ActionGroup>
+      )}
+      {stop.error ? <PagesFailure error={stop.error} /> : null}
+    </>
   );
 }

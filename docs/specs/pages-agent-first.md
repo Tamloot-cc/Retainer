@@ -1,18 +1,18 @@
 # Pages, agent first
 
-**Status** · Proposed 2026-12-28. The product owner agreed to §2 the same day.
-The rest is proposed and not built. Screens are in the
-[design canvas](https://claude.ai/artifact/RCrKzMdVHsPfb3Vs2DFhdX) (private to the maintainers). When it ships it replaces
-[pages.md](pages.md) §§2, 4, 5 and 8 and
-[pages-interface.md](pages-interface.md) §1. The public host, its isolation
-and how answers are received stay as they are, except where §§4 and 5 say so.
+**Status** · Accepted 2026-12-28. PR 1 of §11 is built. PR 2 (§7 and the chat
+parts of §§8 and 9) is not. Screens are in the
+[design canvas](https://claude.ai/artifact/RCrKzMdVHsPfb3Vs2DFhdX) (private to
+the maintainers). This replaces [pages.md](pages.md) §§2, 4, 5 and 8. The public
+host, its isolation and how answers are received stay as they are, except where
+§§4 and 5 say so.
 
 A person asks their own agent for a page. The agent writes it, sees it filled
 with a real record, and gives back a link. The person looks at it in Retainer
 and decides: publish, share, stop, delete. Nobody types HTML, maps fields or
 fills inputs in the web app.
 
-## 1. What is wrong today
+## 1. What was wrong
 
 - **Many steps for one result.** One patient's page takes `create_page`,
   `preview_page`, `publish_page` and `create_page_link`. The agent carries a
@@ -34,6 +34,10 @@ fills inputs in the web app.
    link shows the new version.
 3. The person's own agent, over MCP or the CLI, is the main way to make and
    change pages. The web app is for viewing and deciding.
+4. **No person in the loop.** Creating, publishing and sharing a page never wait
+   for a person. Any caller who may write may do all of it, trusted or not.
+   What makes this safe is that it can be taken back: versions, unpublish,
+   stop a link, and restore for 30 days. Do not add an approval here.
 
 ## 3. The model
 
@@ -65,8 +69,8 @@ A **version** is made by each publish. The draft is always the next one.
 ## 4. Reading the record live
 
 `GET /p/:token` finds the link, reads the listed fields of its record under
-row-level security, and renders the published version. It uses today's
-projection (`pages/parameters.ts`): only workspace-visible values, never a
+row-level security, and renders the published version. It shows
+only the field kinds in `pages/fields.ts`: only workspace-visible values, never a
 person's private memory. Nothing is cached. An open tab changes on reload.
 
 | Case | What a visitor gets |
@@ -94,7 +98,8 @@ visitor read if the record changed in between.
 | `list_page_answers` | Answers by page or record. With `id`, one in full |
 
 **`save_page` is the whole authoring loop.** Without `id` it creates. With `id`
-it takes the `revision` the agent read and any of:
+it takes the `revision` the agent read and any of (`file` and `files` come
+with PR 2):
 
 - `edits`: a list of `{ oldText, newText }`. Each `oldText` must occur exactly
   once. All edits apply or none do, and the error names the one that failed.
@@ -105,7 +110,7 @@ it takes the `revision` the agent read and any of:
 Every save answers with what the agent needs next, with no second call:
 
 ```json
-{ "id": "…", "revision": 7, "published": false,
+{ "id": "…", "revision": 7, "state": "draft", "unpublishedChanges": true,
   "openInRetainer": "https://…/pages/…",
   "preview": { "url": "https://…/preview/…", "expiresAt": "…",
     "record": { "id": "…", "label": "Dana Levi" },
@@ -125,14 +130,14 @@ Every save answers with what the agent needs next, with no second call:
 page that was never published publishes it. If the draft has newer changes,
 it returns the link with `unpublishedChanges: true` and does not publish them.
 
-**Trust.** Publishing, sharing and `use_version` need a person or an agent they
-trust, as today. An untrusted agent gets `trust_required` with
-`openInRetainer`, where the person clicks the button. Everything else is an
-ordinary write. `stop_link` is final: sharing again makes a new address.
+**Permission.** Every one of these is an ordinary write (§2). There is no
+`trust_required` in Pages, and the change is recorded as the caller's own.
+`stop_link` is the only final one: sharing again makes a new address. A preview
+needs only read access, since it shows its reader what they can already see.
 
-**What the guide says.** A clear request is enough to publish. If the person
-has not seen the page, save, show it, then ask. Say which fields visitors see,
-and that later changes to those fields show on the same link.
+**What the guide says.** Act on a clear request, and say what is live now. Do
+not ask for approval or for a click. Say which fields visitors see, and that
+later changes to those fields show on the same link.
 
 ### One request, end to end
 
@@ -199,7 +204,7 @@ terminal.
 
 - Primary button: **Publish changes** when the draft is newer than what is
   live, otherwise **Share**, which copies the link for the record shown.
-- **Edit with agent** opens the chat beside the page. Its menu also has **Copy
+- **Edit with agent** (PR 2) opens the chat beside the page. The menu has **Copy
   for my agent**: a short prompt with the page's name and ID.
 - The menu has Links, Versions, Unpublish and Delete. **Answers** shows only
   when there are any.
@@ -209,8 +214,8 @@ terminal.
 link, and Stop sharing.
 
 **Pages** lists title, record type, live or draft, and unpublished changes.
-**New page** opens the chat with a page starter. Without the workspace agent it
-shows a prompt to copy into the person's own agent.
+**New page** shows a prompt to copy into the person's own agent. With PR 2 it
+opens the chat with a page starter when the workspace has an agent.
 
 Removed: the Content, Preview and Links tabs, HTML upload and download, the
 field mapping form, sample text, JSON inputs and the Create link form.
@@ -221,8 +226,8 @@ field mapping form, sample text, JSON inputs and the Create link form.
   An automation writes to the record, and the page follows. It no longer
   compares values or replaces links. The plan still names its pages and must
   be allowed to read the record.
-- The workspace agent in web chat gets the same seven tools. Until now chat had
-  none. Jobs, tasks, voice agents and extensions still get only `pages.link`.
+- With PR 2, the workspace agent in web chat gets the same seven tools. Until
+  then chat has none. Jobs, tasks, voice agents and extensions still get only `pages.link`.
 
 ## 10. Risks we accept
 
@@ -261,7 +266,8 @@ open links, because this changes or stops them.
 - An edit whose text is missing or repeated changes nothing.
 - Deleted, restored and merged records; removed fields; stopped links.
 - An answer sent after a publish keeps the version its visitor opened.
-- An untrusted agent can save and preview, and cannot publish or share.
+- An agent nobody trusted saves, publishes, shares and stops a link. A Viewer
+  can read and preview, and is refused the rest.
 - The page and record screens in Hebrew, on a phone, and as a Viewer.
 
 ## 13. Later

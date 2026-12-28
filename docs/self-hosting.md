@@ -124,9 +124,9 @@ curl -s -o /dev/null -w '%{http_code}\n' https://pages.example/thanks   # 200
 curl -s -o /dev/null -w '%{http_code}\n' https://pages.example/app/     # 404
 ```
 
-Then open **Pages** in the web app, choose **New page** and **Start from an
-example**. Publish it, make a link, open the link in another browser and send
-an answer. It appears under **Answers**, and is still there after a restart.
+Then ask your agent to make the example page in the [Pages guide](pages.md) and
+share it. Open the link in another browser and send an answer. It appears under
+**Pages** → **Answers** in the web app, and is still there after a restart.
 
 To try it on one computer, open the app at `http://127.0.0.1:8787/app/` and
 set `RETAINER_PUBLIC_ORIGIN=http://127.0.0.1:8787` and

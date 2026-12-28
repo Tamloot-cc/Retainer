@@ -1,4 +1,4 @@
-import { PAGE_LIMITS } from '@retainer/shared';
+import { PAGE_LIMITS, type PageEdit } from '@retainer/shared';
 import { AppError } from '../errors.js';
 import { unstorable } from './text.js';
 
@@ -19,6 +19,41 @@ export function checkSource(html: string): void {
       'invalid_page',
       'the HTML holds a NUL character or broken Unicode; remove it',
     );
+}
+
+/** Applies replacements in order. Each must match exactly once where it is applied, or none is saved. */
+export function applyEdits(html: string, edits: readonly PageEdit[]): string {
+  let result = html;
+  for (const [index, { oldText, newText }] of edits.entries()) {
+    const at = result.indexOf(oldText);
+    const again = at !== -1 && result.indexOf(oldText, at + 1) !== -1;
+    if (at === -1 || again)
+      throw new AppError(
+        422,
+        'page_edit_failed',
+        `edit ${index + 1} of ${edits.length} ${
+          again
+            ? 'matches more than one place. Add the text around it to oldText'
+            : 'matches nothing. Read the source again and copy oldText exactly'
+        }. No edit was saved`,
+        { edit: index, reason: again ? 'repeated' : 'missing', oldText: oldText.slice(0, 200) },
+      );
+    result = result.slice(0, at) + newText + result.slice(at + oldText.length);
+  }
+  return result;
+}
+
+/** One part of a source, never cutting a character in half. */
+export function sourcePart(html: string, offset = 0, limit = html.length) {
+  const boundary = (at: number) => (/[\udc00-\udfff]/.test(html[at] ?? '') ? at - 1 : at);
+  const start = boundary(Math.min(offset, html.length));
+  const end = boundary(Math.min(start + limit, html.length));
+  return {
+    html: html.slice(start, end),
+    offset: start,
+    nextOffset: end < html.length ? end : null,
+    length: html.length,
+  };
 }
 
 // Each pattern stops at the next angle bracket or quote, so it reads the source once.

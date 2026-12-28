@@ -1,10 +1,10 @@
 import type {
-  PageLinkDetail,
   PagePreview,
   PageSubmission,
   PageSubmissionDetail,
   PublishedPage,
   SavedPage,
+  SharedPage,
 } from '@retainer/shared';
 import { beforeAll, describe, expect, it, vi } from 'vitest';
 import { createPagesApp } from '../../src/api/pages-host.js';
@@ -12,8 +12,8 @@ import { RUNTIME_ROLE } from '../../src/db/client.js';
 import { startTestApp, type TestApp } from '../helpers/app.js';
 import { holdLock, lockWaiters, useTestDatabase } from '../helpers/db.js';
 import {
+  INTAKE_FIELDS,
   INTAKE_HTML,
-  INTAKE_PARAMETERS,
   type PagesRequest,
   pagesRequest,
   pagesServer,
@@ -40,12 +40,20 @@ async function publish(body: Record<string, unknown> = {}) {
   expect(done.status, JSON.stringify(done.body)).toBe(200);
   return done.body;
 }
-async function issue(page: string, body: Record<string, unknown> = {}) {
-  const made = await api<PageLinkDetail>(`/pages/${page}/links`, { body: { version: 1, ...body } });
-  expect(made.status, JSON.stringify(made.body)).toBe(201);
-  return made.body as PageLinkDetail & { url: string };
+async function issue(page: string, record?: string) {
+  const made = await api<SharedPage>(`/pages/${page}/share`, { body: { record } });
+  expect(made.status, JSON.stringify(made.body)).toBe(200);
+  return made.body;
 }
 const visit = async (url: string, init?: RequestInit) => await serve(new Request(url, init));
+
+async function patient(name: string) {
+  const made = await app.request('/v1/objects/patient/records', {
+    key: keys.editor,
+    body: { values: { name } },
+  });
+  return made.body.id as string;
+}
 
 /** Opens a link and returns where its form posts. */
 async function open(url: string) {
@@ -106,8 +114,9 @@ beforeAll(async () => {
 
 describe('opening a page', () => {
   it('serves an isolated document that names no secret and writes nothing', async () => {
-    const page = await publish({ parameters: INTAKE_PARAMETERS });
-    const link = await issue(page.id, { inputs: { patient: dana, time: '</script>10:00' } });
+    const page = await publish(INTAKE_FIELDS);
+    const person = await patient('</script>Dana');
+    const link = await issue(page.id, person);
     const first = await visit(link.url);
     const html = await first.text();
     const target = `${PAGES}${/<base href="([^"]+)">/.exec(html)?.[1]}submit`;
@@ -124,7 +133,7 @@ describe('opening a page', () => {
       'cache-control': 'private, no-cache',
     });
     expect(first.headers.has('set-cookie')).toBe(false);
-    for (const secret of [link.url, link.url.split('/').at(-1), link.id, page.id, dana])
+    for (const secret of [link.url, link.url.split('/').at(-1), link.id, page.id, person])
       expect(html).not.toContain(secret);
     expect(html.match(/<\/script>/g)).toHaveLength(2);
     expect(await open(link.url)).not.toBe(target);
@@ -148,7 +157,7 @@ describe('opening a page', () => {
       expect(response.status, path).toBe(404);
       bodies.add(await response.text());
     }
-    await api(`/page-links/${link.id}/revoke`, { body: {} });
+    await api(`/page-links/${link.id}/stop`, { body: {} });
     const revoked = await visit(link.url);
     expect(revoked.status).toBe(404);
     bodies.add(await revoked.text());
@@ -165,11 +174,8 @@ describe('opening a page', () => {
 
 describe('answers', () => {
   it('ties each answer to the link that rendered it, whatever the visitor sends', async () => {
-    const page = await publish({ parameters: INTAKE_PARAMETERS });
-    const links = [
-      await issue(page.id, { inputs: { patient: dana, time: '10' }, label: 'Dana' }),
-      await issue(page.id, { inputs: { patient: noa, time: '11' }, label: 'Noa' }),
-    ] as const;
+    const page = await publish(INTAKE_FIELDS);
+    const links = [await issue(page.id, dana), await issue(page.id, noa)] as const;
     const targets = [await open(links[0].url), await open(links[1].url)] as const;
     const forged: [string, string][] = [
       ['topic', 'כאב & <b>'],
@@ -186,7 +192,7 @@ describe('answers', () => {
     expect(receipt).toEqual({ ok: true, receipt: expect.stringMatching(/^[\w-]{22}$/) });
 
     const { items } = await inbox(`page=${page.id}`);
-    expect(items.map((item) => item.link.label)).toEqual(['Dana', 'Noa']);
+    expect(items.map((item) => item.record?.record?.label)).toEqual(['Dana Levi', 'Noa Bar']);
     const [first] = items;
     expect(JSON.stringify(receipt)).not.toContain(first?.id);
     const detail = await api<PageSubmissionDetail>(`/page-submissions/${first?.id}`, {
@@ -195,8 +201,9 @@ describe('answers', () => {
     expect(detail.body).toMatchObject({
       page: { id: page.id, title: 'Intake' },
       version: 1,
-      link: { id: links[0].id, mode: 'personalized' },
-      intendedRecipient: { id: dana, parameter: 'patient', record: { label: 'Dana Levi' } },
+      link: { id: links[0].id },
+      record: { id: dana, record: { label: 'Dana Levi' } },
+      data: { name: 'Dana Levi' },
       respondentVerified: false,
       answers: forged.map(([name, value]) => ({ name, value })),
     });
@@ -251,8 +258,11 @@ describe('answers', () => {
   });
 
   it('rejects altered and crossed handles', async () => {
-    const page = await publish();
-    const [a, b] = [await open((await issue(page.id)).url), await open((await issue(page.id)).url)];
+    const page = await publish(INTAKE_FIELDS);
+    const [a, b] = [
+      await open((await issue(page.id, dana)).url),
+      await open((await issue(page.id, noa)).url),
+    ];
     const handle = (target: string) => target.split('/').at(-2) ?? '';
     // One link's reference with the other's attempt and code.
     const crossed = handle(a).slice(0, 21) + handle(b).slice(21);
@@ -283,8 +293,8 @@ describe('answers', () => {
     const target = await open(link.url);
     await send(target, 'a=1');
     await db.owner`insert into page_submissions
-        (workspace_id, page_id, version, link_id, attempt, digest, answers, received_by)
-      select workspace_id, page_id, version, link_id, 'fill', n::text, answers, received_by
+        (workspace_id, page_id, version, link_id, attempt, digest, answers, data, received_by)
+      select workspace_id, page_id, version, link_id, 'fill', n::text, answers, data, received_by
       from page_submissions, generate_series(1, 118) n where link_id = ${link.id}`;
     // One place is left: only one of these answers takes it, and its duplicates learn that.
     const results = await Promise.all(
@@ -373,44 +383,58 @@ describe('answers', () => {
 });
 
 describe('closing', () => {
-  it('stops at expiry, revocation, pause and deletion, and resumes on the same version', async () => {
-    const page = await publish();
-    const [paused, revoked, expiring] = [
-      await issue(page.id),
-      await issue(page.id),
-      await issue(page.id, { expiresAt: '2099-01-01T00:00:00Z' }),
-    ];
-    const targets = {
-      paused: await open(paused.url),
-      revoked: await open(revoked.url),
-      expiring: await open(expiring.url),
-    };
-    await api(`/page-links/${revoked.id}/revoke`, { body: {} });
-    await db.owner`update page_links set expires_at = now() where id = ${expiring.id}`;
-    for (const target of [targets.revoked, targets.expiring])
-      expect(await refusal(await send(target, 'a=1'))).toEqual(unavailable);
-    expect((await visit(expiring.url)).status).toBe(404);
+  it('stops at a stop, pause and deletion, and resumes on the same address', async () => {
+    const page = await publish(INTAKE_FIELDS);
+    const [paused, stopped] = [await issue(page.id, dana), await issue(page.id, noa)];
+    const targets = { paused: await open(paused.url), stopped: await open(stopped.url) };
+    await api(`/page-links/${stopped.id}/stop`, { body: {} });
+    expect(await refusal(await send(targets.stopped, 'a=1'))).toEqual(unavailable);
+    expect((await visit(stopped.url)).status).toBe(404);
 
-    // A new version leaves the open page and its link on the old one.
-    await api(`/pages/${page.id}`, { method: 'PATCH', body: { revision: 1, html: '<p>Two' } });
-    await api(`/pages/${page.id}/publish`, { body: { revision: 2 } });
+    // A page opened before a new version answers as the version its visitor saw.
+    await api(`/pages/${page.id}`, {
+      method: 'PATCH',
+      body: { revision: 1, html: '<p>Two', publish: true },
+    });
     expect((await send(targets.paused, 'a=1')).status).toBe(200);
+    expect((await send(await open(paused.url), 'a=1')).status).toBe(200);
+    expect((await inbox(`page=${page.id}`)).items.map(({ version }) => version)).toEqual([2, 1]);
     await api(`/pages/${page.id}/unpublish`, { body: {} });
     expect(await refusal(await send(targets.paused, 'a=2'))).toEqual(unavailable);
     const native404 = await send(targets.paused, 'a=2', native);
     expect(await native404.text()).toContain('This page is not available');
-    const back = await api<PublishedPage>(`/pages/${page.id}/publish`, { body: { revision: 2 } });
-    expect(back.body.resumedLinks).toEqual([{ version: 1, links: 1 }]);
+    await api(`/pages/${page.id}/publish`, { body: { revision: 2 } });
     expect((await send(targets.paused, 'a=2')).status).toBe(200);
     expect((await inbox(`page=${page.id}&version=1`)).items).toHaveLength(2);
-    expect((await inbox(`page=${page.id}&version=2`)).items).toHaveLength(0);
 
     await api(`/pages/${page.id}`, { method: 'DELETE' });
     expect(await refusal(await send(targets.paused, 'a=3'))).toEqual(unavailable);
     expect((await inbox(`page=${page.id}`)).items).toEqual([]);
     await api(`/pages/${page.id}/restore`, { body: {} });
     expect((await visit(paused.url)).status).toBe(404);
-    expect((await inbox(`page=${page.id}`)).items).toHaveLength(2);
+    expect((await inbox(`page=${page.id}`)).items).toHaveLength(3);
+  });
+
+  it('keeps the values an answer arrived with, and refuses one whose record is gone', async () => {
+    const person = await patient('Before');
+    const page = await publish(INTAKE_FIELDS);
+    const target = await open((await issue(page.id, person)).url);
+    await send(target, 'a=1');
+    await app.request(`/v1/records/${person}`, {
+      key: keys.editor,
+      method: 'PATCH',
+      body: { values: { name: 'After' } },
+    });
+    await send(target, 'a=2');
+    const { items } = await inbox(`record=${person}`);
+    const data = await Promise.all(
+      items.map(
+        async ({ id }) => (await api<PageSubmissionDetail>(`/page-submissions/${id}`)).body.data,
+      ),
+    );
+    expect(data).toEqual([{ name: 'After' }, { name: 'Before' }]);
+    await db.owner`update records set deleted_at = now() where id = ${person}`;
+    expect(await refusal(await send(target, 'a=3'))).toEqual(unavailable);
   });
 
   it.each([
@@ -434,23 +458,6 @@ describe('closing', () => {
     expect(count?.n).toBe(0);
   });
 
-  it('refuses an answer whose link expired while it waited', async () => {
-    const page = await publish();
-    const link = await issue(page.id);
-    const target = await open(link.url);
-    await db.owner`update page_links
-      set expires_at = clock_timestamp() + interval '400 milliseconds' where id = ${link.id}`;
-    const held = await holdLock(
-      db,
-      (tx) => tx`select 1 from pages where id = ${page.id} for update`,
-    );
-    const waiting = send(target, 'a=1');
-    await lockWaiters(db, 1);
-    await new Promise((resolve) => setTimeout(resolve, 500));
-    await held.release();
-    expect(await refusal(await waiting)).toEqual(unavailable);
-  });
-
   it('counts an answer that committed before the page was deleted', async () => {
     const page = await publish();
     const link = await issue(page.id);
@@ -465,19 +472,12 @@ describe('closing', () => {
 
 describe('reviewing', () => {
   it('filters by page, link and record, across a merge, in a stable order', async () => {
-    const person = async (name: string) =>
-      (
-        await app.request('/v1/objects/patient/records', {
-          key: keys.editor,
-          body: { values: { name } },
-        })
-      ).body.id as string;
-    const [kept, merged] = [await person('Maya Keep'), await person('Maya Dup')];
-    const page = await publish();
+    const [kept, merged] = [await patient('Maya Keep'), await patient('Maya Dup')];
+    const page = await publish(INTAKE_FIELDS);
     const links = [
-      await issue(page.id, { recipient: kept }),
-      await issue(page.id, { context: [merged] }),
-      await issue(page.id, { recipient: noa }),
+      await issue(page.id, kept),
+      await issue(page.id, merged),
+      await issue(page.id, noa),
     ];
     for (const link of links) for (const n of [1, 2]) await send(await open(link.url), `n=${n}`);
     const combined = await app.request(`/v1/records/${kept}/merge`, {
@@ -489,9 +489,10 @@ describe('reviewing', () => {
     for (const id of [kept, merged]) {
       const { items } = await inbox(`record=${id}`);
       expect(items).toHaveLength(4);
-      expect(items[0]?.context).toEqual([
-        { id: merged, record: expect.objectContaining({ id: kept }) },
-      ]);
+      expect(items[0]?.record).toEqual({
+        id: merged,
+        record: expect.objectContaining({ id: kept }),
+      });
     }
     expect((await inbox(`link=${links[2]?.id}`)).items).toHaveLength(2);
     expect((await api(`/page-submissions?recrod=${kept}`)).status).toBe(400);
@@ -513,15 +514,12 @@ describe('reviewing', () => {
   });
 
   it('keeps an answer when its record is deleted', async () => {
-    const made = await app.request('/v1/objects/patient/records', {
-      key: keys.editor,
-      body: { values: { name: 'Gone Soon' } },
-    });
-    const page = await publish();
-    await send(await open((await issue(page.id, { recipient: made.body.id })).url), 'a=1');
-    await db.owner`update records set deleted_at = now() where id = ${made.body.id}`;
+    const person = await patient('Gone Soon');
+    const page = await publish(INTAKE_FIELDS);
+    await send(await open((await issue(page.id, person)).url), 'a=1');
+    await db.owner`update records set deleted_at = now() where id = ${person}`;
     const { items } = await inbox(`page=${page.id}`);
-    expect(items[0]?.intendedRecipient?.id).toBe(made.body.id);
+    expect(items[0]?.record?.id).toBe(person);
     expect((await api(`/page-submissions/${items[0]?.id}`)).status).toBe(200);
   });
 
@@ -554,12 +552,12 @@ describe('reviewing', () => {
 
 describe('previews', () => {
   it('shows a draft for 15 minutes and saves nothing', async () => {
-    const page = await publish();
+    const page = await publish(INTAKE_FIELDS);
     const { body: preview } = await api<PagePreview>(`/pages/${page.id}/preview`, {
-      body: { data: { name: 'Sample' } },
+      body: { record: dana },
     });
     const shown = await visit(preview.url);
-    expect(await shown.text()).toContain('Sample');
+    expect(await shown.text()).toContain('Dana Levi');
     expect(shown.headers.get('content-security-policy')).toContain(`frame-ancestors ${APP}`);
     const target = await open(preview.url);
     const json = await send(target, 'a=%3Cb%3E');
@@ -580,7 +578,9 @@ describe('previews', () => {
     expect((await visit(preview.url)).status).toBe(404);
     expect(await refusal(await send(target, 'a=1'))).toEqual(unavailable);
     const { body: next } = await api<PagePreview>(`/pages/${page.id}/preview`, { body: {} });
-    expect(await db.owner`select 1 from page_previews where page_id = ${page.id}`).toHaveLength(1);
+    expect(
+      await db.owner`select 1 from page_previews where page_id = ${page.id} and expires_at <= now()`,
+    ).toHaveLength(0);
     await api(`/pages/${page.id}`, { method: 'DELETE' });
     expect((await visit(next.url)).status).toBe(404);
   });

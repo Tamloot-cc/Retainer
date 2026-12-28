@@ -777,15 +777,16 @@ of kind `call` with `{ conversationId, actionId, direction, outcome, summary,
 eventId }`, and `retainer.events.content` reads that event. The agent's tool is
 `place_call`, through a slot. See
 [voice-agents-outbound.md](voice-agents-outbound.md).
-`retainer.pages.link(intent, { page, inputs?, recipient?, context? })` makes a
-link to a published [page](pages.md). It is admitted only for a page named in
-`pages` in `grantCeiling`, plus `records.get` on the object of every record
-passed. A fenced job may pass only its family's records, and the recipient
-must be a family member. It is an action of kind `page_link`, operation
+`retainer.pages.link(intent, { page, record? })` returns the link to a published
+[page](pages-agent-first.md), or to the page for a record. The same page and
+record give the same address every time, and it shows the record as it is when
+opened. It is admitted only for a page named in `pages` in `grantCeiling`, plus
+`records.get` on the record's object. A fenced job may pass only its family's
+records. It is an action of kind `page_link`, operation
 `pages.link` and effect `write`, in either scope, and doesn't count toward
 `maxSends`. Done returns `{ id, url, data }`. The ledger stores only the
 link's ID. Replaying the intent reads the address again, and is refused with
-`page_link_closed` once the link was revoked or has expired. A replay
+`page_link_closed` once the link was stopped. A replay
 checks the grant, `records.get` and the family again, so a link stops being
 handed out once its record has left them. The agent's tool
 is `create_page_link`, through a slot. `job.previous` holds up to five ended jobs of the plan on the focus record

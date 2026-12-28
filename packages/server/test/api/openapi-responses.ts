@@ -68,7 +68,6 @@ import {
   objectCalendarSchema,
   type PageDetail,
   type PageLink,
-  type PageLinkDetail,
   type PagePreview,
   type PageSubmission,
   type PageSubmissionDetail,
@@ -79,7 +78,6 @@ import {
   type PresentedRecord,
   type ProfileContextPack,
   type PublishedPage,
-  pageParametersSchema,
   RECALL_REGIONS,
   RECORDING_SOURCES,
   type RecordActivityPage,
@@ -112,6 +110,7 @@ import {
   type SchemaDiffOperation,
   type SearchResult,
   type Session,
+  type SharedPage,
   type StartRecordingResult,
   type TemplateView,
   type TimelineItem,
@@ -907,19 +906,46 @@ const pageDeletion = z.object({
   deletedBy: actorSchema,
   restoreBy: timestamp,
 });
+const pageReference = z.object({ id, title: text });
+const pageRecord = z.object({
+  id,
+  record: recordReference.nullable().describe('Where the record is now, or null when it is gone.'),
+});
+const pageLink = response<PageLink>()(
+  z.object({
+    id,
+    page: pageReference,
+    record: pageRecord.nullable().describe('The record it shows, or null for everyone.'),
+    status: z.enum(['active', 'paused', 'stopped']),
+    createdBy: actorSchema,
+    createdAt: timestamp,
+    stoppedAt: timestamp.nullable(),
+    stoppedBy: actorSchema.nullable(),
+  }),
+);
+const pageFields = {
+  object: text.nullable().describe('The object whose record fills it, or null for everyone.'),
+  fields: z.array(text).describe('The fields a visitor may see.'),
+  dataNames: z
+    .record(z.string(), text)
+    .optional()
+    .describe('Names in window.retainer.data of fields that were renamed since.'),
+};
 const pageSummary = response<PageSummary>()(
   z.object({
     id,
     title: text,
     state: z.enum(['draft', 'published', 'unpublished']),
     revision: z.int().describe('The draft revision. Send it back to save or publish.'),
-    version: z.int().nullable().describe('The version new links use, or null before a publish.'),
-    unpublishedEdits: z.boolean(),
+    version: z.int().nullable().describe('The version every link shows, or null before a publish.'),
+    unpublishedChanges: z.boolean().describe('The draft is newer than what links show.'),
+    ...pageFields,
     createdBy: actorSchema,
     updatedBy: actorSchema,
     createdAt: timestamp,
     updatedAt: timestamp,
     deleted: pageDeletion.optional(),
+    link: pageLink.nullable().optional().describe('Its open link for the record asked about.'),
   }),
 );
 const pageDetail = response<PageDetail>()(
@@ -931,16 +957,20 @@ const pageDetail = response<PageDetail>()(
         revision: z.int(),
         publishedBy: actorSchema,
         publishedAt: timestamp,
-        openLinks: z.int(),
       }),
     ),
     versionCount: z.int(),
+    linkCount: z.int().describe('Links that have not been stopped.'),
     submissionCount: z.int(),
+    openInRetainer: text.optional(),
     source: z
       .object({
         title: text,
         html: text,
-        parameters: z.array(pageParametersSchema.element),
+        ...pageFields,
+        offset: z.int(),
+        nextOffset: z.int().nullable().describe('Where the next part starts, or null at the end.'),
+        length: z.int(),
         revision: z.int(),
         version: z.int().nullable(),
       })
@@ -981,30 +1011,6 @@ const whatsAppChat = response<WhatsAppChat>()(
   }),
 );
 const pageWarnings = { warnings: z.array(text).describe('What will not work once served.') };
-const pageRecord = z.object({
-  id,
-  parameter: text.optional(),
-  record: recordReference.nullable().describe('Where the record is now, or null when it is gone.'),
-});
-const pageReference = z.object({ id, title: text });
-const pageLinkMode = z.enum(['public', 'personalized']);
-const pageLink = response<PageLink>()(
-  z.object({
-    id,
-    page: pageReference,
-    version: z.int(),
-    mode: pageLinkMode,
-    status: z.enum(['active', 'paused', 'expired', 'revoked']),
-    label: text.nullable(),
-    recipient: pageRecord.nullable().describe('Who the link was made for.'),
-    context: z.array(pageRecord),
-    expiresAt: timestamp.nullable(),
-    createdBy: actorSchema,
-    createdAt: timestamp,
-    revokedAt: timestamp.nullable(),
-    revokedBy: actorSchema.nullable(),
-  }),
-);
 const pageAnswers = z
   .array(z.object({ name: text, value: text }))
   .describe('Untrusted text a visitor typed.');
@@ -1013,14 +1019,24 @@ const pageSubmission = response<PageSubmission>()(
     id,
     page: pageReference,
     version: z.int(),
-    link: z.object({ id, label: text.nullable(), mode: pageLinkMode }),
-    intendedRecipient: pageRecord.nullable(),
-    context: z.array(pageRecord),
+    link: z.object({ id }),
+    record: pageRecord.nullable().describe('The record the link shows.'),
     respondentVerified: z.literal(false),
     receivedAt: timestamp,
     answerCount: z.int(),
     preview: pageAnswers,
     deleted: pageDeletion.optional(),
+  }),
+);
+const pagePreview = response<PagePreview>()(
+  z.object({
+    url: text,
+    expiresAt: timestamp,
+    revision: z.int(),
+    version: z.int().nullable(),
+    record: recordReference.nullable(),
+    data: values,
+    empty: z.array(text).describe('Listed fields this record has no value for.'),
   }),
 );
 const pageRemoval = { ...pageDeletion.shape, id, undo: text };
@@ -1373,23 +1389,21 @@ const responses = {
   ),
   PageSummary: pageSummary,
   PageDetail: pageDetail,
-  SavedPage: response<SavedPage>()(pageDetail.extend(pageWarnings)),
+  SavedPage: response<SavedPage>()(
+    pageSummary.extend({
+      ...pageWarnings,
+      openInRetainer: text.optional(),
+      preview: pagePreview.nullable(),
+    }),
+  ),
   PublishedPage: response<PublishedPage>()(
-    pageDetail.extend({
+    pageSummary.extend({
       ...pageWarnings,
-      resumedLinks: z.array(z.object({ version: z.int(), links: z.int() })),
+      openInRetainer: text.optional(),
+      linkCount: z.int().describe('Links that now show this version.'),
     }),
   ),
-  PagePreview: response<PagePreview>()(
-    z.object({
-      ...pageWarnings,
-      url: text,
-      expiresAt: timestamp,
-      revision: z.int(),
-      version: z.int().nullable(),
-      data: values,
-    }),
-  ),
+  PagePreview: pagePreview,
   DeletedPage: response<DeletedPage>()(
     z.object({
       ...pageRemoval,
@@ -1397,12 +1411,17 @@ const responses = {
     }),
   ),
   PageLink: pageLink,
-  PageLinkDetail: response<PageLinkDetail>()(
-    pageLink.extend({ data: values, url: text.optional() }),
+  SharedPage: response<SharedPage>()(
+    pageLink.extend({
+      url: text.describe('It stays the same for this page and record.'),
+      data: values,
+      empty: z.array(text),
+      unpublishedChanges: z.boolean(),
+    }),
   ),
   PageSubmission: pageSubmission,
   PageSubmissionDetail: response<PageSubmissionDetail>()(
-    pageSubmission.omit({ preview: true }).extend({ answers: pageAnswers }),
+    pageSubmission.omit({ preview: true }).extend({ answers: pageAnswers, data: values }),
   ),
   DeletedPageSubmission: response<DeletedPageSubmission>()(z.object(pageRemoval)),
   AggregateResult: response<AggregateResult>()(

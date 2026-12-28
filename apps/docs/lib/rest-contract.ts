@@ -892,6 +892,7 @@ endpoint({
   parameters: [
     ...pageParams(50, 100),
     query('deleted', 'Only pages that can still be restored.', boolean),
+    query('record', 'Only pages that fit this record, each with its open link for it.', id),
   ],
   response: { schema: object({ items: array(ref('PageSummary')), nextCursor: nullString }) },
 });
@@ -902,9 +903,17 @@ endpoint({
   operationId: 'create-page',
   summary: 'Create a page',
   access: 'write',
-  description: 'Saves a draft. Read the warnings for what will not work once served.',
+  description:
+    'Saves a draft and returns a preview of it, filled with a record when it has an object. Add publish to make it live at once. Read the warnings for what will not work once served.',
   parameters: [idempotency],
-  request: { example: { title: 'Survey', html: '<!doctype html><title>Survey</title>' } },
+  request: {
+    example: {
+      title: 'Survey',
+      html: '<!doctype html><title>Survey</title>',
+      object: 'person',
+      fields: ['name'],
+    },
+  },
   response: { status: 201, schema: ref('SavedPage') },
 });
 endpoint({
@@ -915,8 +924,13 @@ endpoint({
   summary: 'Read a page',
   access: 'read',
   parameters: [
-    query('include', 'Add the HTML and parameters.', choice('source')),
+    query('include', 'Add the HTML, title and fields.', choice('source')),
     query('version', 'With include=source, a published version instead of the draft.', integer),
+    query('offset', 'With include=source, where the part of the HTML starts.', {
+      type: 'integer',
+      minimum: 0,
+    }),
+    query('length', 'With include=source, how many characters to return.', integer),
   ],
   response: { schema: ref('PageDetail') },
 });
@@ -927,8 +941,9 @@ endpoint({
   operationId: 'update-page',
   summary: 'Edit a page',
   access: 'write',
-  description: 'Changes the draft only. Send the revision you read.',
-  request: { example: { revision: 1, title: 'New survey' } },
+  description:
+    'Changes the draft, unless publish is set. Send the revision you read, and either the whole html or edits to it.',
+  request: { example: { revision: 1, edits: [{ oldText: 'Survey', newText: 'New survey' }] } },
   response: { schema: ref('SavedPage') },
   additionalResponses: {
     '409': response('The page changed since it was read (page_changed).', ref('Error')),
@@ -940,14 +955,14 @@ endpoint({
   path: '/v1/pages/{id}/preview',
   operationId: 'preview-page',
   summary: 'Preview a page',
-  access: 'write',
+  access: 'read',
   description:
-    'Returns a URL that opens without signing in for 15 minutes. Its form saves nothing.',
-  request: { example: { data: { name: 'Sample' } } },
+    'Returns a URL that opens without signing in for 15 minutes. Its form saves nothing. Without record, it shows one that fits.',
+  request: { example: {} },
   response: { status: 201, schema: ref('PagePreview') },
   additionalResponses: {
     '422': response(
-      'Pages has no address of its own (pages_not_configured), or the inputs do not fit.',
+      'Pages has no address of its own (pages_not_configured), or the record does not fit.',
       ref('Error'),
     ),
   },
@@ -960,17 +975,43 @@ endpoint({
   summary: 'Publish a page',
   access: 'write',
   description:
-    'Makes the reviewed draft revision the version new links use, and reopens the links of an unpublished page. Sends nothing.',
+    'Shows the draft on every link, and reopens the links of an unpublished page. Sends nothing.',
   request: { example: { revision: 1 } },
   response: { schema: ref('PublishedPage') },
   additionalResponses: {
-    '403': response(
-      'The caller is an agent without a person’s trust (trust_required), or has no write access.',
-      ref('Error'),
-    ),
     '409': response('The page changed since it was reviewed (page_changed).', ref('Error')),
     '422': response(
-      'Pages has no address of its own (pages_not_configured), or the inputs do not fit.',
+      'Pages has no address of its own (pages_not_configured), or the record does not fit.',
+      ref('Error'),
+    ),
+  },
+});
+endpoint({
+  tag: 'Pages',
+  method: 'post',
+  path: '/v1/pages/{id}/use-version',
+  operationId: 'use-page-version',
+  summary: 'Go back to a version',
+  access: 'write',
+  description: 'Shows an earlier version on every link. The draft stays as it is.',
+  request: { example: { version: 1 } },
+  response: { schema: ref('PublishedPage') },
+});
+endpoint({
+  tag: 'Pages',
+  method: 'post',
+  path: '/v1/pages/{id}/share',
+  operationId: 'share-page',
+  summary: 'Share a page',
+  access: 'write',
+  description:
+    'Returns the address to send. It stays the same for this page and record, and shows the record as it is when opened. A page that was never published is published first.',
+  request: { example: {} },
+  response: { schema: ref('SharedPage') },
+  additionalResponses: {
+    '409': response('The page is unpublished (page_not_published).', ref('Error')),
+    '422': response(
+      'Pages has no address of its own (pages_not_configured), or the record is missing or does not fit.',
       ref('Error'),
     ),
   },
@@ -982,7 +1023,7 @@ endpoint({
   operationId: 'unpublish-page',
   summary: 'Unpublish a page',
   access: 'write',
-  description: 'Pauses every link. Publishing again reopens them on their own versions.',
+  description: 'Pauses every link. Publishing again reopens them.',
   response: { schema: ref('PageDetail') },
 });
 endpoint({
@@ -1022,48 +1063,12 @@ endpoint({
 endpoint({
   tag: 'Pages',
   method: 'post',
-  path: '/v1/pages/{id}/links',
-  operationId: 'create-page-link',
-  summary: 'Create a page link',
+  path: '/v1/page-links/{id}/stop',
+  operationId: 'stop-page-link',
+  summary: 'Stop a page link',
   access: 'write',
-  description:
-    'Returns the address to send and exactly what its visitor sees. The same Idempotency-Key returns the same link.',
-  parameters: [idempotency],
-  request: { example: { version: 1, inputs: { name: 'Dana' } } },
-  response: { status: 201, schema: ref('PageLinkDetail') },
-  additionalResponses: {
-    '403': response(
-      'The caller is an agent without a person’s trust (trust_required), or has no write access.',
-      ref('Error'),
-    ),
-    '409': response('The page is not published, or version is not the current one.', ref('Error')),
-    '422': response(
-      'Pages has no address of its own (pages_not_configured), or the inputs do not fit.',
-      ref('Error'),
-    ),
-  },
-});
-endpoint({
-  tag: 'Pages',
-  method: 'get',
-  path: '/v1/page-links/{id}',
-  operationId: 'get-page-link',
-  summary: 'Read a page link',
-  access: 'read',
-  description:
-    'include=url adds the address. That needs write access and a person, or an agent they trust.',
-  parameters: [query('include', 'Add the visitor’s address.', choice('url'))],
-  response: { schema: ref('PageLinkDetail') },
-});
-endpoint({
-  tag: 'Pages',
-  method: 'post',
-  path: '/v1/page-links/{id}/revoke',
-  operationId: 'revoke-page-link',
-  summary: 'Revoke a page link',
-  access: 'write',
-  description: 'Closes the link for good.',
-  response: { schema: ref('PageLinkDetail') },
+  description: 'Closes the address for good. Sharing again makes a new one.',
+  response: { schema: ref('PageLink') },
 });
 endpoint({
   tag: 'Pages',
@@ -1078,7 +1083,7 @@ endpoint({
     query('page', 'Answers to this page.', id),
     query('version', 'With page, answers to this version.', integer),
     query('link', 'Answers through this link.', id),
-    query('record', 'Answers through links made for this record.', id),
+    query('record', 'Answers through this record’s links.', id),
     query('deleted', 'Only answers that can still be restored.', boolean),
   ],
   response: { schema: object({ items: array(ref('PageSubmission')), nextCursor: nullString }) },

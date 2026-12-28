@@ -1520,25 +1520,27 @@ receipt from live operation. See [Automation authoring](docs/specs/automation-au
 
 A page is an HTML document a person or agent writes, publishes as immutable
 versions, and shares through links that can collect answers
-([spec](docs/specs/pages.md), [interface](docs/specs/pages-interface.md)).
-`pages` owns its six tables and every rule about them; REST and the public
+([spec](docs/specs/pages-agent-first.md), [interface](docs/specs/pages-interface.md)).
+`pages` owns its five tables and every rule about them; REST and the public
 host are thin callers. It reads records, and writes none: a submission is not
 an event, and nothing in the CRM or the change feed reacts to one.
 
 - **Two hosts.** Author HTML is served only from `RETAINER_PAGES_ORIGIN`, by an
   app that knows only the public Pages routes. The main app never serves it.
   Each document is sandboxed into an origin of its own.
-- **Pinned versions.** A link keeps the version, display data and record IDs it
-  was created with. A submission's foreign key covers its link's page and
-  version together, so neither can be recorded wrongly.
-- **Going public is a decision.** Publishing, issuing a link and revealing its
-  address need a person or their trusted agent
-  ([agent trust](docs/specs/agent-trust.md)). A job may issue links to the pages
-  its approved plan names, and approving the plan is that decision.
+- **Live links.** A link is a page and at most one record. It always shows the
+  published version, with the record's listed fields read when it opens. A
+  unique index keeps one open link for each pair, so sharing again returns the
+  same address. A submission keeps the version its visitor saw and the values
+  the page showed when it arrived.
+- **The field list is the permission.** A version names one object and the
+  fields a visitor may see. Nothing else about a record reaches the document.
+- **Nothing waits for a person.** Publishing and sharing are ordinary writes for
+  any caller with write access. A job may share only the pages its plan names.
 - **Opening writes nothing.** Each render carries a new submission handle,
   authenticated with the link's own key.
 - **Intake is serialized with closure.** It holds the page, then the link,
-  `FOR SHARE`. Pausing, deleting and revoking update those rows. A unique key on
+  `FOR SHARE`. Pausing, deleting and stopping update those rows. A unique key on
   link, attempt and content digest makes retries safe.
 
 - **One listener, two hosts.** `withPagesHost` wraps the whole server, in Docker
@@ -1546,7 +1548,7 @@ an event, and nothing in the CRM or the change feed reacts to one.
   writes are paused for a deploy, the Pages host says so in HTML or JSON and
   promises that nothing was saved.
 - **Optional.** Without `RETAINER_PAGES_ORIGIN` the public host does not exist,
-  and preview, publish and links answer `pages_not_configured`. `GET /v1/me`
+  and preview, publish and share answer `pages_not_configured`. `GET /v1/me`
   carries `pagesAvailable`.
 
 ---
@@ -1813,7 +1815,7 @@ the tool list without limit and break clients' tool caching.
 | Writing | `upsert_record`, `upsert_records`, `log_event`, `remember`, `correct_synced_event`, `name_speakers`, `decide_review` |
 | Asking a person | `request_deletion`, `preview_record_action`, `preview_bulk_delete` |
 | Views, dashboards and voice agents | `list_views`, `get_view`, `check_view`, `list_dashboards`, `get_dashboard`, `check_dashboard`, `get_voice_agent`, `get_voice_agent_capabilities`, `check_voice_agent`, `get_voice_conversation`, `save_view`, `delete_view`, `save_dashboard`, `delete_dashboard`, `prepare_build`, `get_build_status` |
-| Pages | `list_pages`, `get_page`, `create_page`, `update_page`, `preview_page`, `publish_page`, `unpublish_page`, `delete_page`, `restore_page`, `create_page_link`, `list_page_links`, `get_page_link`, `revoke_page_link`, `list_page_submissions`, `get_page_submission`, `delete_page_submission`, `restore_page_submission` |
+| Pages | `list_pages`, `get_page`, `save_page`, `publish_page`, `share_page`, `change_page`, `list_page_answers` |
 | Automations | `list_automations`, `get_automation`, `get_automation_capabilities`, `prepare_automation`, `preview_automation`, `request_automation_change`, `get_automation_status`, `list_agent_changes`, `undo_change`, `set_voice_line` |
 | Jobs | `get_job_capabilities`, `list_job_plans`, `get_job_plan`, `get_job_plan_for_edit`, `prepare_job`, `get_job_draft_status`, `preview_job_plan`, `get_job_preview`, `list_jobs`, `get_job`, `list_job_runs`, `list_job_actions`, `list_job_record_actions`, `prepare_job_bulk_start` |
 | Files, changes and extensions | `create_file_upload`, `finalize_file`, `get_file`, `download_file`, `list_changes`, `get_change`, `list_extensions`, `get_extension`, `list_extension_connections`, `list_extension_runs`, `check_inbox_address`, `preview_extension`, `install_extension`, `change_extension` |

@@ -27,7 +27,7 @@ import type {
   JobView,
 } from '../job-runtime/types.js';
 import {
-  type AuthorizeRecords,
+  type AuthorizeRecord,
   issuePageLink,
   type PagesScope,
   sharedPageLink,
@@ -41,7 +41,7 @@ class SettledElsewhere extends Error {}
 
 const refused = () =>
   forbidden(
-    'the plan may not read a record this page link is about, or the record is gone: grant records.get on its object and pass a live record',
+    'the plan may not read the record this page link shows, or the record is gone: grant records.get on its object and pass a live record',
   );
 
 /** The job's plan name and what it is granted now. The final gate still runs under the job's lock. */
@@ -56,49 +56,37 @@ async function currentAdmission(tx: Tx, lease: JobLease) {
 }
 
 /**
- * A page shows records to its visitor, so the plan must be allowed to read each
- * one, and a fenced job's records must be in its family now. `lock` keeps the
- * family still while a new link reads the records. A link made earlier shows
- * only what it was made with, so it needs no lock.
+ * A page shows its record to a visitor, so the plan must be allowed to read it,
+ * and a fenced job's record must be in its family now. `lock` keeps the family
+ * still while a new link is made.
  */
 function recordCheck(
   tx: Tx,
   lease: JobLease,
   admission: JobAdmission,
   { lock }: { lock: boolean },
-): AuthorizeRecords {
-  return async (named) => {
-    const current = new Map(
-      (await followMerges(tx, lease.workspaceId, named.map(({ id }) => id).filter(isUuid))).map(
-        (record) => [record.start_id, record.id],
-      ),
-    );
-    const authorized = new Map(
-      named.map(({ id }) => {
-        const survivor = current.get(id.toLowerCase());
-        if (!survivor) throw refused();
-        return [id, survivor];
-      }),
-    );
-    const ids = [...new Set(authorized.values())];
-    const family = lock ? await lockFamilyWriteScope(tx, lease, ids) : await familyScope(tx, lease);
+): AuthorizeRecord {
+  return async (record) => {
+    const [current] = isUuid(record) ? await followMerges(tx, lease.workspaceId, [record]) : [];
+    if (!current) throw refused();
+    const family = lock
+      ? await lockFamilyWriteScope(tx, lease, [current.id])
+      : await familyScope(tx, lease);
     if (family) {
-      for (const { id, isRecipient } of named)
-        requireFamilyRecord(family, authorized.get(id) ?? id, isRecipient);
+      requireFamilyRecord(family, current.id);
       await restrictFamily(tx, family);
     }
-    const live = await tx<{ object_type_id: string }[]>`select object_type_id from records
-      where workspace_id=${lease.workspaceId} and id=any(${ids}::uuid[]) and deleted_at is null`;
-    if (live.length !== ids.length) throw refused();
-    for (const objectTypeId of new Set(live.map((record) => record.object_type_id)))
-      await checkOperation(tx, lease.workspaceId, admission, {
-        kind: 'record_read',
-        operation: 'records.get',
-        objectTypeId,
-      }).catch((error) => {
-        throw error instanceof AppError ? refused() : error;
-      });
-    return authorized;
+    const [live] = await tx<{ object_type_id: string }[]>`select object_type_id from records
+      where workspace_id=${lease.workspaceId} and id=${current.id} and deleted_at is null`;
+    if (!live) throw refused();
+    await checkOperation(tx, lease.workspaceId, admission, {
+      kind: 'record_read',
+      operation: 'records.get',
+      objectTypeId: live.object_type_id,
+    }).catch((error) => {
+      throw error instanceof AppError ? refused() : error;
+    });
+    return current.id;
   };
 }
 

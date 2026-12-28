@@ -135,12 +135,13 @@ See the [generated API reference](api/index.mdx) for schemas and examples.
 | `POST /v1/objects/:object/aggregate`                | `read`           | Count, and per-field totals over, the records a filter matches       |
 | `GET` · `POST /v1/dashboards`                      | `read` · `write` | List visible dashboards or save a validated program                 |
 | `GET` · `PATCH` · `DELETE /v1/dashboards/:id`       | `read` · `write` | Read, update or delete a dashboard                                  |
-| `GET` · `POST /v1/pages`                            | `read` · `write` | List [pages](pages.md), or create a draft                           |
-| `GET` · `PATCH` · `DELETE /v1/pages/:id`            | `read` · `write` | Read, edit or delete a page; `?include=source` adds its HTML         |
-| `POST /v1/pages/:id/preview`                        | `write`          | A 15-minute preview address that saves nothing                       |
-| `POST /v1/pages/:id/publish` · `/unpublish` · `/restore` | `write`     | Publish the draft, pause every link, or restore a deleted page       |
-| `GET` · `POST /v1/pages/:id/links`                  | `read` · `write` | List a page's links, or make one                                     |
-| `GET /v1/page-links/:id` · `POST …/revoke`          | `read` · `write` | Read a link (`?include=url` for its address), or close it for good   |
+| `GET` · `POST /v1/pages`                            | `read` · `write` | List [pages](pages.md) (`?record=` for those that fit it), or make one |
+| `GET` · `PATCH` · `DELETE /v1/pages/:id`            | `read` · `write` | Read, edit or delete a page; `?include=source` adds its HTML        |
+| `POST /v1/pages/:id/preview`                        | `read`           | A 15-minute preview address that saves nothing                      |
+| `POST /v1/pages/:id/publish` · `/use-version` · `/unpublish` · `/restore` | `write`          | Publish the draft, go back a version, pause every link, or restore a deleted page |
+| `POST /v1/pages/:id/share`                          | `write`          | The permanent address for a page, or for a page and a record        |
+| `GET /v1/pages/:id/links`                           | `read`           | List a page's links, without addresses                              |
+| `POST /v1/page-links/:id/stop`                      | `write`          | Close a link for good                                               |
 | `GET /v1/page-submissions` · `/:id`                 | `read`           | What visitors answered                                               |
 | `DELETE /v1/page-submissions/:id` · `POST …/restore` | `write`         | Delete answers, or restore them within 30 days                       |
 | `GET /v1/whatsapp-chats`                            | `read`           | [WhatsApp chats](specs/whatsapp-page-v0.md), newest first; `?search=`, `?object=`, `?unmatched=true`, `?record=`, `?number=`, cursor |

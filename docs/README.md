@@ -14,7 +14,7 @@ extensions, Jobs, recording notes and the agents built on it may.
 | Guide | For |
 | --- | --- |
 | [Published guides](guides/index.mdx) | Getting started, hosted and self-hosted, the Mac app, reviewing, automations |
-| [Pages](pages.md) | Publishing an HTML page, sharing it by link and reading answers |
+| [Pages](pages.md) | Asking an agent for a page, sharing its link and reading answers |
 | [Self-hosting](self-hosting.md) | Running the server, workspaces and API keys, configuration |
 | [Connecting agents](agents.md) | MCP over HTTP or stdio, the tools, how an agent should write |
 | [TypeScript SDK](sdk.mdx) | `@retainer/sdk`: calling the REST API from your own code |
@@ -98,8 +98,8 @@ feature was built and keep that voice. For current behavior, read
 | [Simple view](specs/simple-view.md) | Proposed | Daily work with fewer configuration controls |
 | [Views](specs/views.md) | Built | Saved tables, boards and calendars |
 | [Dashboards](specs/dashboards.md) | Built | Live dashboards the agent writes |
-| [Pages](specs/pages.md) | Built | Publish HTML, personalize links and collect attributed submissions |
-| [Pages, agent first](specs/pages-agent-first.md) | Proposed | Live pages an agent makes over MCP or the CLI, with a web app for viewing and deciding |
+| [Pages](specs/pages.md) | Built, partly replaced | The first version: the public host, its isolation and how answers are received |
+| [Pages, agent first](specs/pages-agent-first.md) | Partly built | Live pages an agent makes over MCP or the CLI, with a web app for viewing and deciding |
 | [Pages interface](specs/pages-interface.md) | Built | What the Pages core provides to clients and hosts |
 | [Command palette](specs/command-palette.md) | Built | ⌘K search and commands |
 | [Right-click menu](specs/context-menu.md) | Built | Record actions on right-click |

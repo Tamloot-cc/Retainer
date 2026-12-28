@@ -31,10 +31,3 @@ export function requireRestorable(deletion: PageDeletion, what: string) {
       deletion,
     );
 }
-
-/** Links that can still open once their page is published. */
-export const openLink = (tx: Tx, alias: string) => {
-  const link = tx.unsafe(alias);
-  return tx`${link}.revoked_at is null
-    and (${link}.expires_at is null or ${link}.expires_at > clock_timestamp())`;
-};

@@ -1,10 +1,11 @@
 import type {
   DeletedPage,
   PageDetail,
-  PageLinkDetail,
+  PageLink,
   PagePreview,
   PublishedPage,
   SavedPage,
+  SharedPage,
 } from '@retainer/shared';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { loadConfig } from '../../src/config.js';
@@ -13,8 +14,8 @@ import { createPage as createPageFor } from '../../src/pages/service.js';
 import { startTestApp, type TestApp } from '../helpers/app.js';
 import { useTestDatabase } from '../helpers/db.js';
 import {
+  INTAKE_FIELDS,
   INTAKE_HTML,
-  INTAKE_PARAMETERS,
   type PagesRequest,
   pagesRequest,
   pagesServer,
@@ -53,6 +54,21 @@ async function published(body: Record<string, unknown> = {}) {
   expect(done.status, JSON.stringify(done.body)).toBe(200);
   return done.body;
 }
+const share = (page: string, body: Record<string, unknown> = {}, options: Options = {}) =>
+  post<SharedPage>(`/pages/${page}/share`, body, options);
+const edit = <T = SavedPage>(page: string, body: Record<string, unknown>) =>
+  api<T>(`/pages/${page}`, { method: 'PATCH', body });
+const rename = (id: string, name: string) =>
+  app.request(`/v1/records/${id}`, {
+    key: keys.owner,
+    method: 'PATCH',
+    body: { values: { name } },
+  });
+/** What a visitor of this address sees now. */
+const visit = async (url: string) => {
+  const response = await serve(new Request(url));
+  return { status: response.status, html: await response.text() };
+};
 
 beforeAll(async () => {
   app = startTestApp(db);
@@ -91,7 +107,7 @@ describe('drafts and versions', () => {
       state: 'draft',
       revision: 1,
       version: null,
-      unpublishedEdits: true,
+      unpublishedChanges: true,
       createdBy: { type: 'user', id: 'desk', name: 'Desk' },
       warnings: [],
     });
@@ -103,19 +119,21 @@ describe('drafts and versions', () => {
     expect(first.body).toMatchObject({
       state: 'published',
       version: 1,
-      unpublishedEdits: false,
-      resumedLinks: [],
-      versions: [{ version: 1, publishedBy: { id: 'owner' } }],
+      unpublishedChanges: false,
+      linkCount: 0,
     });
     // A lost response: publishing again makes no second copy.
     const retry = await post<PublishedPage>(`/pages/${page.id}/publish`, { revision: 1 });
-    expect(retry.body.versions).toEqual(first.body.versions);
+    expect(retry.body.version).toBe(1);
+    expect((await api<PageDetail>(`/pages/${page.id}`)).body.versions).toMatchObject([
+      { version: 1, publishedBy: { id: 'owner' } },
+    ]);
 
     const edited = await api<SavedPage>(`/pages/${page.id}`, {
       method: 'PATCH',
       body: { revision: 1, html: '<!doctype html><p>Two</p><img src="a.png">' },
     });
-    expect(edited.body).toMatchObject({ revision: 2, version: 1, unpublishedEdits: true });
+    expect(edited.body).toMatchObject({ revision: 2, version: 1, unpublishedChanges: true });
     expect(edited.body.warnings).toHaveLength(1);
     // Saving the same draft is no edit.
     const same = await api<SavedPage>(`/pages/${page.id}`, {
@@ -126,7 +144,6 @@ describe('drafts and versions', () => {
     for (const stale of [
       await api(`/pages/${page.id}`, { method: 'PATCH', body: { revision: 1, title: 'X' } }),
       await post(`/pages/${page.id}/publish`, { revision: 1 }),
-      await post(`/pages/${page.id}/preview`, { revision: 1 }),
     ])
       expect(stale).toMatchObject({
         status: 409,
@@ -154,7 +171,8 @@ describe('drafts and versions', () => {
     const results = await Promise.all(
       [1, 2, 3].map(() => post<PublishedPage>(`/pages/${id}/publish`, { revision: 1 })),
     );
-    expect(results.map((r) => r.body.versionCount)).toEqual([1, 1, 1]);
+    expect(results.map((r) => r.body.version)).toEqual([1, 1, 1]);
+    expect((await api<PageDetail>(`/pages/${id}`)).body.versionCount).toBe(1);
   });
 
   it('creates one page per idempotency key and rejects bad sources', async () => {
@@ -169,271 +187,295 @@ describe('drafts and versions', () => {
     const unstorable = ['a\0b', 'a\ud800'];
     for (const text of unstorable) {
       expect((await post('/pages', { title: text, html: 'x' })).status).toBe(400);
-      const parameters = [{ key: 'a', label: text, type: 'text' }];
-      expect((await post('/pages', { title: 'P', html: 'x', parameters })).status).toBe(400);
-      const { id } = await published();
-      const label = { version: 1, label: text };
-      expect((await post(`/pages/${id}/links`, label)).status).toBe(400);
-      const inputs = { version: 1, inputs: { a: [text] } };
-      expect((await post(`/pages/${id}/links`, inputs)).status).toBe(422);
+      const { id } = await draft();
+      const edits = [{ oldText: 'Before', newText: text }];
+      expect((await edit(id, { revision: 1, edits })).status).toBe(422);
     }
     expect((await post('/pages', { title: 'Extra', html: 'x', actor: 'me' })).status).toBe(400);
   });
 });
 
-describe('personalization', () => {
-  it('stores stable field identities and shows names back', async () => {
-    const page = await draft({ parameters: INTAKE_PARAMETERS });
-    const { body } = await api<PageDetail>(`/pages/${page.id}?include=source`);
-    expect(body.source?.parameters).toEqual([
-      { ...INTAKE_PARAMETERS[0], object: 'patient', required: true },
-      INTAKE_PARAMETERS[1],
-    ]);
-    const [row] = await db.owner`select parameters from pages where id = ${page.id}`;
-    expect(row?.parameters[0]).toMatchObject({
-      objectId: expect.stringMatching(/^[0-9a-f-]{36}$/),
-    });
-    const refused = await post('/pages', {
-      title: 'Bad',
-      html: 'x',
-      parameters: [
-        { ...INTAKE_PARAMETERS[0], object: 'dragon' },
-        {
-          key: 'visit',
-          label: 'Visit',
-          type: 'record',
-          object: 'appointment',
-          fields: { who: 'patient', what: 'nothing' },
+describe('saving', () => {
+  it('returns a preview of a well-filled record and opens it without a login', async () => {
+    const page = await draft({ object: 'appointment', fields: ['title', 'startsAt', 'endsAt'] });
+    expect(page).toMatchObject({
+      object: 'appointment',
+      fields: ['title', 'startsAt', 'endsAt'],
+      preview: {
+        record: { id: appointment, label: 'First visit' },
+        data: {
+          title: 'First visit',
+          startsAt: '2027-01-12 10:00 GMT+02:00 (Asia/Jerusalem)',
         },
+        empty: ['endsAt'],
+        revision: 1,
+      },
+    });
+    expect(page.openInRetainer).toMatch(
+      new RegExp(`^https://app\\.test/app/w/[^/]+/pages/${page.id}$`),
+    );
+    expect(page.preview?.url).toMatch(/^https:\/\/pages\.test\/preview\/[\w-]{43}$/);
+    expect((await visit(page.preview?.url ?? '')).html).toContain('First visit');
+  });
+
+  it('keeps previewing the record chosen last, until it is gone', async () => {
+    const other = await record('patient', { name: 'Chosen Once' });
+    const page = await draft({ ...INTAKE_FIELDS, record: other });
+    expect(page.preview?.record?.id).toBe(other);
+    const next = await edit(page.id, { revision: 1, title: 'Two' });
+    expect(next.body.preview?.record?.id).toBe(other);
+    await db.owner`update records set deleted_at = now() where id = ${other}`;
+    const after = await edit(page.id, { revision: 2, title: 'Three' });
+    expect(after.status).toBe(200);
+    expect(after.body.preview?.record?.id).not.toBe(other);
+    // Someone who only reads can look, at any record and version.
+    await post(`/pages/${page.id}/publish`, { revision: 3 });
+    const viewed = await post<PagePreview>(
+      `/pages/${page.id}/preview`,
+      { record: dana, version: 1 },
+      { key: keys.viewer },
+    );
+    expect(viewed.body).toMatchObject({ version: 1, data: { name: 'Dana Levi' } });
+    expect((await post(`/pages/${page.id}/preview`, { record: other })).status).toBe(404);
+  });
+
+  it('applies edits together or not at all', async () => {
+    const page = await draft({ html: '<p>one</p><p>two</p>' });
+    const refused = await edit<any>(page.id, {
+      revision: 1,
+      edits: [
+        { oldText: 'one', newText: '1' },
+        { oldText: '<p>', newText: '<b>' },
       ],
     });
     expect(refused).toMatchObject({
       status: 422,
-      body: { error: { code: 'invalid_page_parameters' } },
+      body: { error: { code: 'page_edit_failed', details: { edit: 1, reason: 'repeated' } } },
+    });
+    const saved = await edit(page.id, {
+      revision: 1,
+      edits: [
+        { oldText: 'one', newText: '1' },
+        { oldText: '<p>1</p>', newText: '<h1>1</h1>' },
+      ],
+      publish: true,
+    });
+    expect(saved.body).toMatchObject({ revision: 2, version: 1, state: 'published' });
+    const { body } = await api<PageDetail>(`/pages/${page.id}?include=source&offset=4&length=6`);
+    expect(body.source).toMatchObject({ html: '1</h1>', offset: 4, nextOffset: 10, length: 20 });
+  });
+
+  it('refuses fields a page cannot show, and names those it can', async () => {
+    const body = { title: 'Bad', html: 'x' };
+    const refused = await post('/pages', {
+      ...body,
+      object: 'appointment',
+      fields: ['patient', 'nothing', 'title'],
+    });
+    expect(refused).toMatchObject({
+      status: 422,
+      body: { error: { code: 'invalid_page_fields' } },
     });
     const { issues } = refused.body.error.details;
-    expect(issues).toHaveLength(3);
-    expect(issues[1]).toMatchObject({
-      input: 'visit',
+    expect(issues).toHaveLength(2);
+    expect(issues[0]).toMatchObject({
       field: 'patient',
       message: 'a page cannot show appointment.patient (relation)',
       allowed: expect.arrayContaining(['title', 'startsAt']),
     });
+    for (const input of [
+      { object: 'dragon', fields: [] },
+      { object: 'patient' },
+      { fields: ['name'] },
+    ])
+      expect(
+        (await post('/pages', { ...body, ...input })).status,
+        JSON.stringify(input),
+      ).toBeGreaterThanOrEqual(400);
   });
 
-  it('issues exactly the reviewed data, and keeps it when the record changes', async () => {
-    const person = await record('patient', { name: 'Noa Bar', emails: 'noa@example.test' });
-    const page = await published({
-      parameters: [
-        ...INTAKE_PARAMETERS,
-        {
-          key: 'visit',
-          label: 'Visit',
-          type: 'record',
-          object: 'appointment',
-          fields: { when: 'startsAt', state: 'status', ends: 'endsAt' },
-        },
-      ],
-    });
-    const inputs = { patient: person, time: '10:00', visit: appointment };
-    const data = {
-      name: 'Noa Bar',
-      time: '10:00',
-      when: '2027-01-12 10:00 GMT+02:00 (Asia/Jerusalem)',
-      state: 'Scheduled',
-    };
-    const preview = await post<PagePreview>(`/pages/${page.id}/preview`, { version: 1, inputs });
-    expect(preview.body).toMatchObject({ data, version: 1 });
-    expect(preview.body.url).toMatch(/^https:\/\/pages\.test\/preview\/[\w-]{43}$/);
-
-    const link = await post<PageLinkDetail>(`/pages/${page.id}/links`, {
-      version: 1,
-      inputs,
-      label: 'Front desk',
-      expiresAt: '2099-01-01T00:00:00Z',
-    });
-    expect(link.status, JSON.stringify(link.body)).toBe(201);
-    expect(link.body).toMatchObject({
-      data,
-      mode: 'personalized',
-      status: 'active',
-      label: 'Front desk',
-      createdBy: { type: 'user', id: 'desk' },
-      recipient: {
-        id: person,
-        parameter: 'patient',
-        record: { id: person, label: 'Noa Bar', object: 'patient' },
-      },
-      context: [{ id: appointment, parameter: 'visit' }],
-    });
-    expect(link.body.data).toEqual(data);
-    await app.request(`/v1/records/${person}`, {
-      key: keys.owner,
-      method: 'PATCH',
-      body: { values: { name: 'Noa Cohen' } },
-    });
-    expect((await api<PageLinkDetail>(`/page-links/${link.body.id}`)).body.data).toEqual(data);
-  });
-
-  it('reports every bad input at once and issues nothing', async () => {
-    const page = await published({
-      parameters: [
-        ...INTAKE_PARAMETERS,
-        { key: 'count', label: 'Count', type: 'number', required: true },
-        { key: 'ok', label: 'OK', type: 'boolean', required: true },
-        { key: 'day', label: 'Day', type: 'date' },
-      ],
-    });
-    const refused = await post(`/pages/${page.id}/links`, {
-      version: 1,
-      inputs: { patient: appointment, time: '', count: '4', day: '2027-02-30', extra: 1 },
-      recipient: dana,
-    });
-    expect(refused.status).toBe(422);
-    expect(refused.body.error.details.issues.map((i: { input: string }) => i.input).sort()).toEqual(
-      ['count', 'day', 'extra', 'ok', 'patient', 'recipient', 'time'],
-    );
-    const foreign = await record('patient', { name: 'Outside' }, keys.outside);
-    const isolated = await post(`/pages/${page.id}/links`, {
-      version: 1,
-      inputs: { patient: foreign, time: '1', count: 0, ok: false },
-    });
-    expect(isolated.status).toBe(422);
-    const good = await post<PageLinkDetail>(`/pages/${page.id}/links`, {
-      version: 1,
-      inputs: { patient: dana, time: '1', count: 0, ok: false },
-    });
-    expect(good.body.data).toEqual({ name: 'Dana Levi', time: '1', count: 0, ok: false });
-    const [links] =
-      await db.owner`select count(*)::int as n from page_links where page_id = ${page.id}`;
-    expect(links?.n).toBe(1);
-  });
-
-  it('takes any JSON object, a recipient and context without a declaration', async () => {
-    const page = await published();
-    const inputs = { report: { rows: [1, null, { a: '</script>' }] } };
-    const link = await post<PageLinkDetail>(`/pages/${page.id}/links`, {
-      version: 1,
-      inputs,
-      recipient: dana,
-      context: [appointment, dana],
-    });
-    expect(link.body).toMatchObject({ data: inputs, recipient: { id: dana } });
-    expect(link.body.context.map((c) => c.id)).toEqual([appointment]);
-    const open = await post<PageLinkDetail>(`/pages/${page.id}/links`, { version: 1 });
-    expect(open.body).toMatchObject({ data: {}, mode: 'public', recipient: null, context: [] });
-    const heavy = { version: 1, inputs: { a: 'x'.repeat(33_000) } };
-    expect((await post(`/pages/${page.id}/links`, heavy)).status).toBe(413);
-  });
-
-  it('refuses to publish or issue once a mapped field is gone', async () => {
+  it('keeps the page’s names when a field is renamed', async () => {
     const field = { name: 'nickname', label: 'Nickname', type: 'text' };
     const change = (operations: unknown[]) =>
       app.request('/v1/schema/changes', { key: keys.owner, body: { operations } });
-    const added = await change([{ op: 'create_field', object: 'patient', field }]);
-    expect(added.status, JSON.stringify(added.body)).toBeLessThan(300);
-    const page = await published({
-      parameters: [{ ...INTAKE_PARAMETERS[0], fields: { nick: 'nickname' } }],
+    expect((await change([{ op: 'create_field', object: 'patient', field }])).status).toBeLessThan(
+      300,
+    );
+    const person = await record('patient', { name: 'Nick', nickname: 'Nicky' });
+    const page = await published({ object: 'patient', fields: ['nickname'] });
+    const { url } = (await share(page.id, { record: person })).body;
+    const reload = () =>
+      db.owner`update workspaces set schema_version = schema_version + 1 where id = ${workspaceId}`;
+    // The owner of the tables stands in for an approved change.
+    await db.owner`update fields set name = 'alias' where name = 'nickname'`;
+    await reload();
+    expect((await visit(url)).html).toContain('Nicky');
+    const renamed = await edit(page.id, { revision: 1, fields: ['alias', 'name'] });
+    expect(renamed.body).toMatchObject({
+      fields: ['alias', 'name'],
+      dataNames: { alias: 'nickname' },
+      preview: { data: { nickname: expect.anything() } },
     });
-    // The owner of the tables stands in for an approved destructive change.
-    await db.owner`update fields set status = 'deprecated' where name = 'nickname'`;
-    await db.owner`update workspaces set schema_version = schema_version + 1 where id = ${workspaceId}`;
-    for (const result of [
-      await post(`/pages/${page.id}/links`, { version: 1, inputs: { patient: dana } }),
-      await post(`/pages/${page.id}/publish`, { revision: 1 }),
-    ])
-      expect(result).toMatchObject({
-        status: 422,
-        body: { error: { code: 'invalid_page_parameters' } },
-      });
+    // Removed, the rest of the page still opens, and the next save says so.
+    await db.owner`update fields set status = 'deprecated' where name = 'alias'`;
+    await reload();
+    expect((await visit(url)).status).toBe(200);
+    const warned = await post<PublishedPage>(`/pages/${page.id}/publish`, { revision: 2 });
+    expect(warned.body.warnings).toEqual([expect.stringContaining('"nickname" was removed')]);
   });
 });
 
 describe('links', () => {
-  it('returns the same link for one key and hides addresses by default', async () => {
-    const page = await published();
-    const headers = { 'idempotency-key': 'link-once' };
-    const made = await Promise.all(
-      [1, 2, 3].map(() =>
-        post<PageLinkDetail>(`/pages/${page.id}/links`, { version: 1 }, { headers }),
-      ),
-    );
-    const [link] = made.map((r) => r.body);
-    if (!link) throw new Error('no link');
-    expect(new Set(made.map((r) => r.body.url)).size).toBe(1);
-    expect(link.url).toMatch(/^https:\/\/pages\.test\/p\/[\w-]{43}$/);
-    const token = link.url?.split('/').at(-1) ?? '';
-
-    const listed = await api(`/pages/${page.id}/links`, { key: keys.viewer });
-    expect(listed.body.items).toHaveLength(1);
-    const plain = await api(`/page-links/${link.id}`, { key: keys.viewer });
-    expect(JSON.stringify([listed.body, plain.body])).not.toContain(token);
-    expect((await api(`/page-links/${link.id}?include=url`, { key: keys.viewer })).status).toBe(
-      403,
-    );
-    expect((await api(`/page-links/${link.id}?include=url`)).body.url).toBe(link.url);
-    const stored = await db.owner`select result from idempotency_keys where key = 'link-once'`;
-    expect(stored[0]?.result).toEqual({ id: link.id });
-
-    const revoked = await post<PageLinkDetail>(`/page-links/${link.id}/revoke`, undefined, {
-      key: keys.owner,
+  it('shows the record as it is now, and design changes only once published', async () => {
+    const person = await record('patient', { name: 'Noa Bar' });
+    const page = await draft(INTAKE_FIELDS);
+    const link = await share(page.id, { record: person });
+    // The first share publishes.
+    expect(link.body).toMatchObject({
+      status: 'active',
+      data: { name: 'Noa Bar' },
+      empty: [],
+      unpublishedChanges: false,
+      record: { id: person, record: { label: 'Noa Bar', object: 'patient' } },
+      createdBy: { type: 'user', id: 'desk' },
     });
-    expect(revoked.body).toMatchObject({ status: 'revoked', revokedBy: { id: 'owner' } });
-    // A replay reads the link as it is now.
-    const replay = await post(`/pages/${page.id}/links`, { version: 1 }, { headers });
-    expect(replay.body).toMatchObject({ id: link.id, status: 'revoked' });
-    expect(replay.body).not.toHaveProperty('url');
-    const again = await post<PageLinkDetail>(`/page-links/${link.id}/revoke`);
-    expect(again.body.revokedAt).toBe(revoked.body.revokedAt);
+    expect(link.body.url).toMatch(/^https:\/\/pages\.test\/p\/[\w-]{43}$/);
+    await rename(person, 'Noa Cohen');
+    expect((await visit(link.body.url)).html).toContain('Noa Cohen');
+
+    // A field added to the draft is not shown before it is published.
+    await app.request(`/v1/records/${person}`, {
+      key: keys.owner,
+      method: 'PATCH',
+      body: { values: { emails: 'private@example.test' } },
+    });
+    await edit(page.id, { revision: 1, fields: ['name', 'emails'] });
+    expect((await visit(link.body.url)).html).not.toContain('private@example.test');
+    const again = await share(page.id, { record: person });
+    expect(again.body).toMatchObject({ url: link.body.url, unpublishedChanges: true });
+    const live = await post<PublishedPage>(`/pages/${page.id}/publish`, { revision: 2 });
+    expect(live.body.linkCount).toBe(1);
+    expect((await visit(link.body.url)).html).toContain('private@example.test');
+    await post(`/pages/${page.id}/use-version`, { version: 1 });
+    expect((await visit(link.body.url)).html).not.toContain('private@example.test');
+    expect((await api<PageDetail>(`/pages/${page.id}`)).body).toMatchObject({
+      version: 1,
+      revision: 2,
+      unpublishedChanges: true,
+    });
+    // Publishing the draft again reuses its version.
+    await post(`/pages/${page.id}/publish`, { revision: 2 });
+    expect((await api<PageDetail>(`/pages/${page.id}`)).body).toMatchObject({ versionCount: 2 });
   });
 
-  it('refuses superseded versions, paused pages and past expiries', async () => {
-    const page = await published();
-    await api(`/pages/${page.id}`, { method: 'PATCH', body: { revision: 1, title: 'Two' } });
-    await post(`/pages/${page.id}/publish`, { revision: 2 });
-    expect(await post(`/pages/${page.id}/links`, { version: 1 })).toMatchObject({
-      status: 409,
-      body: { error: { code: 'page_version_superseded', details: { version: 2 } } },
+  it('gives simultaneous shares one address, and hides it from lists', async () => {
+    const page = await draft(INTAKE_FIELDS);
+    const made = await Promise.all([1, 2, 3, 4].map(() => share(page.id, { record: dana })));
+    expect(made.map((r) => r.status)).toEqual([200, 200, 200, 200]);
+    expect(new Set(made.map((r) => r.body.url)).size).toBe(1);
+    const token = made[0]?.body.url.split('/').at(-1) ?? '-';
+    const listed = await api(`/pages/${page.id}/links`, { key: keys.viewer });
+    expect(listed.body.items).toHaveLength(1);
+    const fitting = await api(`/pages?record=${dana}`, { key: keys.viewer });
+    expect(fitting.body.items.find((item: { id: string }) => item.id === page.id)).toMatchObject({
+      link: { id: made[0]?.body.id, status: 'active' },
     });
-    const past = { version: 2, expiresAt: '2020-01-01T00:00:00Z' };
-    expect((await post(`/pages/${page.id}/links`, past)).status).toBe(400);
-    await post(`/pages/${page.id}/unpublish`);
-    expect(await post(`/pages/${page.id}/links`, { version: 2 })).toMatchObject({
+    expect(JSON.stringify([listed.body, fitting.body])).not.toContain(token);
+    const none = await api(`/pages?record=${appointment}`);
+    expect(none.body.items.map((item: { id: string }) => item.id)).not.toContain(page.id);
+  });
+
+  it('stops a link for good, and makes a new address next time', async () => {
+    const page = await draft();
+    const first = await share(page.id);
+    const stop = () => post<PageLink>(`/page-links/${first.body.id}/stop`, {}, { key: keys.owner });
+    const stopped = await stop();
+    expect(stopped.body).toMatchObject({ status: 'stopped', stoppedBy: { id: 'owner' } });
+    expect((await stop()).body.stoppedAt).toBe(stopped.body.stoppedAt);
+    expect((await visit(first.body.url)).status).toBe(404);
+    const second = await share(page.id);
+    expect(second.body.url).not.toBe(first.body.url);
+    expect((await visit(second.body.url)).status).toBe(200);
+  });
+
+  it('follows a merge, closes with a deleted record and returns with it', async () => {
+    const [kept, merged] = [
+      await record('patient', { name: 'Maya Keep' }),
+      await record('patient', { name: 'Maya Dup' }),
+    ];
+    const page = await draft(INTAKE_FIELDS);
+    const [a, b] = [
+      await share(page.id, { record: kept }),
+      await share(page.id, { record: merged }),
+    ];
+    const combined = await app.request(`/v1/records/${kept}/merge`, {
+      key: keys.editor,
+      body: { recordId: merged },
+    });
+    expect(combined.status, JSON.stringify(combined.body)).toBe(200);
+    for (const { body } of [a, b]) expect((await visit(body.url)).html).toContain('Maya Dup');
+    for (const id of [kept, merged])
+      expect((await share(page.id, { record: id })).body.url).toBe(a.body.url);
+
+    await db.owner`update records set deleted_at = now() where id = ${kept}`;
+    expect((await visit(a.body.url)).status).toBe(404);
+    expect((await share(page.id, { record: kept })).status).toBe(404);
+    await db.owner`update records set deleted_at = null where id = ${kept}`;
+    expect((await visit(a.body.url)).status).toBe(200);
+
+    // Stopping either address closes both: they open the same person.
+    expect((await post(`/page-links/${a.body.id}/stop`)).status).toBe(200);
+    for (const { body } of [a, b]) expect((await visit(body.url)).status).toBe(404);
+    const again = await share(page.id, { record: merged });
+    expect([a.body.url, b.body.url]).not.toContain(again.body.url);
+    expect((await visit(again.body.url)).status).toBe(200);
+  });
+
+  it('says what a link needs', async () => {
+    const filled = await draft(INTAKE_FIELDS);
+    const plain = await published();
+    const foreign = await record('patient', { name: 'Outside' }, keys.outside);
+    for (const [page, body, status, code] of [
+      [filled.id, {}, 422, 'page_record_required'],
+      [filled.id, { record: appointment }, 422, 'invalid_page_record'],
+      [filled.id, { record: foreign }, 404, 'not_found'],
+      [plain.id, { record: dana }, 400, undefined],
+    ] as const) {
+      const refused = await share(page, body);
+      expect(refused.status, JSON.stringify(refused.body)).toBe(status);
+      if (code) expect(refused.body).toMatchObject({ error: { code } });
+    }
+    // Nothing was published by a refused share.
+    expect((await api<PageDetail>(`/pages/${filled.id}`)).body.state).toBe('draft');
+    await post(`/pages/${plain.id}/unpublish`);
+    expect(await share(plain.id)).toMatchObject({
       status: 409,
       body: { error: { code: 'page_not_published' } },
     });
   });
 
-  it('refuses a link whose records changed since it was reviewed', async () => {
-    const noa = await record('patient', { name: 'Noa Bar' });
-    const page = await published({ parameters: INTAKE_PARAMETERS });
-    const input = { version: 1, inputs: { patient: noa, time: '10:00' } };
-    const review = async () =>
-      (await post(`/pages/${page.id}/preview`, input)).body.data as Record<string, unknown>;
-    const reviewed = await review();
-    await app.request(`/v1/records/${noa}`, {
-      method: 'PATCH',
-      key: keys.owner,
-      body: { values: { name: 'Noa Barak' } },
+  it('closes links that no longer fit, and warns about them', async () => {
+    const page = await draft(INTAKE_FIELDS);
+    const { url } = (await share(page.id, { record: dana })).body;
+    const changed = await edit(page.id, {
+      revision: 1,
+      object: 'appointment',
+      fields: ['title'],
+      publish: true,
     });
-    expect(await post(`/pages/${page.id}/links`, { ...input, reviewed })).toMatchObject({
-      status: 409,
-      body: { error: { code: 'page_data_changed' } },
-    });
-    expect((await api(`/pages/${page.id}/links`)).body.items).toEqual([]);
-    const fresh = await review();
-    expect(fresh).not.toEqual(reviewed);
-    expect(await post(`/pages/${page.id}/links`, { ...input, reviewed: fresh })).toMatchObject({
-      status: 201,
-      body: { data: fresh },
-    });
+    expect(changed.body.warnings).toEqual([expect.stringContaining('no longer open')]);
+    expect((await visit(url)).status).toBe(404);
+    await post(`/pages/${page.id}/use-version`, { version: 1 });
+    expect((await visit(url)).status).toBe(200);
   });
 
   it('pages through links in a stable order', async () => {
-    const page = await published();
+    const page = await draft(INTAKE_FIELDS);
     const ids: string[] = [];
-    for (let i = 0; i < 5; i++)
-      ids.unshift((await post(`/pages/${page.id}/links`, { version: 1 })).body.id);
+    for (let i = 0; i < 5; i++) {
+      const person = await record('patient', { name: `Person ${i}` });
+      ids.unshift((await share(page.id, { record: person })).body.id);
+    }
     const seen: string[] = [];
     let cursor: string | null = null;
     do {
@@ -451,17 +493,17 @@ describe('links', () => {
 describe('access', () => {
   it('needs write for every change and keeps workspaces apart', async () => {
     const page = await published();
-    const link = await post<PageLinkDetail>(`/pages/${page.id}/links`, { version: 1 });
+    const link = await share(page.id);
     const writes: [string, string, unknown?][] = [
       ['POST', '/pages', { title: 'x', html: 'x' }],
       ['PATCH', `/pages/${page.id}`, { revision: 1, title: 'x' }],
       ['DELETE', `/pages/${page.id}`],
       ['POST', `/pages/${page.id}/restore`, {}],
-      ['POST', `/pages/${page.id}/preview`, {}],
+      ['POST', `/pages/${page.id}/use-version`, { version: 1 }],
       ['POST', `/pages/${page.id}/publish`, { revision: 1 }],
       ['POST', `/pages/${page.id}/unpublish`, {}],
-      ['POST', `/pages/${page.id}/links`, { version: 1 }],
-      ['POST', `/page-links/${link.body.id}/revoke`, {}],
+      ['POST', `/pages/${page.id}/share`, {}],
+      ['POST', `/page-links/${link.body.id}/stop`, {}],
     ];
     for (const [method, path, body] of writes) {
       const viewer = await api(path, { key: keys.viewer, method, body });
@@ -470,11 +512,7 @@ describe('access', () => {
       const outside = await api(path, { key: keys.outside, method, body });
       expect(outside.status, `${method} ${path}`).toBe(404);
     }
-    for (const path of [
-      `/pages/${page.id}`,
-      `/pages/${page.id}/links`,
-      `/page-links/${link.body.id}`,
-    ]) {
+    for (const path of [`/pages/${page.id}`, `/pages/${page.id}/links`]) {
       expect((await api(path, { key: keys.viewer })).status).toBe(200);
       expect((await api(path, { key: keys.outside })).status).toBe(404);
     }
@@ -482,27 +520,22 @@ describe('access', () => {
     expect((await api(`/pages/${page.id}`)).body.state).toBe('published');
   });
 
-  it('leaves going public to people when no person stands behind an agent', async () => {
-    const page = await published();
-    const link = await post<PageLinkDetail>(`/pages/${page.id}/links`, { version: 1 });
+  it('lets an agent do all of it, with no person in between', async () => {
     const asAgent = { key: keys.agent };
-    for (const refused of [
-      await post(`/pages/${page.id}/publish`, { revision: 1 }, asAgent),
-      await post(`/pages/${page.id}/links`, { version: 1 }, asAgent),
-      await api(`/page-links/${link.body.id}?include=url`, asAgent),
-    ])
-      expect(refused).toMatchObject({ status: 403, body: { error: { code: 'trust_required' } } });
-    // Everything that can be undone, or that closes a page, stays ordinary.
-    const edit = { ...asAgent, method: 'PATCH', body: { revision: 1, title: 'By an agent' } };
-    for (const allowed of [
-      await api(`/pages/${page.id}`, edit),
-      await post(`/pages/${page.id}/preview`, {}, asAgent),
-      await post(`/page-links/${link.body.id}/revoke`, {}, asAgent),
-      await post(`/pages/${page.id}/unpublish`, {}, asAgent),
-      await api(`/pages/${page.id}`, { ...asAgent, method: 'DELETE' }),
-      await post(`/pages/${page.id}/restore`, {}, asAgent),
-    ])
-      expect(allowed.status, JSON.stringify(allowed.body)).toBeLessThan(300);
+    const made = await post<SavedPage>(
+      '/pages',
+      { title: 'By an agent', html: INTAKE_HTML, ...INTAKE_FIELDS, publish: true },
+      asAgent,
+    );
+    expect(made.body).toMatchObject({ state: 'published', version: 1, createdBy: { id: 'bot' } });
+    const link = await share(made.body.id, { record: dana }, asAgent);
+    expect((await visit(link.body.url)).html).toContain('Dana Levi');
+    for (const [path, body] of [
+      ['use-version', { version: 1 }],
+      ['unpublish', {}],
+      ['publish', { revision: 1 }],
+    ] as const)
+      expect((await post(`/pages/${made.body.id}/${path}`, body, asAgent)).status, path).toBe(200);
   });
 
   it('refuses extension credentials outright', async () => {
@@ -522,18 +555,11 @@ describe('access', () => {
 
   it('confines every table to its workspace in Postgres itself', async () => {
     const page = await published();
-    await post(`/pages/${page.id}/links`, { version: 1, recipient: dana });
+    await share(page.id);
     await post(`/pages/${page.id}/preview`);
     const [other] = await db.owner<{ id: string }[]>`
       select id from workspaces where id <> ${workspaceId} and name = 'Outside'`;
-    const tables = [
-      'pages',
-      'page_versions',
-      'page_links',
-      'page_link_records',
-      'page_previews',
-      'page_submissions',
-    ];
+    const tables = ['pages', 'page_versions', 'page_links', 'page_previews', 'page_submissions'];
     for (const table of tables) {
       expect(await app.sql`select 1 from ${app.sql(table)}`).toHaveLength(0);
       const seen = await inWorkspace(
@@ -556,17 +582,13 @@ describe('access', () => {
 describe('deletion', () => {
   it('hides a page, restores it unpublished, and stops at 30 days', async () => {
     const page = await published();
-    const link = await post<PageLinkDetail>(`/pages/${page.id}/links`, { version: 1 });
+    const link = await share(page.id);
     const gone = await api<DeletedPage>(`/pages/${page.id}`, { method: 'DELETE' });
     expect(gone.body).toMatchObject({ affected: { links: 1, submissions: 0 } });
     expect(Date.parse(gone.body.restoreBy) - Date.parse(gone.body.deletedAt)).toBe(30 * 86_400_000);
     const again = await api<DeletedPage>(`/pages/${page.id}`, { method: 'DELETE' });
     expect(again.body.deletedAt).toBe(gone.body.deletedAt);
-    for (const path of [
-      `/pages/${page.id}`,
-      `/pages/${page.id}/links`,
-      `/page-links/${link.body.id}`,
-    ])
+    for (const path of [`/pages/${page.id}`, `/pages/${page.id}/links`])
       expect((await api(path)).status).toBe(404);
     const listed = async (query = '') =>
       (await api(`/pages${query}`)).body.items.map((item: { id: string }) => item.id);
@@ -575,7 +597,9 @@ describe('deletion', () => {
 
     const back = await post<PageDetail>(`/pages/${page.id}/restore`);
     expect(back.body).toMatchObject({ id: page.id, state: 'unpublished', version: 1 });
-    expect((await api(`/page-links/${link.body.id}`)).body.status).toBe('paused');
+    expect((await api(`/pages/${page.id}/links`)).body.items).toMatchObject([
+      { id: link.body.id, status: 'paused' },
+    ]);
 
     await api(`/pages/${page.id}`, { method: 'DELETE' });
     await db.owner`update pages set deleted_at = now() - interval '30 days 1 second' where id = ${page.id}`;
@@ -605,13 +629,13 @@ describe('without a Pages origin', () => {
   it('keeps drafts working and explains what is missing', async () => {
     const page = await published();
     const [link] = await db.owner`insert into page_links
-        (workspace_id, page_id, version, token, submit_ref, submit_key, data, created_by)
-      values (${workspaceId}, ${page.id}, 1, 't', 'r', 'k', '{}', '{"type":"user","id":"o"}')
+        (workspace_id, page_id, token, submit_ref, submit_key, created_by)
+      values (${workspaceId}, ${page.id}, 't', 'r', 'k', '{"type":"user","id":"o"}')
       returning id`;
     for (const [path, body] of [
       [`/pages/${page.id}/preview`, {}],
       [`/pages/${page.id}/publish`, { revision: 1 }],
-      [`/pages/${page.id}/links`, { version: 1 }],
+      [`/pages/${page.id}/share`, {}],
     ] as const) {
       const refused = await api(path, { body }, offline);
       expect(refused).toMatchObject({
@@ -620,9 +644,12 @@ describe('without a Pages origin', () => {
       });
       expect(refused.body.error.message).toContain('RETAINER_PAGES_ORIGIN');
     }
-    expect((await api('/pages', { body: { title: 'x', html: 'x' } }, offline)).status).toBe(201);
+    expect(await api('/pages', { body: { title: 'x', html: 'x' } }, offline)).toMatchObject({
+      status: 201,
+      body: { preview: null },
+    });
     expect((await api('/page-submissions', {}, offline)).status).toBe(200);
-    expect((await api(`/page-links/${link?.id}/revoke`, { body: {} }, offline)).status).toBe(200);
+    expect((await api(`/page-links/${link?.id}/stop`, { body: {} }, offline)).status).toBe(200);
   });
 
   it('tells the web app whether Pages is set up, and serves no page', async () => {

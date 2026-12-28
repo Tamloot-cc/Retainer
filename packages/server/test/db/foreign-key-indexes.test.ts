@@ -30,6 +30,9 @@ const UNINDEXED = new Set([
   'comments(workspace_id) -> workspaces',
   'fact_sources(workspace_id) -> workspaces',
   'oauth_access_tokens(reference_id) -> workspaces',
+  // Once per version of a purged page, over that page's answers: page_submissions_page_idx
+  // starts with the page.
+  'page_submissions(workspace_id, page_id, version) -> page_versions',
 ]);
 
 describe('foreign keys', () => {

@@ -96,16 +96,8 @@ async function clinic(
     await createPage(host, owner, {
       title: 'Proposal',
       html: '<p id="name"></p>',
-      parameters: [
-        {
-          key: 'patient',
-          label: 'Patient',
-          type: 'record',
-          object: 'patient',
-          recipient: true,
-          fields: { patientName: 'name' },
-        },
-      ],
+      object: 'patient',
+      fields: ['name'],
     })
   ).id;
   await publishPage(host, owner, page, 1);
@@ -218,7 +210,7 @@ async function clinic(
       name: 'proposal_link',
       description: 'Make a proposal link',
       page,
-      inputs: { patient: { source: 'record', argument: 'patient' } },
+      inputs: { record: { source: 'record', argument: 'patient' } },
     },
     {
       kind: 'update',
@@ -609,7 +601,7 @@ it('saves a fact from a call once, citing the call, and from an assignment at on
   expect((await (await world.talk()).run('past_conversations')).output).toEqual(past);
 });
 
-it('makes one personal page link for each request, and keeps its address out of storage', async () => {
+it('makes one page link for each patient, and keeps its address out of storage', async () => {
   const world = await clinic();
   const talk = await world.talk();
   const links = async () =>
@@ -631,7 +623,9 @@ it('makes one personal page link for each request, and keeps its address out of 
   const url = output(await job.use('proposal_link', input)).url;
   expect(url).toMatch(/^https:\/\/pages\.invalid\/p\//);
   expect(output(await job.use('proposal_link', input)).url).toBe(url);
-  expect(await links()).toHaveLength(2);
+  // The same patient has one address, whoever asks for it.
+  expect(url).toBe((made.output as { url: string }).url);
+  expect(await links()).toHaveLength(1);
   await expect(job.use('proposal_link', { patient: world.noa })).rejects.toMatchObject({
     code: 'record_out_of_reach',
   });
@@ -836,7 +830,7 @@ it('makes a page link about a record the action fixes, when it is in reach', asy
     (value: string) =>
     (action: CustomerAction): CustomerAction[] =>
       action.kind === 'page_link'
-        ? [{ ...action, inputs: { patient: { source: 'fixed' as const, value } } }]
+        ? [{ ...action, inputs: { record: { source: 'fixed' as const, value } } }]
         : [action];
   const agent = await swap(world, 'proposal_link', fixed(world.dana));
   const job = await assignment({ ...world, agent });

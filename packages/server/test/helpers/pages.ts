@@ -1,15 +1,13 @@
-import { EXAMPLE_PAGE_HTML, EXAMPLE_PAGE_PARAMETERS } from '@retainer/shared';
+import { EXAMPLE_PAGE_FIELDS, EXAMPLE_PAGE_HTML } from '@retainer/shared';
 import { createApp } from '../../src/api/app.js';
 import { withPagesHost } from '../../src/api/pages-host.js';
 import type { Sql } from '../../src/db/client.js';
 
-/** The document in docs/specs/pages.md §1, which every client's guide uses. */
+/** The document in docs/pages.md, which every client's guide uses. */
 export const INTAKE_HTML = EXAMPLE_PAGE_HTML;
 
-/** The example's parameters, for the clinic template's patients. */
-export const INTAKE_PARAMETERS = EXAMPLE_PAGE_PARAMETERS.map((parameter) =>
-  parameter.type === 'record' ? { ...parameter, object: 'patients' } : parameter,
-);
+/** What fills the example, for the clinic template's patients. */
+export const INTAKE_FIELDS = { ...EXAMPLE_PAGE_FIELDS, object: 'patient' };
 
 /** The app and the Pages host on one listener, as the server serves them. */
 export function pagesServer(sql: Sql, options: { origin?: string; appOrigin: string }) {

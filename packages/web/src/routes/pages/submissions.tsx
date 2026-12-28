@@ -6,28 +6,19 @@ import { api, hasScope, useWorkspace } from '../../api/client.js';
 import { readWithStaleData } from '../../api/read-errors.js';
 import { useUiFormat } from '../../locales/format.js';
 import { ActionGroup, Button, Checkbox, Dialog, Empty, Loading, Muted } from '../../ui/index.js';
-import { NativeSelect } from '../../ui/native-select.js';
 import { byCursor, QueryError, ReadMore, useReport } from '../state.js';
-import { usePageLinks } from './links.js';
 import { Answers } from './preview.js';
 import { RecordSelect } from './record-select.js';
 import { RestoreReport } from './restore-report.js';
-import {
-  PageRecordLink,
-  PagesFailure,
-  pagesKey,
-  usePageLinkName,
-  usePagesSearch,
-} from './shared.js';
+import { PageRecordLink, PagesFailure, pagesKey, usePagesSearch, VisibleData } from './shared.js';
 
 /** Answers to one page, or to every page. */
 export function Submissions({ page }: { page?: PageDetail }) {
   const { t } = useLingui();
   const { session } = useWorkspace();
   const { search, setSearch } = usePagesSearch();
-  const { link, about, deleted } = search;
-  const version = page && search.version;
-  const filters = { page: page?.id, version, link, record: about, deleted };
+  const { about, deleted } = search;
+  const filters = { page: page?.id, record: about, deleted };
   const list = useInfiniteQuery({
     queryKey: [...pagesKey(session.workspace.id), 'submissions', filters],
     queryFn: (context) =>
@@ -41,36 +32,17 @@ export function Submissions({ page }: { page?: PageDetail }) {
     ...byCursor,
   });
   const items = list.data?.pages.flatMap((part) => part.items) ?? [];
-  const filtered = !!(version || link || about);
+  const filtered = !!about;
   return (
     <div className="grid gap-4">
-      <fieldset className="grid min-w-0 gap-3 sm:grid-cols-3">
-        <legend className="sr-only">
-          <Trans>Filter answers</Trans>
-        </legend>
-        {page ? (
-          <NativeSelect
-            controlSize="small"
-            aria-label={t`Version`}
-            value={version ?? ''}
-            onChange={(event) => setSearch({ version: Number(event.target.value) || undefined })}
-          >
-            <option value="">{t`Every version`}</option>
-            {page.versions.map(({ version: number }) => (
-              <option key={number} value={number}>
-                {t`Version ${number}`}
-              </option>
-            ))}
-          </NativeSelect>
-        ) : null}
-        {page ? <LinkFilter page={page.id} /> : null}
+      <div className="max-w-sm">
         <RecordSelect
           label={t`Person or record`}
           placeholder={t`Any person or record`}
           value={about ?? null}
           onChange={(record) => setSearch({ about: record })}
         />
-      </fieldset>
+      </div>
       <div className="flex flex-wrap items-center gap-x-5 gap-y-2">
         <Checkbox
           label={t`Show deleted answers`}
@@ -82,9 +54,9 @@ export function Submissions({ page }: { page?: PageDetail }) {
             size="small"
             variant="ghost"
             touch
-            onClick={() => setSearch({ version: undefined, link: undefined, about: undefined })}
+            onClick={() => setSearch({ about: undefined })}
           >
-            <Trans>Clear filters</Trans>
+            <Trans>Clear filter</Trans>
           </Button>
         ) : null}
       </div>
@@ -126,47 +98,6 @@ export function Submissions({ page }: { page?: PageDetail }) {
   );
 }
 
-function LinkFilter({ page }: { page: string }) {
-  const { t } = useLingui();
-  const { search, setSearch } = usePagesSearch();
-  const links = usePageLinks(page);
-  const items = links.data?.pages.flatMap((part) => part.items) ?? [];
-  const known = items.some((link) => link.id === search.link);
-  const nameOf = usePageLinkName();
-  return (
-    <div className="grid min-w-0 content-start gap-2">
-      <NativeSelect
-        controlSize="small"
-        aria-label={t`Link`}
-        value={search.link ?? ''}
-        onChange={(event) => setSearch({ link: event.target.value || undefined })}
-      >
-        <option value="">{t`Every link`}</option>
-        {search.link && !known ? <option value={search.link}>{t`Chosen link`}</option> : null}
-        {items.map((link) => (
-          <option key={link.id} value={link.id}>
-            {nameOf(link)}
-          </option>
-        ))}
-      </NativeSelect>
-      {links.error && !links.isFetchNextPageError ? (
-        <QueryError
-          error={links.error}
-          title={t`Couldn’t load the links`}
-          retry={() => void links.refetch()}
-          retrying={links.isFetching}
-        />
-      ) : null}
-      <ReadMore
-        compact
-        query={links}
-        label={t`Show more links`}
-        failure={t`Couldn’t load more links`}
-      />
-    </div>
-  );
-}
-
 function SubmissionRow({
   submission,
   showPage,
@@ -182,7 +113,7 @@ function SubmissionRow({
     { timeStyle: 'short' },
   );
   const version = submission.version;
-  const { answerCount, preview, intendedRecipient } = submission;
+  const { answerCount, preview, record } = submission;
   const { session } = useWorkspace();
   const client = useQueryClient();
   const editable = hasScope(session, 'write');
@@ -194,10 +125,10 @@ function SubmissionRow({
     <>
       <span className="flex flex-wrap items-baseline gap-x-3">
         <span className="font-medium">{received}</span>
-        {intendedRecipient?.record ? (
+        {record?.record ? (
           <span className="min-w-0 text-muted-foreground wrap-anywhere">
             <Trans>
-              Link for <bdi>{intendedRecipient.record.label ?? t`Untitled record`}</bdi>
+              Link for <bdi>{record.record.label ?? t`Untitled record`}</bdi>
             </Trans>
           </span>
         ) : null}
@@ -254,7 +185,6 @@ function SubmissionDialog({ id, onClose }: { id: string; onClose: () => void }) 
   const { session } = useWorkspace();
   const client = useQueryClient();
   const report = useReport();
-  const nameOf = usePageLinkName();
   const key = pagesKey(session.workspace.id);
   const editable = hasScope(session, 'write');
   const refresh = () => client.invalidateQueries({ queryKey: key });
@@ -315,22 +245,10 @@ function SubmissionDialog({ id, onClose }: { id: string; onClose: () => void }) 
       {data ? (
         <>
           <div className="grid gap-1 text-sm">
-            <span className="text-muted-foreground">
-              {t`Version ${version}`} ·{' '}
-              <bdi>{nameOf({ ...data.link, recipient: data.intendedRecipient })}</bdi>
-            </span>
-            {data.intendedRecipient ? (
+            <span className="text-muted-foreground">{t`Version ${version}`}</span>
+            {data.record ? (
               <span className="flex flex-wrap items-center gap-x-1.5">
-                <Trans>The link was made for</Trans>{' '}
-                <PageRecordLink record={data.intendedRecipient} />
-              </span>
-            ) : null}
-            {data.context.length ? (
-              <span className="flex flex-wrap items-center gap-x-2">
-                <Trans>About</Trans>
-                {data.context.map((record) => (
-                  <PageRecordLink key={record.id} record={record} />
-                ))}
+                <Trans>The link was made for</Trans> <PageRecordLink record={data.record} />
               </span>
             ) : null}
           </div>
@@ -338,6 +256,16 @@ function SubmissionDialog({ id, onClose }: { id: string; onClose: () => void }) 
             <Trans>Not verified: anyone with the link can answer.</Trans>
           </Muted>
           <Answers answers={data.answers} />
+          {Object.keys(data.data).length ? (
+            <details className="text-sm">
+              <summary className="cursor-pointer text-muted-foreground pointer-coarse:py-2">
+                <Trans>What the page showed then</Trans>
+              </summary>
+              <div className="pt-2">
+                <VisibleData data={data.data} />
+              </div>
+            </details>
+          ) : null}
         </>
       ) : null}
       {remove.error ? <PagesFailure error={remove.error} /> : null}
