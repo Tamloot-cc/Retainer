@@ -19,14 +19,14 @@
   },
   "dependencies": {
     "@ai-sdk/anthropic": "4.0.128",
-    "@aws-sdk/rds-signer": "3.1194.0",
-    "@hono/node-server": "^2.1.13",
+    "@aws-sdk/rds-signer": "3.1197.0",
+    "@hono/node-server": "^2.2.0",
     "@mastra/ai-sdk": "1.12.4",
     "@mastra/core": "1.91.0",
     "@mastra/memory": "1.45.0",
     "@mastra/pg": "1.41.1",
     "@retainer/shared": "workspace:*",
-    "hono": "^5.0.4",
+    "hono": "^5.0.5",
     "pg": "^8.23.1",
     "zod": "^4.6.7"
   },
