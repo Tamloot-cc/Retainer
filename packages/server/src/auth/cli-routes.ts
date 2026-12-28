@@ -9,7 +9,7 @@ const id = '[0-9a-fA-F-]{36}';
 const object = '[A-Za-z][A-Za-z0-9_]*';
 const record = `(?:${id}|me|workspace)`;
 const v1Reads = new RegExp(
-  `^/v1/(automations(?:/capabilities|/${id}(?:/conversations)?|/agent-changes|/(?:job|plan|voice_agent|question)/${id}|/requests/${id}/status)?|agent-briefing|templates|review|assigned|members(?:/${id}/assignments)?|deletion-requests/${id}|assertions/${id}|schema(?:/changes(?:/${id})?)?|extensions(?:/catalog|/${id})?|voice-numbers|voice-agents(?:/${id})?|records/(?:${id}(?:/(?:assertions|events|linked|delete-impact))?|${record}/(?:context|timeline|facts))|builds/${id}/status|dashboards(?:/${id})?|pages(?:/${id}(?:/links)?)?|page-submissions(?:/${id})?|whatsapp-chats(?:/page|/${id})?|views/${id}|objects/${object}/views|events/${id}(?:/content)?)$`,
+  `^/v1/(automations(?:/capabilities|/${id}(?:/conversations)?|/agent-changes|/(?:job|plan|voice_agent|question)/${id}|/requests/${id}/status)?|agent-briefing|templates|review|assigned|members(?:/${id}/assignments)?|deletion-requests/${id}|assertions/${id}|schema(?:/changes(?:/${id})?)?|extensions(?:/catalog|/${id})?|voice-numbers|voice-agents(?:/${id})?|records/(?:${id}(?:/(?:assertions|events|linked|delete-impact))?|${record}/(?:context|timeline|facts))|builds/${id}/status|dashboards(?:/${id})?|pages(?:/${id}(?:/links|/files/[^/]+)?)?|page-submissions(?:/${id})?|whatsapp-chats(?:/page|/${id})?|views/${id}|objects/${object}/views|events/${id}(?:/content)?)$`,
 );
 const jobReads = new RegExp(
   `^/v1/(job-record-actions|job-drafts/${id}|job-plans(?:/${id}(?:/authoring|/stats|/sweeps|/versions/${id}/preview/${id})?)?|jobs(?:/capabilities|/${id}(?:/(?:runs|actions))?)?)$`,
@@ -29,6 +29,8 @@ const unattendedJobs = new RegExp(`^/v1/job-plans/${id}/jobs/bulk-reviews/${id}/
 const v1WritePosts = new RegExp(
   `^/v1/(automations/(?:prepare|changes|voice-test|requests/${id}/preview)|undo/${id}|dashboards|pages(?:/${id}/(?:publish|unpublish|restore|share|use-version))?|page-links/${id}/stop|page-submissions/${id}/restore|job-drafts|job-plans/${id}/(?:versions/${id}/preview|pause|resume)|jobs/${id}/(?:stop|retry|deliveries)|objects/${object}/(?:records|upsert|views)|records/(?:upsert|${record}/facts)|events(?:/${id}/links)?)$`,
 );
+/** Uploading a file, for a page or a record to use. */
+const uploadPosts = new RegExp(`^/v1/files/(?:intents|${id}/finalize)$`);
 const schemaPosts = new RegExp(
   `^/v1/(schema/changes|extensions/preview|templates/${object}/apply)$`,
 );
@@ -139,7 +141,9 @@ export function admitCliRoutes() {
       });
       return next();
     }
+    const upload = method === 'POST' && uploadPosts.test(path);
     if (
+      upload ||
       (method === 'POST' && v1WritePosts.test(path)) ||
       (method === 'PATCH' && v1WritePatches.test(path)) ||
       (method === 'DELETE' && v1WriteDeletes.test(path))
@@ -148,7 +152,7 @@ export function admitCliRoutes() {
       c.set('caller', {
         ...caller,
         scopes: ['read', 'write'],
-        ...(cli.windowId ? { cli: { ...cli, notice: writeNotice(method, path) } } : {}),
+        ...(cli.windowId && !upload ? { cli: { ...cli, notice: writeNotice(method, path) } } : {}),
       });
       return next();
     }

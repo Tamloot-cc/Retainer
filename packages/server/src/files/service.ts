@@ -34,6 +34,9 @@ const missingStorage = () =>
 async function lockBudget(tx: Tx, workspace: string) {
   await tx`select pg_advisory_xact_lock(21065::int4,hashtext(${workspace}))`;
 }
+/** An upload shows nowhere until a write uses it, and that write records its own notice. */
+const UPLOAD = { asPerson: false, notice: false } as const;
+
 export class Files {
   constructor(
     private readonly sql: Sql,
@@ -112,7 +115,7 @@ export class Files {
         if (!row) throw new Error('upload intent insert returned no row');
         return row;
       },
-      { asPerson: false },
+      UPLOAD,
     );
     if (row.upload_expires_at.getTime() <= Date.now())
       throw new AppError(410, 'upload_expired', 'create a new upload intent');
@@ -163,7 +166,7 @@ export class Files {
         await tx`update files set state='ready' where id=${id}`;
         return { id, ...row.metadata, state: 'ready' as const };
       },
-      { asPerson: false },
+      UPLOAD,
     );
   }
   private async visible(tx: Tx, id: string, schema: CompiledSchema) {

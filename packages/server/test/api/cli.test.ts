@@ -1,7 +1,12 @@
 import { randomBytes, randomUUID } from 'node:crypto';
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { RetainerClient } from '@retainer/sdk';
 import type { MemberPage } from '@retainer/shared';
 import { decodeJwt } from 'jose';
-import { beforeAll, expect, it } from 'vitest';
+import { beforeAll, expect, it, onTestFinished } from 'vitest';
+import { pullPage, pushPage } from '../../../cli/src/page-folder.js';
 import { createJobsApi } from '../../src/api/routes/jobs-service.js';
 import { createApiKey } from '../../src/auth/keys.js';
 import { lockSchemaShared } from '../../src/db/tx.js';
@@ -25,12 +30,15 @@ import { RUNTIME_SECRET } from '../helpers/agent.js';
 import { holdLock, lockWaiters, useTestDatabase } from '../helpers/db.js';
 import { testRunTokens } from '../helpers/model.js';
 import { connect, fetchClientMetadata, token } from '../helpers/oauth.js';
+import { startByteService } from '../helpers/recordings.js';
 
 const db = useTestDatabase();
 let app: AccountsTestApp;
 let voiceAgents: VoiceAgents;
+let storage: Awaited<ReturnType<typeof startByteService>>;
 beforeAll(async () => {
   const { tokens } = await testRunTokens();
+  storage = await startByteService();
   const sql = db.connect({ role: 'retainer_app' });
   const catalog = new ExtensionCatalog().runtime;
   const jobs = new Jobs(sql, { catalog, approvalSecret: 'cli-tests' });
@@ -41,12 +49,14 @@ beforeAll(async () => {
     mail: true,
     fetchClientMetadata,
     pagesOrigin: 'https://pages.test',
+    fileStorage: storage.storage,
     agent: {
       runtimeSecret: RUNTIME_SECRET,
       readStoreUrl: db.url,
       upstream: 'http://agent.invalid',
     },
   });
+  return () => storage.close();
 });
 
 const redir = 'http://127.0.0.1:58374/callback';
@@ -1841,6 +1851,40 @@ it('lets the CLI make, publish and share pages without a person’s trust', asyn
     [page, 'DELETE'],
   ] as const)
     expect((await json(path, method, body)).status, `${method} ${path}`).toBe(403);
+});
+
+it.each([false, true])('pushes and pulls a page with its files (unattended: %s)', async (alone) => {
+  const t = alone ? await unattendedFixture() : await fixture('editor');
+  // The client the CLI makes, with its own login.
+  const api = new RetainerClient({
+    baseUrl: ORIGIN,
+    apiKey: t.login.access_token,
+    fetch: (async (input, init) => {
+      const request = new Request(input, init);
+      request.headers.set('x-retainer-workspace', t.workspace.id);
+      return app.api.fetch(request);
+    }) as typeof fetch,
+  });
+  const dir = await mkdtemp(join(tmpdir(), 'retainer-cli-page-'));
+  onTestFinished(() => rm(dir, { recursive: true, force: true }));
+  await writeFile(join(dir, 'page.json'), '{"title":"Plan"}');
+  await writeFile(join(dir, 'index.html'), '<link rel="stylesheet" href="look.css">');
+  await writeFile(join(dir, 'look.css'), 'p{}');
+  const { id } = await pushPage(api, dir, {});
+  await rm(join(dir, 'look.css'));
+  await pullPage(api, id, dir, {});
+  expect(await readFile(join(dir, 'look.css'), 'utf8')).toBe('p{}');
+  if ('window' in t)
+    expect(
+      await db.owner`select kind from cli_notices where window_id=${String(t.window)}`,
+    ).toEqual([{ kind: 'Changed pages' }]);
+
+  await setWorkspaceMember(db.owner, {
+    workspace: t.workspace.id,
+    email: t.email,
+    role: 'viewer',
+  });
+  if (!alone) expect((await t.request('/v1/files/intents', 'POST', {})).status).toBe(403);
 });
 
 it('lets the CLI read WhatsApp chats, and use the switch only when an Admin trusts it', async () => {
