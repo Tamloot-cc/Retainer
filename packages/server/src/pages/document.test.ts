@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { checkSource, renderDocument, sourceWarnings } from './document.js';
+import { checkSource, renderDocument, sourcePart, sourceWarnings } from './document.js';
 
 const render = (html: string, data: Record<string, unknown> = {}) =>
   renderDocument(html, { base: '/r/HANDLE/', data });
@@ -66,4 +66,17 @@ it('warns about what isolation breaks, and nothing in a self-contained page', ()
         '<style>a{fill:url(#g)}</style><script>submit()</script>',
     ),
   ).toEqual([]);
+});
+
+it.each([1, 2, 3])('reads a source to its end in parts of %i, keeping characters whole', (size) => {
+  const html = 'a😀😀b';
+  let read = '';
+  let offset: number | null = 0;
+  for (let part = 0; offset !== null && part < 10; part++) {
+    const { html: text, nextOffset } = sourcePart(html, offset, size);
+    expect(text.isWellFormed()).toBe(true);
+    read += text;
+    offset = nextOffset;
+  }
+  expect(read).toBe(html);
 });

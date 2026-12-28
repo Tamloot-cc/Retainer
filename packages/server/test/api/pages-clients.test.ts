@@ -198,3 +198,22 @@ it('says what a save needs before it reaches the page', async () => {
   ])
     expect((await agent.call('save_page', input)).isError, JSON.stringify(input)).toBe(true);
 });
+
+it('lets an agent read every link, page by page', async () => {
+  const page = await ok(
+    agent.call<SavedPage>('save_page', { title: 'Many', html: '<p>', ...INTAKE_FIELDS }),
+  );
+  const patients = await Promise.all(
+    Array.from({ length: 51 }, (_, index) =>
+      sdk.createRecord('patient', { values: { name: `Patient ${index}` } }),
+    ),
+  );
+  for (const { id: record } of patients) await sdk.sharePage(page.id, { record });
+  const first = await ok(agent.call<any>('get_page', { id: page.id, links: true }));
+  const rest = await ok(
+    agent.call<any>('get_page', { id: page.id, linksCursor: first.nextLinksCursor }),
+  );
+  expect(rest.nextLinksCursor).toBeNull();
+  const ids = [...first.links, ...rest.links].map((link) => link.id);
+  expect([first.links.length, new Set(ids).size]).toEqual([50, 51]);
+});

@@ -137,11 +137,18 @@ export function registerPageTools(server: McpServer, host: PagesHost, caller: Ca
         version: version.optional(),
         preview: z.boolean().default(false),
         record: id.optional().describe('The record to fill the preview with.'),
-        links: z.boolean().default(false).describe('Also list its newest 50 links.'),
+        links: z
+          .boolean()
+          .default(false)
+          .describe('Also list its links, newest first, 50 at a time.'),
+        linksCursor: z
+          .string()
+          .optional()
+          .describe('nextLinksCursor from the last answer, for the links after those.'),
       }),
       annotations: read,
     },
-    ({ id, source, offset, version, preview, record, links }) =>
+    ({ id, source, offset, version, preview, record, links, linksCursor }) =>
       run(caller, 'read', async () => {
         const page = await getPage(host, caller, id, {
           source,
@@ -149,9 +156,13 @@ export function registerPageTools(server: McpServer, host: PagesHost, caller: Ca
           offset,
           limit: PAGE_LIMITS.sourcePart,
         });
+        const listed =
+          links || linksCursor
+            ? await listPageLinks(host, caller, id, { limit: 50, cursor: linksCursor })
+            : undefined;
         return {
           ...page,
-          ...(links ? { links: (await listPageLinks(host, caller, id, { limit: 50 })).items } : {}),
+          ...(listed ? { links: listed.items, nextLinksCursor: listed.nextCursor } : {}),
           ...(preview || record
             ? { preview: await previewPage(host, caller, id, { record, version }) }
             : {}),

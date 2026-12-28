@@ -47,7 +47,9 @@ export function applyEdits(html: string, edits: readonly PageEdit[]): string {
 export function sourcePart(html: string, offset = 0, limit = html.length) {
   const boundary = (at: number) => (/[\udc00-\udfff]/.test(html[at] ?? '') ? at - 1 : at);
   const start = boundary(Math.min(offset, html.length));
-  const end = boundary(Math.min(start + limit, html.length));
+  const cut = boundary(Math.min(start + limit, html.length));
+  // A part always moves on, even when it has room for only half a character.
+  const end = cut > start ? cut : Math.min(start + 2, html.length);
   return {
     html: html.slice(start, end),
     offset: start,
