@@ -99,6 +99,7 @@ feature was built and keep that voice. For current behavior, read
 | [Views](specs/views.md) | Built | Saved tables, boards and calendars |
 | [Dashboards](specs/dashboards.md) | Built | Live dashboards the agent writes |
 | [Pages](specs/pages.md) | Built | Publish HTML, personalize links and collect attributed submissions |
+| [Pages, agent first](specs/pages-agent-first.md) | Proposed | Live pages an agent makes over MCP or the CLI, with a web app for viewing and deciding |
 | [Pages interface](specs/pages-interface.md) | Built | What the Pages core provides to clients and hosts |
 | [Command palette](specs/command-palette.md) | Built | ⌘K search and commands |
 | [Right-click menu](specs/context-menu.md) | Built | Record actions on right-click |
