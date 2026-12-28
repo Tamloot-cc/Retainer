@@ -632,13 +632,13 @@ footer { font-size: 0.84rem; color: var(--muted); display: flex; flex-direction:
       <div class="step core">
         <span class="who">In the chat</span>
         <h3>3. See the draft</h3>
-        <ul><li>Real rows and numbers, or what a job may do</li><li>"Change X" revises it in place</li><li>Nothing is kept yet</li></ul>
+        <ul><li>Real rows and numbers, or what a job may do</li><li>"Change X" revises it in place</li><li>Nothing is kept yet, unless you asked the agent to save it</li></ul>
       </div>
     </div>
     <div class="keep">
       <div class="box core"><b>A view</b><small>Only reads, and it's yours.</small><span class="btn">Save</span></div>
-      <div class="box core"><b>A dashboard</b><small>Only reads, can be shared.</small><span class="btn">Pin</span></div>
-      <div class="box core"><b>A shared automation</b><small>Writes, sends and runs by itself, so an editor or admin reviews it first.</small><span class="btn ghost">Review → Publish</span></div>
+      <div class="box core"><b>A dashboard</b><small>Only reads, can be shared.</small><span class="btn">Save</span></div>
+      <div class="box core"><b>A shared automation</b><small>Writes, sends and runs by itself. It goes live after its checks if you trust the agent; otherwise an editor or admin reviews it.</small><span class="btn ghost">Goes live · Undo</span></div>
     </div>
     <p class="note">These shared pieces must be in the core, because views and Jobs are core and the core would never import a module. As a module, Dashboards would hold half of a feature whose other half is core. And a module system with one module is mostly overhead.</p>
   </section>
@@ -1047,7 +1047,7 @@ data-tools.ts  tool descriptions</code></pre>
         <rect x="652" y="48" width="284" height="140" rx="8" class="b-mod"/>
         <text x="666" y="70" class="modink">web · MIT</text>
         <text x="666" y="94" class="small">openui-lang chat renderer</text>
-        <text x="666" y="114" class="small">Pin · Update · Save as new</text>
+        <text x="666" y="114" class="small">Save · Update · Save as new</text>
         <text x="666" y="134" class="small">/app/dashboards list and page</text>
         <text x="666" y="154" class="small">sidebar item, chart components</text>
         <text x="666" y="174" class="small">deps: @openuidev/react-lang, Recharts</text>
@@ -1083,7 +1083,7 @@ data-tools.ts  tool descriptions</code></pre>
 
   <footer>
     <span>Full design, with code shapes, decisions and tests: <code>docs/specs/modules.md</code>. Dashboards: <code>docs/specs/dashboards.md</code>. Building in the chat: <code>docs/specs/feature-builds.md</code>. The four places: <code>docs/research/extension-levels.md</code>.</span>
-    <span>Checked against the code on main on 2026-12-17.</span>
+    <span>Checked against the code on main on 2026-12-28.</span>
   </footer>
 </main>
 </body>

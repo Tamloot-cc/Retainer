@@ -128,7 +128,7 @@ footer{font-size:.8rem;color:var(--muted)}
   <span class="lvl">Level 1 · scope</span>
   <h2>Small change to the engine</h2>
   <div class="cols">
-    <div class="card"><h3>Built · the engine</h3><div class="chips"><span class="chip eng">fence: reads, writes, recipients, calendar</span><span class="chip eng">much larger limits</span><span class="chip eng">errors that say why</span></div></div>
+    <div class="card"><h3>Built · the engine</h3><div class="chips"><span class="chip eng">fence: reads, writes, recipients, calendar, calls</span><span class="chip eng">approved outside email contacts</span><span class="chip eng">much larger limits</span><span class="chip eng">errors that say why</span></div></div>
     <div class="card"><h3>Up to each plan</h3><div class="chips"><span class="chip code">agent sends, books and writes</span><span class="chip code">code pre-fetches</span></div></div>
     <div class="card"><h3>Not built</h3><div class="chips"><span class="chip eng">sending hours in the tools</span><span class="chip eng">actions without slots</span><span class="chip eng">the agent running code</span></div></div>
   </div>
@@ -145,7 +145,7 @@ footer{font-size:.8rem;color:var(--muted)}
     <rect class="b-code" x="180" y="50" width="170" height="100"/><text class="t" x="265" y="80" text-anchor="middle">Plan code</text><text class="s" x="265" y="104" text-anchor="middle">cheap exits</text><text class="s" x="265" y="122" text-anchor="middle">pre-fetch history, slots</text>
     <rect class="b-model" x="400" y="60" width="150" height="80"/><text class="t" x="475" y="95" text-anchor="middle">Agent</text><text class="s" x="475" y="117" text-anchor="middle">playbook + data</text>
     <rect x="610" y="20" width="14" height="170" style="fill:var(--code-fg);stroke:none"/><text class="s" x="617" y="210" text-anchor="middle">fence</text>
-    <rect class="b-fx" x="680" y="30" width="190" height="150"/><text class="t" x="775" y="58" text-anchor="middle">Tools</text><text class="s" x="775" y="86" text-anchor="middle">read records</text><text class="s" x="775" y="106" text-anchor="middle">write records, facts, tasks</text><text class="s" x="775" y="126" text-anchor="middle">email · WhatsApp template</text><text class="s" x="775" y="146" text-anchor="middle">calendar book / move</text>
+    <rect class="b-fx" x="680" y="30" width="190" height="150"/><text class="t" x="775" y="58" text-anchor="middle">Tools</text><text class="s" x="775" y="86" text-anchor="middle">read records</text><text class="s" x="775" y="106" text-anchor="middle">write records, facts, tasks</text><text class="s" x="775" y="126" text-anchor="middle">email · WhatsApp · phone call</text><text class="s" x="775" y="146" text-anchor="middle">calendar book / move</text>
     <path class="a" marker-end="url(#h)" d="M140 100H178"/><path class="a" marker-end="url(#h)" d="M350 100H398"/>
     <path class="a" marker-end="url(#h)" d="M550 85H678"/><path class="a" marker-end="url(#h)" d="M678 120H552"/><text class="s" x="580" y="77" text-anchor="middle">call</text><text class="s" x="580" y="138" text-anchor="middle">result</text>
     <rect class="b-eng" x="400" y="190" width="150" height="50"/><text class="t" x="475" y="212" text-anchor="middle">End</text><text class="s" x="475" y="229" text-anchor="middle">wait · ask · finish</text>
@@ -186,7 +186,10 @@ footer{font-size:.8rem;color:var(--muted)}
 <section>
   <span class="lvl">Level 4 · the fence</span>
   <h2>The plan names the family, and the review shows it</h2>
-  <pre>grantCeiling: { fence: { family: ['parent', 'children'] } }</pre>
+  <pre>grantCeiling: { fence: {
+  family: ['parent', 'children'],
+  outsideContacts: [{ name: 'Example Imaging', email: 'scans@example.com' }],  // optional, up to 20
+} }</pre>
   <div class="ring">
     <b>INSIDE</b>
     <div class="chips"><span class="chip who">the job's record</span><span class="chip who">parent</span><span class="chip who">children</span><span class="chip eng">their tasks</span><span class="chip eng">their appointments</span><span class="chip eng">their conversations</span></div>
@@ -194,15 +197,15 @@ footer{font-size:.8rem;color:var(--muted)}
   <div class="out">Outside: <span class="chip eng">siblings</span><span class="chip eng">other families</span><span class="chip eng">group mail with another family</span></div>
   <div class="wrap"><table>
     <tr><th>What</th><th>Rule</th><th>Enforced by</th></tr>
-    <tr><td>Reads</td><td>family only, also in search, counts, timelines</td><td><span class="chip eng">database</span></td></tr>
+    <tr><td>Reads</td><td>family only, also in search, counts, timelines; plus the job's own email threads with an approved outside contact</td><td><span class="chip eng">database</span></td></tr>
     <tr><td>Writes</td><td>family only; new records linked to it</td><td><span class="chip eng">database</span></td></tr>
     <tr><td>Never</td><td>add a family member, change an email, a phone, a family link, or whom a record belongs to</td><td><span class="chip eng">server</span></td></tr>
-    <tr><td>Recipients</td><td>email, reply, WhatsApp, guests: family addresses only</td><td><span class="chip eng">action broker</span></td></tr>
+    <tr><td>Recipients</td><td>email: family, and the outside addresses the plan lists; WhatsApp and calendar guests: family only</td><td><span class="chip eng">action broker</span></td></tr>
     <tr><td>Calendar</td><td>busy and free times only; move only the family's own bookings</td><td><span class="chip eng">action broker</span></td></tr>
-    <tr><td>Phone calls</td><td>refused: calls have no fence rule yet</td><td><span class="chip eng">server</span></td></tr>
+    <tr><td>Phone calls</td><td>only a family record, on a number saved on it, checked again just before dialing</td><td><span class="chip eng">server</span></td></tr>
     <tr><td>Other tools</td><td>no fence rule, no access</td><td><span class="chip eng">server</span></td></tr>
   </table></div>
-  <p class="sub">The family is one hop from the job's record, worked out again at every read and action. A refusal names the rule, so the agent can adapt. “Database” means a row-level security policy, so a query that forgot the fence still returns nothing from outside.</p>
+  <p class="sub">The family is one hop from the job's record, worked out again at every read and action. A refusal names the rule, so the agent can adapt. Adding an outside address widens the plan's power, so it needs the same approval as any new power. “Database” means a row-level security policy, so a query that forgot the fence still returns nothing from outside.</p>
 </section>
 
 <section>
@@ -225,12 +228,12 @@ footer{font-size:.8rem;color:var(--muted)}
   <h2>What is checked, and what stays open</h2>
   <div class="cols">
     <div class="card"><h3>Covered by tests</h3><div class="chips"><span class="chip fx">can't see another family</span><span class="chip fx">can't write outside</span><span class="chip fx">can't send outside</span><span class="chip fx">no calendar titles</span><span class="chip fx">a 200,000-character Hebrew playbook runs</span></div></div>
-    <div class="card"><h3>Still to do</h3><div class="chips"><span class="chip code">the first follow-up plan rewritten this way</span><span class="chip code">its live test, summary to confirmed visit</span></div></div>
-    <div class="card"><h3>Known gaps</h3><div class="chips"><span class="chip who">sending hours are guidance</span><span class="chip who">it can say something wrong</span><span class="chip who">a relation that holds one parent leaves the second outside</span><span class="chip who">a parent's mail about a sibling is readable</span><span class="chip who">a parent's new thread doesn't wake the child's job</span></div></div>
+    <div class="card"><h3>Added since</h3><div class="chips"><span class="chip fx">calls inside the family (#505)</span><span class="chip fx">outside email contacts (#507)</span></div></div>
+    <div class="card"><h3>Known gaps</h3><div class="chips"><span class="chip who">sending hours are guidance</span><span class="chip who">it can say something wrong</span><span class="chip who">a relation that holds one parent leaves the second outside</span><span class="chip who">a parent's mail about a sibling is readable</span><span class="chip who">a parent's new thread doesn't wake the child's job</span><span class="chip who">an outside reply can miss its job if the send was never confirmed (#506)</span></div></div>
   </div>
 </section>
 
-<footer>Source: <code>docs/specs/jobs-agent-fence.md</code>. Checked against the code on main on 2026-12-17. The rest of Jobs: <code>artifacts/jobs/retainer-jobs.html</code>.</footer>
+<footer>Source: <code>docs/specs/jobs-agent-fence.md</code>. Checked against the code on main on 2026-12-28. The rest of Jobs: <code>artifacts/jobs/retainer-jobs.html</code>.</footer>
 
 </main>
 </body>

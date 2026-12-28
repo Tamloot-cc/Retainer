@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Retainer Extensions</title>
-<meta name="claude:search" content="How Retainer's extension platform works today. Covers hosted and standalone extensions, the first-party extensions and their triggers, one-click install, destinations that wait for an admin, automatic upgrades and what holds them, the sandbox and its two tokens, the model proxy, tools that chat, Jobs and voice agents call, and handing a task to the workspace agent.">
+<meta name="claude:search" content="How Retainer's extension platform works today. Covers hosted and standalone extensions, the first-party extensions and their triggers, install by an admin or an agent they trust, destinations that wait for an admin, automatic upgrades and what holds them, the sandbox and its two tokens, the model proxy, tools that chat, Jobs and voice agents call, and handing a task to the workspace agent.">
 <meta name="claude:viewport-fit-sides" content="cover">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600;700&display=swap">
@@ -326,7 +326,7 @@ svg .keytxt { fill: var(--key); font-weight: 600; }
           <tr><th>Granola</th><td>hosted</td><td>workspace</td><td><code>install</code> <code>uninstall</code> <code>schedule</code> <code>job</code> <code>route</code> (webhook)</td></tr>
           <tr><th>Exa enrichment (companies and people)</th><td>hosted</td><td>workspace</td><td><code>configure</code> <code>install</code> <code>change</code> <code>job</code>, and two <code>recordButton</code> functions labelled "Enrich now", one for companies and one for people. All but <code>install</code> use the model</td></tr>
           <tr><th>treg (live outside data)</th><td>hosted</td><td>workspace</td><td><code>install</code> <code>tool</code> (find a route, then call it)</td></tr>
-          <tr><th>Resend Inbox (an email address for the workspace)</th><td>hosted</td><td>workspace</td><td><code>install</code> <code>schedule</code> <code>job</code> <code>tool</code> (read the address, send, reply)</td></tr>
+          <tr><th>Resend Inbox (an email address for the workspace)</th><td>hosted</td><td>workspace</td><td><code>install</code> <code>schedule</code> <code>job</code> <code>tool</code> (read the address, send plain or designed email, reply). An admin picks the address at install, and it never changes</td></tr>
           <tr><th>WhatsApp Business (Kapso)</th><td>hosted</td><td>workspace</td><td><code>install</code> <code>route</code> (verified webhook) <code>schedule</code> (live recovery) <code>job</code> (import) <code>uninstall</code> (release the number). It syncs new messages only</td></tr>
           <tr><th>Booking (proposed)</th><td>standalone + functions</td><td>workspace</td><td><code>tool</code>: <code>booking_find_slots</code> <code>booking_get</code> <code>booking_create</code> <code>booking_move</code> <code>booking_cancel</code></td></tr>
         </tbody>
@@ -443,8 +443,8 @@ svg .keytxt { fill: var(--key); font-weight: 600; }
   <!-- 3 -->
   <section id="install">
     <span class="eyebrow">3 · Installation</span>
-    <h2>One click installs it. What it can't decide waits.</h2>
-    <p class="prose">An admin fills in one page and presses Install. That click grants the extension access to the whole workspace. Anything it wants to add to an object it doesn't own waits for a decision, and the extension runs without it meanwhile.</p>
+    <h2>One decision installs it. What it can't decide waits.</h2>
+    <p class="prose">An admin fills in one page and presses Install. That grants the extension access to the whole workspace. Anything it wants to add to an object it doesn't own waits for a decision, and the extension runs without it meanwhile.</p>
 
     <ol class="track">
       <li class="z-n">
@@ -453,7 +453,7 @@ svg .keytxt { fill: var(--key); font-weight: 600; }
         <span class="chip none">No code runs</span>
       </li>
       <li class="z-t">
-        <span class="gate">ONE CLICK</span><h3>Install</h3>
+        <span class="gate">ONE DECISION</span><h3>Install</h3>
         <p>Access granted. Its own objects, fields and views are created.</p>
         <span class="chip trusted">Server</span>
       </li>
@@ -478,7 +478,7 @@ svg .keytxt { fill: var(--key); font-weight: 600; }
         <span class="chip trusted">Server</span>
       </li>
     </ol>
-    <p class="note">Steps 5 and 6 happen only when something waits. A release without <code>configure</code> skips step 5. Only a person with the admin role can install.</p>
+    <p class="note">Steps 5 and 6 happen only when something waits. A release without <code>configure</code> skips step 5. An agent the admin trusts can install, disable and change settings too, with <code>install_extension</code> and <code>change_extension</code>. Connecting an account, entering a key and removing an extension stay with a person.</p>
 
     <div class="two">
       <div class="panel">
@@ -559,7 +559,7 @@ svg .keytxt { fill: var(--key); font-weight: 600; }
       </div>
       <div class="dcard">
         <span class="q">Adds AI access, or needs an input</span>
-        <span class="pill held">An admin applies it</span>
+        <span class="pill held">An admin, or their trusted agent</span>
         <p><code>ai_review_required</code>: read the AI notice and apply. <code>input_required</code>: supply the missing setting or key.</p>
       </div>
       <div class="dcard">
@@ -583,6 +583,8 @@ svg .keytxt { fill: var(--key); font-weight: 600; }
       <li><span>The server sends <code>availableUpgrade</code> only while an upgrade is held: version, digest, <code>reason</code> and the <code>inputKeys</code> it needs. The fourth reason is <code>downgraded</code>: an admin moved back to an older release, so the newest one stays held.</span></li>
       <li><span>An upgrade whose setup fails leaves the installation <code>disabled</code>. The next newer release is tried automatically. One an admin disabled is left alone until they enable it.</span></li>
       <li><span>While an upgrade is held, runs stay on the current release. Old releases stay deployed as immutable Lambda versions (pinned images on Compose).</span></li>
+      <li><span>A release names the runtime contract it needs, not a server version, so a new server version doesn't force a new release.</span></li>
+      <li><span>One failed run marks a connection <code>degraded</code>. That is shown, but Jobs and tools keep using it. Only <code>needs_reconnect</code> stops them.</span></li>
     </ul>
   </section>
 
@@ -965,7 +967,7 @@ export const checkAddress = defineTool({
 
         <rect x="420" y="56" width="200" height="110" rx="8" class="b-new"/>
         <text x="520" y="84" text-anchor="middle">Agent (Mastra)</text>
-        <text x="520" y="104" text-anchor="middle" class="small">Claude Sonnet 5.5, the task's</text>
+        <text x="520" y="104" text-anchor="middle" class="small">Claude Sonnet 5.6, the task's</text>
         <text x="520" y="120" text-anchor="middle" class="small">instructions, tools and answer</text>
         <text x="520" y="144" text-anchor="middle" class="small">acts as the installation</text>
 
@@ -1032,7 +1034,7 @@ export default (invocation) =>
     </div>
 
     <h3>How it is built</h3>
-    <span class="chosen-tag">Mastra as a library · Claude Sonnet 5.5 · a task is one job on our queue</span>
+    <span class="chosen-tag">Mastra as a library · Claude Sonnet 5.6 · a task is one job on our queue</span>
     <div class="chain">
       <div class="node e">Extension<small><code>agentClient(invocation).start(task)</code></small></div>
       <span class="arr">→</span>
@@ -1085,7 +1087,7 @@ export default (invocation) =>
         </tbody>
       </table>
     </div>
-    <p class="note">Sources: <code>docs/specs/extensions-simple-access.md</code> (install and upgrades), <code>docs/specs/extensions-configure.md</code> (suggestions), <code>docs/specs/extensions.md</code>, <code>docs/extensions-execution.md</code> (self-hosting), <code>docs/specs/extensions-model-calls.md</code> (proxy), <code>docs/specs/extensions-tools.md</code>, <code>docs/specs/agent.md</code> §9, and the code in <code>packages/extension</code>, <code>packages/runner</code> and <code>packages/server</code>. Updated 2026-12-17.</p>
+    <p class="note">Sources: <code>docs/specs/extensions-simple-access.md</code> (install and upgrades), <code>docs/specs/extensions-configure.md</code> (suggestions), <code>docs/specs/extensions.md</code>, <code>docs/extensions-execution.md</code> (self-hosting), <code>docs/specs/extensions-model-calls.md</code> (proxy), <code>docs/specs/extensions-tools.md</code>, <code>docs/specs/agent.md</code> §9, and the code in <code>packages/extension</code>, <code>packages/runner</code> and <code>packages/server</code>. Updated 2026-12-28.</p>
   </section>
 </main>
 </body>

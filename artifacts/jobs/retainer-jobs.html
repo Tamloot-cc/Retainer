@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Retainer Jobs</title>
-<meta name="claude:search" content="A visual explainer of Retainer Jobs, the system that runs automations. It goes top-down: a plan, its triggers, one job per record and its short runs; the Automations screen and who may publish; how a delivery finds its job, the inbox and job states; emails, calls and WhatsApp templates as actions; and the tables behind it. It ends with what is decided, built, open and not built.">
+<meta name="claude:search" content="A visual explainer of Retainer Jobs, the system that runs automations. It goes top-down: a plan, its triggers, one job per record and its short runs; the Automations screen and who may turn one on; how a delivery finds its job, the inbox and job states; emails, calls and WhatsApp templates as actions; and the tables behind it. It ends with what is decided, built, open and not built.">
 <meta name="claude:viewport-fit-sides" content="cover">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600;700&display=swap">
@@ -207,12 +207,12 @@ footer { font-size: 0.82rem; color: var(--muted); }
   <header class="prose" style="display:flex;flex-direction:column;gap:14px">
     <span class="eyebrow">Retainer · jobs · docs/specs/jobs.md</span>
     <h1>Plans, triggers, jobs and runs</h1>
-    <p class="lead">One way to hand work to Retainer. You describe a goal. An agent writes a plan, a person publishes it, and Retainer starts one job for each piece of work, most often one per record. Each job wakes for short runs until it is done.</p>
-    <span class="status">Built · matches the code on main, 2026-12-17</span>
+    <p class="lead">One way to hand work to Retainer. You describe a goal. An agent writes a plan and takes it live when you ask, and Retainer starts one job for each piece of work, most often one per record. Each job wakes for short runs until it is done.</p>
+    <span class="status">Built · matches the code on main, 2026-12-28</span>
     <nav class="map" aria-label="Sections">
       <div class="lvl"><span>1 · The idea</span><a href="#idea">One picture</a></div>
       <div class="lvl"><span>2 · The parts</span><a href="#parts">Four parts</a><a href="#delegate">Three ways to delegate</a><a href="#example">One job over a week</a><a href="#requests">Six requests</a><a href="#sweep">One job per record</a></div>
-      <div class="lvl"><span>3 · What people see</span><a href="#automations">The Automations screen</a><a href="#publish">Who publishes</a></div>
+      <div class="lvl"><span>3 · What people see</span><a href="#automations">The Automations screen</a><a href="#publish">Going live</a></div>
       <div class="lvl"><span>4 · How it moves</span><a href="#routing">Finding the job</a><a href="#inbox">The inbox</a><a href="#states">Job states</a><a href="#run">Inside a run</a><a href="#actions">Emails, calls, templates</a></div>
       <div class="lvl"><span>5 · How it is built</span><a href="#storage">Storage</a><a href="#sources">Where it comes from</a></div>
       <div class="lvl"><span>Status</span><a href="#status">Built and open</a></div>
@@ -225,7 +225,7 @@ footer { font-size: 0.82rem; color: var(--muted); }
     <h2>A goal becomes a plan. A plan becomes jobs. A job is many short runs.</h2>
     <figure class="figure">
       <div class="scroll">
-      <svg viewBox="0 0 960 330" role="img" aria-label="At build time a person describes a goal in plain words, an agent prepares a plan and a person publishes it. At run time a trigger or a person pressing Start sends a delivery to a job, which is one instance of the plan. The job starts a run, and the run ends with wait, ask or finish.">
+      <svg viewBox="0 0 960 330" role="img" aria-label="At build time a person describes a goal in plain words, an agent prepares a plan, which goes live once it is approved. At run time a trigger or a person pressing Start sends a delivery to a job, which is one instance of the plan. The job starts a run, and the run ends with wait, ask or finish.">
         <defs>
           <marker id="a1" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" class="head"/></marker>
         </defs>
@@ -243,7 +243,7 @@ footer { font-size: 0.82rem; color: var(--muted); }
         <text x="565" y="87" text-anchor="middle" class="small">goal · code · permissions</text>
         <text x="565" y="101" text-anchor="middle" class="small">limits · ending</text>
 
-        <text x="706" y="72" class="small">A person publishes it</text>
+        <text x="706" y="72" class="small">Checked and approved</text>
         <text x="706" y="88" class="small">before anything acts.</text>
 
         <line x1="168" y1="75" x2="224" y2="75" class="arrow" marker-end="url(#a1)"/>
@@ -578,8 +578,8 @@ footer { font-size: 0.82rem; color: var(--muted); }
     <p style="font-size:0.85rem;color:var(--muted)">A drawing with example rows.</p>
     <div class="rules">
       <div class="rule end-wait"><span class="mono">A one-off</span><h3>Opens the job</h3><p>Its state, what each run did, what it waits for, and any question for you.</p></div>
-      <div class="rule end-ask"><span class="mono">A shared plan</span><h3>One row, however many jobs</h3><p>Opens its triggers, jobs, versions and controls.</p></div>
-      <div class="rule"><span class="mono">A voice agent</span><h3>Answers a line</h3><p>Opens its conversations, lines and the follow-up after a call.</p></div>
+      <div class="rule end-ask"><span class="mono">A shared plan</span><h3>One row, however many jobs</h3><p>Opens one page: everyone it follows and where each stands, its conversations, and its setup.</p></div>
+      <div class="rule"><span class="mono">An agent with channels</span><h3>Answers and follows up</h3><p>Phone, WhatsApp and email on one page. It can own a plan, and then a call or chat already knows the person's job. One Pause stops everything.</p></div>
     </div>
     <details class="more">
       <summary>More: where else a job shows up</summary>
@@ -593,35 +593,37 @@ footer { font-size: 0.82rem; color: var(--muted); }
 
   <section id="publish">
     <span class="eyebrow">Level 3 · what people see</span>
-    <h2>An agent prepares. A person publishes, in one review.</h2>
+    <h2>You ask. A trusted agent takes it live. Otherwise a person decides, once.</h2>
     <div class="chain">
-      <div class="node t"><span class="k">Agent</span><b>Prepares a draft</b><div class="chips"><span>chat</span><span>MCP</span><span>CLI</span></div></div>
+      <div class="node t"><span class="k">Agent</span><b>Prepares it</b><div class="chips"><span>chat</span><span>MCP</span><span>CLI</span></div></div>
       <span class="arr">→</span>
-      <div class="node t"><span class="k">Retainer</span><b>Checks it</b><div class="chips"><span>the code</span><span>the permissions</span></div></div>
+      <div class="node t"><span class="k">Retainer</span><b>Checks it</b><div class="chips"><span>the code</span><span>the permissions</span><span>a dry run, when it can</span></div></div>
       <span class="arr">→</span>
-      <div class="node p"><span class="k">Person</span><b>Reviews it once</b><div class="chips"><span>what changed</span><span>who acts</span><span>accounts</span><span>recipients</span><span>when it starts</span><span>live jobs it moves</span></div></div>
+      <div class="node p"><span class="k">Only without trust</span><b>A person reviews it once</b><div class="chips"><span>what changed</span><span>who acts</span><span>accounts</span><span>recipients</span><span>when it starts</span><span>live jobs it moves</span></div></div>
       <span class="arr">→</span>
-      <div class="node r"><span class="k">Person</span><b>Publishes</b><div class="chips"><span>live from here</span></div></div>
+      <div class="node r"><span class="k">Retainer</span><b>Goes live</b><div class="chips"><span>by itself, even after the chat ends</span><span>an email says so</span></div></div>
     </div>
     <div class="tablewrap">
       <table class="grid">
-        <thead><tr><th>Shared automations</th><th>Agent</th><th>Viewer</th><th>Editor</th><th>Admin</th></tr></thead>
+        <thead><tr><th>Shared automations</th><th>Trusted agent</th><th>Agent without trust</th><th>Viewer</th><th>Editor</th><th>Admin</th></tr></thead>
         <tbody>
-          <tr><td>Prepare a draft</td><td class="ok">yes, for a member</td><td class="no">no</td><td class="ok">yes</td><td class="ok">yes</td></tr>
-          <tr><td>Publish</td><td class="no">never</td><td class="no">no</td><td class="ok">drafts they prepared</td><td class="ok">any draft</td></tr>
-          <tr><td>Pause, resume, change start rules</td><td class="no">asks for a review</td><td class="no">no</td><td class="ok">yes</td><td class="ok">yes</td></tr>
-          <tr><td>Delete</td><td class="no">asks for a review</td><td class="no">no</td><td class="no">no</td><td class="ok">yes</td></tr>
-          <tr><td>Allow use of a mailbox or calendar</td><td colspan="4">only the person who owns that account, whatever their role</td></tr>
+          <tr><td>Prepare</td><td class="ok">yes</td><td class="ok">yes</td><td class="no">no</td><td class="ok">yes</td><td class="ok">yes</td></tr>
+          <tr><td>Turn on, or add power</td><td class="ok">yes, within the person's role</td><td class="no">gets a link; a person decides</td><td class="no">no</td><td class="ok">drafts they prepared</td><td class="ok">any draft</td></tr>
+          <tr><td>Pause, resume, or edit with no new power</td><td class="ok">yes</td><td class="ok">yes</td><td class="no">no</td><td class="ok">yes</td><td class="ok">yes</td></tr>
+          <tr><td>Delete for good</td><td class="no">gets a link</td><td class="no">gets a link</td><td class="no">no</td><td class="no">no</td><td class="ok">yes</td></tr>
+          <tr><td>Allow use of a mailbox or calendar</td><td colspan="5">only the person who owns that account, or an agent they trust, whatever their role</td></tr>
         </tbody>
       </table>
     </div>
     <details class="more">
-      <summary>More: accounts, edits and one-offs</summary>
+      <summary>More: trust, accounts, edits and one-offs</summary>
       <div>
-        <p><b>Your own account.</b> If the plan uses the publisher's own mailbox, one button allows the access and publishes. If it uses someone else's, they get a request under Needs attention and can decline. An admin cannot allow it for them.</p>
+        <p><b>Trust is one switch,</b> <b>Can act for me</b>, on the page that connects an agent. The person's request in the chat is then the yes. The web chat always has it. Running jobs, voice agents, extensions and API keys never do.</p>
+        <p><b>New power</b> means something like sending, calling, a new account or a higher limit. Edits that add none go live for any agent. Undo and Pause take back what can be taken back; a message already sent can't be.</p>
+        <p><b>Your own account.</b> If the plan uses the publisher's own mailbox, turning it on also allows the access. If it uses someone else's, they get a request under Needs attention and can decline. An admin cannot allow it for them.</p>
         <p><b>When the owner is asked again.</b> A wording fix reuses the earlier consent. A new channel, account or purpose, or a wider audience, asks again.</p>
-        <p><b>A live plan keeps running while you edit.</b> Publishing moves its live jobs to the new version at their next run. A paused plan stays paused.</p>
-        <p><b>A one-off is not published.</b> Its owner reviews the exact person, time, account and limits, and presses Start.</p>
+        <p><b>A live plan keeps running while you edit.</b> Publishing moves its live jobs to the new version at their next run. A plan a person paused stays paused. A checked edit resumes one that failures paused.</p>
+        <p><b>A one-off is not published.</b> A trusted agent starts it when asked. Otherwise one that sends or calls waits for its owner, who reviews the exact person, time, account and limits, and presses Start.</p>
       </div>
     </details>
   </section>
@@ -781,7 +783,7 @@ footer { font-size: 0.82rem; color: var(--muted); }
         <p><b>A reply while a run finishes.</b> The run reads “confirmed” and decides to finish. Before it commits, Dana writes “actually, I need to reschedule”. Rule 4 gives the job another run. Without it the job would be Done with an unread reply.</p>
         <p><b>An ended job</b> drops its timer and takes no new deliveries. A later message is on the record's timeline, and can start a new job if a trigger says so.</p>
         <p><b>People first.</b> A job woken by a reply, an event, an answer or a note runs before jobs woken by a timer or a sweep.</p>
-        <p><b>Checked by a model.</b> The TLA+ model in <code>docs/tla/jobs</code> explored 22,778,649 states with no violation. Seventeen deliberate mistakes each break a rule, as they should.</p>
+        <p><b>Checked by a model.</b> The TLA+ model in <code>docs/tla/jobs</code> explored 12,643,748 states with no violation. Nineteen deliberate mistakes each break a rule, as they should.</p>
       </div>
     </details>
   </section>
@@ -986,7 +988,7 @@ footer { font-size: 0.82rem; color: var(--muted); }
       <div>
         <p><b>Authority is on the job, set at its start.</b> It says who the job acts for, which tools and accounts it may use, and its limits. The run's token carries it, and the API checks every call.</p>
         <p><b>Checked again at each run.</b> The member the job acts for must still have that access, and the account must still be connected.</p>
-        <p><b>Live jobs follow the plan.</b> When a new version of a shared plan is published, its live jobs move to it at their next run. A run already working finishes on its own version. A one-off never moves.</p>
+        <p><b>Live jobs follow the plan.</b> When a new version of a shared plan is published, its live jobs move to it at their next run. A run already working finishes on its own version. A one-off never moves. If someone else's edit widens what a job a person started may do, that job waits until the person approves a version.</p>
         <p><b>Each action is logged before it happens, and its outcome after:</b> done, failed or unknown. Unknown means the answer was lost around the send. Retainer never repeats it by itself. The next run is told, and a person can allow another try.</p>
         <p><b>A run that gives no valid ending</b> is a fault. The attempt is tried again, up to three times. If all fail, the job keeps an error and tries again later.</p>
         <p><b>The core calls no model.</b> The plan's code runs in the sandbox, and the agent it calls runs in the agent runtime, and voice agents talk in theirs. Retainer hands out the work and checks the calls.</p>
@@ -1068,7 +1070,7 @@ footer { font-size: 0.82rem; color: var(--muted); }
         <p><b>No answer does not count toward the gap,</b> so a job can send an email right after a call nobody picked up.</p>
         <p><b>Templates</b> reach someone who has not written in the last 24 hours. An operator gets the text approved in Twilio as Utility and registers it for the workspace.</p>
         <p><b>Time of day is the plan's choice.</b> Retainer does not enforce sending or calling hours.</p>
-        <p><b>Other actions:</b> record writes, facts, calendar bookings and the tools of installed extensions. All go through the same action log.</p>
+        <p><b>Other actions:</b> record writes, facts, calendar bookings, links to published pages and the tools of installed extensions. All go through the same action log. The agent a plan calls can also search the web, if its agent allows it.</p>
       </div>
     </details>
   </section>
@@ -1161,8 +1163,8 @@ footer { font-size: 0.82rem; color: var(--muted); }
           <li>Many records means one job per record</li>
           <li>A plan is always code, and the code calls the agent</li>
           <li>Our own engine, on Postgres</li>
-          <li>Editors and admins publish; an agent never does</li>
-          <li>Only the owner of an account allows its use</li>
+          <li>A trusted agent takes an automation live; without trust, an editor or admin decides</li>
+          <li>Only the owner of an account, or an agent they trust, allows its use</li>
           <li>What a job learns goes on the record, not in its notes</li>
           <li>Retainer enforces no sending or calling hours; the plan picks a sensible one</li>
           <li>A chat is not a job, and neither is an answered call</li>
@@ -1181,6 +1183,11 @@ footer { font-size: 0.82rem; color: var(--muted); }
           <li>Setup that continues in any client, then edit and remove (#419, #420)</li>
           <li>One review to publish (#425)</li>
           <li>The family fence and larger plan limits (#434)</li>
+          <li>Trust an agent once, and undo (#490)</li>
+          <li>One agent across phone, WhatsApp and email, with its own plan (#505, #512)</li>
+          <li>Fenced jobs that call, and that email approved outside contacts (#505, #507)</li>
+          <li>A failed run leaves the job alive and trying again (#509)</li>
+          <li>Page links and web search for agents (#510, #548)</li>
         </ul>
       </div>
       <div class="col op">
@@ -1198,9 +1205,8 @@ footer { font-size: 0.82rem; color: var(--muted); }
           <li>A webhook as a trigger</li>
           <li>Two follow-ups for one phone line</li>
           <li>A set start time for many records at once</li>
-          <li>A WhatsApp reply that goes straight to the job that sent the template</li>
+          <li>A WhatsApp reply that goes straight to the job that sent the template, when the plan has no agent of its own</li>
           <li>Leaving a message on voicemail</li>
-          <li>Phone calls from a fenced job</li>
           <li>Folding runs that found nothing into one line</li>
         </ul>
       </div>
@@ -1208,7 +1214,7 @@ footer { font-size: 0.82rem; color: var(--muted); }
     <p style="font-size:0.9rem;color:var(--muted)"><b>The fence</b> keeps a job inside one family: its record, the relatives the plan names, and their tasks, visits and messages. It has its own page, <code>artifacts/jobs/retainer-jobs-agent-fence.html</code>.</p>
   </section>
 
-  <footer>Sources: <code>docs/specs/jobs.md</code>, <code>jobs-contract.md</code>, <code>jobs-upgrade.md</code>, <code>automations.md</code>, <code>automation-publishing.md</code>, <code>voice-agents-outbound.md</code>, <code>whatsapp-templates.md</code> and <code>jobs-agent-fence.md</code>. Checked against the code on main on 2026-12-17.</footer>
+  <footer>Sources: <code>docs/specs/jobs.md</code>, <code>jobs-contract.md</code>, <code>jobs-upgrade.md</code>, <code>automations.md</code>, <code>automation-publishing.md</code>, <code>voice-agents-outbound.md</code>, <code>whatsapp-templates.md</code> and <code>jobs-agent-fence.md</code>. Checked against the code on main on 2026-12-28.</footer>
 </main>
 </body>
 </html>

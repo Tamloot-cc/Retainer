@@ -189,7 +189,7 @@ footer { font-size: 0.82rem; color: var(--muted); }
   <header class="prose" style="display:flex;flex-direction:column;gap:14px">
     <span class="eyebrow">Retainer · docs/specs/agent.md</span>
     <h1>The workspace agent</h1>
-    <p class="lead">Retainer's own agent, built on Mastra and fixed on Claude Sonnet 5.5. It runs in its own <code>agent</code> function and calls Anthropic directly. A person chats with it on the web, on WhatsApp or in a terminal; Jobs and extensions hand it tasks. This page starts with the whole picture and zooms in section by section.</p>
+    <p class="lead">Retainer's own agent, built on Mastra and fixed on Claude Sonnet 5.6. It runs in its own <code>agent</code> function and calls Anthropic directly. A person chats with it on the web, on WhatsApp or in a terminal; Jobs and extensions hand it tasks. This page starts with the whole picture and zooms in section by section.</p>
     <nav class="map" aria-label="Sections">
       <a href="#glance">1. At a glance</a>
       <a href="#zones">2. Where it runs</a>
@@ -238,7 +238,7 @@ footer { font-size: 0.82rem; color: var(--muted); }
         <rect x="520" y="96" width="200" height="118" rx="12" class="b-hl" style="fill:var(--agent);stroke:var(--agent-line)"/>
         <text x="620" y="128" text-anchor="middle" class="agentink">Agent</text>
         <text x="620" y="150" text-anchor="middle" class="small">Mastra loop, in its own function</text>
-        <text x="620" y="166" text-anchor="middle" class="small">Claude Sonnet 5.5</text>
+        <text x="620" y="166" text-anchor="middle" class="small">Claude Sonnet 5.6</text>
         <text x="620" y="182" text-anchor="middle" class="small">tools · step reports · history</text>
 
         <rect x="800" y="40" width="128" height="70" rx="10" class="b-model"/>
@@ -334,7 +334,7 @@ footer { font-size: 0.82rem; color: var(--muted); }
 
         <rect x="800" y="100" width="136" height="110" rx="8" class="b-model"/>
         <text x="868" y="128" text-anchor="middle">Messages API</text>
-        <text x="868" y="150" text-anchor="middle" class="small">Sonnet 5.5</text>
+        <text x="868" y="150" text-anchor="middle" class="small">Sonnet 5.6</text>
         <text x="868" y="170" text-anchor="middle" class="small">web search</text>
         <text x="868" y="186" text-anchor="middle" class="small">runs here</text>
 
@@ -418,7 +418,7 @@ footer { font-size: 0.82rem; color: var(--muted); }
         <h3>Mastra <span class="tag built">built-in</span></h3>
         <div class="chiplist">
           <span>Agent loop <small><code>stream()</code>, full stream read</small></span>
-          <span>Model string <small><code>anthropic/claude-sonnet-5-5</code></small></span>
+          <span>Model string <small><code>anthropic/claude-sonnet-5-6</code></small></span>
           <span>Anthropic options <small>thinking, effort, caching, drop setting</small></span>
           <span>Memory <small>whole history, saved per step</small></span>
           <span>Retries <small>the AI SDK's: twice, when nothing came back</small></span>
@@ -474,7 +474,7 @@ footer { font-size: 0.82rem; color: var(--muted); }
     <h2>One message, start to finish</h2>
     <figure class="figure">
       <div class="scroll">
-      <svg viewBox="0 0 960 770" role="img" aria-label="Sequence of a chat turn. The client gets a stream token from the API and posts one message to the agent. The agent claims the turn with its runtime credential and gets a turn token. It saves the person's message to its own store, creating the thread on the first turn, and only then shows it as received. It loads the whole history. Then each step: it waits for the last step report's answer, calls Sonnet 5.5 directly with Retainer's key, streams reasoning and text to the client, runs tools through the API, saves the step, and reports its usage, which the API answers with continue or stop. At the end the turn closes with its counts.">
+      <svg viewBox="0 0 960 770" role="img" aria-label="Sequence of a chat turn. The client gets a stream token from the API and posts one message to the agent. The agent claims the turn with its runtime credential and gets a turn token. It saves the person's message to its own store, creating the thread on the first turn, and only then shows it as received. It loads the whole history. Then each step: it waits for the last step report's answer, calls Sonnet 5.6 directly with Retainer's key, streams reasoning and text to the client, runs tools through the API, saves the step, and reports its usage, which the API answers with continue or stop. At the end the turn closes with its counts.">
         <defs>
           <marker id="h4" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" class="head"/></marker>
           <marker id="h4m" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" class="head-model"/></marker>
@@ -484,7 +484,7 @@ footer { font-size: 0.82rem; color: var(--muted); }
         <rect x="220" y="14" width="140" height="44" rx="8" class="b-trusted"/><text x="290" y="41" text-anchor="middle">Retainer API</text>
         <rect x="420" y="14" width="140" height="44" rx="8" class="b-agent"/><text x="490" y="35" text-anchor="middle" class="agentink">Agent</text><text x="490" y="50" text-anchor="middle" class="small">agent function</text>
         <rect x="620" y="14" width="140" height="44" rx="8" class="b-trusted"/><text x="690" y="35" text-anchor="middle">Postgres</text><text x="690" y="50" text-anchor="middle" class="small">schema mastra</text>
-        <rect x="800" y="14" width="140" height="44" rx="8" class="b-model"/><text x="870" y="35" text-anchor="middle">Anthropic</text><text x="870" y="50" text-anchor="middle" class="small">Sonnet 5.5</text>
+        <rect x="800" y="14" width="140" height="44" rx="8" class="b-model"/><text x="870" y="35" text-anchor="middle">Anthropic</text><text x="870" y="50" text-anchor="middle" class="small">Sonnet 5.6</text>
         <line x1="90" y1="58" x2="90" y2="760" class="life"/>
         <line x1="290" y1="58" x2="290" y2="760" class="life"/>
         <line x1="490" y1="58" x2="490" y2="760" class="life"/>
@@ -772,14 +772,14 @@ return turn.result;   // how the run ends: wait, ask or finish</code></pre>
         <tbody>
           <tr><th>Read</th><td>The same read tools as MCP: search, records, context, timeline, schema, views, guides</td><td class="y">Yes</td><td>If allowed</td></tr>
           <tr><th>Write</th><td>upsert_record, upsert_records, log_event, remember</td><td class="y">Yes</td><td>If allowed</td></tr>
-          <tr><th>Build and automate</th><td>Prepare dashboards, views, voice agents and Jobs. The agent drafts; a person keeps or publishes</td><td class="y">Web and CLI</td><td class="n">No</td></tr>
+          <tr><th>Build and automate</th><td>Save views, dashboards and pages, with undo for views and dashboards. Prepare automations, which go live after their checks in a web chat. Install extensions and decide reviews when the person asks</td><td class="y">Web and CLI</td><td class="n">No</td></tr>
           <tr><th><code>web_search</code></th><td>Anthropic's <code>web_search_20250305</code>, run at Anthropic, <code>max_uses</code> 10 per request</td><td class="y">Yes</td><td>If allowed</td></tr>
           <tr><th>Extension tools that read</th><td>Such as treg's lead data, each call as its own run</td><td class="y">Yes</td><td>If allowed</td></tr>
           <tr><th>Extension tools that send</th><td>In a chat, only from the member's own connected Gmail or Google Calendar, with write access. In a job, only the actions its published plan declares</td><td>Own account</td><td>Plan's actions</td></tr>
         </tbody>
       </table>
     </div>
-    <p class="note">No tool call stops to ask. What needs a person is decided before: a person publishes a plan, keeps a build or connects an account. Agent writes rank below people's, and deletions and schema changes go to review.</p>
+    <p class="note">No tool call stops to ask. In a web chat the person is signed in and typing, so the agent makes the decisions they ask for, recorded as theirs. On WhatsApp that takes a switch on the linking page, off by default. Chats from the CLI, and tasks, never decide. Connecting an account and another member's account always need that person. The agent's plain writes rank below people's, and deletions and destructive schema changes go to review.</p>
   </section>
 
   <!-- 8 -->
@@ -903,9 +903,9 @@ return turn.result;   // how the run ends: wait, ask or finish</code></pre>
   <!-- 10 -->
   <section id="model">
     <span class="eyebrow">10 · The model</span>
-    <h2>Claude Sonnet 5.5, and what it asks of the harness</h2>
+    <h2>Claude Sonnet 5.6, and what it asks of the harness</h2>
     <div class="cards">
-      <div class="card"><span class="k">Access</span><h3>Mastra's model string</h3><p><code>anthropic/claude-sonnet-5-5</code> with <code>ANTHROPIC_API_KEY</code>. No provider instance or <code>fetch</code> of ours.</p></div>
+      <div class="card"><span class="k">Access</span><h3>Mastra's model string</h3><p><code>anthropic/claude-sonnet-5-6</code> with <code>ANTHROPIC_API_KEY</code>. No provider instance or <code>fetch</code> of ours.</p></div>
       <div class="card"><span class="k">Thinking</span><h3>Always on, shown</h3><p><code>display: "summarized"</code> so the chat can show reasoning. Effort <code>medium</code>, set in <code>providerOptions.anthropic</code>.</p></div>
       <div class="card"><span class="k">History</span><h3>Only grows</h3><p>Thinking blocks go back unchanged. The whole thread every turn: no trimming, no context management.</p></div>
       <div class="card"><span class="k">Tools</span><h3>Fixed per session</h3><p>Pinned at creation, in a fixed order. Changing them mid-chat would invalidate earlier thinking.</p></div>
@@ -913,7 +913,7 @@ return turn.result;   // how the run ends: wait, ask or finish</code></pre>
       <div class="card"><span class="k">Web</span><h3>Search, no fetch</h3><p><code>web_search_20250305</code>, run by Anthropic. <code>pause_turn</code> is continued within the limits, never shown as an answer.</p></div>
       <div class="card"><span class="k">Stop reasons</span><h3>Read raw</h3><p>From Mastra's full stream. <code>model_context_window_exceeded</code> → <code>context_limit_reached</code>; any other <code>length</code> finish → <code>incomplete</code>.</p></div>
       <div class="card"><span class="k">Length</span><h3>No check before sending</h3><p>Chats are assumed to stay under 1M tokens. Too long or too large (400, 413): "start a new chat". No compaction: 1M tokens is enough.</p></div>
-      <div class="card"><span class="k">Refusals</span><h3>No fallback</h3><p>Every answer comes from Sonnet 5.5. A refusal ends as <code>refused</code>.</p></div>
+      <div class="card"><span class="k">Refusals</span><h3>No fallback</h3><p>Every answer comes from Sonnet 5.6. A refusal ends as <code>refused</code>.</p></div>
       <div class="card"><span class="k">Retries</span><h3>Twice, when nothing came back</h3><p>A 429, a 5xx or a connection error is sent again. Still failing: the turn ends as <code>model_unavailable</code>.</p></div>
       <div class="card"><span class="k">Titles</span><h3>From the first message</h3><p>Its first 80 characters. No model call.</p></div>
       <div class="card"><span class="k">Thinking check</span><h3>Dropped, not refused</h3><p>Anthropic checks that history is unchanged. Every request asks it to drop a block that fails, so a changed history costs some reasoning, not the chat.</p></div>
@@ -973,7 +973,7 @@ return turn.result;   // how the run ends: wait, ask or finish</code></pre>
       <li>
         <span class="pr">Added since</span><h3>More ways in, more to do</h3>
         <ul>
-          <li>Building views, dashboards, voice agents and Jobs in the chat</li>
+          <li>Building views, dashboards, pages, voice agents and Jobs in the chat, and saving or turning them on when asked</li>
           <li>Chat on WhatsApp, for members who link a phone</li>
           <li>Sending from a member's own Gmail and Calendar</li>
           <li>Doing a job's work, inside the plan's fence</li>
@@ -999,12 +999,12 @@ return turn.result;   // how the run ends: wait, ask or finish</code></pre>
     <div class="decisions">
       <div class="dec"><b>Mastra as a library</b><span>Apache-2.0 parts only; licence confirmed by Mastra in writing</span></div>
       <div class="dec"><b>Mastra's built-ins first</b><span>Use what Mastra ships where it fits; build only the seams</span></div>
-      <div class="dec"><b>Sonnet 5.5 for every session</b><span>Effort medium; callers never choose a model</span></div>
+      <div class="dec"><b>Sonnet 5.6 for every session</b><span>Effort medium; callers never choose a model</span></div>
       <div class="dec"><b>How callers wait</b><span>A job's code waits in place; an extension parks and gets a callback</span></div>
       <div class="dec"><b>Generous limits</b><span>Tightened from real usage</span></div>
       <div class="dec"><b>Tracing off</b><span>Saved messages are the trace; logs carry no content</span></div>
       <div class="dec"><b>CLI chats use the member role</b><span>Ordinary writes need a live login; extension sends require <code>retainer elevate</code></span></div>
-      <div class="dec"><b>D1 · No refusal fallback</b><span>Every answer from Sonnet 5.5</span></div>
+      <div class="dec"><b>D1 · No refusal fallback</b><span>Every answer from Sonnet 5.6</span></div>
       <div class="dec"><b>D2 · No length check</b><span>No preflight; a refusal or a stop at the context window ends the turn as <code>context_limit_reached</code></span></div>
       <div class="dec"><b>D3 · Own container self-hosted</b><span>Its only database credential is the <code>mastra</code> role</span></div>
       <div class="dec"><b>D5 · A crashed step runs again</b><span>A rare repeated Retainer write is accepted</span></div>
@@ -1012,10 +1012,10 @@ return turn.result;   // how the run ends: wait, ask or finish</code></pre>
       <div class="dec"><b>D7 · Soft limits</b><span>Counted after each step; overshoot at most one step; Anthropic's spend limit is the backstop</span></div>
       <div class="dec"><b>D8 · The agent stores its own history</b><span><code>@mastra/pg</code> as <code>retainer_mastra</code>, hosted in the VPC; CRM data only through the API</span></div>
       <div class="dec"><b>Agent content has its own life</b><span>It goes by chat delete, 7-day task retention and the workspace purge</span></div>
-      <div class="dec"><b>D9 · No approval inside a turn</b><span>People decide before: they publish a plan, keep a build or connect an account</span></div>
+      <div class="dec"><b>D9 · No approval inside a turn</b><span>The person's request in a web chat is the yes; accounts are connected beforehand</span></div>
       <div class="dec"><b>D9 · A task is one run</b><span>At most 14 minutes; durable agents later</span></div>
       <div class="dec"><b>D9 · Retries and the thinking check</b><span>A request with no response is retried twice; a block that fails the history check is dropped</span></div>
-      <div class="dec"><b>D9 · No compaction, fixed on Sonnet 5.5</b><span>1M tokens is enough; a switch of model is worked out when one is wanted</span></div>
+      <div class="dec"><b>D9 · No compaction, fixed on Sonnet 5.6</b><span>1M tokens is enough; a switch of model is worked out when one is wanted</span></div>
       <div class="dec"><b>Prompt caching</b><span>Pinned system prompt with a 1-hour breakpoint; automatic caching for the conversation</span></div>
       <div class="dec"><b>No Redis</b><span>Hosted or self-hosted; no extra subprocessor</span></div>
       <div class="dec"><b>Steering later</b><span>Without Redis: pending input picked up between steps</span></div>
@@ -1023,7 +1023,7 @@ return turn.result;   // how the run ends: wait, ask or finish</code></pre>
     <p class="note">Considered and dropped: the agent inside the model proxy (it needed its own list of allowed requests, a longer timeout chain and its own metering, and an agent bug could reach extension calls), and <code>@mastra/pg</code> behind the API with a pass-through store.</p>
   </section>
 
-  <footer>Source: <code>docs/specs/agent.md</code> and the code in <code>packages/agent</code>. Updated 2026-12-17.</footer>
+  <footer>Source: <code>docs/specs/agent.md</code> and the code in <code>packages/agent</code>. Updated 2026-12-28.</footer>
 </main>
 </body>
 </html>

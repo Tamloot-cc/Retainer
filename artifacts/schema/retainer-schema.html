@@ -232,7 +232,7 @@ svg .bar-alt { fill: var(--ws-line); }
     <div class="status">
       <span>Source <b>ARCHITECTURE.md sections 1 to 3</b></span>
       <span>Specs <b>no-built-in-objects.md, minimal-workspace-schema.md, extensions-simple-access.md</b></span>
-      <span>Updated <b>2026-12-17</b></span>
+      <span>Updated <b>2026-12-28</b></span>
     </div>
     <nav class="map" aria-label="Sections">
       <a href="#picture">1. Big picture</a>
@@ -375,7 +375,7 @@ svg .bar-alt { fill: var(--ws-line); }
     <h3>What a schema is made of</h3>
     <div class="cards3">
       <div class="dcard"><span class="q">Objects</span><p>Rows in <code>object_types</code>. An <b>entity</b> has state people change. An <b>event</b> happened and is cited as evidence. <b>Calendar</b> is a third class with one built-in type.</p></div>
-      <div class="dcard"><span class="q">Fields</span><p>Rows in <code>fields</code>, of 16 types. Each has a permanent key, which is how <code>records.data</code> stores its value, so a rename never touches data.</p></div>
+      <div class="dcard"><span class="q">Fields</span><p>Rows in <code>fields</code>, of 17 types. A <code>member</code> field holds people who sign in to the workspace, such as an assignee. Each has a permanent key, which is how <code>records.data</code> stores its value, so a rename never touches data.</p></div>
       <div class="dcard"><span class="q">Changes</span><p>All go through the schema engine. Additive ones apply at once. Destructive ones, such as a rename or delete, need a person with <code>admin</code>.</p></div>
     </div>
   </section>
@@ -447,7 +447,7 @@ svg .bar-alt { fill: var(--ws-line); }
   <section id="workspace">
     <span class="eyebrow">4 · Layer: workspaces and templates</span>
     <h2>A template is a one-time copy onto an empty workspace</h2>
-    <p class="prose">After that, the objects belong to the workspace. Releases never change them, and templates are designs an agent can borrow from. There are six: <code>starter</code>, and <code>sales</code>, <code>services</code>, <code>clinic</code>, <code>real_estate</code> and <code>recruiting</code>, which each extend it. Clinic and Real estate leave out Company, and Clinic calls Person "Patient".</p>
+    <p class="prose">After that, the objects belong to the workspace. Releases never change them, and templates are designs an agent can borrow from. There are six: <code>starter</code>, and <code>sales</code>, <code>services</code>, <code>clinic</code>, <code>real_estate</code> and <code>recruiting</code>, which each extend it. Clinic and Real estate leave out Company, and Clinic calls Person "Patient". A task's Assignee and an appointment's Practitioner are member fields; in a workspace nobody signs in to, Assignee is text and Practitioner is left out.</p>
     <div class="figure">
       <div class="scroll">
       <svg viewBox="0 0 960 250" role="img" aria-label="A new workspace has only the calendar entry and two hidden memory profiles. Either a person chooses a template at creation, applied on the trusted path, or an agent's apply_template becomes a proposal an admin approves, re-checked for emptiness at approval. Or the agent designs from scratch. Afterwards the schema is the workspace's own; only approved changes alter it, and upgrades touch built-in types only.">
@@ -712,7 +712,7 @@ svg .bar-alt { fill: var(--ws-line); }
   <!-- 8 -->
   <section id="review">
     <span class="eyebrow">8 · Layer: install and approve</span>
-    <h2>One click installs. New destinations wait for an admin.</h2>
+    <h2>One decision installs. New destinations wait for an admin.</h2>
     <p class="prose">Installing grants the extension access to the whole workspace, so there is no second approval to read or write. What still needs an admin is adding fields to objects the extension didn't create.</p>
     <div class="chain">
       <div class="node w">1 · Install screen<small>settings, an AI notice if it uses a model, and a proposed destination per binding</small></div>
@@ -723,7 +723,7 @@ svg .bar-alt { fill: var(--ws-line); }
       <span class="arr">→</span>
       <div class="node p">4 · The card asks<small>an admin approves, maps to a field you have, or dismisses</small></div>
     </div>
-    <p class="note">The proposed default is an object with a matching name and fitting fields, else create, else skip. An agent can propose choices with <code>preview_extension</code>. Only a person with <code>admin</code> commits an install, and no suggestion applies itself. An extension that adds business objects needs the bindings in section 5 first.</p>
+    <p class="note">The proposed default is an object with a matching name and fitting fields, else create, else skip. An agent can propose choices with <code>preview_extension</code>. An admin commits the install, or an agent they trust does with <code>install_extension</code> when they ask. No suggestion applies itself. An extension can't declare, create or bind a member field. An extension that adds business objects needs the bindings in section 5 first.</p>
 
     <h3>Four checks on every plan</h3>
     <div class="cards4">
@@ -893,7 +893,7 @@ svg .bar-alt { fill: var(--ws-line); }
         <tbody>
           <tr><th>Source events</th><td>Go to the plan's event object. A receipt stores the projection it was accepted under, so a same-revision replay compares only within it.</td></tr>
           <tr><th>Source tasks</th><td>Identity stays per source account in <code>source_tasks</code>; no ID field on your object. One lock per installation; the same task ID from another account fails closed.</td></tr>
-          <tr><th>People</th><td>Matched, and created where the plan allows, only through the plan's emails field. Unmatched participants stay unresolved: no workspace-wide fallback.</td></tr>
+          <tr><th>People</th><td>Matched, and created where the plan allows, through the plan's emails field, then by phone when no email is known. A number several people hold matches none of them. Other participants stay unresolved: no workspace-wide fallback.</td></tr>
           <tr><th>Gmail</th><td>Same emails field for prefetch, contact additions and import. A duplicate message in another event type is acknowledged, not changed.</td></tr>
           <tr><th>Waiting or dismissed destinations</th><td>That value is skipped and the rest is written. Retainer keeps no copy of a dropped value.</td></tr>
           <tr><th>Change triggers</th><td>Resolve fields through the plan. A filtered trigger with nothing resolved is off, never a wildcard.</td></tr>
@@ -919,7 +919,7 @@ svg .bar-alt { fill: var(--ws-line); }
     </div>
     <p class="note">Out of scope by decision: an "open" filter or due-date ordering in core, writing one binding to several objects, and moving a source's imported history to another object.</p>
   </section>
-  <footer class="caption">Source: <code>ARCHITECTURE.md</code> sections 1 to 3 and the three specs above, checked against the code. Updated 2026-12-17.</footer>
+  <footer class="caption">Source: <code>ARCHITECTURE.md</code> sections 1 to 3 and the three specs above, checked against the code. Updated 2026-12-28.</footer>
 </main>
 </body>
 </html>

@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Retainer MCP and Plugin</title>
-<meta name="claude:search" content="How agents reach Retainer today. Covers the MCP endpoint and its 70 tools, the nine guides that double as prompts, the server instructions, API keys and OAuth sign-in, addresses pinned to one workspace, the stdio bridge, the order agents write in, and the Claude Code plugin with its memory loading, footer indicator and after-turn CRM check.">
+<meta name="claude:search" content="How agents reach Retainer today. Covers the MCP endpoint and its 94 tools, the twelve guides that double as prompts, the server instructions, API keys and OAuth sign-in, addresses pinned to one workspace, the stdio bridge, the order agents write in, and the Claude Code plugin with its memory loading, footer indicator and after-turn CRM check.">
 <meta name="claude:viewport-fit-sides" content="cover">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600;700&display=swap">
@@ -259,10 +259,10 @@ svg .goodtxt { fill: var(--good); font-weight: 600; }
     <h1>Retainer MCP and the Claude Code plugin</h1>
     <p class="lead">How agents reach Retainer: one MCP endpoint on the server, a small stdio bridge for clients that need one, and a Claude Code plugin that adds the connection, loads Retainer's memory at the start, and logs what your chats teach Claude.</p>
     <div class="status">
-      <span>Updated <b>2026-12-17</b></span>
-      <span>Tools <b>70</b></span>
-      <span>Guides <b>9</b></span>
-      <span>Plugin <b>0.5.0</b></span>
+      <span>Updated <b>2026-12-28</b></span>
+      <span>Tools <b>94</b></span>
+      <span>Guides <b>12</b></span>
+      <span>Plugin <b>0.5.1</b></span>
     </div>
     <nav class="map" aria-label="Sections">
       <a href="#pieces">1. The three pieces</a>
@@ -439,12 +439,12 @@ svg .goodtxt { fill: var(--good); font-weight: 600; }
 
     <div class="surface">
       <div class="sbox"><span class="big">1</span><h3>Server instructions</h3><p>Start with <code>describe_schema</code>, load memory, find before writing, the write order after a conversation, when to log from chat.</p></div>
-      <div class="sbox"><span class="big">70</span><h3>Tools</h3><p>The most a connection can see. The server's features and the caller's permissions decide which of them it gets.</p></div>
-      <div class="sbox"><span class="big">9</span><h3>Guides</h3><p>Read with <code>get_guide(name)</code>: discover_schema, schema_design, memory, views, jobs, automations, voice_agents, dashboards, log_from_chat.</p></div>
-      <div class="sbox"><span class="big">9</span><h3>Prompts</h3><p>The same guides, started by a person, e.g. <code>/mcp__retainer__discover_schema</code>.</p></div>
+      <div class="sbox"><span class="big">94</span><h3>Tools</h3><p>The most a connection can see. The server's features and the caller's permissions decide which of them it gets.</p></div>
+      <div class="sbox"><span class="big">12</span><h3>Guides</h3><p>Read with <code>get_guide(name)</code>: discover_schema, schema_design, members, memory, views, jobs, automations, voice_agents, dashboards, pages, whatsapp_chats, log_from_chat.</p></div>
+      <div class="sbox"><span class="big">12</span><h3>Prompts</h3><p>The same guides, started by a person, e.g. <code>/mcp__retainer__discover_schema</code>.</p></div>
     </div>
 
-    <p class="note">Tools check the caller’s scopes. A tool that prepares something consequential returns a review link. A person decides in Retainer, with their own permissions. An agent can never publish, start or delete on its own.</p>
+    <p class="note">Tools check the caller’s scopes. With <b>Can act for me</b> on, a switch on the page that connects an agent, it makes the decisions its person asks for, within their role. With it off, a consequential change comes back with a link and a person decides. <code>describe_schema</code> says which, as <code>canActForYourPerson</code>. A few decisions always need the person, and the error <code>person_required</code> says who and where.</p>
 
     <div class="families">
       <div class="fam">
@@ -454,13 +454,13 @@ svg .goodtxt { fill: var(--good); font-weight: 600; }
       </div>
       <div class="fam">
         <header><h3>Read</h3></header>
-        <p>Find and count records, pull one record's context, history, facts or an event's full text, and read the calendar.</p>
-        <div class="tools"><span class="t r">search</span><span class="t r">query_records</span><span class="t r">aggregate_records</span><span class="t r">get_record</span><span class="t r">get_context</span><span class="t r">get_timeline</span><span class="t r">list_facts</span><span class="t r">list_comments</span><span class="t r">get_event_content</span><span class="t r">get_calendar</span></div>
+        <p>Find and count records, pull one record's context, history, facts or an event's full text, list the people in the workspace, and read the calendar.</p>
+        <div class="tools"><span class="t r">search</span><span class="t r">query_records</span><span class="t r">aggregate_records</span><span class="t r">get_record</span><span class="t r">get_context</span><span class="t r">get_timeline</span><span class="t r">list_facts</span><span class="t r">list_comments</span><span class="t r">get_event_content</span><span class="t r">get_calendar</span><span class="t r">list_members</span></div>
       </div>
       <div class="fam">
         <header><h3>Write</h3></header>
-        <p>Log what happened, write what was learned (one record, or up to 50 with <code>upsert_records</code>: a result per item), name a recording's speakers, grow the schema.</p>
-        <div class="tools"><span class="t w">log_event</span><span class="t w">upsert_record</span><span class="t w">upsert_records</span><span class="t w">remember</span><span class="t w">name_speakers</span><span class="t s">propose_schema_change</span><span class="t s">move_events</span><span class="t a">correct_synced_event</span></div>
+        <p>Log what happened, write what was learned (one record, or up to 50 with <code>upsert_records</code>: a result per item), name a recording's speakers, grow the schema. Accept or reject a pending value when your person says so.</p>
+        <div class="tools"><span class="t w">log_event</span><span class="t w">upsert_record</span><span class="t w">upsert_records</span><span class="t w">remember</span><span class="t w">name_speakers</span><span class="t s">propose_schema_change</span><span class="t s">move_events</span><span class="t a">correct_synced_event</span><span class="t w">decide_review</span></div>
       </div>
       <div class="fam">
         <header><h3>Ask a person</h3></header>
@@ -469,14 +469,14 @@ svg .goodtxt { fill: var(--good); font-weight: 600; }
       </div>
       <div class="fam">
         <header><h3>Views, dashboards and voice agents</h3></header>
-        <p>Read saved ones, check a draft, store it for review, and see whether the person kept it. Read one voice conversation to learn why it went as it did.</p>
-        <div class="tools"><span class="t r">list_views</span><span class="t r">get_view</span><span class="t r">check_view</span><span class="t r">list_dashboards</span><span class="t r">get_dashboard</span><span class="t r">check_dashboard</span><span class="t r">get_voice_agent</span><span class="t r">get_voice_agent_capabilities</span><span class="t r">check_voice_agent</span><span class="t r">get_voice_conversation</span><span class="t r">prepare_build</span><span class="t r">get_build_status</span></div>
+        <p>Read saved ones, check a draft, then save it directly, with undo for 30 days. Or prepare a draft when the person wants to look first. Read one voice conversation to learn why it went as it did.</p>
+        <div class="tools"><span class="t r">list_views</span><span class="t r">get_view</span><span class="t r">check_view</span><span class="t r">list_dashboards</span><span class="t r">get_dashboard</span><span class="t r">check_dashboard</span><span class="t r">get_voice_agent</span><span class="t r">get_voice_agent_capabilities</span><span class="t r">check_voice_agent</span><span class="t r">get_voice_conversation</span><span class="t w">save_view</span><span class="t w">delete_view</span><span class="t w">save_dashboard</span><span class="t w">delete_dashboard</span><span class="t r">prepare_build</span><span class="t r">get_build_status</span></div>
         <span class="cond">Voice agent and build tools need a connection that can prepare builds: a person's OAuth sign-in in accounts mode, or an API key in key mode.</span>
       </div>
       <div class="fam">
         <header><h3>Automations</h3></header>
-        <p>Find Jobs and voice agents in one list. Prepare a setup, preview it, or ask to pause, stop or archive one. Any client of the same member can pick it up again.</p>
-        <div class="tools"><span class="t r">list_automations</span><span class="t r">get_automation</span><span class="t r">get_automation_capabilities</span><span class="t r">get_automation_status</span><span class="t w">prepare_automation</span><span class="t w">preview_automation</span><span class="t w">request_automation_change</span></div>
+        <p>Find Jobs and voice agents in one list, with their conversations. Prepare a setup and it goes live by itself once its checks pass, if the connection is trusted. Try an agent by typing, pause, stop or archive one, choose who answers a phone number, and undo a change.</p>
+        <div class="tools"><span class="t r">list_automations</span><span class="t r">get_automation</span><span class="t r">get_automation_capabilities</span><span class="t r">get_automation_status</span><span class="t w">prepare_automation</span><span class="t w">preview_automation</span><span class="t w">request_automation_change</span><span class="t r">list_automation_conversations</span><span class="t r">list_agent_changes</span><span class="t w">undo_change</span><span class="t w">set_voice_line</span></div>
         <span class="cond">Status, preparing and changing need a person's OAuth sign-in. An API key can only read.</span>
       </div>
       <div class="fam">
@@ -484,6 +484,16 @@ svg .goodtxt { fill: var(--good); font-weight: 600; }
         <p>Read plans, jobs, runs and their actions. Draft a plan, dry-run it on a sample, and stage starts for exact records.</p>
         <div class="tools"><span class="t r">get_job_capabilities</span><span class="t r">list_job_plans</span><span class="t r">get_job_plan</span><span class="t r">get_job_plan_for_edit</span><span class="t w">prepare_job</span><span class="t r">get_job_draft_status</span><span class="t r">preview_job_plan</span><span class="t r">get_job_preview</span><span class="t r">list_jobs</span><span class="t r">get_job</span><span class="t r">list_job_runs</span><span class="t r">list_job_actions</span><span class="t r">list_job_record_actions</span><span class="t w">prepare_job_bulk_start</span></div>
         <span class="cond">Jobs must be enabled on the server. Drafting and dry runs need a person's OAuth sign-in.</span>
+      </div>
+      <div class="fam">
+        <header><h3>Pages</h3></header>
+        <p>Write an HTML page, publish it, share a link for one record or for anyone, and read the answers. Publishing and sharing need no approval.</p>
+        <div class="tools"><span class="t r">list_pages</span><span class="t r">get_page</span><span class="t w">save_page</span><span class="t w">publish_page</span><span class="t w">share_page</span><span class="t w">change_page</span><span class="t r">list_page_answers</span></div>
+      </div>
+      <div class="fam">
+        <header><h3>WhatsApp chats</h3></header>
+        <p>Read the conversations on the workspace's WhatsApp numbers, once an Admin has turned the page on. There is no tool to send from here.</p>
+        <div class="tools"><span class="t r">list_whatsapp_chats</span><span class="t r">get_whatsapp_chat</span><span class="t r">get_whatsapp_page</span><span class="t a">set_whatsapp_page</span></div>
       </div>
       <div class="fam">
         <header><h3>Files</h3></header>
@@ -497,28 +507,31 @@ svg .goodtxt { fill: var(--good); font-weight: 600; }
       </div>
       <div class="fam">
         <header><h3>Extensions</h3></header>
-        <p>Inspect installations, connections and runs, and see what waits for an admin. Preview an install; only a person can commit one.</p>
-        <div class="tools"><span class="t r">list_extensions</span><span class="t r">get_extension</span><span class="t r">list_extension_connections</span><span class="t r">list_extension_runs</span><span class="t r">check_inbox_address</span><span class="t s">preview_extension</span></div>
+        <p>Inspect installations, connections and runs, and see what waits for an admin. Preview an install, then install, disable or change one for an Admin who trusts the connection. Connecting an account, entering a key and removing an extension stay with a person.</p>
+        <div class="tools"><span class="t r">list_extensions</span><span class="t r">get_extension</span><span class="t r">list_extension_connections</span><span class="t r">list_extension_runs</span><span class="t r">check_inbox_address</span><span class="t s">preview_extension</span><span class="t w">install_extension</span><span class="t w">change_extension</span></div>
       </div>
     </div>
     <div class="legend">
       <span><span class="t r">read</span></span>
       <span><span class="t w">write</span></span>
       <span><span class="t s">schema:write</span></span>
-      <span><span class="t a">admin, a person only</span></span>
+      <span><span class="t a">an admin, or their trusted agent</span></span>
     </div>
 
-    <h3>The nine guides</h3>
+    <h3>The twelve guides</h3>
     <div class="three">
       <div class="dcard"><span class="q">discover_schema</span><p>Explore the user's own data, propose a schema with evidence, apply it once they agree. Prompt takes an optional <code>sources</code>.</p></div>
       <div class="dcard"><span class="q">schema_design</span><p>Start lean; prefer events, facts and tasks over new objects; grow fields from evidence. Also how to review a schema.</p></div>
       <div class="dcard"><span class="q">memory</span><p>What goes in <code>workspace</code> (how the business works) vs <code>me</code> (the person), and what belongs on a record.</p></div>
       <div class="dcard"><span class="q">log_from_chat</span><p>What a chat holds that is worth keeping, which source to cite, and the order of writes. The hook points Claude here.</p></div>
-      <div class="dcard"><span class="q">views</span><p>Draft a table, board or calendar and store it with <code>prepare_build</code>. The person keeps it in Retainer. Or find and run a saved view.</p></div>
+      <div class="dcard"><span class="q">views</span><p>Build a table, board or calendar and save it with <code>save_view</code>, or draft it with <code>prepare_build</code> when the person wants to look first. Or find and run a saved view.</p></div>
       <div class="dcard"><span class="q">jobs</span><p>Write a plan in TypeScript: what starts it, what it may touch, when it stops, its limits. Covers one job per record, sends, calls and the agent.</p></div>
-      <div class="dcard"><span class="q">automations</span><p>Choose how work starts and what the person needs to review. Create, edit, resume, pause or retire a setup from any client.</p></div>
+      <div class="dcard"><span class="q">automations</span><p>Choose how work starts, test it, and take it live. Create, edit, resume, pause or retire a setup from any client.</p></div>
       <div class="dcard"><span class="q">voice_agents</span><p>Draft an agent that answers customers by voice and text: its event, records, actions and greeting.</p></div>
       <div class="dcard"><span class="q">dashboards</span><p>Write a live dashboard in OpenUI Lang and check it with <code>check_dashboard</code>. Only Retainer's web app shows them.</p></div>
+      <div class="dcard"><span class="q">members</span><p>Assign work to the people in the workspace: by ID, email or <code>me</code>, and what to do when two names fit.</p></div>
+      <div class="dcard"><span class="q">pages</span><p>Write a page, fill it from a record, publish and share it, and read what people answered.</p></div>
+      <div class="dcard"><span class="q">whatsapp_chats</span><p>Find and read a chat on the workspace's WhatsApp numbers.</p></div>
     </div>
     <p class="note">The views and dashboards guides also have a "suggest" mode: when a person asks for ideas, the agent looks at the data and offers up to five, each with why it fits, before building anything. The web app's New buttons start a chat in this mode.</p>
     <div class="panel">
@@ -634,7 +647,7 @@ svg .goodtxt { fill: var(--good); font-weight: 600; }
     <h3>What a write can come back as</h3>
     <div class="three">
       <div class="dcard"><span class="pill ok">applied</span><p>It is now the value.</p></div>
-      <div class="dcard"><span class="pill held">pending_review</span><p>A person set a different value. Yours waits for their approval, so the agent must say "waiting", not "done".</p></div>
+      <div class="dcard"><span class="pill held">pending_review</span><p>A person set a different value. Yours waits for review, so the agent must say "waiting", not "done". If the person says to use it, a trusted agent accepts it with <code>decide_review</code>.</p></div>
       <div class="dcard"><span class="pill gray">superseded</span><p>Kept in history. A newer or higher-precedence value stands.</p></div>
     </div>
 
@@ -656,7 +669,8 @@ svg .goodtxt { fill: var(--good); font-weight: 600; }
           <li><span>Run <code>move_events</code> for real. Agents pass <code>dryRun: true</code>; an admin person runs it.</span></li>
           <li><span>Delete a fact, or supersede one a person wrote.</span></li>
           <li><span>Delete a record. <code>request_deletion</code> asks a person to approve it.</span></li>
-          <li><span>Publish an automation or a voice agent, or start a job they drafted.</span></li>
+          <li><span>Create a key, trust an agent, change members or roles, use someone else's account, connect an outside service, or delete for good. These always need a person.</span></li>
+          <li><span>Without <b>Can act for me</b>: turn on an automation with new power, install an extension or accept a pending value. They get a link instead.</span></li>
         </ul>
       </div>
     </div>
@@ -680,7 +694,7 @@ svg .goodtxt { fill: var(--good); font-weight: 600; }
 
     <div class="three">
       <div class="dcard"><span class="q">Memory from the start</span><p>Reads <code>get_context("workspace")</code> and <code>("me")</code> when a session starts and adds them to the system prompt. The first request waits up to 8 seconds, then goes without.</p></div>
-      <div class="dcard"><span class="q">Status you can see</span><p><code>● retainer</code> in the prompt footer: pink when connected, yellow to sign in, red when it failed. Click it or run <code>/retainer</code> for a pane with the workspace, the memory and the last checks.</p></div>
+      <div class="dcard"><span class="q">Status you can see</span><p><code>● retainer</code> in the prompt footer: pink when connected, yellow to sign in, red when it failed. Click it or run <code>/retainer</code> for a pane with the workspace, the memory and the last checks. <code>/retainer read-permissions</code> suggests rules that let read-only tools run without a prompt.</p></div>
       <div class="dcard"><span class="q">Small signals</span><p>The spinner says <code>· retainer searching…</code> while a tool runs. A toast says when a newer plugin version is out.</p></div>
     </div>
 
@@ -696,7 +710,7 @@ svg .goodtxt { fill: var(--good); font-weight: 600; }
           <li><span class="f">scripts/turn.mjs</span><span class="d">Pure functions: read the turn, skip rules, prompt, messages</span></li>
           <li><span class="f">skills/retainer-cli/</span><span class="d">How to use the Retainer CLI with a person</span></li>
           <li><span class="f">eval/cases.json, run.mjs</span><span class="d">21 labeled turns, run against Haiku</span></li>
-          <li><span class="f">.claude-plugin/plugin.json</span><span class="d">Name, version 0.5.0</span></li>
+          <li><span class="f">.claude-plugin/plugin.json</span><span class="d">Name, version 0.5.1</span></li>
         </ul>
       </div>
       <div class="panel">
@@ -914,6 +928,11 @@ svg .goodtxt { fill: var(--good); font-weight: 600; }
       <li><span class="date">2026-12-12</span><span class="rail"></span><div class="ev">#395 request_deletion<small>waits in the Review inbox</small></div></li>
       <li><span class="date">2026-12-13</span><span class="rail"></span><div class="ev">#413 Routines removed<small>their tools and guide went with them; #412 adds get_voice_conversation</small></div></li>
       <li><span class="date">2026-12-15</span><span class="rail"></span><div class="ev">#419, #420 Automations across clients<small>prepare, resume, edit and retire from any client; plugin 0.5.0</small></div></li>
+      <li><span class="date">2026-12-22</span><span class="rail"></span><div class="ev">#485 Member fields<small>list_members, the members guide</small></div></li>
+      <li><span class="date">2026-12-22</span><span class="rail"></span><div class="ev">#490 Trust an agent once<small>Can act for me; saves, installs, review decisions and undo without a click</small></div></li>
+      <li><span class="date">2026-12-23</span><span class="rail"></span><div class="ev">#496 Pages<small>seven tools and the pages guide; live data and files in #549, #550</small></div></li>
+      <li><span class="date">2026-12-25</span><span class="rail"></span><div class="ev">#512 One automation, one page<small>list_automation_conversations</small></div></li>
+      <li><span class="date">2026-12-26</span><span class="rail"></span><div class="ev">#545 WhatsApp chats<small>four tools and the whatsapp_chats guide</small></div></li>
     </ol>
     <div class="legend">
       <span><i class="sw" style="border:2px solid var(--accent);border-radius:50%"></i>Server MCP</span>
@@ -926,6 +945,7 @@ svg .goodtxt { fill: var(--good); font-weight: 600; }
         <table style="min-width:0">
           <thead><tr><th style="width:8rem">Date</th><th>Change</th></tr></thead>
           <tbody>
+            <tr><td class="mono">2026-12-28</td><td>Refreshed from main at <code>58cbaf4a</code>: Can act for me and undo, pages, WhatsApp chats, members, 94 tools, twelve guides, plugin 0.5.1.</td></tr>
             <tr><td class="mono">2026-12-17</td><td>Refreshed from main at <code>1e10d797</code>: Jobs and Automations tools in place of routines, nine guides, voice agents, deletion requests, plugin 0.5.0.</td></tr>
             <tr><td class="mono">2026-11-29</td><td>Refreshed from main at <code>def9d875</code>: guides and prompts, pinned workspace addresses, the workspace agent and the agent briefing, history through #227.</td></tr>
             <tr><td class="mono">2026-12-03</td><td>Added workspace reads, prepared builds and record action previews.</td></tr>

@@ -364,7 +364,7 @@ svg .keytxt { fill: var(--key); font-weight: 600; }
           <div class="node t"><code>all</code><small>everything in one</small></div>
         </div>
         <p class="sub">Docker Compose only. Extension and Job code runs in fresh runner containers. Extensions reach their providers through an egress proxy; Job code reaches only the API.</p>
-        <p class="note">More roles split work out: <code>extensions</code> (the extension control API and secret broker), <code>files</code> (the worker loops, with file storage maintenance) and <code>agent</code> (the workspace agent, from <code>compose.agent.yml</code>, with only the <code>retainer_mastra</code> database role). Voice agents need one more container, <code>voice</code>, with an image of its own and no database access.</p>
+        <p class="note">More roles split work out: <code>extensions</code> (the extension control API and secret broker), <code>files</code> (the worker loops without the Jobs executor) and <code>agent</code> (the workspace agent, from <code>compose.agent.yml</code>, with only the <code>retainer_mastra</code> database role). Voice agents need one more container, <code>voice</code>, with an image of its own and no database access.</p>
       </div>
       <div class="panel">
         <h3>Hosted: the same code as Lambda functions</h3>
@@ -385,17 +385,19 @@ svg .keytxt { fill: var(--key); font-weight: 600; }
   <section id="acts">
     <span class="eyebrow">3 · What acts on the memory</span>
     <div class="zoom"><span>Concept</span><span class="on">System</span><span>Data</span><span>Rules</span><span>Code</span></div>
-    <h2>Eight parts built on the same rules</h2>
+    <h2>Ten parts built on the same rules</h2>
     <p class="prose">Each one reads and writes as a named actor, under the write rules in section 6. None of them can skip those rules.</p>
     <div class="three">
-      <div class="card"><span class="q">Extensions</span><h3>Bring data in, offer tools</h3><p>Gmail, Google Calendar, Granola, Tamloot, WhatsApp, Resend Inbox, Exa enrichment and treg. An admin installs one in a click, and that grants access to the workspace.</p></div>
+      <div class="card"><span class="q">Extensions</span><h3>Bring data in, offer tools</h3><p>Gmail, Google Calendar, Granola, Tamloot, WhatsApp, Resend Inbox, Exa enrichment and treg. An admin, or an agent they trust, installs one, and that grants access to the workspace.</p></div>
       <div class="card"><span class="q">Jobs</span><h3>Work that lasts</h3><p>Follow up until someone answers, or act on each new lead. A job lives for minutes or months and works in short runs.</p></div>
-      <div class="card"><span class="q">Workspace agent</span><h3>Chats with members</h3><p>In the web app, the CLI or WhatsApp. It answers from the memory, and prepares dashboards, views and automations for a person to accept.</p></div>
+      <div class="card"><span class="q">Workspace agent</span><h3>Chats with members</h3><p>In the web app, the CLI or WhatsApp. It answers from the memory, saves views, dashboards and pages, and turns on automations when its person asks.</p></div>
       <div class="card"><span class="q">Voice agents</span><h3>Talk with customers</h3><p>Phone and WhatsApp calls, WhatsApp messages and web links. The customer's number limits which records a conversation can reach. A job can have one place a call.</p></div>
-      <div class="card"><span class="q">Automations</span><h3>One screen for Jobs and voice</h3><p>An agent can prepare an automation. A person with the Editor or Admin role publishes it after one review. Using someone's own account needs that person's consent.</p></div>
+      <div class="card"><span class="q">Automations</span><h3>One page for each</h3><p>An agent with channels (phone, WhatsApp, email) and its own follow-up work, or a plan alone. A trusted agent turns one on when asked; otherwise an Editor or Admin decides. Another member's account always needs that member's consent.</p></div>
       <div class="card"><span class="q">Recording</span><h3>Meetings become events</h3><p>Record in the browser or the desktop app, or upload a file. Transcription and AI notes are optional and need a key.</p></div>
       <div class="card"><span class="q">Calendar</span><h3>What is scheduled</h3><p>Members connect calendars, and core keeps one entry per meeting. Agents read schedules and free time with <code>get_calendar</code>.</p></div>
       <div class="card"><span class="q">Views and dashboards</span><h3>Ways to look</h3><p>A view saves one object as a table, board or calendar. A dashboard can query several objects. Both are display settings, never data.</p></div>
+      <div class="card"><span class="q">Pages</span><h3>HTML to share</h3><p>A person or agent writes a page, publishes it and shares a link, for one record or none. The link shows the record's listed fields as they are now and can collect answers. Pages are served from a host of their own, and an answer never changes a record.</p></div>
+      <div class="card"><span class="q">WhatsApp chats</span><h3>Read the conversations</h3><p>A copy of every message on the workspace's WhatsApp numbers. Once an Admin turns the page on, members and their agents can read it. Reading is all it offers.</p></div>
     </div>
 
     <h3>How a job works</h3>
@@ -418,7 +420,7 @@ svg .keytxt { fill: var(--key); font-weight: 600; }
       <span class="arr">→</span>
       <div class="node t">Retainer API<small>opens the session, mints a turn token bound to one turn</small></div>
       <span class="arr">→</span>
-      <div class="node t">Agent runtime<small><code>packages/agent</code>, Mastra, Claude Sonnet 5.5, history in the <code>mastra</code> schema</small></div>
+      <div class="node t">Agent runtime<small><code>packages/agent</code>, Mastra, Claude Sonnet 5.6, history in the <code>mastra</code> schema</small></div>
       <span class="arr">→</span>
       <div class="node e">Tools via the API<small>the caller's access, never more; writes as an <code>agent</code> acting for the caller</small></div>
     </div>
@@ -531,7 +533,7 @@ svg .keytxt { fill: var(--key); font-weight: 600; }
       <div class="panel">
         <h3>Field types</h3>
         <div class="tags" style="display:flex;flex-wrap:wrap;gap:5px">
-          <span class="tag">text</span><span class="tag">number</span><span class="tag">boolean</span><span class="tag">date</span><span class="tag">date_time</span><span class="tag">json</span><span class="tag">select</span><span class="tag">multi_select</span><span class="tag">money</span><span class="tag">emails</span><span class="tag">phones</span><span class="tag">links</span><span class="tag">full_name</span><span class="tag">address</span><span class="tag">relation</span><span class="tag">files</span>
+          <span class="tag">text</span><span class="tag">number</span><span class="tag">boolean</span><span class="tag">date</span><span class="tag">date_time</span><span class="tag">json</span><span class="tag">select</span><span class="tag">multi_select</span><span class="tag">money</span><span class="tag">emails</span><span class="tag">phones</span><span class="tag">links</span><span class="tag">full_name</span><span class="tag">address</span><span class="tag">relation</span><span class="tag">member</span><span class="tag">files</span>
         </div>
         <p class="sub">Composite shapes (money, emails, address…) are defined once in <code>@retainer/shared</code>. Relations live in <code>record_links</code>, not in <code>data</code>. File bytes stay in external storage; only immutable file IDs are stored.</p>
       </div>
@@ -593,8 +595,8 @@ svg .keytxt { fill: var(--key); font-weight: 600; }
         <rect x="335" y="176" width="290" height="100" rx="10" class="b-key"/>
         <text x="355" y="204" class="keytxt">pending_review</text>
         <text x="355" y="226" class="small">Newer than a person's value, or below the</text>
-        <text x="355" y="244" class="small">confidence threshold. A person decides.</text>
-        <text x="355" y="262" class="small">The agent should say "waiting for approval".</text>
+        <text x="355" y="244" class="small">confidence threshold. A person, or an agent</text>
+        <text x="355" y="262" class="small">they trust, decides. Say "waiting for review".</text>
         <rect x="650" y="176" width="290" height="100" rx="10" class="b-out"/>
         <text x="670" y="204" style="font-weight:600">superseded</text>
         <text x="670" y="226" class="small">Older or lower-ranked. Kept in history,</text>
@@ -668,7 +670,7 @@ svg .keytxt { fill: var(--key); font-weight: 600; }
         <line x1="360" y1="242" x2="360" y2="260" class="arrow" marker-end="url(#a5)"/>
       </svg>
       </div>
-      <p class="caption">Accepting a pending claim re-asserts it as the reviewing person, keeping its source and time. Agents never silently overwrite people, and are never silently ignored.</p>
+      <p class="caption">Accepting a pending claim re-asserts it as the reviewing person, keeping its source and time. A trusted agent can accept it for them when they say so. Member fields, such as an assignee, skip all this: the latest claim wins and none waits. Agents never silently overwrite people, and are never silently ignored.</p>
     </div>
 
     <div class="two">
@@ -800,7 +802,7 @@ svg .keytxt { fill: var(--key); font-weight: 600; }
     <div class="three">
       <div class="card"><span class="q">describe_schema</span><p>Objects, fields, built-ins, value formats, and whether the workspace is initialized.</p></div>
       <div class="card"><span class="q">query_records</span><p>Filter, sort, page one object; <code>event</code> for every event type at once.</p></div>
-      <div class="card"><span class="q">aggregate_records</span><p>Count matches and compute totals, grouped by a select, a date or a single relation.</p></div>
+      <div class="card"><span class="q">aggregate_records</span><p>Count matches and compute totals, grouped by a select, a date, a single relation, a single member or an event's channel.</p></div>
       <div class="card"><span class="q">get_record</span><p>One record with links; an event with participants and <code>about</code>; newest comments.</p></div>
       <div class="card"><span class="q">search</span><p>Keywords across records, events (with their full text) and facts. Postgres full-text only.</p></div>
       <div class="card"><span class="q">get_context</span><p>A pack fitted to a token budget: fields, linked records, facts, recent events.</p></div>
@@ -820,7 +822,7 @@ svg .keytxt { fill: var(--key); font-weight: 600; }
       <span class="arr">→</span>
       <div class="node k">No record hits?<small>trigram on labels: "Dana Levy" finds "Dana Levi"</small></div>
     </div>
-    <p class="note">A hit found only in an event's full text says <code>match: "content"</code> and ranks below title and summary matches. Beyond these eight, MCP has tools for setup, writes, event full text, the calendar, views, dashboards, voice agents, Jobs, files, the change feed and extensions: 70 in all. A connection sees fewer when a feature is off or its caller may not use it.</p>
+    <p class="note">A hit found only in an event's full text says <code>match: "content"</code> and ranks below title and summary matches. Beyond these eight, MCP has tools for setup, writes, event full text, the calendar, members, views, dashboards, pages, WhatsApp chats, voice agents, Jobs, files, the change feed and extensions: 94 in all. A connection sees fewer when a feature is off or its caller may not use it.</p>
     <p class="note">Date filters take <code>within</code> for named or rolling periods (this week, the last 30 days) and relative days. They resolve when read, in the workspace's time zone (UTC by default), with weeks starting Monday. Dashboards and Job filters use the same rules.</p>
     <p class="note">To see exactly what an agent is told, <code>GET /v1/agent-briefing</code> returns the server instructions, the tool list and every guide. It is read only.</p>
     <p class="note">No embeddings and no BM25: plain Postgres with <code>pg_trgm</code>, <code>btree_gin</code> and <code>unaccent</code>. Every index leads with <code>workspace_id</code>.</p>
@@ -967,7 +969,8 @@ svg .keytxt { fill: var(--key); font-weight: 600; }
     </div>
     <p class="note">A voice agent's conversation has a token of its own, bound to one conversation and the records in its scope. Its runtime never gets a workspace credential.</p>
     <p class="note">An MCP connection works in one workspace: picked when connecting to <code>/mcp</code>, or pinned by <code>/mcp/w/&lt;workspace ID&gt;</code>. <code>list_workspaces</code> gives each workspace's pinned address.</p>
-    <p class="note">Human-only actions check the actor, not the scope: destructive schema changes, merges, accepting review items and moving events all need a <code>user</code>. An agent with an admin key still can't do them. Publishing an automation needs a signed-in person too.</p>
+    <p class="note"><b>Can act for me.</b> A person trusts a connection once, when they connect it. That agent then makes the decisions they ask for, within their role: accepting pending values, turning on automations, installing extensions. They are recorded as the person's, through the agent. Jobs, voice agents, extensions and API keys are never trusted.</p>
+    <p class="note">Some decisions stay with a person whatever the trust: creating keys and trusting agents, members and roles, someone else's account, connecting an outside service, and permanent deletion. Merges, destructive schema changes and moving events also still need a <code>user</code>, and an agent with an admin key can't do them.</p>
   </section>
 
   <!-- 13 -->
@@ -996,15 +999,15 @@ svg .keytxt { fill: var(--key); font-weight: 600; }
     <div class="stack" aria-label="Server layers from top to bottom">
       <div class="layer"><div class="name">Entry<small>start the server, CLI, Lambda</small></div><div class="tags"><span class="tag">index</span><span class="tag">cli</span><span class="tag">migrate</span><span class="tag">lambda</span><span class="tag">egress-proxy</span><span class="tag">extension-launcher</span><span class="tag">file-server</span></div></div>
       <div class="layer"><div class="name">Interfaces<small>the ways in</small></div><div class="tags"><span class="tag">api</span><span class="tag">mcp</span><span class="tag">worker</span><span class="tag">operator</span><span class="tag">auth</span><span class="tag">http</span><span class="tag">accounts</span><span class="tag">egress</span><span class="tag">model</span><span class="tag">launcher</span><span class="tag">extension-control</span><span class="tag">webhooks</span></div></div>
-      <div class="layer l-meta"><div class="name">Admin<small>schema, workspaces, extensions, Jobs, agents</small></div><div class="tags"><span class="tag">schema-engine</span><span class="tag">templates</span><span class="tag">workspaces</span><span class="tag">extensions</span><span class="tag">jobs</span><span class="tag">agent-sessions</span><span class="tag">voice-agents</span><span class="tag">builds</span><span class="tag">automations</span></div></div>
-      <div class="layer"><div class="name">Features<small>built on records and memory</small></div><div class="tags"><span class="tag">views</span><span class="tag">dashboards</span><span class="tag">comments</span><span class="tag">retrieval</span><span class="tag">reads</span></div></div>
-      <div class="layer l-rec"><div class="name">Core<small>the write rules</small></div><div class="tags"><span class="tag">calendars</span><span class="tag">recordings</span><span class="tag">records</span><span class="tag">memory</span><span class="tag">files</span><span class="tag">sources</span><span class="tag">changes</span></div></div>
-      <div class="layer l-mem"><div class="name">Foundation<small>database, reading a schema</small></div><div class="tags"><span class="tag">db</span><span class="tag">schema</span><span class="tag">caller</span><span class="tag">idempotency</span><span class="tag">stable-json</span><span class="tag">config</span><span class="tag">errors</span><span class="tag">log</span><span class="tag">version</span><span class="tag">extension-runtime</span><span class="tag">job-runtime</span><span class="tag">agent-runtime</span><span class="tag">voice-agent-runtime</span><span class="tag">file-storage</span></div></div>
+      <div class="layer l-meta"><div class="name">Admin<small>schema, workspaces, extensions, Jobs, agents</small></div><div class="tags"><span class="tag">schema-engine</span><span class="tag">templates</span><span class="tag">workspaces</span><span class="tag">extensions</span><span class="tag">jobs</span><span class="tag">agent-sessions</span><span class="tag">voice-agents</span><span class="tag">builds</span><span class="tag">automations</span><span class="tag">undo</span></div></div>
+      <div class="layer"><div class="name">Features<small>built on records and memory</small></div><div class="tags"><span class="tag">views</span><span class="tag">dashboards</span><span class="tag">pages</span><span class="tag">whatsapp-chats</span><span class="tag">comments</span><span class="tag">retrieval</span><span class="tag">reads</span></div></div>
+      <div class="layer l-rec"><div class="name">Core<small>the write rules</small></div><div class="tags"><span class="tag">calendars</span><span class="tag">recordings</span><span class="tag">records</span><span class="tag">memory</span><span class="tag">files</span><span class="tag">sources</span><span class="tag">changes</span><span class="tag">whatsapp-channel</span></div></div>
+      <div class="layer l-mem"><div class="name">Foundation<small>database, reading a schema</small></div><div class="tags"><span class="tag">db</span><span class="tag">schema</span><span class="tag">caller</span><span class="tag">trust</span><span class="tag">hostname</span><span class="tag">page-address</span><span class="tag">idempotency</span><span class="tag">stable-json</span><span class="tag">config</span><span class="tag">errors</span><span class="tag">log</span><span class="tag">version</span><span class="tag">extension-runtime</span><span class="tag">job-runtime</span><span class="tag">agent-runtime</span><span class="tag">voice-agent-runtime</span><span class="tag">file-storage</span></div></div>
     </div>
     <p class="note">Imports point down only. Core folders may import each other (events are records); nothing else may form a cycle. Only <code>api</code>, <code>extension-control</code>, <code>operator</code> and <code>lambda</code> may import <code>model</code>. The core never imports <code>agent-sessions</code> or <code>agent-runtime</code>.</p>
   </section>
 
-  <footer class="caption">Source: <code>ARCHITECTURE.md</code>, checked against the code. Updated 2026-12-17.</footer>
+  <footer class="caption">Source: <code>ARCHITECTURE.md</code>, checked against the code. Updated 2026-12-28.</footer>
 </main>
 
 </body>
