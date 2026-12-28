@@ -1,13 +1,15 @@
-import { Trans, useLingui } from '@lingui/react/macro';
+import { Plural, Trans, useLingui } from '@lingui/react/macro';
 import type { PageSummary } from '@retainer/shared';
 import { useInfiniteQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
-import { FileText, Plus } from 'lucide-react';
+import { Ellipsis, FileText, Plus } from 'lucide-react';
 import { useState } from 'react';
 import { api, hasScope, useWorkspace } from '../../api/client.js';
 import { readWithStaleData } from '../../api/read-errors.js';
 import { useUiFormat } from '../../locales/format.js';
-import { Button, Checkbox, Empty, Loading, Page, RelativeTime, Tabs } from '../../ui/index.js';
+import { Button, Empty, Loading, Page, RelativeTime } from '../../ui/index.js';
+import { Menu, MenuAction } from '../../ui/menu.js';
+import { MetaDot } from '../../ui/review.js';
 import { canStart } from '../agent/chats-search.js';
 import { byCursor, objectByName, QueryError, ReadMore } from '../state.js';
 import { NewPageDialog } from './agent-prompt.js';
@@ -18,40 +20,51 @@ import {
   pagesKey,
   usePagesSearch,
 } from './shared.js';
-import { Submissions } from './submissions.js';
 
 export function PagesPage() {
   const { t } = useLingui();
   const { session } = useWorkspace();
   const { search, setSearch } = usePagesSearch();
-  const submissions = search.tab === 'submissions';
+  const deleted = !!search.deleted;
   const [creating, setCreating] = useState(false);
   return (
     <Page
       title={t`Pages`}
       icon={<FileText size={16} />}
       actions={
-        hasScope(session, 'write') ? <NewPage onCopy={() => setCreating(true)} /> : undefined
+        <>
+          {hasScope(session, 'write') ? <NewPage onCopy={() => setCreating(true)} /> : null}
+          {deleted ? null : (
+            <Menu
+              label={t`More`}
+              align="end"
+              trigger={
+                <Button variant="ghost" size="iconSmall" aria-label={t`More`} touch>
+                  <Ellipsis size={16} />
+                </Button>
+              }
+            >
+              <MenuAction onSelect={() => setSearch({ deleted: true })}>
+                <Trans>Show deleted pages</Trans>
+              </MenuAction>
+            </Menu>
+          )}
+        </>
       }
     >
       <div className="flex flex-col gap-4">
         {session.pagesAvailable ? null : <PagesNotConfigured />}
-        <Tabs
-          label={t`Pages and answers`}
-          value={submissions ? 'submissions' : 'pages'}
-          items={[
-            { value: 'pages', label: t`Pages` },
-            { value: 'submissions', label: t({ context: 'page', message: 'Answers' }) },
-          ]}
-          onChange={(tab) =>
-            setSearch({
-              tab: tab === 'submissions' ? tab : undefined,
-              deleted: undefined,
-              about: undefined,
-            })
-          }
-        />
-        {submissions ? <Submissions /> : <PageList />}
+        {deleted ? (
+          <div className="flex flex-wrap items-center gap-3 text-sm">
+            <span className="font-medium">
+              <Trans>Deleted pages</Trans>
+            </span>
+            <Button size="small" touch onClick={() => setSearch({ deleted: undefined })}>
+              <Trans>Back to pages</Trans>
+            </Button>
+          </div>
+        ) : null}
+        <PageList deleted={deleted} />
       </div>
       {creating ? <NewPageDialog onClose={() => setCreating(false)} /> : null}
     </Page>
@@ -79,17 +92,15 @@ function NewPage({ onCopy }: { onCopy: () => void }) {
   );
 }
 
-function PageList() {
+function PageList({ deleted }: { deleted: boolean }) {
   const { t } = useLingui();
-  const { session, schema } = useWorkspace();
-  const { search, setSearch } = usePagesSearch();
-  const deleted = !!search.deleted;
+  const { session } = useWorkspace();
   const list = useInfiniteQuery({
     queryKey: [...pagesKey(session.workspace.id), 'list', deleted],
     queryFn: (context) =>
       readWithStaleData(context, () =>
         api.pages({
-          deleted: search.deleted,
+          deleted: deleted || undefined,
           cursor: context.pageParam,
           signal: context.signal,
         }),
@@ -99,11 +110,6 @@ function PageList() {
   const items = list.data?.pages.flatMap((part) => part.items) ?? [];
   return (
     <>
-      <Checkbox
-        label={t`Show deleted pages`}
-        checked={deleted}
-        onChange={(event) => setSearch({ deleted: event.target.checked || undefined })}
-      />
       {list.error && !list.isFetchNextPageError ? (
         <QueryError
           error={list.error}
@@ -123,26 +129,7 @@ function PageList() {
             page.deleted ? (
               <DeletedRow key={page.id} page={page} />
             ) : (
-              <li key={page.id}>
-                <Link
-                  to="/pages/$id"
-                  params={{ id: page.id }}
-                  className="flex flex-wrap items-center gap-x-3 gap-y-1 px-4 py-3 text-sm hover:bg-hover focus-visible:outline-2 focus-visible:outline-ring"
-                >
-                  <span className="min-w-0 flex-1 basis-40 font-medium wrap-anywhere" dir="auto">
-                    {page.title}
-                  </span>
-                  {page.object ? (
-                    <span className="text-xs text-muted-foreground">
-                      <bdi>{objectByName(schema, page.object)?.labelSingular ?? page.object}</bdi>
-                    </span>
-                  ) : null}
-                  <PageStateBadges page={page} />
-                  <span className="text-xs text-muted-foreground">
-                    <RelativeTime at={page.updatedAt} />
-                  </span>
-                </Link>
-              </li>
+              <PageRow key={page.id} page={page} />
             ),
           )}
         </ul>
@@ -151,6 +138,54 @@ function PageList() {
       ) : null}
       <ReadMore query={list} label={t`Show more pages`} failure={t`Couldn’t load more pages`} />
     </>
+  );
+}
+
+function PageRow({ page }: { page: PageSummary }) {
+  const { t } = useLingui();
+  const { schema } = useWorkspace();
+  const { object, linkCount, submissionCount } = page;
+  return (
+    <li>
+      <Link
+        to="/pages/$id"
+        params={{ id: page.id }}
+        className="grid gap-1 px-4 py-3 text-sm hover:bg-hover focus-visible:outline-2 focus-visible:outline-ring"
+      >
+        <span className="flex flex-wrap items-center gap-x-3 gap-y-1">
+          <span className="min-w-0 flex-1 basis-40 font-medium wrap-anywhere">
+            <bdi>{page.title}</bdi>
+          </span>
+          <PageStateBadges page={page} />
+          <span className="text-xs text-muted-foreground">
+            <RelativeTime at={page.updatedAt} />
+          </span>
+        </span>
+        <span className="flex flex-wrap gap-x-1.5 text-xs text-muted-foreground">
+          <bdi>
+            {object ? (objectByName(schema, object)?.labelSingular ?? object) : t`Everyone`}
+          </bdi>
+          <MetaDot />
+          <span>
+            {!linkCount ? (
+              <Trans>Not shared yet</Trans>
+            ) : object ? (
+              t`Shared with ${linkCount}`
+            ) : (
+              t({ context: 'page', message: 'Shared' })
+            )}
+          </span>
+          {submissionCount ? (
+            <>
+              <MetaDot />
+              <span>
+                <Plural value={submissionCount} one="# answer" other="# answers" />
+              </span>
+            </>
+          ) : null}
+        </span>
+      </Link>
+    </li>
   );
 }
 

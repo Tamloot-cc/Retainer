@@ -393,9 +393,18 @@ describe('links', () => {
     expect(stopped.body).toMatchObject({ status: 'stopped', stoppedBy: { id: 'owner' } });
     expect((await stop()).body.stoppedAt).toBe(stopped.body.stoppedAt);
     expect((await visit(first.body.url)).status).toBe(404);
+    // Copying a link from a list that is out of date never brings it back.
+    const copied = await post(`/pages/${page.id}/share`, { existing: true });
+    expect(copied).toMatchObject({ status: 409, body: { error: { code: 'page_link_closed' } } });
     const second = await share(page.id);
     expect(second.body.url).not.toBe(first.body.url);
     expect((await visit(second.body.url)).status).toBe(200);
+    const copy = await post<SharedPage>(`/pages/${page.id}/share`, { existing: true });
+    expect(copy.body.url).toBe(second.body.url);
+    // Nor does it publish a page nobody has.
+    const unseen = await draft();
+    expect((await post(`/pages/${unseen.id}/share`, { existing: true })).status).toBe(409);
+    expect((await api<PageDetail>(`/pages/${unseen.id}`)).body.state).toBe('draft');
   });
 
   it('follows a merge, closes with a deleted record and returns with it', async () => {
@@ -420,6 +429,10 @@ describe('links', () => {
     const states = async () =>
       (await api(`/pages/${page.id}/links`)).body.items.map((link: PageLink) => link.status);
     expect(await states()).toEqual(['active', 'active']);
+    // Both links go by the name the merged record has now.
+    const { body: found } = await api(`/pages/${page.id}/links?query=maya%20dup`);
+    expect(found.items).toHaveLength(2);
+    expect((await api(`/pages/${page.id}/links?query=Keep`)).body.items).toEqual([]);
     await db.owner`update records set deleted_at = now() where id = ${kept}`;
     expect((await visit(a.body.url)).status).toBe(404);
     expect(await states()).toEqual(['paused', 'paused']);
@@ -498,6 +511,33 @@ describe('links', () => {
     expect(versions.map(({ object }) => object)).toEqual([null, 'appointment', 'patient']);
     await post(`/pages/${page.id}/use-version`, { version: 1 });
     expect((await visit(url)).status).toBe(200);
+  });
+
+  it('finds links by name, and counts the open ones on every page', async () => {
+    const page = await draft(INTAKE_FIELDS);
+    const listed = async () =>
+      (await api('/pages')).body.items.find((item: { id: string }) => item.id === page.id);
+    expect(await listed()).toMatchObject({ linkCount: 0, submissionCount: 0 });
+    const people = ['Rina 100% Sure', 'Rina Bar', 'Gil Tal'];
+    const links: SharedPage[] = [];
+    for (const name of people)
+      links.push((await share(page.id, { record: await record('patient', { name }) })).body);
+    const names = async (query: string) =>
+      (await api(`/pages/${page.id}/links?${query}`)).body.items.map(
+        (link: PageLink) => link.record?.record?.label,
+      );
+    expect(await names('query=rina')).toEqual(['Rina Bar', 'Rina 100% Sure']);
+    // A wildcard is only a character, and a blank search is none.
+    expect(await names('query=%25')).toEqual(['Rina 100% Sure']);
+    expect(await names('query=%20')).toHaveLength(3);
+    const { body: first } = await api(`/pages/${page.id}/links?query=rina&limit=1`);
+    expect(await names(`query=rina&limit=1&cursor=${first.nextCursor}`)).toEqual([
+      'Rina 100% Sure',
+    ]);
+    expect((await api(`/pages/${page.id}/links?cursor=${first.nextCursor}`)).status).toBe(400);
+    await post(`/page-links/${links[0]?.id}/stop`);
+    expect(await listed()).toMatchObject({ linkCount: 2 });
+    expect((await api<PageDetail>(`/pages/${page.id}`)).body.linkCount).toBe(2);
   });
 
   it('pages through links in a stable order', async () => {

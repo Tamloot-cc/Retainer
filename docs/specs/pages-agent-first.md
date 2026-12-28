@@ -200,25 +200,40 @@ other site stays blocked.
 
 There are no text fields on these screens.
 
-**A page.** The page itself fills the screen, on the record §5 would choose. A
-name at the top switches the record. While an agent works, an open page shows
-each saved draft within a few seconds, so a person can keep it beside their
-terminal.
+**A page** opens on its overview. One page is given to many people, so the first
+question is who has it, not what it looks like (changed 2026-12-28; until then
+the page itself filled this screen).
 
-- Primary button: **Publish changes** when the draft is newer than what is
-  live, otherwise **Share**, which copies the link for the record shown.
-- **Edit with agent** (PR 2) opens the chat beside the page. The menu has **Copy
-  for my agent**: a short prompt with the page's name and ID.
-- The menu has Links, Versions, Unpublish and Delete. **Answers** shows only
-  when there are any.
-- Viewers see the page. Editors and Admins get the buttons.
+- **Now**: a small picture of what visitors see, which version is live, and
+  whether a newer draft waits. **Open page** shows the live version, **Review
+  draft** the draft, and **Publish changes** makes the draft live for everyone.
+- **Shared with**: each link, with the record it was made for, when it was last
+  answered, Copy link and Stop sharing. A name opens the page as that person
+  sees it. A page that is the same for everyone has one link, so its picture is
+  larger and there is no one to list.
+- **Versions**: the newest three and the live one, then all of them.
+- **Answers** is a tab, shown only when there are any.
 
-**A record** lists the pages made for its type. Each has Open, Share or Copy
-link, and Stop sharing.
+**Publish** is for everyone and **Share** is for one record, so they stay two
+buttons. **Share** asks for whom: a record shown by default is a guess, and must
+never become a link by itself.
 
-**Pages** lists title, record type, live or draft, and unpublished changes.
-**New page** shows a prompt to copy into the person's own agent. With PR 2 it
-opens the chat with a page starter when the workspace has an agent.
+**The page itself** fills its own screen, on the record §5 would choose, with a
+name at the top that switches it. While an agent works, both screens show each
+saved draft within a few seconds. **Edit with agent** opens the chat here,
+beside the page. The overview's menu has **Copy for my agent** (a short prompt
+with the page's name and ID), Unpublish and Delete. Viewers see everything and
+change nothing.
+
+**A record** lists the pages made for its type, each with Share or Copy link and
+Stop sharing, and the answers sent through its links.
+
+**Pages** lists title, record type or Everyone, how many it is shared with and
+how many answers it has. A badge marks only a draft, an unpublished page or
+unpublished changes. **New page** shows a prompt to copy into the person's own
+agent. With PR 2 it opens the chat with a page starter when the workspace has an
+agent. Answers across all pages are read over MCP, REST or the CLI: on a screen,
+answers away from their questions say little.
 
 Removed: the Content, Preview and Links tabs, HTML upload and download, the
 field mapping form, sample text, JSON inputs and the Create link form.

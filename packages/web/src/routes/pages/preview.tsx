@@ -1,6 +1,84 @@
 import { Trans, useLingui } from '@lingui/react/macro';
-import type { PageAnswer } from '@retainer/shared';
+import { RetainerApiError } from '@retainer/sdk';
+import type { PageAnswer, PageDetail } from '@retainer/shared';
+import { useQuery } from '@tanstack/react-query';
+import { Link } from '@tanstack/react-router';
 import { useEffect, useRef, useState } from 'react';
+import { api, useWorkspace } from '../../api/client.js';
+
+/** The draft, or a version, filled with a record. It follows each save of the draft. */
+export function usePagePreview(
+  { id, revision }: PageDetail,
+  { record, version }: { record?: string | undefined; version?: number | undefined },
+) {
+  const { session } = useWorkspace();
+  return useQuery({
+    // Outside `pagesKey`: publishing or sharing must not reload the page someone is reading.
+    queryKey: [session.workspace.id, 'pagePreview', id, version ?? `draft ${revision}`, record],
+    queryFn: () =>
+      api.previewPage(id, { record, version }).catch((error: unknown) => {
+        // Chosen for another draft or version, which showed another kind of record.
+        if (record && error instanceof RetainerApiError && error.code === 'invalid_page_record')
+          return api.previewPage(id, { version });
+        throw error;
+      }),
+    enabled: !!session.pagesAvailable,
+    refetchOnWindowFocus: false,
+    refetchOnReconnect: false,
+    placeholderData: (previous) => previous,
+  });
+}
+
+/** The width a page is laid out at before it is made small. */
+const LAID_OUT = 960;
+
+/** A small picture of the page that opens it. The page inside takes no clicks or focus. */
+export function PageThumbnail({
+  page,
+  version,
+  url,
+  title,
+  large,
+}: {
+  page: string;
+  version: number | undefined;
+  url: string | undefined;
+  title: string;
+  large: boolean;
+}) {
+  const width = large ? 320 : 200;
+  return (
+    <div
+      className="relative shrink-0 overflow-hidden rounded-lg border border-border bg-white"
+      style={{ width, height: width * 1.25 }}
+    >
+      {url ? (
+        <iframe
+          inert
+          scrolling="no"
+          src={url}
+          title={title}
+          referrerPolicy="no-referrer"
+          className="absolute top-0 left-0 origin-top-left"
+          style={{
+            width: LAID_OUT,
+            height: LAID_OUT * 1.25,
+            transform: `scale(${width / LAID_OUT})`,
+          }}
+        />
+      ) : null}
+      {/* “Open page” beside it is the same link, so this one is for the mouse alone. */}
+      <Link
+        to="/pages/$id/view"
+        params={{ id: page }}
+        search={{ version }}
+        aria-hidden
+        tabIndex={-1}
+        className="absolute inset-0"
+      />
+    </div>
+  );
+}
 
 type Attempt = { ok: boolean; answers?: PageAnswer[] | undefined };
 

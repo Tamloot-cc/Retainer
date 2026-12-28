@@ -1,6 +1,7 @@
 import type {
   PageDetail,
   PageLink,
+  PageSummary,
   SchemaDescription,
   Session,
   SharedPage,
@@ -16,6 +17,7 @@ import { LinkActions } from './links.js';
 import { PagesPage } from './pages.js';
 import { PreviewFrame } from './preview.js';
 import { validatePagesSearch } from './search.js';
+import { ShareButton } from './share.js';
 import { Submissions } from './submissions.js';
 
 vi.mock('@tanstack/react-router', async (original) =>
@@ -56,8 +58,14 @@ describe('the address', () => {
       validatePagesSearch({ tab: 'other', version: '-1', submission: 4, deleted: 'false' }),
     ).toEqual({});
     expect(
-      validatePagesSearch({ tab: 'submissions', version: '2', record: 'dana', deleted: true }),
-    ).toEqual({ tab: 'submissions', version: 2, record: 'dana', deleted: true });
+      validatePagesSearch({
+        tab: 'submissions',
+        version: '2',
+        record: 'dana',
+        chat: 'chat',
+        deleted: true,
+      }),
+    ).toEqual({ tab: 'submissions', version: 2, record: 'dana', chat: 'chat', deleted: true });
   });
 });
 
@@ -77,6 +85,35 @@ describe('Pages list', () => {
     // Only an admin is told which setting is missing.
     expect(screen.queryByText('RETAINER_PAGES_ORIGIN')).toBeNull();
     expect(screen.queryByRole('button', { name: 'New page' })).toBeNull();
+  });
+
+  it('says who has each page, and marks only what is not up to date', async () => {
+    const page = {
+      title: 'Plan',
+      state: 'published',
+      unpublishedChanges: false,
+      updatedAt: new Date().toISOString(),
+    };
+    vi.spyOn(api, 'pages').mockResolvedValue({
+      items: [
+        { ...page, id: 'a', object: 'patient', linkCount: 12, submissionCount: 3 },
+        { ...page, id: 'b', object: null, linkCount: 1, submissionCount: 0 },
+        { ...page, id: 'c', object: null, linkCount: 0, submissionCount: 0, state: 'draft' },
+      ] as unknown as PageSummary[],
+      nextCursor: null,
+    });
+    show(<PagesPage />);
+    const rows = (await screen.findAllByRole('link', { name: /Plan/ })).map(
+      (row) => row.textContent,
+    );
+    expect(rows[0]).toContain('patient·Shared with 12·3 answers');
+    expect(rows[1]).toContain('Everyone·Shared');
+    expect(rows[2]).toContain('Everyone·Not shared yet');
+    expect(rows.map((row) => /Draft|Published/.exec(row ?? '')?.[0])).toEqual([
+      undefined,
+      undefined,
+      'Draft',
+    ]);
   });
 
   it('names the missing server setting to an admin', async () => {
@@ -118,16 +155,57 @@ describe('a link', () => {
     const stop = vi.spyOn(api, 'stopPageLink').mockResolvedValue({ ...link, status: 'stopped' });
     show(<LinkActions link={link} />);
     fireEvent.click(screen.getByRole('button', { name: 'Copy link' }));
-    await waitFor(() => expect(share).toHaveBeenCalledWith('page', { record: 'dana' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Stop sharing' }));
+    await waitFor(() =>
+      expect(share).toHaveBeenCalledWith('page', { record: 'dana', existing: true }),
+    );
+    fireEvent.keyDown(screen.getByRole('button', { name: 'Link actions' }), { key: 'Enter' });
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Stop sharing' }));
     expect(stop).not.toHaveBeenCalled();
-    fireEvent.click(screen.getByRole('button', { name: 'Stop link' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Stop link' }));
     await waitFor(() => expect(stop).toHaveBeenCalledWith('link'));
   });
 
   it('offers a reader nothing', () => {
     show(<LinkActions link={link} />, { scopes: ['read'] });
     expect(screen.queryByRole('button')).toBeNull();
+  });
+});
+
+describe('Share', () => {
+  const page = { id: 'page', state: 'published', version: 1, versions: [{ version: 1 }] };
+  const button = () => fireEvent.click(screen.getByRole('button', { name: 'Share' }));
+
+  it('asks for whom before it copies a link to a record', async () => {
+    const share = vi.spyOn(api, 'sharePage');
+    show(
+      <ShareButton
+        page={
+          {
+            ...page,
+            object: null,
+            versions: [{ version: 1, object: 'patient' }],
+          } as unknown as PageDetail
+        }
+      />,
+    );
+    button();
+    // The live version needs someone, though the draft shows nobody.
+    expect(await screen.findByRole('dialog', { name: 'Who is it for?' })).toBeTruthy();
+    expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Copy link' }).disabled).toBe(
+      true,
+    );
+    expect(share).not.toHaveBeenCalled();
+  });
+
+  it('copies the one link of a page for everyone at once', async () => {
+    const share = vi.spyOn(api, 'sharePage').mockRejectedValue(new Error('offline'));
+    show(
+      <ShareButton
+        page={{ ...page, versions: [{ version: 1, object: null }] } as unknown as PageDetail}
+      />,
+    );
+    button();
+    await waitFor(() => expect(share).toHaveBeenCalledWith('page', {}));
   });
 });
 

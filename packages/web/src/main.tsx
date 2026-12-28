@@ -1066,6 +1066,11 @@ const routeTree = rootRoute.addChildren([
       path: '$id',
       component: lazyRouteComponent(() => import('./routes/pages/page.js'), 'PagePage'),
     }),
+    createRoute({
+      getParentRoute: () => pagesRoute,
+      path: '$id/view',
+      component: lazyRouteComponent(() => import('./routes/pages/view.js'), 'PageViewPage'),
+    }),
   ]),
   createRoute({
     getParentRoute: () => rootRoute,

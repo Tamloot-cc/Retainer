@@ -1,24 +1,40 @@
 import { Plural, Trans, useLingui } from '@lingui/react/macro';
-import type { PageDetail, PageSubmission } from '@retainer/shared';
-import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Link } from '@tanstack/react-router';
+import type { PageDetail, PageSubmission, PagesPage } from '@retainer/shared';
+import {
+  type InfiniteData,
+  type UseInfiniteQueryResult,
+  useInfiniteQuery,
+  useMutation,
+  useQuery,
+  useQueryClient,
+} from '@tanstack/react-query';
+import { useState } from 'react';
 import { api, hasScope, useWorkspace } from '../../api/client.js';
 import { readWithStaleData } from '../../api/read-errors.js';
 import { useUiFormat } from '../../locales/format.js';
-import { ActionGroup, Button, Checkbox, Dialog, Empty, Loading, Muted } from '../../ui/index.js';
+import {
+  ActionGroup,
+  Button,
+  Checkbox,
+  Dialog,
+  Empty,
+  Loading,
+  Muted,
+  Section,
+} from '../../ui/index.js';
 import { byCursor, QueryError, ReadMore, recordTitle, useReport } from '../state.js';
 import { Answers } from './preview.js';
 import { RecordSelect } from './record-select.js';
 import { RestoreReport } from './restore-report.js';
 import { PageRecordLink, PagesFailure, pagesKey, usePagesSearch, VisibleData } from './shared.js';
 
-/** Answers to one page, or to every page. */
-export function Submissions({ page }: { page?: PageDetail }) {
+/** Answers to one page. */
+export function Submissions({ page }: { page: PageDetail }) {
   const { t } = useLingui();
   const { session } = useWorkspace();
   const { search, setSearch } = usePagesSearch();
-  const { about, deleted } = search;
-  const filters = { page: page?.id, record: about, deleted };
+  const { about, link, deleted } = search;
+  const filters = { page: page.id, record: about, link, deleted };
   const list = useInfiniteQuery({
     queryKey: [...pagesKey(session.workspace.id), 'submissions', filters],
     queryFn: (context) =>
@@ -31,18 +47,24 @@ export function Submissions({ page }: { page?: PageDetail }) {
       ),
     ...byCursor,
   });
-  const items = list.data?.pages.flatMap((part) => part.items) ?? [];
-  const filtered = !!about;
+  const filtered = !!about || !!link;
+  const forRecords = !!page.object || page.versions.some(({ object }) => object);
   return (
     <div className="grid gap-4">
-      <div className="max-w-sm">
-        <RecordSelect
-          label={t`Person or record`}
-          placeholder={t`Any person or record`}
-          value={about ?? null}
-          onChange={(record) => setSearch({ about: record })}
-        />
-      </div>
+      {link ? (
+        <Muted>
+          <Trans>Only answers sent through one link.</Trans>
+        </Muted>
+      ) : forRecords || about ? (
+        <div className="max-w-sm">
+          <RecordSelect
+            label={t`Person or record`}
+            placeholder={t`Any person or record`}
+            value={about ?? null}
+            onChange={(record) => setSearch({ about: record })}
+          />
+        </div>
+      ) : null}
       <div className="flex flex-wrap items-center gap-x-5 gap-y-2">
         <Checkbox
           label={t`Show deleted answers`}
@@ -54,12 +76,69 @@ export function Submissions({ page }: { page?: PageDetail }) {
             size="small"
             variant="ghost"
             touch
-            onClick={() => setSearch({ about: undefined })}
+            onClick={() => setSearch({ about: undefined, link: undefined })}
           >
             <Trans>Clear filter</Trans>
           </Button>
         ) : null}
       </div>
+      <SubmissionList
+        list={list}
+        empty={
+          filtered ? t`No matching answers` : deleted ? t`No deleted answers` : t`No answers yet`
+        }
+        onOpen={(submission) => setSearch({ submission })}
+      />
+      {search.submission ? (
+        <SubmissionDialog
+          key={search.submission}
+          id={search.submission}
+          onClose={() => setSearch({ submission: undefined })}
+        />
+      ) : null}
+    </div>
+  );
+}
+
+/** What one record's visitors sent, on every page, for the record's own screen. */
+export function RecordSubmissions({ recordId }: { recordId: string }) {
+  const { t } = useLingui();
+  const { session } = useWorkspace();
+  const [open, setOpen] = useState<string>();
+  const list = useInfiniteQuery({
+    queryKey: [...pagesKey(session.workspace.id), 'submissions', { record: recordId }],
+    queryFn: ({ pageParam, signal }) =>
+      api.pageSubmissions({ record: recordId, cursor: pageParam, limit: 10, signal }),
+    ...byCursor,
+    enabled: !!session.pagesAvailable,
+  });
+  // Most records have no answers, so the section waits until it has something to say.
+  if (list.data ? !list.data.pages.some(({ items }) => items.length) : !list.error) return null;
+  return (
+    <Section title={t`Page answers`} hint={t`Not verified: anyone with the link can answer.`}>
+      <SubmissionList compact onRecord list={list} onOpen={setOpen} />
+      {open ? <SubmissionDialog key={open} id={open} onClose={() => setOpen(undefined)} /> : null}
+    </Section>
+  );
+}
+
+function SubmissionList({
+  list,
+  empty,
+  onRecord,
+  compact,
+  onOpen,
+}: {
+  list: UseInfiniteQueryResult<InfiniteData<PagesPage<PageSubmission>>>;
+  empty?: string;
+  onRecord?: boolean;
+  compact?: boolean;
+  onOpen: (submission: string) => void;
+}) {
+  const { t } = useLingui();
+  const items = list.data?.pages.flatMap((part) => part.items) ?? [];
+  return (
+    <>
       {list.error && !list.isFetchNextPageError ? (
         <QueryError
           error={list.error}
@@ -76,34 +155,36 @@ export function Submissions({ page }: { page?: PageDetail }) {
       ) : items.length ? (
         <ul className="divide-y divide-border rounded-lg border border-border">
           {items.map((submission) => (
-            <SubmissionRow key={submission.id} submission={submission} showPage={!page} />
+            <SubmissionRow
+              key={submission.id}
+              submission={submission}
+              onRecord={onRecord}
+              onOpen={() => onOpen(submission.id)}
+            />
           ))}
         </ul>
-      ) : list.isSuccess ? (
-        <Empty
-          title={
-            filtered ? t`No matching answers` : deleted ? t`No deleted answers` : t`No answers yet`
-          }
-        />
+      ) : list.isSuccess && empty ? (
+        <Empty title={empty} />
       ) : null}
-      <ReadMore query={list} label={t`Show more answers`} failure={t`Couldn’t load more answers`} />
-      {search.submission ? (
-        <SubmissionDialog
-          key={search.submission}
-          id={search.submission}
-          onClose={() => setSearch({ submission: undefined })}
-        />
-      ) : null}
-    </div>
+      <ReadMore
+        compact={compact}
+        query={list}
+        label={t`Show more answers`}
+        failure={t`Couldn’t load more answers`}
+      />
+    </>
   );
 }
 
 function SubmissionRow({
   submission,
-  showPage,
+  onRecord = false,
+  onOpen,
 }: {
   submission: PageSubmission;
-  showPage: boolean;
+  /** Listed on the record itself, so the row names the page instead. */
+  onRecord?: boolean | undefined;
+  onOpen: () => void;
 }) {
   const { t } = useLingui();
   const format = useUiFormat();
@@ -125,7 +206,7 @@ function SubmissionRow({
     <>
       <span className="flex flex-wrap items-baseline gap-x-3">
         <span className="font-medium">{received}</span>
-        {record?.record ? (
+        {record?.record && !onRecord ? (
           <span className="min-w-0 text-muted-foreground wrap-anywhere">
             <Trans>
               Link for <bdi>{recordTitle(record.record, t`Untitled record`)}</bdi>
@@ -139,7 +220,7 @@ function SubmissionRow({
         </span>
       ) : null}
       <span className="flex flex-wrap gap-x-3 text-xs text-muted-foreground">
-        {showPage ? <bdi>{submission.page.title}</bdi> : null}
+        {onRecord ? <bdi>{submission.page.title}</bdi> : null}
         <span>{t`Version ${version}`}</span>
         <span>
           <Plural value={answerCount} one="# field" other="# fields" />
@@ -168,13 +249,13 @@ function SubmissionRow({
     );
   return (
     <li>
-      <Link
-        to="."
-        search={((prev: object) => ({ ...prev, submission: submission.id })) as never}
-        className="grid gap-1 px-4 py-3 text-sm hover:bg-hover focus-visible:outline-2 focus-visible:outline-ring"
+      <button
+        type="button"
+        onClick={onOpen}
+        className="grid w-full cursor-pointer gap-1 px-4 py-3 text-start text-sm hover:bg-hover focus-visible:outline-2 focus-visible:outline-ring"
       >
         {body}
-      </Link>
+      </button>
     </li>
   );
 }

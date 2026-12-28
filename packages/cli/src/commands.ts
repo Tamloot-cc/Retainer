@@ -411,15 +411,15 @@ export const commandGroups = [
       ],
       [
         'page share',
-        '<page> [--record <record>]',
-        'Workspace editor/admin · agent write. Returns the permanent address; asking again returns the same one',
+        '<page> [--record <record>] [--existing]',
+        'Workspace editor/admin · agent write. Returns the permanent address; asking again returns the same one. --existing never makes a new link',
         'page share <page> --record <record>',
       ],
       [
         'page links',
-        '<page> [--cursor <cursor>]',
-        'Workspace · read, without addresses',
-        'page links <page>',
+        '<page> [--query <text>] [--cursor <cursor>]',
+        'Workspace · read, without addresses. --query finds a record by name',
+        'page links <page> --query dana',
       ],
       [
         'page stop-link',

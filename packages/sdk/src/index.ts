@@ -2765,7 +2765,7 @@ export class RetainerClient {
   restorePage(id: string) {
     return this.post<PageDetail>(`/v1/pages/${encodeURIComponent(id)}/restore`);
   }
-  pageLinks(pageId: string, { signal, ...params }: PageOptions = {}) {
+  pageLinks(pageId: string, { signal, ...params }: PageOptions & { query?: string } = {}) {
     return this.get<PagesPage<PageLink>>(
       `/v1/pages/${encodeURIComponent(pageId)}/links`,
       params,

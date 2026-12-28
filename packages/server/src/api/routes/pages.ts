@@ -68,7 +68,7 @@ const pageQuery = z
     { message: 'version, offset and length select a source; add include=source' },
   );
 const fileQuery = z.strictObject({ version: number.optional() });
-const linksQuery = z.strictObject(listQuery);
+const linksQuery = z.strictObject({ ...listQuery, query: z.string().max(200).optional() });
 const submissionsQuery = z.strictObject({
   ...listQuery,
   page: z.uuid().optional(),
@@ -176,9 +176,13 @@ export function pageRoutes(app: Hono<AppEnv>, host: PagesHost) {
   );
 
   app.get('/pages/:id/links', read, async (c) => {
-    const { cursor } = readQuery(c, linksQuery);
+    const { query, cursor } = readQuery(c, linksQuery);
     return c.json(
-      await listPageLinks(host, c.get('caller'), idParam(c), { cursor, limit: pageSize(c) }),
+      await listPageLinks(host, c.get('caller'), idParam(c), {
+        query,
+        cursor,
+        limit: pageSize(c),
+      }),
     );
   });
   app.post('/page-links/:id/stop', write, async (c) =>

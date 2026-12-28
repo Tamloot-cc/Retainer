@@ -59,6 +59,8 @@ type SummaryRow = Omit<PageRow, 'previewed_record_id'> & {
   fields: StoredPageField[];
   files: PageFile[];
   published_revision: number | null;
+  link_count: number;
+  submission_count: number;
 };
 
 function summary(schema: CompiledSchema, row: SummaryRow): PageSummary {
@@ -72,6 +74,8 @@ function summary(schema: CompiledSchema, row: SummaryRow): PageSummary {
     revision: row.revision,
     version: row.version,
     unpublishedChanges: row.revision !== row.published_revision,
+    linkCount: row.link_count,
+    submissionCount: row.submission_count,
     createdBy: row.created_by,
     updatedBy: row.updated_by,
     createdAt: row.created_at.toISOString(),
@@ -84,7 +88,11 @@ const summaryColumns = (tx: Tx) => tx`
   p.id, p.title, p.object_id, p.fields, p.files, p.revision, p.version, p.published, p.created_by,
   p.updated_by, p.created_at, p.updated_at, p.deleted_at, p.deleted_by,
   (select v.revision from page_versions v where v.workspace_id = p.workspace_id
-    and v.page_id = p.id and v.version = p.version) as published_revision`;
+    and v.page_id = p.id and v.version = p.version) as published_revision,
+  (select count(*)::int from page_links l where l.page_id = p.id and l.revoked_at is null)
+    as link_count,
+  (select count(*)::int from page_submissions s where s.page_id = p.id and s.deleted_at is null)
+    as submission_count`;
 
 async function loadSummary({ tx, schema }: PagesScope, host: PagesHost, id: string) {
   const [row] = await tx<SummaryRow[]>`
@@ -109,11 +117,8 @@ async function detail(scope: PagesScope, host: PagesHost, id: string): Promise<P
     from page_versions where page_id = ${id} and (version = ${page.version} or version >
       (select max(version) from page_versions where page_id = ${id}) - ${VERSIONS_SHOWN}::int)
     order by version desc`;
-  const [counts] = await tx<{ versions: number; links: number; submissions: number }[]>`
-    select (select count(*)::int from page_versions where page_id = ${id}) as versions,
-      (select count(*)::int from page_links where page_id = ${id} and revoked_at is null) as links,
-      (select count(*)::int from page_submissions where page_id = ${id} and deleted_at is null)
-        as submissions`;
+  const [count] = await tx<{ versions: number }[]>`
+    select count(*)::int as versions from page_versions where page_id = ${id}`;
   return {
     ...page,
     versions: versions.map((v) => ({
@@ -124,9 +129,7 @@ async function detail(scope: PagesScope, host: PagesHost, id: string): Promise<P
       publishedBy: v.published_by,
       publishedAt: v.published_at.toISOString(),
     })),
-    versionCount: counts?.versions ?? 0,
-    linkCount: counts?.links ?? 0,
-    submissionCount: counts?.submissions ?? 0,
+    versionCount: count?.versions ?? 0,
   };
 }
 

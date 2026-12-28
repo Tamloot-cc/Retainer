@@ -148,6 +148,11 @@ export function registerPageTools(server: McpServer, host: PagesHost, caller: Ca
           .boolean()
           .default(false)
           .describe('Also list its links, newest first, 50 at a time.'),
+        linksQuery: z
+          .string()
+          .max(200)
+          .optional()
+          .describe('Part of a record’s name. Lists only the links made for records it fits.'),
         linksCursor: z
           .string()
           .optional()
@@ -155,7 +160,7 @@ export function registerPageTools(server: McpServer, host: PagesHost, caller: Ca
       }),
       annotations: read,
     },
-    ({ id, source, offset, version, preview, record, links, linksCursor }) =>
+    ({ id, source, offset, version, preview, record, links, linksQuery, linksCursor }) =>
       run(caller, 'read', async () => {
         const page = await getPage(host, caller, id, {
           source,
@@ -164,8 +169,12 @@ export function registerPageTools(server: McpServer, host: PagesHost, caller: Ca
           limit: PAGE_LIMITS.sourcePart,
         });
         const listed =
-          links || linksCursor
-            ? await listPageLinks(host, caller, id, { limit: 50, cursor: linksCursor })
+          links || linksQuery || linksCursor
+            ? await listPageLinks(host, caller, id, {
+                limit: 50,
+                query: linksQuery,
+                cursor: linksCursor,
+              })
             : undefined;
         return {
           ...page,
@@ -208,7 +217,7 @@ export function registerPageTools(server: McpServer, host: PagesHost, caller: Ca
     {
       title: 'Share a page',
       description:
-        'Get the permanent address of a page, or of a page filled with one record. Asking again returns the same address. A link reads its record each time it opens, so it never needs replacing. A page that was never published is published. Anyone with the address can open it; Retainer does not send it.',
+        'Get the permanent address of a page, or of a page filled with one record. Asking again returns the same address, or a new one if that link was stopped; existing: true refuses instead. A link reads its record each time it opens, so it never needs replacing. A page that was never published is published. Anyone with the address can open it; Retainer does not send it.',
       inputSchema: sharePageSchema.extend({ id }),
       annotations: { ...open, idempotentHint: true },
     },

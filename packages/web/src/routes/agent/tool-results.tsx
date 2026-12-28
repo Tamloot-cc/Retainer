@@ -151,7 +151,7 @@ export function ToolResultCards({
       ) : card.type === 'page' ? (
         card.draftId === beside ? null : (
           <Button asChild touch className="max-w-full self-start">
-            <Link to="/pages/$id" params={{ id: card.draftId }}>
+            <Link to="/pages/$id/view" params={{ id: card.draftId }}>
               <FileText size={14} aria-hidden />
               <bdi className="truncate">{card.title}</bdi>
             </Link>

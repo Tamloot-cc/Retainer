@@ -50,6 +50,7 @@ import { EventDetailsView } from '../events/event-details.js';
 import { ExtensionRecordButtons } from '../extensions/record-buttons.js';
 import { JobRecordButtons, RecordJobs } from '../jobs/record-start.js';
 import { RecordPages } from '../pages/record-pages.js';
+import { RecordSubmissions } from '../pages/submissions.js';
 import {
   classLabel,
   failedToLoad,
@@ -415,6 +416,7 @@ export function RecordView({
             ) : null}
             {entity ? <RecordJobs recordId={r.id} /> : null}
             <RecordPages recordId={r.id} />
+            <RecordSubmissions recordId={r.id} />
           </div>
           <div
             ref={timeline}
