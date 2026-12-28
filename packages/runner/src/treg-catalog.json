@@ -103,7 +103,7 @@
   "treg.people.identity.resolve": {
     "name": "routed: best of 4 providers",
     "summary": "Resolve a work email to the person's LinkedIn profile",
-    "from": "$0.0396 per hit",
+    "from": "$0.0198 per hit",
     "params": {
       "body": {
         "email": { "type": "string", "required": false, "note": "identity", "example": "…" }
@@ -294,7 +294,7 @@
   "treg.companies.similar": {
     "name": "routed: best of 3 providers",
     "summary": "Find companies similar to a seed domain",
-    "from": "$0.0098 per call",
+    "from": "$0.0089 per call",
     "params": {
       "body": {
         "domain": {
@@ -427,7 +427,7 @@
     }
   },
   "treg.companies.jobs.search": {
-    "name": "routed: best of 7 providers",
+    "name": "routed: best of 8 providers",
     "summary": "Search open job postings by title across companies, or at one company by name or domain — provider-native job rows in `jobs`",
     "from": "$0.000016 per row",
     "params": {
@@ -482,7 +482,7 @@
     }
   },
   "treg.linkedin.user.profile": {
-    "name": "routed: best of 10 providers",
+    "name": "routed: best of 9 providers",
     "summary": "Get a LinkedIn member's public profile from a profile URL or handle, to check if a contact changed jobs or got a promotion",
     "from": "$0.00099 per hit",
     "params": {
@@ -491,13 +491,17 @@
           "type": "string",
           "format": "url",
           "required": false,
-          "note": "identity",
-          "example": "https://www.linkedin.com/in/patrickcollison"
+          "note": "identity"
         },
-        "linkedin_handle": { "type": "string", "required": false, "note": "identity" }
+        "linkedin_handle": {
+          "type": "string",
+          "required": false,
+          "note": "identity",
+          "example": "patrickcollison"
+        }
       },
       "identity": [["linkedin_url"], ["linkedin_handle"]],
-      "example": { "linkedin_url": "https://www.linkedin.com/in/patrickcollison" }
+      "example": { "linkedin_handle": "patrickcollison" }
     }
   },
   "treg.linkedin.user.posts": {
@@ -516,7 +520,7 @@
           "type": "string",
           "required": false,
           "note": "identity",
-          "example": "…"
+          "example": "patrickcollison"
         },
         "limit": {
           "type": "integer",
@@ -530,7 +534,7 @@
         }
       },
       "identity": [["linkedin_url"], ["linkedin_handle"]],
-      "example": { "linkedin_handle": "…" }
+      "example": { "linkedin_handle": "patrickcollison" }
     }
   },
   "treg.linkedin.company.profile": {
@@ -555,7 +559,7 @@
   "treg.linkedin.company.posts": {
     "name": "routed: best of 3 providers",
     "summary": "A LinkedIn company page's recent posts, by page URL or numeric LinkedIn id — provider-native rows in `posts`",
-    "from": "$0.00015 per hit",
+    "from": "$0.00119 per hit",
     "params": {
       "body": {
         "linkedin_url": {
@@ -591,13 +595,13 @@
     }
   },
   "treg.linkedin.post.comments": {
-    "name": "routed: best of 3 providers",
+    "name": "routed: best of 2 providers",
     "summary": "Comments on a LinkedIn post, by post URN or numeric post id — provider-native rows in `comments`",
     "from": "$0.00135 per hit",
     "params": {
       "body": {
-        "post_urn": { "type": "string", "required": false, "note": "identity" },
-        "post_id": { "type": "string", "required": false, "note": "identity", "example": "…" },
+        "post_urn": { "type": "string", "required": false, "note": "identity", "example": "…" },
+        "post_id": { "type": "string", "required": false, "note": "identity" },
         "limit": { "type": "integer", "required": false, "note": "filter; default 10" },
         "cursor": {
           "type": "string",
@@ -606,7 +610,7 @@
         }
       },
       "identity": [["post_urn"], ["post_id"]],
-      "example": { "post_id": "…" }
+      "example": { "post_urn": "…" }
     }
   },
   "treg.linkedin.post.reactions": {
@@ -615,12 +619,17 @@
     "from": "$0.0015 per call",
     "params": {
       "body": {
-        "post_urn": { "type": "string", "required": false, "note": "identity" },
-        "post_id": { "type": "string", "required": false, "note": "identity", "example": "…" },
-        "limit": { "type": "integer", "required": false, "note": "filter; default 10" }
+        "post_urn": { "type": "string", "required": false, "note": "identity", "example": "…" },
+        "post_id": { "type": "string", "required": false, "note": "identity" },
+        "limit": { "type": "integer", "required": false, "note": "filter; default 10" },
+        "cursor": {
+          "type": "string",
+          "required": false,
+          "note": "filter; the next page: the previous answer's output.next_cursor, sent with the same body otherwise. The page comes from the provider that served the first one; null there means no next page"
+        }
       },
       "identity": [["post_urn"], ["post_id"]],
-      "example": { "post_id": "…" }
+      "example": { "post_urn": "…" }
     }
   },
   "treg.web.search": {
@@ -764,7 +773,7 @@
   "treg.web.url.metrics": {
     "name": "routed: best of 3 providers",
     "summary": "Authority / link metrics for one URL or domain — the provider's own metrics row in `metrics`",
-    "from": "$0.002685 per row",
+    "from": "$0.00179 per row",
     "params": {
       "body": {
         "target": { "type": "string", "required": false, "note": "identity", "example": "…" }
@@ -822,7 +831,7 @@
     }
   },
   "treg.google.serp.organic": {
-    "name": "routed: best of 7 providers",
+    "name": "routed: best of 8 providers",
     "summary": "Google organic results for a keyword — provider-native result rows in `results`; `limit` is the depth",
     "from": "$0.00048 per hit",
     "params": {
@@ -846,7 +855,7 @@
     }
   },
   "treg.google.serp.news": {
-    "name": "routed: best of 7 providers",
+    "name": "routed: best of 8 providers",
     "summary": "Google News results for a keyword — provider-native result rows in `results`",
     "from": "$0.00014 per hit",
     "params": {
@@ -865,7 +874,7 @@
     }
   },
   "treg.google.serp.scholar": {
-    "name": "routed: best of 2 providers",
+    "name": "routed: best of 3 providers",
     "summary": "Search Google Scholar publications — provider-native paper rows in `results`",
     "from": "$0.00099 per call",
     "params": {
@@ -903,7 +912,7 @@
   "treg.google.keywords.volume": {
     "name": "routed: best of 2 providers",
     "summary": "Monthly Google search volume (and CPC where the provider has it) for a list of keywords — one provider-native row per keyword in `rows`",
-    "from": "$0.09 per call",
+    "from": "$0.0179 per call",
     "params": {
       "body": {
         "keywords": {
@@ -925,7 +934,7 @@
     }
   },
   "treg.google.keywords.trends": {
-    "name": "routed: best of 2 providers",
+    "name": "routed: best of 3 providers",
     "summary": "Google Trends interest over time for one or more keywords — provider-native series in `series`",
     "from": "$0.0012 per call",
     "params": {
@@ -933,8 +942,9 @@
         "keywords": {
           "type": "array",
           "items": { "type": "string" },
+          "maxItems": 5,
           "required": false,
-          "note": "identity",
+          "note": "identity; at most 5 in one call",
           "example": ["…"]
         },
         "country": {
@@ -948,7 +958,7 @@
     }
   },
   "treg.bing.serp.organic": {
-    "name": "routed: best of 3 providers",
+    "name": "routed: best of 4 providers",
     "summary": "Bing organic results for a keyword — provider-native result rows in `results`",
     "from": "$0.002 per call",
     "params": {
@@ -1208,7 +1218,7 @@
     }
   },
   "treg.tiktok.user.profile": {
-    "name": "routed: best of 7 providers",
+    "name": "routed: best of 6 providers",
     "summary": "Get a TikTok user's public profile",
     "from": "$0.00095 per hit",
     "params": {
@@ -1433,7 +1443,7 @@
     }
   },
   "treg.youtube.video.detail": {
-    "name": "routed: best of 5 providers",
+    "name": "routed: best of 6 providers",
     "summary": "One YouTube video's details by id or URL",
     "from": "$0.00099 per hit",
     "params": {
@@ -1464,7 +1474,7 @@
     }
   },
   "treg.youtube.search.videos": {
-    "name": "routed: best of 5 providers",
+    "name": "routed: best of 6 providers",
     "summary": "Search YouTube videos by keyword — provider-native video rows in `videos`",
     "from": "$0.00095 per hit",
     "params": {
