@@ -139,6 +139,8 @@ export async function pullPage(
   });
   const { source } = page;
   if (!source) throw new Error('The server sent no source.');
+  // A server from before pages had files sends none.
+  const remote = source.files ?? [];
   const dir = resolve(target ?? page.id);
   const before = await readPageFile(dir);
   const html = await optional(htmlFile(dir));
@@ -148,10 +150,10 @@ export async function pullPage(
     return bytes !== undefined && sha256(bytes) === file.sha256;
   };
   const extra = [...local.files.keys()].filter(
-    (name) => !source.files.some((file) => file.name === name),
+    (name) => !remote.some((file) => file.name === name),
   );
   if (!options.force) {
-    const other = source.files.find((file) => local.files.has(file.name) && !same(file));
+    const other = remote.find((file) => local.files.has(file.name) && !same(file));
     if (other)
       throw new PageFolderError(
         `${join(dir, other.name)} is different from the page's file in Retainer. Pull into another folder to compare, or add --force to replace it.`,
@@ -179,7 +181,7 @@ export async function pullPage(
   }
   // Fetched before anything is written, so a failed pull changes nothing.
   const fetched = await Promise.all(
-    source.files
+    remote
       .filter((file) => !same(file))
       .map(async (file) => {
         const { name } = file;
@@ -215,7 +217,7 @@ export async function pushPage(
     );
   const { id, revision, title, object, fields } = file;
   const { files: local, skipped } = await besides(dir);
-  const before = id === undefined ? [] : (await api.page(id)).files;
+  const before = id === undefined ? [] : ((await api.page(id)).files ?? []);
   const files = await uploadFiles(api, local, before);
   const input = {
     title,
