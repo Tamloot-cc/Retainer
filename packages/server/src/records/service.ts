@@ -101,13 +101,21 @@ export type TransactionOptions = {
   decision?: { role: 'admin' | 'editor'; what: string };
   /** Trusted effect transport. The action broker rechecks the fence after the CRM locks. */
   jobLease?: JobLease;
+  /** False when the write changes nothing anyone sees, so unattended CLI work records no notice. */
+  notice?: false;
 };
 
 export async function withWrite<T>(
   sql: Sql,
   caller: Caller,
   fn: (tx: Tx, context: WriteContext) => Promise<T>,
-  { schema: schemaLock = 'shared', asPerson = true, jobLease, decision }: TransactionOptions = {},
+  {
+    schema: schemaLock = 'shared',
+    asPerson = true,
+    jobLease,
+    decision,
+    notice,
+  }: TransactionOptions = {},
 ): Promise<T> {
   const person =
     !jobLease && !caller.run && !caller.installation && asPerson ? caller.person : undefined;
@@ -152,7 +160,13 @@ export async function withWrite<T>(
           // while a data write waits rolls back the entire transaction.
           if (caller.actor.type === 'agent' && (caller.cli || caller.agent?.cli)) {
             if (caller.agent?.cli) await admitCaller(tx, caller);
-            await recheckCliDataWrite(tx, caller.workspaceId, caller.cli ?? caller.agent?.cli);
+            await recheckCliDataWrite(
+              tx,
+              caller.workspaceId,
+              caller.cli ?? caller.agent?.cli,
+              'editor',
+              notice,
+            );
           }
           return result;
         },
