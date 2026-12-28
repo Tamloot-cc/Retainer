@@ -1,4 +1,3 @@
-import type { Actor } from '@retainer/shared';
 import type { Caller } from '../caller.js';
 import { recheckCliDataWrite } from '../db/cli.js';
 import type { Sql } from '../db/client.js';
@@ -6,7 +5,6 @@ import { inWorkspace, lockSchemaShared, type Tx } from '../db/tx.js';
 import { AppError, forbidden } from '../errors.js';
 import { admitCaller } from '../extension-runtime/admission.js';
 import { type CompiledSchema, getSchema } from '../schema/compiled.js';
-import { decideAs, trustRequired } from '../trust.js';
 
 /** What the management operations need from the server they run in. */
 export type PagesHost = {
@@ -14,6 +12,8 @@ export type PagesHost = {
   sql: Sql;
   /** RETAINER_PAGES_ORIGIN. Unset, nothing is previewed, published or issued. */
   origin?: string | undefined;
+  /** The Retainer app's origin, for the address where a person sees a page. */
+  appOrigin?: string | undefined;
 };
 
 export type PagesScope = { tx: Tx; caller: Caller; schema: CompiledSchema };
@@ -21,7 +21,8 @@ export type PagesScope = { tx: Tx; caller: Caller; schema: CompiledSchema };
 /**
  * One workspace transaction for a page operation, holding the schema lock so
  * names resolve against one schema. It never sets the person: personal memory
- * must not reach a page. Extensions have no page access. A job has none here
+ * must not reach a page. Whoever may write here may also publish and share:
+ * nothing waits for a person (docs/specs/pages-agent-first.md §2). Extensions have no page access. A job has none here
  * either: it only issues links to the pages its plan names (`issuePageLink`).
  */
 export async function inPages<T>(
@@ -45,20 +46,6 @@ export async function inPages<T>(
   });
 }
 
-/**
- * Who opens a page to the public: a person, or the person whose trusted agent
- * asked (pages spec §9). An agent nobody trusted, or with nobody behind it, is
- * refused. Call it after the page's own locks, in the transaction that acts.
- */
-export async function requirePublisher(
-  { tx, caller }: PagesScope,
-  decision: string,
-): Promise<Actor> {
-  const { actor } = await decideAs(tx, caller, 'editor', decision);
-  if (actor.type !== 'user') throw trustRequired('editor', decision);
-  return actor;
-}
-
 export function requireOrigin(host: PagesHost): string {
   if (host.origin) return host.origin;
   throw new AppError(
@@ -68,4 +55,15 @@ export function requireOrigin(host: PagesHost): string {
       'Ask the operator to set RETAINER_PAGES_ORIGIN to a separate origin, such as ' +
       'https://pages.example.com, and route it to this server. Drafts and saved answers still work',
   );
+}
+
+/** Where a person sees a page and decides about it. */
+export async function pageScreen(tx: Tx, host: PagesHost, id: string) {
+  if (!host.appOrigin) return {};
+  const [workspace] = await tx<{ slug: string }[]>`
+    select slug from workspaces where id = nullif(current_setting('app.workspace_id', true), '')::uuid`;
+  if (!workspace) return {};
+  return {
+    openInRetainer: `${host.appOrigin}/app/w/${encodeURIComponent(workspace.slug)}/pages/${id}`,
+  };
 }

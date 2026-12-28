@@ -2,28 +2,26 @@ import { randomBytes } from 'node:crypto';
 import { type ServerType, serve } from '@hono/node-server';
 import { test as base, expect } from '@playwright/test';
 import type {
-  PageLinkDetail,
   PagePreview,
   PageSubmission,
   PageSubmissionDetail,
-  PublishedPage,
   SavedPage,
+  SharedPage,
 } from '@retainer/shared';
 import postgres from 'postgres';
 import { createApp } from '../src/api/app.js';
 import { createApiKey } from '../src/auth/keys.js';
 import { createSql, RUNTIME_ROLE } from '../src/db/client.js';
 import { createWorkspace } from '../src/workspaces/workspaces.js';
-import { INTAKE_HTML, INTAKE_PARAMETERS, pagesServer } from '../test/helpers/pages.js';
+import { INTAKE_FIELDS, INTAKE_HTML, pagesServer } from '../test/helpers/pages.js';
 
-type Link = PageLinkDetail & { url: string };
 type Harness = {
   app: string;
   pages: string;
   api: <T>(path: string, body?: unknown) => Promise<T>;
   patient: (name: string) => Promise<string>;
-  publish: (html: string, parameters?: unknown[]) => Promise<PublishedPage>;
-  link: (page: string, body?: Record<string, unknown>) => Promise<Link>;
+  publish: (html: string, fields?: typeof INTAKE_FIELDS) => Promise<SavedPage>;
+  link: (page: string, record?: string) => Promise<SharedPage>;
   answers: (page: string) => Promise<PageSubmissionDetail[]>;
   /** Serves `html` as a page of the app's own origin. */
   appPage: (html: string) => void;
@@ -105,11 +103,9 @@ const test = base.extend<{ retainer: Harness }>({
           });
           return ((await response.json()) as { id: string }).id;
         },
-        publish: async (html, parameters) => {
-          const { id } = await api<SavedPage>('/pages', { title: 'Intake', html, parameters });
-          return api<PublishedPage>(`/pages/${id}/publish`, { revision: 1 });
-        },
-        link: (page, body) => api<Link>(`/pages/${page}/links`, { version: 1, ...body }),
+        publish: (html, fields) =>
+          api<SavedPage>('/pages', { title: 'Intake', html, ...fields, publish: true }),
+        link: (page, record) => api<SharedPage>(`/pages/${page}/share`, { record }),
         answers: async (page) => {
           const { items } = await api<{ items: PageSubmission[] }>(
             `/page-submissions?page=${page}`,
@@ -135,17 +131,14 @@ const test = base.extend<{ retainer: Harness }>({
   },
 });
 
-test('two personalized tabs each answer for their own recipient', async ({ retainer, context }) => {
-  const page = await retainer.publish(INTAKE_HTML, INTAKE_PARAMETERS);
+test('two tabs each answer for their own record', async ({ retainer, context }) => {
+  const page = await retainer.publish(INTAKE_HTML, INTAKE_FIELDS);
   const [dana, noa] = [await retainer.patient('Dana Levi'), await retainer.patient('Noa Bar')];
-  const links = [
-    await retainer.link(page.id, { inputs: { patient: dana, time: '10:00' } }),
-    await retainer.link(page.id, { inputs: { patient: noa, time: '11:00' } }),
-  ] as const;
+  const links = [await retainer.link(page.id, dana), await retainer.link(page.id, noa)] as const;
   const [first, second] = [await context.newPage(), await context.newPage()];
   await first.goto(links[0].url);
   await second.goto(`${links[1].url}?recipient=${dana}`);
-  await expect(first.getByText('Hi Dana Levi, your appointment is at 10:00.')).toBeVisible();
+  await expect(first.getByText('Hi Dana Levi')).toBeVisible();
   // Forge what a hostile visitor could: an extra attribution field.
   await second.evaluate(`(() => {
     const field = document.createElement('input');
@@ -162,7 +155,7 @@ test('two personalized tabs each answer for their own recipient', async ({ retai
   await expect(first.getByRole('heading', { name: 'Thank you' })).toBeVisible();
 
   const answers = await retainer.answers(page.id);
-  expect(answers.map((a) => [a.intendedRecipient?.id, a.answers])).toEqual([
+  expect(answers.map((a) => [a.record?.id, a.answers])).toEqual([
     [dana, [{ name: 'topic', value: 'Dana here' }]],
     [
       noa,
@@ -266,16 +259,15 @@ test('scripts may send answers and nothing else', async ({ retainer, page, conte
 });
 
 test('a preview runs framed in the app and saves nothing', async ({ retainer, page }) => {
-  const { id } = await retainer.publish(INTAKE_HTML);
-  const preview = await retainer.api<PagePreview>(`/pages/${id}/preview`, {
-    data: { name: 'Sample', time: 'noon' },
-  });
+  const { id } = await retainer.publish(INTAKE_HTML, INTAKE_FIELDS);
+  const dana = await retainer.patient('Dana Levi');
+  const preview = await retainer.api<PagePreview>(`/pages/${id}/preview`, {});
   const frameWith = (url: string) =>
     `<!doctype html><iframe title="Preview" src="${url}" width="600" height="400"></iframe>`;
   retainer.appPage(frameWith(preview.url));
   await page.goto(`${retainer.app}/frame`);
   const frame = page.frameLocator('iframe');
-  await expect(frame.getByText('Hi Sample, your appointment is at noon.')).toBeVisible();
+  await expect(frame.getByText('Hi Dana Levi')).toBeVisible();
   await frame.getByRole('textbox').fill('<b>try</b>');
   await frame.getByRole('button', { name: 'Send' }).click();
   await expect(frame.getByRole('heading', { name: 'Preview: nothing was saved' })).toBeVisible();
@@ -283,7 +275,7 @@ test('a preview runs framed in the app and saves nothing', async ({ retainer, pa
   expect(await retainer.answers(id)).toEqual([]);
 
   // A visitor's link cannot be framed, not even by the app.
-  retainer.appPage(frameWith((await retainer.link(id)).url));
+  retainer.appPage(frameWith((await retainer.link(id, dana)).url));
   const refused = page.waitForEvent('console', (message) =>
     message.text().includes('frame-ancestors'),
   );

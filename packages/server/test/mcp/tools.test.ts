@@ -47,21 +47,11 @@ const JOB_GUIDE_TOOLS = [
 const PAGE_TOOLS = [
   'list_pages',
   'get_page',
-  'create_page',
-  'update_page',
-  'preview_page',
+  'save_page',
   'publish_page',
-  'unpublish_page',
-  'delete_page',
-  'restore_page',
-  'create_page_link',
-  'list_page_links',
-  'get_page_link',
-  'revoke_page_link',
-  'list_page_submissions',
-  'get_page_submission',
-  'delete_page_submission',
-  'restore_page_submission',
+  'share_page',
+  'change_page',
+  'list_page_answers',
 ];
 const WHATSAPP_CHAT_TOOLS = [
   'list_whatsapp_chats',
@@ -453,6 +443,10 @@ describe('the discover_schema guide', () => {
         'voice_agent',
         // An error code the pages guide explains.
         'pages_not_configured',
+        'page_changed',
+        // The guide's action names.
+        'use_version',
+        'stop_link',
         ...customerAction.options.map((action) => action.shape.kind.value),
         ...(name === 'automations'
           ? [
@@ -516,7 +510,7 @@ describe('the discover_schema guide', () => {
         dashboards: ['check_dashboard'],
         views: ['check_view'],
         members: ['list_members'],
-        pages: ['create_page', 'publish_page', 'create_page_link', 'list_page_submissions'],
+        pages: ['save_page', 'publish_page', 'share_page', 'change_page', 'list_page_answers'],
         jobs: JOB_GUIDE_TOOLS,
         voice_agents: ['check_voice_agent'],
         whatsapp_chats: [

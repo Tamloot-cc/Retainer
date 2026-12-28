@@ -2,6 +2,7 @@ import type {
   Actor,
   DeletedPageSubmission,
   PageAnswer,
+  PageRecord,
   PageSubmission,
   PageSubmissionDetail,
   PagesPage,
@@ -11,7 +12,7 @@ import type { Tx } from '../db/tx.js';
 import { invalid, notFound } from '../errors.js';
 import { inPages, type PagesHost, type PagesScope } from './access.js';
 import { before, pageOf, readCursor } from './cursor.js';
-import { issuedIds, type LinkRecords, linkRecords } from './records.js';
+import { mergedIds, pageRecords } from './records.js';
 import { type DeletionRow, deletedFilter, deletionOf, requireRestorable } from './state.js';
 
 const PREVIEW_ANSWERS = 3;
@@ -22,7 +23,7 @@ export type SubmissionFilters = {
   /** A version of `page`. */
   version?: number | undefined;
   link?: string | undefined;
-  /** The intended recipient or a context record. Merged records count as one. */
+  /** The record the link shows. Merged records count as one. */
   record?: string | undefined;
   deleted?: boolean;
 };
@@ -33,7 +34,7 @@ type SubmissionRow = {
   page_title: string;
   version: number;
   link_id: string;
-  link_label: string | null;
+  record_id: string | null;
   received_at: Date;
   answer_count: number;
   deleted_at: Date | null;
@@ -41,26 +42,21 @@ type SubmissionRow = {
 };
 
 const submissionColumns = (tx: Tx) => tx`
-  s.id, s.page_id, p.title as page_title, s.version, s.link_id, l.label as link_label,
+  s.id, s.page_id, p.title as page_title, s.version, s.link_id, l.record_id,
   s.received_at, jsonb_array_length(s.answers) as answer_count, s.deleted_at, s.deleted_by`;
 /** A deleted page hides its answers with it. */
 const submissionTables = (tx: Tx) => tx`page_submissions s
   join pages p on p.id = s.page_id and p.deleted_at is null
   join page_links l on l.id = s.link_id`;
 
-function present(row: SubmissionRow, { recipient, context }: LinkRecords) {
+function present(row: SubmissionRow, record: PageRecord | null) {
   const deleted = deletionOf(row);
   return {
     id: row.id,
     page: { id: row.page_id, title: row.page_title },
     version: row.version,
-    link: {
-      id: row.link_id,
-      label: row.link_label,
-      mode: recipient ? ('personalized' as const) : ('public' as const),
-    },
-    intendedRecipient: recipient,
-    context,
+    link: { id: row.link_id },
+    record,
     respondentVerified: false as const,
     receivedAt: row.received_at.toISOString(),
     answerCount: row.answer_count,
@@ -81,7 +77,7 @@ export function listPageSubmissions(
     const { tx } = scope;
     const bound = { list: 'submissions', ...filters, deleted: !!filters.deleted };
     const after = readCursor(options.cursor, bound);
-    const records = filters.record ? await issuedIds(scope, filters.record) : undefined;
+    const records = filters.record ? await mergedIds(scope, filters.record) : undefined;
     const rows = await tx<(SubmissionRow & { stamp: string; preview: PageAnswer[] })[]>`
       select ${submissionColumns(tx)}, s.received_at::text as stamp,
         (select coalesce(jsonb_agg(jsonb_build_object(
@@ -94,17 +90,15 @@ export function listPageSubmissions(
         ${filters.page ? tx`and s.page_id = ${filters.page}` : tx``}
         ${filters.version === undefined ? tx`` : tx`and s.version = ${filters.version}`}
         ${filters.link ? tx`and s.link_id = ${filters.link}` : tx``}
-        ${
-          records
-            ? tx`and s.link_id in (select r.link_id from page_link_records r
-                where r.record_id = any(${records}::uuid[]))`
-            : tx``
-        }
+        ${records ? tx`and l.record_id = any(${records}::uuid[])` : tx``}
         ${before(tx, 's.received_at', 's.id', after)}
       order by s.received_at desc, s.id desc limit ${options.limit + 1}`;
-    const linked = await linkRecords(scope, [...new Set(rows.map((row) => row.link_id))]);
+    const recordOf = await pageRecords(
+      scope,
+      rows.map((row) => row.record_id),
+    );
     return pageOf(rows, options.limit, bound, (row) => ({
-      ...present(row, linked(row.link_id)),
+      ...present(row, recordOf(row.record_id)),
       preview: row.preview,
     }));
   });
@@ -112,12 +106,14 @@ export function listPageSubmissions(
 
 async function load(scope: PagesScope, id: string): Promise<PageSubmissionDetail> {
   const { tx } = scope;
-  const [row] = await tx<(SubmissionRow & { answers: PageAnswer[] })[]>`
-    select ${submissionColumns(tx)}, s.answers from ${submissionTables(tx)}
+  const [row] = await tx<
+    (SubmissionRow & { answers: PageAnswer[]; data: Record<string, unknown> })[]
+  >`
+    select ${submissionColumns(tx)}, s.answers, s.data from ${submissionTables(tx)}
     where s.id = ${id} and s.deleted_at is null`;
   if (!row) throw notFound('page submission', { id });
-  const linked = await linkRecords(scope, [row.link_id]);
-  return { ...present(row, linked(row.link_id)), answers: row.answers };
+  const recordOf = await pageRecords(scope, [row.record_id]);
+  return { ...present(row, recordOf(row.record_id)), answers: row.answers, data: row.data };
 }
 
 export const getPageSubmission = (

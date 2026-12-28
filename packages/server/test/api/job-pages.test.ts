@@ -30,7 +30,7 @@ import {
   openPage,
   type PagesHost,
   publishPage,
-  revokePageLink,
+  stopPageLink,
   unpublishPage,
 } from '../../src/pages/service.js';
 import { JobReads } from '../../src/reads/jobs.js';
@@ -72,17 +72,8 @@ async function clinic() {
       await createPage(host, owner, {
         title,
         html: '<p id="name"></p>',
-        parameters: [
-          {
-            key: 'patient',
-            label: 'Patient',
-            type: 'record',
-            object: 'person',
-            recipient: true,
-            fields: { patientName: 'name' },
-          },
-          { key: 'fit', label: 'Why it fits', type: 'text' },
-        ],
+        object: 'person',
+        fields: ['name'],
       })
     ).id;
   const quote = await page('Quote');
@@ -224,7 +215,7 @@ it('makes a page link from plan code, filled for the patient, and types it only 
     export async function main({ job, retainer }: JobContext): Promise<JobReport> {
       const made = await retainer.pages.link(
         { scope: 'job', step: 'quote', item: 'first' },
-        { page: '${world.quote}', inputs: { patient: job.focusRecordId, fit: 'It is gentle.' } },
+        { page: '${world.quote}', record: job.focusRecordId! },
       );
       if (made.status !== 'done') throw new Error('no link');
       return { ending: { kind: 'finish', outcome: made.result.url }, notes: made.result.data, log: '', changed: true };
@@ -260,17 +251,16 @@ it('makes a page link from plan code, filled for the patient, and types it only 
   const result = await executeJobPlan(invocation, AbortSignal.timeout(15_000), app.inProcessFetch);
   expect(result, JSON.stringify(result)).toMatchObject({ status: 'succeeded' });
   const { ending, notes } = jobReportSchema.parse((result.output as { report: unknown }).report);
-  expect(notes).toEqual({ patientName: 'Dana', fit: 'It is gentle.' });
+  expect(notes).toEqual({ name: 'Dana' });
   const url = ending.kind === 'finish' ? ending.outcome : '';
   expect(url).toMatch(/^https:\/\/pages\.invalid\/p\/.+/);
   const opened = await openPage(db.owner, required(url.split('/p/')[1]));
-  expect(JSON.stringify(opened)).toContain('It is gentle.');
+  expect(JSON.stringify(opened)).toContain('Dana');
 
   expect(await links(world)).toMatchObject([
     {
       status: 'active',
-      version: 1,
-      recipient: { id: world.dana, parameter: 'patient' },
+      record: { id: world.dana },
       createdBy: { type: 'agent', id: job.jobId, name: 'Send the quote' },
     },
   ]);
@@ -288,27 +278,33 @@ it('makes a page link from plan code, filled for the patient, and types it only 
 it('returns the same link for the same intent, even when two attempts race', async () => {
   const world = await clinic();
   const job = await pageJob(world);
-  const input = { page: world.quote, inputs: { patient: world.dana } };
+  const input = { page: world.quote, record: world.dana };
   const [first, second] = await Promise.all([link(job, input), link(job, input)]);
-  expect(first).toMatchObject({ status: 'done', result: { data: { patientName: 'Dana' } } });
+  expect(first).toMatchObject({ status: 'done', result: { data: { name: 'Dana' } } });
   expect(second).toEqual(first);
   expect(await links(world)).toHaveLength(1);
 
-  // A link keeps what it was made with. A new item gives the record as it is now.
+  // The address stays the same and follows the record, whatever intent asks for it.
   await patchRecord(world.sql, world.owner, world.dana, {
     values: { name: { first: 'Dana Levi' } },
   });
-  expect(await link(job, input)).toEqual(first);
-  expect(await link(job, input, 'second')).toMatchObject({
-    result: { data: { patientName: 'Dana Levi' } },
-  });
-  await expect(link(job, { ...input, inputs: { patient: world.noa } })).rejects.toMatchObject({
+  const { id, url } = first.result as { id: string; url: string };
+  const now = { result: { id, url, data: { name: 'Dana Levi' } } };
+  expect(await link(job, input)).toMatchObject(now);
+  expect(await link(job, input, 'second')).toMatchObject(now);
+  await expect(link(job, { ...input, record: world.noa })).rejects.toMatchObject({
     code: 'intent_conflict',
   });
-  expect(await links(world)).toHaveLength(2);
-  const { id } = first.result as { id: string };
-  await revokePageLink(world.host, world.owner, id);
+  expect(await links(world)).toHaveLength(1);
+  // An old intent is refused like a new one while the page is unpublished.
+  await unpublishPage(world.host, world.owner, world.quote);
+  await expect(link(job, input)).rejects.toMatchObject({ code: 'page_not_published' });
+  await publishPage(world.host, world.owner, world.quote, 1);
+  await stopPageLink(world.host, world.owner, id);
   await expect(link(job, input)).rejects.toMatchObject({ code: 'page_link_closed' });
+  // A new item is a new address, once someone stopped the old one.
+  const next = (await link(job, input, 'third')).result as { url: string };
+  expect(next.url).not.toBe(url);
 });
 
 it('refuses pages the plan does not name, records it may not read, and pages that are not published', async () => {
@@ -318,18 +314,18 @@ it('refuses pages the plan does not name, records it may not read, and pages tha
 
   await publishPage(world.host, world.owner, world.draft, 1);
   const job = await pageJob(world);
-  const inputs = { patient: world.dana };
-  await expect(link(job, { page: world.draft, inputs })).rejects.toMatchObject({
+  const record = world.dana;
+  await expect(link(job, { page: world.draft, record })).rejects.toMatchObject({
     code: 'job_operation_forbidden',
   });
   await expect(link(job, { page: world.quote })).rejects.toMatchObject({
-    code: 'invalid_page_inputs',
+    code: 'page_record_required',
   });
   const blind = await pageJob(world, { records: false });
-  await expect(link(blind, { page: world.quote, inputs })).rejects.toMatchObject({ status: 403 });
+  await expect(link(blind, { page: world.quote, record })).rejects.toMatchObject({ status: 403 });
 
   await unpublishPage(world.host, world.owner, world.quote);
-  await expect(link(job, { page: world.quote, inputs })).rejects.toMatchObject({
+  await expect(link(job, { page: world.quote, record })).rejects.toMatchObject({
     code: 'page_not_published',
   });
   const [counts] =
@@ -342,31 +338,26 @@ it('refuses pages the plan does not name, records it may not read, and pages tha
 it('keeps a fenced job to its own family’s records', async () => {
   const world = await clinic();
   const job = await pageJob(world, { fence: [] });
-  const outside = [
-    { inputs: { patient: world.noa } },
-    { inputs: { patient: world.dana }, context: [world.noa] },
-  ];
-  for (const input of outside)
-    await expect(link(job, { page: world.quote, ...input })).rejects.toThrow();
+  await expect(link(job, { page: world.quote, record: world.noa })).rejects.toThrow();
   expect(await links(world)).toHaveLength(0);
-  expect(await link(job, { page: world.quote, inputs: { patient: world.dana } })).toMatchObject({
+  expect(await link(job, { page: world.quote, record: world.dana })).toMatchObject({
     status: 'done',
-    result: { data: { patientName: 'Dana' } },
+    result: { data: { name: 'Dana' } },
   });
 });
 
 it('refuses before it says anything about the page or its records', async () => {
   const world = await clinic();
   const job = await pageJob(world);
-  // An unpublished page, a page that does not exist and bad inputs all look the same.
+  // An unpublished page and one that does not exist look the same.
   for (const page of [world.draft, randomUUID()])
-    await expect(link(job, { page, inputs: { nonsense: 1 } })).rejects.toMatchObject({
+    await expect(link(job, { page, record: world.dana })).rejects.toMatchObject({
       code: 'job_operation_forbidden',
     });
   const company = await createRecord(world.sql, world.owner, 'company', { name: 'Acme' });
   const refusals = await Promise.all(
-    [company.id, randomUUID()].map((patient) =>
-      link(job, { page: world.quote, inputs: { patient, nonsense: 1 } }).then(
+    [company.id, randomUUID()].map((record) =>
+      link(job, { page: world.quote, record }).then(
         () => 'made a link',
         (error) => error.message as string,
       ),
@@ -408,8 +399,8 @@ it('stops handing out a link once its record has left the family or the grant', 
   const world = await clinic();
   const { child, fence } = await family(world);
   const job = await pageJob(world, { fence });
-  const input = { page: world.quote, inputs: { patient: child } };
-  expect(await link(job, input)).toMatchObject({ result: { data: { patientName: 'Tal' } } });
+  const input = { page: world.quote, record: child };
+  expect(await link(job, input)).toMatchObject({ result: { data: { name: 'Tal' } } });
 
   await db.owner`update jobs set authority=jsonb_set(authority,'{records}','[]') where id=${job.jobId}`;
   await expect(link(job, input)).rejects.toMatchObject({ status: 403 });
@@ -428,13 +419,13 @@ it('takes the ID of a record that was merged into one of the family', async () =
   const old = await createRecord(world.sql, world.owner, 'person', { name: { first: 'Tali' } });
   await mergeRecord(world.sql, world.owner, child, { recordId: old.id });
   const job = await pageJob(world, { fence });
-  const input = { page: world.quote, inputs: { patient: old.id } };
+  const input = { page: world.quote, record: old.id };
   const made = await link(job, input);
   // The merge kept the newer name.
-  expect(made).toMatchObject({ status: 'done', result: { data: { patientName: 'Tali' } } });
+  expect(made).toMatchObject({ status: 'done', result: { data: { name: 'Tali' } } });
   expect(await link(job, input)).toEqual(made);
   expect(
-    await db.owner`select record_id from page_link_records where workspace_id=${world.workspaceId}`,
+    await db.owner`select record_id from page_links where workspace_id=${world.workspaceId}`,
   ).toEqual([{ record_id: child }]);
 });
 
@@ -446,9 +437,7 @@ it('reads the family again after waiting for the page', async () => {
     db,
     (tx) => tx`select 1 from pages where id=${world.quote} for update`,
   );
-  const waiting = link(job, { page: world.quote, inputs: { patient: child } }).catch(
-    (error) => error,
-  );
+  const waiting = link(job, { page: world.quote, record: child }).catch((error) => error);
   await lockWaiters(db, 1);
   await patchRecord(world.sql, world.owner, child, {
     values: { parent: null, name: { first: 'Private' } },
@@ -477,7 +466,7 @@ it('shows each version of a plan its own pages', async () => {
   ]);
 });
 
-it('lists published pages with their parameters among what a plan can ask for', async () => {
+it('lists published pages with their fields among what a plan can ask for', async () => {
   const world = await clinic();
   const { pages } = await jobCapabilities(world.sql, world.owner, {
     catalog: new ExtensionCatalog().runtime,
@@ -488,10 +477,8 @@ it('lists published pages with their parameters among what a plan can ask for', 
     {
       id: world.quote,
       title: 'Quote',
-      parameters: [
-        expect.objectContaining({ key: 'patient', object: 'person', recipient: true }),
-        { key: 'fit', label: 'Why it fits', type: 'text' },
-      ],
+      object: 'person',
+      fields: ['name'],
     },
   ]);
 });
@@ -550,7 +537,7 @@ it('offers the job’s agent create_page_link through a slot, only with the gran
         key: claimed.body.turnToken,
         body: {
           toolCallId: 'link-1',
-          input: { slot: '0', input: { page: world.quote, inputs: { patient: world.dana } } },
+          input: { slot: '0', input: { page: world.quote, record: world.dana } },
         },
       });
       const tools = claimed.body.session.tools as { name: string }[];

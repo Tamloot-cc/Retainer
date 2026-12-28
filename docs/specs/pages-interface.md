@@ -12,39 +12,35 @@ types are in `packages/shared/src/pages.ts`. `host` is
 `{ sql, origin: config.RETAINER_PAGES_ORIGIN }`, with `sql` connected as the
 runtime role. The service checks scopes and refuses extension credentials.
 
-Publishing, creating a link and `include=url` need a person, or an agent its
-person trusts ([agent trust §5](agent-trust.md#5-can-act-for-me)). Those are
-recorded as the person's, `via` the agent. Any other agent gets 403
-`trust_required`. Everything else is an ordinary write.
+Every write needs only the `write` scope: nothing here checks trust or waits for
+a person ([decision](pages-agent-first.md#2-decided)). It is recorded as the
+caller's own.
 
 | Request | Body or query | Notes |
 | --- | --- | --- |
-| `GET /pages` | `deleted`, `cursor`, `limit` | `deleted=true` lists what can still be restored |
-| `POST /pages` | `title`, `html`, `parameters` | 201; `Idempotency-Key`; returns `warnings` |
-| `GET /pages/:id` | `include=source`, `version` | The draft, or the version named |
-| `PATCH /pages/:id` | `revision` and the changes | 409 `page_changed` with the current `revision` |
-| `POST /pages/:id/preview` | `revision` or `version`; `inputs`, `recipient`, `context`, or sample `data` | 201; the URL works for 15 minutes; returns the exact `data` |
-| `POST /pages/:id/publish` | `revision` | Returns `resumedLinks` by version; safe to retry |
+| `GET /pages` | `deleted`, `record`, `cursor`, `limit` | `deleted=true` lists what can still be restored. `record` lists the pages that fit it, each with its open `link` or null |
+| `POST /pages` | `title`, `html`, `object`, `fields`, `record`, `publish` | 201; `Idempotency-Key`; returns `preview` and `warnings` |
+| `GET /pages/:id` | `include=source`, `version`, `offset`, `length` | The draft, or the version named. `nextOffset` is where the next part starts |
+| `PATCH /pages/:id` | `revision` and the changes: `html` or `edits`, `title`, `object`, `fields`, `record`, `publish` | 409 `page_changed` with the current `revision`; 422 `page_edit_failed` names the edit |
+| `POST /pages/:id/preview` | `record`, `version` | Read scope. 201; the URL works for 15 minutes; returns the exact `data` and the `empty` fields |
+| `POST /pages/:id/publish` | `revision` | Returns `linkCount`; safe to retry |
+| `POST /pages/:id/use-version` | `version` | Shows an earlier version on every link and leaves the draft alone |
+| `POST /pages/:id/share` | `record` | Returns `url` and `data`. The same page and record give the same address. Publishes a page that never was; 409 `page_not_published` when it is unpublished |
 | `POST /pages/:id/unpublish` | none | Pauses every link |
 | `DELETE /pages/:id`, `POST /pages/:id/restore` | none | Deletion returns `affected`, `restoreBy` and `undo`; 410 `restore_expired` after 30 days |
-| `POST /pages/:id/links` | `version`, `inputs`, `recipient`, `context`, `reviewed`, `expiresAt`, `label` | 201 with `url` and `data`; `Idempotency-Key`; 409 `page_not_published`, `page_version_superseded`, or `page_data_changed` when the records no longer give the `reviewed` data |
 | `GET /pages/:id/links` | `cursor`, `limit` | Never a URL |
-| `GET /page-links/:id` | `include=url` | No URL once revoked or expired |
-| `POST /page-links/:id/revoke` | none | Permanent |
+| `POST /page-links/:id/stop` | none | Permanent |
 | `GET /page-submissions` | `page`, `version` (with `page`), `link`, `record`, `deleted`, `cursor`, `limit` | The first three answers, shortened |
-| `GET /page-submissions/:id` | none | Every answer |
+| `GET /page-submissions/:id` | none | Every answer, and what the page's fields held when it arrived |
 | `DELETE /page-submissions/:id`, `POST /page-submissions/:id/restore` | none | As for pages |
 
-- **Inputs.** With declared parameters, `inputs` has one value per parameter and
-  a record's ID for a record. Without them it is the display data itself.
-  A `recipient` makes a link personalized.
 - **Names.** Send an object or field by API name. Pages stores its stable
-  identity and answers with today's name.
-- **Problems in inputs or parameters** are a 422, `invalid_page_inputs` or
-  `invalid_page_parameters`, with every problem in `error.details.issues`.
+  identity and answers with today's name. `dataNames` lists the fields whose
+  name in `window.retainer.data` is an older one.
+- **Problems with an object, fields or a record** are a 422 that names each one.
 - **Cursors** belong to their filters. Unknown query parameters are refused.
-- **Without an origin**, preview, publish and link creation answer 422
-  `pages_not_configured`. Drafts, revocation and saved answers keep working.
+- **Without an origin**, preview, publish and share answer 422
+  `pages_not_configured`. Drafts, stopping a link and saved answers keep working.
 - **Answers are untrusted text.** Show them as text, in agent results too.
 
 ## 2. Public host
@@ -55,7 +51,7 @@ anything else.
 
 | Request | Result |
 | --- | --- |
-| `GET /p/:token` | The link's document, with a new handle. Writes nothing |
+| `GET /p/:token` | The published document with the record's values now, and a new handle. Writes nothing |
 | `GET /preview/:token` | The preview's document. Only `appOrigin` may frame it |
 | `POST /r/:handle/submit` | Saves the answers |
 | `POST /preview/:token/submit` | Shows the answers and saves nothing |
@@ -65,7 +61,7 @@ anything else.
   `application/json` is a native form: it gets a 303 to `/thanks`, or an HTML
   page with guidance. Any other gets JSON.
 - **Failures** carry `error.details.next`: `retry` the same answers, `change`
-  them, or `reopen` the link. Unknown, revoked, expired, paused and deleted
+  them, or `reopen` the link. Unknown, stopped, paused and deleted
   are the same 404 `page_unavailable`.
 - **What the sandbox does not stop.** A document cannot load resources, use
   `fetch` or post forms anywhere but its own submission, or reach the app's
@@ -109,8 +105,7 @@ Pages is offline.
 - **Logs.** `/p/`, `/r/` and `/preview/` paths are secrets. The server logs only
   an error's name and code. A proxy in front must leave the paths out.
 - **Unattended work.** Pages tools are on the MCP endpoint only, not in Jobs,
-  tasks or chat. An unattended CLI window records a notice for each change, and
-  does not count as trust to publish.
+  tasks or chat. An unattended CLI window records a notice for each change.
 - **Capability.** `retainerHostedCapabilities.pages` is 1 in
   `packages/server/package.json`. The hosted deploy refuses to enable Pages
   without it.

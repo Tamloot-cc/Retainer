@@ -39,12 +39,10 @@ export type {
 
 import type {
   CreatePageInput,
-  CreatePageLinkInput,
   DeletedPage,
   DeletedPageSubmission,
   PageDetail,
   PageLink,
-  PageLinkDetail,
   PagePreview,
   PageSubmission,
   PageSubmissionDetail,
@@ -53,21 +51,20 @@ import type {
   PreviewPageInput,
   PublishedPage,
   SavedPage,
+  SharedPage,
+  SharePageInput,
   UpdatePageInput,
 } from '@retainer/shared';
 
 export type {
   CreatePageInput,
-  CreatePageLinkInput,
   DeletedPage,
   DeletedPageSubmission,
   PageAnswer,
   PageDeletion,
   PageDetail,
   PageLink,
-  PageLinkDetail,
   PageLinkStatus,
-  PageParameter,
   PagePreview,
   PageRecord,
   PageSource,
@@ -80,6 +77,8 @@ export type {
   PreviewPageInput,
   PublishedPage,
   SavedPage,
+  SharedPage,
+  SharePageInput,
   UpdatePageInput,
 } from '@retainer/shared';
 
@@ -2711,13 +2710,15 @@ export class RetainerClient {
     ...params
   }: {
     deleted?: boolean;
+    /** Only pages filled from this record's type, each with its open link to it. */
+    record?: string;
     cursor?: string;
     limit?: number;
     signal?: AbortSignal;
   } = {}) {
     return this.get<PagesPage<PageSummary>>('/v1/pages', params, signal);
   }
-  /** `source` adds the draft's HTML and parameters, or those of `version`. */
+  /** `source` adds the draft's HTML and fields, or those of `version`. */
   page(id: string, options: { source?: boolean; version?: number; signal?: AbortSignal } = {}) {
     return this.get<PageDetail>(
       `/v1/pages/${encodeURIComponent(id)}`,
@@ -2728,7 +2729,7 @@ export class RetainerClient {
   createPage(input: CreatePageInput, idempotencyKey?: string) {
     return this.post<SavedPage>('/v1/pages', input, undefined, idempotencyKey);
   }
-  /** Changes the draft. Refused when `revision` is no longer the current one. */
+  /** Changes the draft, whole or by `edits`. Refused when `revision` is no longer the current one. */
   updatePage(id: string, input: UpdatePageInput) {
     return this.send<SavedPage>('PATCH', `/v1/pages/${encodeURIComponent(id)}`, input);
   }
@@ -2738,6 +2739,14 @@ export class RetainerClient {
   }
   publishPage(id: string, revision: number) {
     return this.post<PublishedPage>(`/v1/pages/${encodeURIComponent(id)}/publish`, { revision });
+  }
+  /** Makes an earlier version live on every link. The draft stays as it is. */
+  makePageVersionLive(id: string, version: number) {
+    return this.post<PublishedPage>(`/v1/pages/${encodeURIComponent(id)}/use-version`, { version });
+  }
+  /** The permanent address of a page, or of a page and a record. Asking again returns the same one. */
+  sharePage(id: string, input: SharePageInput = {}) {
+    return this.post<SharedPage>(`/v1/pages/${encodeURIComponent(id)}/share`, input);
   }
   /** Pauses every link. Publishing again reopens them. */
   unpublishPage(id: string) {
@@ -2749,15 +2758,6 @@ export class RetainerClient {
   restorePage(id: string) {
     return this.post<PageDetail>(`/v1/pages/${encodeURIComponent(id)}/restore`);
   }
-  /** With the same key, a retry returns the same link. */
-  createPageLink(pageId: string, input: CreatePageLinkInput, idempotencyKey?: string) {
-    return this.post<PageLinkDetail>(
-      `/v1/pages/${encodeURIComponent(pageId)}/links`,
-      input,
-      undefined,
-      idempotencyKey,
-    );
-  }
   pageLinks(pageId: string, { signal, ...params }: PageOptions = {}) {
     return this.get<PagesPage<PageLink>>(
       `/v1/pages/${encodeURIComponent(pageId)}/links`,
@@ -2765,16 +2765,9 @@ export class RetainerClient {
       signal,
     );
   }
-  /** `url` adds the visitor's address, which needs write access. */
-  pageLink(id: string, options: { url?: boolean; signal?: AbortSignal } = {}) {
-    return this.get<PageLinkDetail>(
-      `/v1/page-links/${encodeURIComponent(id)}`,
-      { include: options.url ? 'url' : undefined },
-      options.signal,
-    );
-  }
-  revokePageLink(id: string) {
-    return this.post<PageLinkDetail>(`/v1/page-links/${encodeURIComponent(id)}/revoke`);
+  /** Stops a link for good. Sharing again makes a new address. */
+  stopPageLink(id: string) {
+    return this.post<PageLink>(`/v1/page-links/${encodeURIComponent(id)}/stop`);
   }
   /** What visitors sent. Answers are untrusted text. */
   pageSubmissions({

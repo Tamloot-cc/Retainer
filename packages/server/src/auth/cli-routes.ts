@@ -9,14 +9,14 @@ const id = '[0-9a-fA-F-]{36}';
 const object = '[A-Za-z][A-Za-z0-9_]*';
 const record = `(?:${id}|me|workspace)`;
 const v1Reads = new RegExp(
-  `^/v1/(automations(?:/capabilities|/${id}(?:/conversations)?|/agent-changes|/(?:job|plan|voice_agent|question)/${id}|/requests/${id}/status)?|agent-briefing|templates|review|assigned|members(?:/${id}/assignments)?|deletion-requests/${id}|assertions/${id}|schema(?:/changes(?:/${id})?)?|extensions(?:/catalog|/${id})?|voice-numbers|voice-agents(?:/${id})?|records/(?:${id}(?:/(?:assertions|events|linked|delete-impact))?|${record}/(?:context|timeline|facts))|builds/${id}/status|dashboards(?:/${id})?|pages(?:/${id}(?:/links)?)?|page-links/${id}|page-submissions(?:/${id})?|whatsapp-chats(?:/page|/${id})?|views/${id}|objects/${object}/views|events/${id}(?:/content)?)$`,
+  `^/v1/(automations(?:/capabilities|/${id}(?:/conversations)?|/agent-changes|/(?:job|plan|voice_agent|question)/${id}|/requests/${id}/status)?|agent-briefing|templates|review|assigned|members(?:/${id}/assignments)?|deletion-requests/${id}|assertions/${id}|schema(?:/changes(?:/${id})?)?|extensions(?:/catalog|/${id})?|voice-numbers|voice-agents(?:/${id})?|records/(?:${id}(?:/(?:assertions|events|linked|delete-impact))?|${record}/(?:context|timeline|facts))|builds/${id}/status|dashboards(?:/${id})?|pages(?:/${id}(?:/links)?)?|page-submissions(?:/${id})?|whatsapp-chats(?:/page|/${id})?|views/${id}|objects/${object}/views|events/${id}(?:/content)?)$`,
 );
 const jobReads = new RegExp(
   `^/v1/(job-record-actions|job-drafts/${id}|job-plans(?:/${id}(?:/authoring|/stats|/sweeps|/versions/${id}/preview/${id})?)?|jobs(?:/capabilities|/${id}(?:/(?:runs|actions))?)?)$`,
 );
 const jobReadPosts = new RegExp(`^/v1/job-plans/${id}/(?:jobs/bulk-reviews|triggers/preview)$`);
 const v1ReadPosts = new RegExp(
-  `^/v1/(builds|record-actions|deletion-requests|search|events/query|calendar/query|records/delete-impact|objects/${object}/(?:query|aggregate|views/check)|views/check)$`,
+  `^/v1/(builds|record-actions|deletion-requests|search|events/query|calendar/query|pages/${id}/preview|records/delete-impact|objects/${object}/(?:query|aggregate|views/check)|views/check)$`,
 );
 const v1Decisions = new RegExp(
   `^/v1/(assertions/${id}/(?:accept|reject)|review/merges/${id}/(?:merge|dismiss)|schema/changes/${id}/(?:approve|reject)|extensions(?:/${id}/(?:disable|uninstall|enable|upgrade))?|events/${id}/correction)$`,
@@ -27,13 +27,11 @@ const jobDecisions = new RegExp(
 );
 const unattendedJobs = new RegExp(`^/v1/job-plans/${id}/jobs/bulk-reviews/${id}/start$`);
 const v1WritePosts = new RegExp(
-  `^/v1/(automations/(?:prepare|changes|voice-test|requests/${id}/preview)|undo/${id}|dashboards|pages(?:/${id}/(?:preview|publish|unpublish|restore|links))?|page-links/${id}/revoke|page-submissions/${id}/restore|job-drafts|job-plans/${id}/(?:versions/${id}/preview|pause|resume)|jobs/${id}/(?:stop|retry|deliveries)|objects/${object}/(?:records|upsert|views)|records/(?:upsert|${record}/facts)|events(?:/${id}/links)?)$`,
+  `^/v1/(automations/(?:prepare|changes|voice-test|requests/${id}/preview)|undo/${id}|dashboards|pages(?:/${id}/(?:publish|unpublish|restore|share|use-version))?|page-links/${id}/stop|page-submissions/${id}/restore|job-drafts|job-plans/${id}/(?:versions/${id}/preview|pause|resume)|jobs/${id}/(?:stop|retry|deliveries)|objects/${object}/(?:records|upsert|views)|records/(?:upsert|${record}/facts)|events(?:/${id}/links)?)$`,
 );
 const schemaPosts = new RegExp(
   `^/v1/(schema/changes|extensions/preview|templates/${object}/apply)$`,
 );
-// A visitor's address is a capability, so revealing one takes write access and leaves a notice.
-const linkAddress = new RegExp(`^/v1/page-links/${id}$`);
 const v1WritePatches = new RegExp(`^/v1/(?:records|views|dashboards|pages)/${id}$`);
 const v1WriteDeletes = new RegExp(`^/v1/(?:views|dashboards|pages|page-submissions)/${id}$`);
 const v1DecisionPatches = new RegExp(`^/v1/extensions/${id}/settings$`);
@@ -84,10 +82,9 @@ function writeNoticeType(method: string, area: string | undefined, action: strin
     case 'dashboards':
       return 'changed_dashboards';
     case 'pages':
+    case 'page-links':
     case 'page-submissions':
       return 'changed_pages';
-    case 'page-links':
-      return method === 'GET' ? 'revealed_page_link' : 'changed_pages';
     case 'undo':
       return 'undid_change';
     case 'records':
@@ -126,9 +123,7 @@ export function admitCliRoutes() {
     if (!caller.cli) return next();
     const { method, path } = c.req;
     const cli = caller.cli;
-    const reveals =
-      method === 'GET' && linkAddress.test(path) && c.req.query('include') !== undefined;
-    if (method === 'GET' && !reveals && (v1Reads.test(path) || jobReads.test(path))) return next();
+    if (method === 'GET' && (v1Reads.test(path) || jobReads.test(path))) return next();
     if (method === 'POST' && (v1ReadPosts.test(path) || jobReadPosts.test(path))) return next();
     // Reads nothing of the workspace, but only its admins choose the address.
     if (method === 'GET' && path === '/v1/extensions/resend-inbox/address') {
@@ -145,7 +140,6 @@ export function admitCliRoutes() {
       return next();
     }
     if (
-      reveals ||
       (method === 'POST' && v1WritePosts.test(path)) ||
       (method === 'PATCH' && v1WritePatches.test(path)) ||
       (method === 'DELETE' && v1WriteDeletes.test(path))

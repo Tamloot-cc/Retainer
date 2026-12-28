@@ -9,6 +9,7 @@ import {
   JOB_WHATSAPP_OPERATION,
   type JobActionResult,
   jobIntentKey,
+  sharePageSchema,
 } from '@retainer/shared';
 import { z } from 'zod';
 import { planAgent } from '../db/agent-work.js';
@@ -667,24 +668,17 @@ export class AssignmentCapabilities {
         const [page] = await publishedPages(tx, schema, [action.page]);
         if (!page) throw invalid('This page is unavailable', 'capability_unavailable');
         // Whether the agent named a record or the action fixes it, it must be in reach.
-        const named = new Set(
-          page.parameters.flatMap(({ key, type }) =>
-            type === 'record' && inputs[key] != null
-              ? [this.record(context, inputs[key]).object_type_id]
-              : [],
-          ),
-        );
+        const record = inputs.record == null ? undefined : this.record(context, inputs.record);
         return {
           kind: 'page_link',
           operation: JOB_PAGE_LINK_OPERATION,
-          input: z.json().parse({ page: action.page, inputs }),
+          input: z.json().parse({ page: action.page, ...sharePageSchema.parse(inputs) }),
           capability: this.capability(context, action, {
             pages: [action.page],
             outputs: ['url'],
-            records: [...named].map((objectTypeId) => ({
-              operation: 'records.get',
-              objectTypeId,
-            })),
+            records: record
+              ? [{ operation: 'records.get', objectTypeId: record.object_type_id }]
+              : [],
           }),
         };
       }

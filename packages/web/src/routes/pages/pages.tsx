@@ -3,11 +3,13 @@ import type { PageSummary } from '@retainer/shared';
 import { useInfiniteQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
 import { FileText, Plus } from 'lucide-react';
+import { useState } from 'react';
 import { api, hasScope, useWorkspace } from '../../api/client.js';
 import { readWithStaleData } from '../../api/read-errors.js';
 import { useUiFormat } from '../../locales/format.js';
 import { Button, Checkbox, Empty, Loading, Page, RelativeTime, Tabs } from '../../ui/index.js';
-import { byCursor, QueryError, ReadMore } from '../state.js';
+import { byCursor, objectByName, QueryError, ReadMore } from '../state.js';
+import { NewPageDialog } from './agent-prompt.js';
 import {
   PageStateBadges,
   PagesFailure,
@@ -22,16 +24,15 @@ export function PagesPage() {
   const { session } = useWorkspace();
   const { search, setSearch } = usePagesSearch();
   const submissions = search.tab === 'submissions';
+  const [creating, setCreating] = useState(false);
   return (
     <Page
       title={t`Pages`}
       icon={<FileText size={16} />}
       actions={
         hasScope(session, 'write') ? (
-          <Button asChild touch>
-            <Link to="/pages/new">
-              <Plus size={14} aria-hidden /> <Trans>New page</Trans>
-            </Link>
+          <Button touch onClick={() => setCreating(true)}>
+            <Plus size={14} aria-hidden /> <Trans>New page</Trans>
           </Button>
         ) : undefined
       }
@@ -55,13 +56,14 @@ export function PagesPage() {
         />
         {submissions ? <Submissions /> : <PageList />}
       </div>
+      {creating ? <NewPageDialog onClose={() => setCreating(false)} /> : null}
     </Page>
   );
 }
 
 function PageList() {
   const { t } = useLingui();
-  const { session } = useWorkspace();
+  const { session, schema } = useWorkspace();
   const { search, setSearch } = usePagesSearch();
   const deleted = !!search.deleted;
   const list = useInfiniteQuery({
@@ -112,6 +114,11 @@ function PageList() {
                   <span className="min-w-0 flex-1 basis-40 font-medium wrap-anywhere" dir="auto">
                     {page.title}
                   </span>
+                  {page.object ? (
+                    <span className="text-xs text-muted-foreground">
+                      <bdi>{objectByName(schema, page.object)?.labelSingular ?? page.object}</bdi>
+                    </span>
+                  ) : null}
                   <PageStateBadges page={page} />
                   <span className="text-xs text-muted-foreground">
                     <RelativeTime at={page.updatedAt} />

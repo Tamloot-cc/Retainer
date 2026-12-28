@@ -299,7 +299,7 @@ it('moves a running job that reaches people to a trusted agent’s edit, and not
     scopes: ['read', 'write', 'admin'] as const,
   };
   const host = { sql: f.sql, origin: 'https://pages.invalid' };
-  const page = await createPage(host, person, { title: 'Quote', html: '<p></p>', parameters: [] });
+  const page = await createPage(host, person, { title: 'Quote', html: '<p></p>' });
   await publishPage(host, person, page.id, 1);
   const definition = (outcome: string) => ({
     ...version,

@@ -1,238 +1,239 @@
 import { randomBytes } from 'node:crypto';
-import { isDeepStrictEqual } from 'node:util';
 import type {
   Actor,
-  CreatePageLinkInput,
   PageLink,
-  PageLinkDetail,
   PageLinkStatus,
   PagesPage,
+  SharedPage,
+  SharePageInput,
 } from '@retainer/shared';
 import type { Caller } from '../caller.js';
-import type { StoredPageParameter } from '../db/schema.js';
-import { jsonValue, type Tx } from '../db/tx.js';
+import type { Tx } from '../db/tx.js';
 import { AppError, invalid, notFound } from '../errors.js';
 import { pageAddress } from '../page-address.js';
-import {
-  inPages,
-  type PagesHost,
-  type PagesScope,
-  requireOrigin,
-  requirePublisher,
-} from './access.js';
+import { inPages, type PagesHost, type PagesScope, requireOrigin } from './access.js';
 import { before, pageOf, readCursor } from './cursor.js';
-import { lockPage, once, type PageRow } from './pages.js';
-import { namedRecords, personalize } from './parameters.js';
-import { type LinkRecords, linkRecords } from './records.js';
-import { newSubmitRef, newToken } from './tokens.js';
+import { readShown, type StoredFields } from './fields.js';
 
-type LinkRow = {
+import { mergedIds, pageRecords } from './records.js';
+import { newSubmitRef, newToken } from './tokens.js';
+import { linkOpens, loadDraft, lockPage, type PageRow, publishLocked } from './versions.js';
+
+export type LinkRow = {
   id: string;
   page_id: string;
   page_title: string;
-  published: boolean;
-  version: number;
-  label: string | null;
-  expires_at: Date | null;
-  expired: boolean;
+  opens: boolean;
+  record_id: string | null;
   created_by: Actor;
   created_at: Date;
   revoked_at: Date | null;
   revoked_by: Actor | null;
 };
 
-/** Never the token: only `getPageLink` and `createPageLink` read it. */
+/** Never the token: only `address` reads it. */
 const linkColumns = (tx: Tx) => tx`
-  l.id, l.page_id, p.title as page_title, p.published, l.version, l.label, l.expires_at,
-  l.expires_at is not null and l.expires_at <= clock_timestamp() as expired,
+  l.id, l.page_id, p.title as page_title, ${linkOpens(tx)} as opens, l.record_id,
   l.created_by, l.created_at, l.revoked_at, l.revoked_by`;
 
 const statusOf = (row: LinkRow): PageLinkStatus =>
-  row.revoked_at ? 'revoked' : row.expired ? 'expired' : row.published ? 'active' : 'paused';
+  row.revoked_at ? 'stopped' : row.opens ? 'active' : 'paused';
 
-function present(row: LinkRow, { recipient, context }: LinkRecords): PageLink {
+export function presentLink(row: LinkRow, record: PageLink['record']): PageLink {
   return {
     id: row.id,
     page: { id: row.page_id, title: row.page_title },
-    version: row.version,
-    mode: recipient ? 'personalized' : 'public',
+    record,
     status: statusOf(row),
-    label: row.label,
-    recipient,
-    context,
-    expiresAt: row.expires_at?.toISOString() ?? null,
     createdBy: row.created_by,
     createdAt: row.created_at.toISOString(),
-    revokedAt: row.revoked_at?.toISOString() ?? null,
-    revokedBy: row.revoked_by,
+    stoppedAt: row.revoked_at?.toISOString() ?? null,
+    stoppedBy: row.revoked_by,
   };
 }
 
-async function loadLink(
-  scope: PagesScope,
-  id: string,
-  /** Set to include the visitor's address. */
-  origin?: string,
-): Promise<PageLinkDetail> {
-  const { tx } = scope;
-  const [row] = await tx<(LinkRow & { data: Record<string, unknown>; token: string })[]>`
-    select ${linkColumns(tx)}, l.data, l.token
+/** The open link of each page to one record, under any ID merged into it. */
+export async function openLinks(
+  tx: Tx,
+  pages: readonly string[],
+  records: readonly string[] | null,
+): Promise<Map<string, LinkRow>> {
+  const rows = await tx<LinkRow[]>`
+    select distinct on (l.page_id) ${linkColumns(tx)}
     from page_links l join pages p on p.id = l.page_id
-    where l.id = ${id} and p.deleted_at is null`;
-  if (!row) throw notFound('page link', { id });
-  const link = present(row, (await linkRecords(scope, [id]))(id));
-  const opens = link.status === 'active' || link.status === 'paused';
-  return {
-    ...link,
-    data: row.data,
-    ...(origin && opens ? { url: pageAddress(origin, row.token) } : {}),
-  };
-}
-
-const ISSUE = 'issue a page link';
-
-type Issue = Pick<CreatePageLinkInput, 'inputs' | 'recipient' | 'context'> &
-  Partial<Pick<CreatePageLinkInput, 'reviewed' | 'expiresAt' | 'label'>>;
-
-function requirePublished(page: PageRow): number {
-  if (page.published && page.version !== null) return page.version;
-  throw new AppError(409, 'page_not_published', 'publish this page before creating a link to it', {
-    revision: page.revision,
-  });
+    where l.page_id = any(${pages as string[]}::uuid[]) and l.revoked_at is null
+      and ${records ? tx`l.record_id = any(${records as string[]}::uuid[])` : tx`l.record_id is null`}
+    order by l.page_id, l.record_id is not distinct from ${records?.[0] ?? null}::uuid desc,
+      l.created_at desc, l.id desc`;
+  return new Map(rows.map((row) => [row.page_id, row]));
 }
 
 /**
- * Decides whether an automation may use the records a link is about, and throws
- * if it may not. It runs before anything is read from them, so a refusal says
- * nothing about them. It returns the live record each ID stands for, because a
+ * Decides whether an automation may use the record a link shows, and throws if
+ * it may not. It runs before anything is read from it, so a refusal says
+ * nothing about it. It returns the live record the ID stands for, because a
  * merged one may be out of reach once the automation's limits apply.
  */
-export type AuthorizeRecords = (
-  records: readonly { id: string; isRecipient: boolean }[],
-) => Promise<ReadonlyMap<string, string>>;
+export type AuthorizeRecord = (record: string) => Promise<string>;
 
-/** Adds a link to a locked page's published version. The caller has settled who may issue it. */
-async function insertLink(
-  scope: PagesScope,
-  pageId: string,
-  pageVersion: number,
-  input: Issue,
-  issuer: Actor,
-  authorize?: AuthorizeRecords,
-): Promise<string> {
-  const { tx, caller } = scope;
-  const [version] = await tx<{ parameters: StoredPageParameter[] }[]>`
-    select parameters from page_versions
-    where page_id = ${pageId} and version = ${pageVersion}`;
+type LiveVersion = StoredFields & { revision: number };
+
+async function liveVersion(tx: Tx, page: string): Promise<LiveVersion> {
+  const [version] = await tx<LiveVersion[]>`
+    select v.object_id, v.fields, v.revision from pages p
+    join page_versions v on v.workspace_id = p.workspace_id and v.page_id = p.id
+      and v.version = p.version
+    where p.id = ${page}`;
   if (!version) throw new Error('the published version is missing');
-  const authorized = await authorize?.(namedRecords(version.parameters, input));
-  const { data, records } = await personalize(scope, version.parameters, input, authorized);
-  // The records may have changed since the creator looked at what they give.
-  if (input.reviewed && !isDeepStrictEqual(jsonValue(input.reviewed), jsonValue(data)))
-    throw new AppError(
-      409,
-      'page_data_changed',
-      'the records changed since this link was reviewed. Preview it again, then retry with the new data',
-    );
-  const [link] = await tx<{ id: string }[]>`
-    insert into page_links (workspace_id, page_id, version, token, submit_ref, submit_key,
-      label, data, expires_at, created_by)
-    values (${caller.workspaceId}, ${pageId}, ${pageVersion}, ${newToken()},
-      ${newSubmitRef()}, ${randomBytes(32).toString('base64url')}, ${input.label ?? null},
-      ${tx.json(jsonValue(data))}, ${input.expiresAt ?? null}, ${tx.json(issuer)})
-    returning id`;
-  if (!link) throw new Error('the link insert returned no row');
-  if (records.length)
-    await tx`insert into page_link_records ${tx(
-      records.map((record, position) => ({
-        workspace_id: caller.workspaceId,
-        link_id: link.id,
-        position,
-        record_id: record.id,
-        parameter: record.parameter ?? null,
-        is_recipient: record.isRecipient,
-      })),
-    )}`;
-  return link.id;
+  return version;
 }
 
-/** A link with its address. Refused once it can no longer open. */
-async function openLink(scope: PagesScope, id: string, origin: string) {
-  const { url, data } = await loadLink(scope, id, origin);
-  if (!url)
+/** A link's address. Refused once it is stopped. */
+async function address({ tx }: PagesScope, id: string, origin: string): Promise<string> {
+  const [row] = await tx<{ token: string }[]>`
+    select l.token from page_links l join pages p on p.id = l.page_id and p.deleted_at is null
+    where l.id = ${id} and l.revoked_at is null`;
+  if (!row)
     throw new AppError(
       409,
       'page_link_closed',
-      'this link was revoked or has expired. Make another one with a new item',
+      'this link was stopped. Make another one with a new item',
     );
-  return { id, url, data };
+  return pageAddress(origin, row.token);
+}
+
+type PageState = Pick<PageRow, 'id' | 'version' | 'published' | 'revision'>;
+
+/** What a page's links show for one record now, or why they show nothing. `id` is the live record. */
+async function shownFor(
+  { tx, caller, schema }: PagesScope,
+  page: PageState,
+  record: string | undefined,
+  authorize?: AuthorizeRecord,
+) {
+  if (!page.published)
+    throw new AppError(
+      409,
+      'page_not_published',
+      `this page is ${page.version === null ? 'a draft' : 'unpublished'}, so its links do not open. Publish it first`,
+      { revision: page.revision },
+    );
+  const version = await liveVersion(tx, page.id);
+  const unpublishedChanges = page.revision !== version.revision;
+  if (version.object_id === null) {
+    // A link made while the page showed records still opens, so its record is still checked.
+    const id = record && authorize ? await authorize(record) : (record ?? null);
+    return { id, everyone: true, shown: { data: {}, empty: [] }, unpublishedChanges };
+  }
+  if (record === undefined)
+    throw new AppError(
+      422,
+      'page_record_required',
+      'this page is filled from a record; pass record, the ID of the one this link is for',
+    );
+  const live = authorize ? await authorize(record) : record;
+  const { id, ...shown } = await readShown(tx, caller.workspaceId, schema, version, live);
+  return { id, everyone: false, shown, unpublishedChanges };
 }
 
 /**
- * Issues a link inside the caller's transaction, for an automation approved for
- * this page. It uses the version published now, and `authorize` runs once the
- * page is locked, so what it settles still holds when the records are read.
+ * The one open link for a page and record, made if there is none. The page is
+ * locked by the caller, so two shares at once agree on one address.
+ */
+async function openOrCreate(
+  scope: PagesScope,
+  page: PageRow,
+  { record }: SharePageInput,
+  authorize?: AuthorizeRecord,
+) {
+  const { tx, caller } = scope;
+  const { id: live, everyone, ...rest } = await shownFor(scope, page, record, authorize);
+  const records = live === null ? null : await mergedIds(scope, live);
+  const open = (await openLinks(tx, [page.id], records)).get(page.id);
+  if (open) return { id: open.id, ...rest };
+  if (everyone && live !== null)
+    throw invalid(
+      'this page is the same for everyone; leave record out, or give the page an object and publish it',
+    );
+  const [link] = await tx<{ id: string }[]>`
+    insert into page_links (workspace_id, page_id, record_id, token, submit_ref, submit_key, created_by)
+    values (${caller.workspaceId}, ${page.id}, ${live}, ${newToken()},
+      ${newSubmitRef()}, ${randomBytes(32).toString('base64url')}, ${tx.json(caller.actor)})
+    returning id`;
+  if (!link) throw new Error('the link insert returned no row');
+  return { id: link.id, ...rest };
+}
+
+/**
+ * A link inside the caller's transaction, for an automation approved for this
+ * page. It never publishes. `authorize` runs once the page is locked, so what
+ * it settles still holds when the record is read.
  */
 export async function issuePageLink(
   scope: PagesScope,
   pageId: string,
-  input: Pick<CreatePageLinkInput, 'inputs' | 'recipient' | 'context'>,
+  input: SharePageInput,
   origin: string,
-  authorize: AuthorizeRecords,
+  authorize: AuthorizeRecord,
 ) {
-  const version = requirePublished(await lockPage(scope.tx, pageId));
-  const { actor } = scope.caller;
-  const id = await insertLink(scope, pageId, version, input, actor, authorize);
-  return openLink(scope, id, origin);
+  const page = await lockPage(scope.tx, pageId);
+  const { id, shown } = await openOrCreate(scope, page, input, authorize);
+  return { id, url: await address(scope, id, origin), ...shown };
 }
 
-/** A link an automation made earlier. `authorize` settles its records again first. */
+/** A link an automation made earlier, with what it shows now. `authorize` settles its record again first. */
 export async function sharedPageLink(
   scope: PagesScope,
   id: string,
   origin: string,
-  authorize: AuthorizeRecords,
+  authorize: AuthorizeRecord,
 ) {
-  await authorize(
-    await scope.tx<{ id: string; isRecipient: boolean }[]>`
-      select record_id as id, is_recipient as "isRecipient" from page_link_records
-      where link_id = ${id} order by position`,
-  );
-  return openLink(scope, id, origin);
+  const [link] = await scope.tx<(PageState & { record_id: string | null })[]>`
+    select l.record_id, p.id, p.version, p.published, p.revision
+    from page_links l join pages p on p.id = l.page_id where l.id = ${id}`;
+  if (!link) throw notFound('page link', { id });
+  const { shown } = await shownFor(scope, link, link.record_id ?? undefined, authorize);
+  return { id, url: await address(scope, id, origin), ...shown };
 }
 
-/** Issues a link to the current version. With the same key, a retry returns the same link. */
-export function createPageLink(
+/**
+ * The permanent address of a page, or of a page and a record. A page nobody has
+ * published yet is published; newer changes to a published one stay private.
+ */
+export function sharePage(
   host: PagesHost,
   caller: Caller,
-  pageId: string,
-  input: CreatePageLinkInput,
-  key?: string,
-): Promise<PageLinkDetail> {
+  id: string,
+  input: SharePageInput,
+): Promise<SharedPage> {
   return inPages(host, caller, 'write', async (scope) => {
     const { tx } = scope;
     const origin = requireOrigin(host);
-    const id = await once(scope, 'create_page_link', key, { pageId, ...input }, async () => {
-      const page = await lockPage(tx, pageId);
-      const issuer = await requirePublisher(scope, ISSUE);
-      requirePublished(page);
-      if (page.version !== input.version)
-        throw new AppError(
-          409,
-          'page_version_superseded',
-          `new links use version ${page.version}, not ${input.version}. Review it, then retry with version ${page.version}`,
-          { version: page.version },
-        );
-      if (input.expiresAt !== undefined && Date.parse(input.expiresAt) <= Date.now())
-        throw invalid('expiresAt must be in the future');
-      return insertLink(scope, pageId, input.version, input, issuer);
-    });
-    // A replay issues nothing, but still hands over the address.
-    await requirePublisher(scope, ISSUE);
-    return loadLink(scope, id, origin);
+    let page = await lockPage(tx, id);
+    if (page.version === null) {
+      await publishLocked(scope, page, await loadDraft(tx, id));
+      page = await lockPage(tx, id);
+    }
+    const { id: linkId, shown, unpublishedChanges } = await openOrCreate(scope, page, input);
+    return {
+      ...(await loadLink(scope, linkId)),
+      url: await address(scope, linkId, origin),
+      ...shown,
+      unpublishedChanges,
+    };
   });
 }
 
+async function loadLink(scope: PagesScope, id: string): Promise<PageLink> {
+  const { tx } = scope;
+  const [row] = await tx<LinkRow[]>`
+    select ${linkColumns(tx)} from page_links l join pages p on p.id = l.page_id
+    where l.id = ${id} and p.deleted_at is null`;
+  if (!row) throw notFound('page link', { id });
+  return presentLink(row, (await pageRecords(scope, [row.record_id]))(row.record_id));
+}
+
+/** A page's links, newest first. Addresses are left out: sharing again returns one. */
 export function listPageLinks(
   host: PagesHost,
   caller: Caller,
@@ -251,40 +252,37 @@ export function listPageLinks(
       where l.page_id = ${pageId}
         ${before(tx, 'l.created_at', 'l.id', after)}
       order by l.created_at desc, l.id desc limit ${options.limit + 1}`;
-    const records = await linkRecords(
+    const records = await pageRecords(
       scope,
-      rows.map((row) => row.id),
+      rows.map((row) => row.record_id),
     );
-    return pageOf(rows, options.limit, filters, (row) => present(row, records(row.id)));
+    return pageOf(rows, options.limit, filters, (row) => presentLink(row, records(row.record_id)));
   });
 }
 
-/** One link and what its visitor sees. `reveal` adds its address, for a person or their trusted agent. */
-export function getPageLink(
-  host: PagesHost,
-  caller: Caller,
-  id: string,
-  options: { reveal?: boolean } = {},
-): Promise<PageLinkDetail> {
-  return inPages(host, caller, options.reveal ? 'write' : 'read', async (scope) => {
-    if (!options.reveal) return loadLink(scope, id);
-    const origin = requireOrigin(host);
-    await requirePublisher(scope, "reveal a page link's address");
-    return loadLink(scope, id, origin);
-  });
-}
-
-/** Retires a link for good. Revoking it again changes nothing. */
-export function revokePageLink(
-  host: PagesHost,
-  caller: Caller,
-  id: string,
-): Promise<PageLinkDetail> {
+/**
+ * Stops a link for good, with any other link that opens the same record: after a
+ * merge each of the two records had its own. Sharing again makes a new address,
+ * and stopping it again changes nothing.
+ */
+export function stopPageLink(host: PagesHost, caller: Caller, id: string): Promise<PageLink> {
   return inPages(host, caller, 'write', async (scope) => {
-    await scope.tx`update page_links l set revoked_at = clock_timestamp(),
-        revoked_by = ${scope.tx.json(caller.actor)}
-      from pages p
-      where l.id = ${id} and l.revoked_at is null and p.id = l.page_id and p.deleted_at is null`;
+    const { tx } = scope;
+    const [link] = await tx<{ page_id: string; record_id: string | null }[]>`
+      select l.page_id, l.record_id from page_links l
+      join pages p on p.id = l.page_id and p.deleted_at is null
+      where l.id = ${id} and l.revoked_at is null`;
+    if (link) {
+      // A record deleted for good has no merges left to follow.
+      const [kept] = await tx`select 1 from records where id = ${link.record_id}`;
+      const records = link.record_id && kept ? await mergedIds(scope, link.record_id) : [];
+      // Shares hold the page's lock, so none made meanwhile is missed.
+      await lockPage(tx, link.page_id);
+      await tx`update page_links set revoked_at = clock_timestamp(),
+          revoked_by = ${tx.json(caller.actor)}
+        where page_id = ${link.page_id} and revoked_at is null
+          and (id = ${id} or record_id = any(${records}::uuid[]))`;
+    }
     return loadLink(scope, id);
   });
 }

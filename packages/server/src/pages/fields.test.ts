@@ -1,6 +1,7 @@
-import { pageParametersSchema } from '@retainer/shared';
+import { updatePageSchema } from '@retainer/shared';
 import { expect, it } from 'vitest';
-import { boundedData, projectValue, zonedTime } from './parameters.js';
+import { applyEdits, sourcePart } from './document.js';
+import { boundedData, projectValue, zonedTime } from './fields.js';
 import { mintHandle, newSubmitRef, newToken, parseHandle, verifyHandle } from './tokens.js';
 
 it('shows each supported value the way a visitor reads it', () => {
@@ -26,46 +27,53 @@ it('shows each supported value the way a visitor reads it', () => {
   );
 });
 
-it('refuses parameter lists that fill a name twice or name two recipients', () => {
-  const record = { label: 'P', type: 'record', object: 'person' };
-  const problems = (parameters: unknown[]) =>
-    pageParametersSchema.safeParse(parameters).error?.issues.map((issue) => issue.message) ?? [];
-  expect(
-    problems([
-      { ...record, key: 'a', fields: { name: 'name' }, recipient: true },
-      { key: 'time', label: 'T', type: 'text' },
-    ]),
-  ).toEqual([]);
-  expect(
-    problems([
-      { ...record, key: 'a', fields: { name: 'name' }, recipient: true },
-      { ...record, key: 'b', fields: { name: 'title' }, recipient: true },
-    ]),
-  ).toHaveLength(2);
-  expect(
-    problems([
-      { key: 'a', label: 'A', type: 'text' },
-      { key: 'a', label: 'A', type: 'number' },
-    ]),
-  ).toHaveLength(2);
-  expect(problems([{ key: '__proto__', label: 'A', type: 'text' }])).toHaveLength(1);
+it('applies edits in order, each to exactly one place', () => {
+  const edit = (oldText: string, newText: string) => ({ oldText, newText });
+  expect(applyEdits('<p>a</p>', [edit('a', 'b'), edit('<p>b', '<p>$& $1')])).toBe('<p>$& $1</p>');
+  expect(applyEdits('ab', [edit('a', '')])).toBe('b');
+  for (const [text, reason] of [
+    ['x', 'missing'],
+    ['aa', 'repeated'],
+  ] as const)
+    expect(() => applyEdits('aaa', [edit('aaa', 'aaa'), edit(text, 'b')])).toThrow(
+      expect.objectContaining({
+        code: 'page_edit_failed',
+        details: expect.objectContaining({ edit: 1, reason }),
+      }),
+    );
+  const both = { revision: 1, html: 'x', edits: [edit('a', 'b')] };
+  expect(updatePageSchema.safeParse(both).success).toBe(false);
+});
+
+it('cuts a source into parts that join back, and never inside a character', () => {
+  const html = 'a😀b😀';
+  const parts: string[] = [];
+  let offset: number | null = 0;
+  while (offset !== null) {
+    const part: ReturnType<typeof sourcePart> = sourcePart(html, offset, 2);
+    expect(() => encodeURIComponent(part.html)).not.toThrow();
+    parts.push(part.html);
+    offset = part.nextOffset;
+  }
+  expect(parts.join('')).toBe(html);
+  expect(sourcePart(html)).toEqual({ html, offset: 0, nextOffset: null, length: 6 });
 });
 
 it('bounds display data by its encoded size', () => {
-  expect(() => boundedData({ a: 'x'.repeat(32 * 1024 - 8) })).not.toThrow();
-  expect(() => boundedData({ a: 'x'.repeat(32 * 1024 - 7) })).toThrow('at most 32768');
+  expect(() => boundedData({ a: 'x'.repeat(256 * 1024 - 8) })).not.toThrow();
+  expect(() => boundedData({ a: 'x'.repeat(256 * 1024 - 7) })).toThrow('at most 262144');
   expect(() => boundedData({ a: { b: ['\0'] } })).toThrow('NUL');
 });
 
 it('accepts a handle only from its own link, exactly as minted', () => {
   const [ref, key] = [newSubmitRef(), newToken()];
-  const raw = mintHandle(ref, key);
+  const raw = mintHandle(ref, key, 7);
   const handle = parseHandle(raw);
   if (!handle) throw new Error('unreadable handle');
-  expect(handle.ref).toBe(ref);
+  expect(handle).toMatchObject({ ref, version: 7 });
   expect(verifyHandle(handle, key)).toBe(true);
   expect(verifyHandle(handle, newToken())).toBe(false);
-  expect(parseHandle(mintHandle(ref, key))?.attempt).not.toBe(handle.attempt);
+  expect(parseHandle(mintHandle(ref, key, 7))?.attempt).not.toBe(handle.attempt);
   expect(parseHandle(raw.slice(1))).toBeUndefined();
   // Another spelling of the same bytes would be a second identity for a retry.
   const twin = [...'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_']

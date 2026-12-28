@@ -6261,19 +6261,8 @@ export const jobQuestions = pgTable(
 // Only packages/server/src/pages reads or writes these tables.
 // ---------------------------------------------------------------------------
 
-/**
- * A parameter as stored: a record's object by universal ID and its fields by
- * `fields.key`, so a rename breaks neither.
- */
-export type StoredPageParameter = {
-  key: string;
-  label: string;
-  type: 'text' | 'number' | 'boolean' | 'date' | 'record';
-  required?: boolean;
-  objectId?: string;
-  fields?: Record<string, string>;
-  recipient?: boolean;
-};
+/** A field a page shows: its stable `fields.key`, and its name in `window.retainer.data`. */
+export type StoredPageField = { key: string; name: string };
 
 export const pages = pgTable(
   'pages',
@@ -6282,7 +6271,11 @@ export const pages = pgTable(
     workspaceId: workspaceId(),
     title: text('title').notNull(),
     html: text('html').notNull(),
-    parameters: jsonb('parameters').$type<StoredPageParameter[]>().notNull(),
+    /** The one record type it shows, by universal ID, and the fields its visitors see. */
+    objectId: uuid('object_id'),
+    fields: jsonb('fields').$type<StoredPageField[]>().notNull().default([]),
+    /** The record last previewed, which the next preview shows again. */
+    previewedRecordId: uuid('previewed_record_id'),
     revision: integer('revision').notNull().default(1),
     /** The newest version, which new links use; null before the first publish. */
     version: integer('version'),
@@ -6313,7 +6306,8 @@ export const pageVersions = pgTable(
     version: integer('version').notNull(),
     title: text('title').notNull(),
     html: text('html').notNull(),
-    parameters: jsonb('parameters').$type<StoredPageParameter[]>().notNull(),
+    objectId: uuid('object_id'),
+    fields: jsonb('fields').$type<StoredPageField[]>().notNull().default([]),
     /** The draft revision it copies. */
     revision: integer('revision').notNull(),
     publishedBy: jsonb('published_by').$type<Actor>().notNull(),
@@ -6333,16 +6327,14 @@ export const pageLinks = pgTable(
     id: id(),
     workspaceId: workspaceId(),
     pageId: uuid('page_id').notNull(),
-    version: integer('version').notNull(),
     /** The capability in the visitor's URL. Recoverable, so a person can copy the link again. */
     token: text('token').notNull(),
     /** Names the link in submission handles without revealing its URL or ID. */
     submitRef: text('submit_ref').notNull(),
     /** Authenticates this link's submission handles, so opening a page writes nothing. */
     submitKey: text('submit_key').notNull(),
-    label: text('label'),
-    data: jsonb('data').$type<Record<string, unknown>>().notNull(),
-    expiresAt: timestamptz('expires_at'),
+    /** The record it shows, read each time it opens. No foreign key: a merged record's link goes on. */
+    recordId: uuid('record_id'),
     createdBy: jsonb('created_by').$type<Actor>().notNull(),
     createdAt: createdAt(),
     revokedAt: timestamptz('revoked_at'),
@@ -6352,43 +6344,16 @@ export const pageLinks = pgTable(
     uniqueIndex('page_links_token_key').on(t.token),
     uniqueIndex('page_links_submit_ref_key').on(t.submitRef),
     unique('page_links_workspace_id_key').on(t.workspaceId, t.id),
-    // The parent of a submission: its page and version are always its link's.
-    unique('page_links_pin_key').on(t.workspaceId, t.pageId, t.version, t.id),
-    foreignKey({
-      name: 'page_links_version_fk',
-      columns: [t.workspaceId, t.pageId, t.version],
-      foreignColumns: [pageVersions.workspaceId, pageVersions.pageId, pageVersions.version],
-    }).onDelete('cascade'),
+    // The parent of a submission: its page is always its link's.
+    unique('page_links_page_key').on(t.workspaceId, t.pageId, t.id),
+    tenantFk('page_links_page_fk', [t.workspaceId, t.pageId], [pages.workspaceId, pages.id]),
+    // One open link for each page and record, or for a page that shows none.
+    uniqueIndex('page_links_open_key')
+      .on(t.pageId, sql`coalesce(${t.recordId}, '00000000-0000-0000-0000-000000000000'::uuid)`)
+      .where(sql`${t.revokedAt} is null`),
+    index('page_links_record_idx').on(t.workspaceId, t.recordId),
     index('page_links_page_created_idx').on(t.pageId, t.createdAt, t.id),
     tenantPolicy('page_links_workspace', t.workspaceId),
-  ],
-).enableRLS();
-
-/**
- * The recipient and context of a link, by the record IDs it was issued with.
- * No foreign key: records merge and are deleted, and a link keeps what it was
- * made for.
- */
-export const pageLinkRecords = pgTable(
-  'page_link_records',
-  {
-    workspaceId: workspaceId(),
-    linkId: uuid('link_id').notNull(),
-    position: integer('position').notNull(),
-    recordId: uuid('record_id').notNull(),
-    parameter: text('parameter'),
-    isRecipient: boolean('is_recipient').notNull(),
-  },
-  (t) => [
-    primaryKey({ name: 'page_link_records_pkey', columns: [t.linkId, t.position] }),
-    tenantFk(
-      'page_link_records_link_fk',
-      [t.workspaceId, t.linkId],
-      [pageLinks.workspaceId, pageLinks.id],
-    ),
-    uniqueIndex('page_link_records_recipient_key').on(t.linkId).where(sql`${t.isRecipient}`),
-    index('page_link_records_record_idx').on(t.workspaceId, t.recordId),
-    tenantPolicy('page_link_records_workspace', t.workspaceId),
   ],
 ).enableRLS();
 
@@ -6428,6 +6393,8 @@ export const pageSubmissions = pgTable(
     /** Digest of the ordered name and value pairs: with `attempt`, a retry's identity. */
     digest: text('digest').notNull(),
     answers: jsonb('answers').$type<PageAnswer[]>().notNull(),
+    /** What the page's fields held when the answers arrived. */
+    data: jsonb('data').$type<Record<string, unknown>>().notNull(),
     /** The server's intake, never the visitor, the recipient or the publisher. */
     receivedBy: jsonb('received_by').$type<Actor>().notNull(),
     receivedAt: timestamptz('received_at').notNull().default(sql`clock_timestamp()`),
@@ -6437,9 +6404,14 @@ export const pageSubmissions = pgTable(
   (t) => [
     unique('page_submissions_retry_key').on(t.linkId, t.attempt, t.digest),
     foreignKey({
-      name: 'page_submissions_link_fk',
-      columns: [t.workspaceId, t.pageId, t.version, t.linkId],
-      foreignColumns: [pageLinks.workspaceId, pageLinks.pageId, pageLinks.version, pageLinks.id],
+      name: 'page_submissions_page_link_fk',
+      columns: [t.workspaceId, t.pageId, t.linkId],
+      foreignColumns: [pageLinks.workspaceId, pageLinks.pageId, pageLinks.id],
+    }).onDelete('cascade'),
+    foreignKey({
+      name: 'page_submissions_version_fk',
+      columns: [t.workspaceId, t.pageId, t.version],
+      foreignColumns: [pageVersions.workspaceId, pageVersions.pageId, pageVersions.version],
     }).onDelete('cascade'),
     index('page_submissions_received_idx').on(t.workspaceId, t.receivedAt, t.id),
     index('page_submissions_page_idx').on(t.pageId, t.receivedAt, t.id),

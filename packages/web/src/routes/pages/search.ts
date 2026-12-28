@@ -1,32 +1,31 @@
-export type PageTab = 'content' | 'preview' | 'links' | 'submissions';
-const TABS: readonly PageTab[] = ['content', 'preview', 'links', 'submissions'];
-
-/** The address of the Pages screens. Filters live here, so a link opens the same answers. */
+/** The address of the Pages screens. What is shown lives here, so a link opens the same thing. */
 export type PagesSearch = {
-  tab?: PageTab;
+  /** Answers in place of the page, or of the list of pages. */
+  tab?: 'submissions';
+  /** The record the page is shown for. */
+  record?: string;
+  /** An earlier version, in place of the latest draft. */
+  version?: number;
   /** The answers open in the dialog. */
   submission?: string;
-  /** Answer filters: one version, one link, the record links were made for. */
-  version?: number;
-  link?: string;
+  /** Only answers to links made for this record. */
   about?: string;
-  /** Deleted pages, or deleted answers on the Submissions tab. */
+  /** Deleted pages, or deleted answers. */
   deleted?: true;
 };
 
 const text = (value: unknown) => (typeof value === 'string' && value ? value : undefined);
 
 export function validatePagesSearch(raw: Record<string, unknown>): PagesSearch {
-  const tab = TABS.find((name) => name === raw.tab);
   const version = Number(raw.version);
+  const record = text(raw.record);
   const submission = text(raw.submission);
-  const link = text(raw.link);
   const about = text(raw.about);
   return {
-    ...(tab ? { tab } : {}),
-    ...(submission ? { submission } : {}),
+    ...(raw.tab === 'submissions' ? { tab: raw.tab } : {}),
+    ...(record ? { record } : {}),
     ...(Number.isInteger(version) && version > 0 ? { version } : {}),
-    ...(link ? { link } : {}),
+    ...(submission ? { submission } : {}),
     ...(about ? { about } : {}),
     ...(raw.deleted === true || raw.deleted === 'true' ? { deleted: true as const } : {}),
   };

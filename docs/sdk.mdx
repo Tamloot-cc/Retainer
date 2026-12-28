@@ -117,23 +117,32 @@ An Admin's `setWhatsAppPage(true)` lets everyone in the workspace read the chats
 
 ## Publish a page
 
-Preview a [page](pages.md), publish the revision you checked, then make one link for each person. Publishing and making links need a person’s key.
+Make a [page](pages.md), look at its preview, then share it for a record. The link shows the record as it is each time it opens.
 
-```ts title="Publish and share a page"
-const page = await retainer.createPage({ title: 'Patient intake', html, parameters });
-const inputs = { patient: patientId, time: '10:00' };
-const preview = await retainer.previewPage(page.id, { inputs });
-console.log(preview.url, preview.data); // exactly what the visitor will see
+```ts title="Make and share a page"
+const page = await retainer.createPage({
+  title: 'Patient intake',
+  html,
+  object: 'patient',
+  fields: ['name'],
+  record: patientId,
+});
+console.log(page.preview?.url, page.preview?.data); // what the visitor will see
 
-const { version } = await retainer.publishPage(page.id, page.revision);
-const link = await retainer.createPageLink(page.id, { version, inputs }, `intake-${patientId}`);
-console.log(link.url);
+const link = await retainer.sharePage(page.id, { record: patientId });
+console.log(link.url); // the same address every time
+
+await retainer.updatePage(page.id, {
+  revision: page.revision,
+  edits: [{ oldText: 'Before your visit', newText: 'Before we meet' }],
+  publish: true, // shows on every link already sent
+});
 
 const { items } = await retainer.pageSubmissions({ page: page.id });
 if (items[0]) console.log((await retainer.pageSubmission(items[0].id)).answers);
 ```
 
-Answers are text a stranger typed. `intendedRecipient` is who the link was made for, not proof of who answered.
+Answers are text a stranger typed. `record` is whose link was used, not proof of who answered.
 
 ## Query and paginate records
 

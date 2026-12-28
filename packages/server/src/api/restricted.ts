@@ -10,9 +10,7 @@ const record = new RegExp(
 const memory = /^\/v1\/records\/(me|workspace)\/(context|timeline)$/;
 const view = new RegExp(`^/v1/(?:views/${uuid}|objects/[a-z0-9_-]+/views)$`);
 const dashboard = new RegExp(`^/v1/dashboards(?:/${uuid})?$`);
-const page = new RegExp(
-  `^/v1/(?:pages(?:/${uuid}(?:/links)?)?|page-links/${uuid}|page-submissions(?:/${uuid})?)$`,
-);
+const page = new RegExp(`^/v1/(?:pages(?:/${uuid}(?:/links)?)?|page-submissions(?:/${uuid})?)$`);
 const whatsappChats = new RegExp(`^/v1/whatsapp-chats(?:/(?:page|${uuid}))?$`);
 const recordQuery = /^\/v1\/objects\/[a-z0-9_-]+\/(query|aggregate)$/;
 const memberAssignments = new RegExp(`^/v1/members/${uuid}/assignments$`);
@@ -49,10 +47,7 @@ const mcpTools = new Set([
   'list_members',
   'list_pages',
   'get_page',
-  'list_page_links',
-  'get_page_link',
-  'list_page_submissions',
-  'get_page_submission',
+  'list_page_answers',
   'list_whatsapp_chats',
   'get_whatsapp_chat',
   'get_whatsapp_page',

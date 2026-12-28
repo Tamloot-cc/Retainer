@@ -269,7 +269,7 @@ const pageLinkTool = {
   name: 'create_page_link',
   operation: JOB_PAGE_LINK_OPERATION,
   description:
-    'Make a link to an approved page, filled for one person, using a supplied intent slot. inputs takes one value per page parameter, and a record ID for a record. Returns the url to put in your message, and data: what the page shows. Making a link sends nothing. The values stay as they were when it was made.',
+    'Get the link of an approved page for one record, using a supplied intent slot. Pass record, the ID of the record the page shows, unless the page has no object. Returns the url to put in your message, and data: what the page shows now. It sends nothing. The address stays the same, and the page follows the record.',
   input: pageLinkInput,
 } as const;
 /** Tools with a grant of their own, beside record writes and extension tools. */

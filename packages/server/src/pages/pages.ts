@@ -1,5 +1,4 @@
 import {
-  type Actor,
   type CreatePageInput,
   type DeletedPage,
   PAGE_LIMITS,
@@ -10,70 +9,65 @@ import {
   type PagesPage,
   type PreviewPageInput,
   type PublishedPage,
+  type RecordReference,
   type SavedPage,
   type UpdatePageInput,
 } from '@retainer/shared';
 import type { Caller } from '../caller.js';
-import type { StoredPageParameter } from '../db/schema.js';
+import type { StoredPageField } from '../db/schema.js';
 import { jsonValue, type Tx } from '../db/tx.js';
 import { AppError, notFound } from '../errors.js';
 import { claimIdempotencyKey, requestHash, storeIdempotentResult } from '../idempotency.js';
+import { findLiveRecord } from '../records/read.js';
+import { references } from '../records/references.js';
 import type { CompiledSchema } from '../schema/compiled.js';
 import { stableJson } from '../stable-json.js';
-import {
-  inPages,
-  type PagesHost,
-  type PagesScope,
-  requireOrigin,
-  requirePublisher,
-} from './access.js';
+import { inPages, type PagesHost, type PagesScope, pageScreen, requireOrigin } from './access.js';
 import { before, pageOf, readCursor } from './cursor.js';
-import { checkSource, sourceWarnings } from './document.js';
+import { applyEdits, checkSource, sourcePart, sourceWarnings } from './document.js';
 import {
-  boundedData,
-  parameterProblems,
-  personalize,
-  presentParameters,
-  requireParameters,
-  storeParameters,
-} from './parameters.js';
-import {
-  type DeletionRow,
-  deletedFilter,
-  deletionOf,
-  openLink,
-  requireRestorable,
-} from './state.js';
+  fieldProblems,
+  likelyRecord,
+  objectGone,
+  presentFields,
+  readShown,
+  type StoredFields,
+  storeFields,
+} from './fields.js';
+import { openLinks, presentLink } from './links.js';
+import { mergedIds, pageRecords } from './records.js';
+import { type DeletionRow, deletedFilter, deletionOf, requireRestorable } from './state.js';
 import { newToken } from './tokens.js';
+import {
+  countLinks,
+  countOpening,
+  loadDraft,
+  loadVersion,
+  lockPage,
+  type PageRow,
+  publishLocked,
+  type Source,
+  useVersion,
+} from './versions.js';
 
+/** The newest versions a page lists. The live one is always listed too. */
 const VERSIONS_SHOWN = 100;
 
-/** A page without its source, which can be half a megabyte. */
-export type PageRow = {
-  id: string;
-  title: string;
-  revision: number;
-  version: number | null;
-  published: boolean;
-  created_by: Actor;
-  updated_by: Actor;
-  created_at: Date;
-  updated_at: Date;
-  deleted_at: Date | null;
-  deleted_by: Actor | null;
+type SummaryRow = Omit<PageRow, 'previewed_record_id'> & {
+  fields: StoredPageField[];
+  published_revision: number | null;
 };
-type SummaryRow = PageRow & { published_revision: number | null };
-type Source = { title: string; html: string; parameters: StoredPageParameter[]; revision: number };
 
-function summary(row: SummaryRow): PageSummary {
+function summary(schema: CompiledSchema, row: SummaryRow): PageSummary {
   const deleted = deletionOf(row);
   return {
     id: row.id,
     title: row.title,
+    ...presentFields(schema, row),
     state: row.published ? 'published' : row.version === null ? 'draft' : 'unpublished',
     revision: row.revision,
     version: row.version,
-    unpublishedEdits: row.revision !== row.published_revision,
+    unpublishedChanges: row.revision !== row.published_revision,
     createdBy: row.created_by,
     updatedBy: row.updated_by,
     createdAt: row.created_at.toISOString(),
@@ -83,86 +77,59 @@ function summary(row: SummaryRow): PageSummary {
 }
 
 const summaryColumns = (tx: Tx) => tx`
-  p.id, p.title, p.revision, p.version, p.published, p.created_by, p.updated_by, p.created_at,
-  p.updated_at, p.deleted_at, p.deleted_by,
+  p.id, p.title, p.object_id, p.fields, p.revision, p.version, p.published, p.created_by,
+  p.updated_by, p.created_at, p.updated_at, p.deleted_at, p.deleted_by,
   (select v.revision from page_versions v where v.workspace_id = p.workspace_id
     and v.page_id = p.id and v.version = p.version) as published_revision`;
 
-/**
- * Locks a page for a change. Everything that closes a page updates this row,
- * and intake holds it shared, so an answer commits wholly before or after.
- */
-export async function lockPage(
-  tx: Tx,
-  id: string,
-  options: { deleted?: boolean } = {},
-): Promise<PageRow> {
-  const [row] = await tx<PageRow[]>`
-    select id, title, revision, version, published, created_by, updated_by, created_at, updated_at,
-      deleted_at, deleted_by
-    from pages where id = ${id} for no key update`;
-  if (!row || (row.deleted_at && !options.deleted)) throw notFound('page', { id });
-  return row;
+async function loadSummary({ tx, schema }: PagesScope, host: PagesHost, id: string) {
+  const [row] = await tx<SummaryRow[]>`
+    select ${summaryColumns(tx)} from pages p where p.id = ${id}`;
+  if (!row) throw notFound('page', { id });
+  return { ...summary(schema, row), ...(await pageScreen(tx, host, id)) };
 }
 
-async function detail(tx: Tx, id: string): Promise<PageDetail> {
-  const [row] = await tx<(SummaryRow & { version_count: number; submission_count: number })[]>`
-    select ${summaryColumns(tx)},
-      (select count(*)::int from page_versions v where v.page_id = p.id) as version_count,
-      (select count(*)::int from page_submissions s where s.page_id = p.id and s.deleted_at is null)
-        as submission_count
-    from pages p where p.id = ${id}`;
-  if (!row) throw notFound('page', { id });
+async function detail(scope: PagesScope, host: PagesHost, id: string): Promise<PageDetail> {
+  const { tx, schema } = scope;
+  const page = await loadSummary(scope, host, id);
   const versions = await tx<
     {
       version: number;
       title: string;
+      object_id: string | null;
       revision: number;
-      published_by: Actor;
+      published_by: PageDetail['createdBy'];
       published_at: Date;
-      open_links: number;
     }[]
-  >`select v.version, v.title, v.revision, v.published_by, v.published_at,
-      (select count(*)::int from page_links l where l.page_id = v.page_id
-        and l.version = v.version and ${openLink(tx, 'l')}) as open_links
-    from page_versions v where v.page_id = ${id} order by v.version desc limit ${VERSIONS_SHOWN}`;
+  >`select version, title, object_id, revision, published_by, published_at
+    from page_versions where page_id = ${id} and (version = ${page.version} or version >
+      (select max(version) from page_versions where page_id = ${id}) - ${VERSIONS_SHOWN}::int)
+    order by version desc`;
+  const [counts] = await tx<{ versions: number; links: number; submissions: number }[]>`
+    select (select count(*)::int from page_versions where page_id = ${id}) as versions,
+      (select count(*)::int from page_links where page_id = ${id} and revoked_at is null) as links,
+      (select count(*)::int from page_submissions where page_id = ${id} and deleted_at is null)
+        as submissions`;
   return {
-    ...summary(row),
+    ...page,
     versions: versions.map((v) => ({
       version: v.version,
       title: v.title,
+      object: presentFields(schema, { object_id: v.object_id, fields: [] }).object,
       revision: v.revision,
       publishedBy: v.published_by,
       publishedAt: v.published_at.toISOString(),
-      openLinks: v.open_links,
     })),
-    versionCount: row.version_count,
-    submissionCount: row.submission_count,
+    versionCount: counts?.versions ?? 0,
+    linkCount: counts?.links ?? 0,
+    submissionCount: counts?.submissions ?? 0,
   };
 }
 
-const warningsFor = (
-  schema: CompiledSchema,
-  row: { html: string; parameters: StoredPageParameter[] },
-) => [
+const warningsFor = (schema: CompiledSchema, row: Source) => [
   ...sourceWarnings(row.html),
-  ...parameterProblems(schema, row.parameters).map((issue) => issue.message),
+  ...fieldProblems(schema, row),
 ];
-
-async function loadDraft(tx: Tx, id: string): Promise<Source> {
-  const [row] = await tx<Source[]>`
-    select title, html, parameters, revision from pages where id = ${id}`;
-  if (!row) throw notFound('page', { id });
-  return row;
-}
-
-async function loadVersion(tx: Tx, page: string, version: number): Promise<Source> {
-  const [row] = await tx<Source[]>`
-    select title, html, parameters, revision from page_versions
-    where page_id = ${page} and version = ${version}`;
-  if (!row) throw notFound(`version ${version} of this page`, { id: page, version });
-  return row;
-}
 
 const staleRevision = (page: Pick<PageRow, 'revision'>, sent: number) =>
   new AppError(
@@ -172,63 +139,102 @@ const staleRevision = (page: Pick<PageRow, 'revision'>, sent: number) =>
     { revision: page.revision },
   );
 
-/** Runs `create` once per key: a retry gets the page or link the first call made. */
-export async function once(
-  scope: PagesScope,
-  operation: string,
+/** Runs `create` once per key: a retry gets the page the first call made. */
+async function once(
+  { tx, caller }: PagesScope,
   key: string | undefined,
   request: unknown,
   create: () => Promise<string>,
-): Promise<string> {
-  if (key === undefined) return create();
-  const { tx, caller } = scope;
-  const claim = await claimIdempotencyKey(tx, caller, operation, key, requestHash(request));
-  // Only the ID is stored: a replay reads the current state and never keeps a URL.
-  if (claim.kind === 'replay') return (claim.result as { id: string }).id;
+): Promise<{ id: string; replayed: boolean }> {
+  if (key === undefined) return { id: await create(), replayed: false };
+  const claim = await claimIdempotencyKey(tx, caller, 'create_page', key, requestHash(request));
+  if (claim.kind === 'replay') return { id: (claim.result as { id: string }).id, replayed: true };
   const id = await create();
   await storeIdempotentResult(tx, claim.id, { id });
-  return id;
+  return { id, replayed: false };
 }
 
 /** The published pages a plan may be allowed to link to, and what fills each one. */
 export async function publishedPages(tx: Tx, schema: CompiledSchema, ids?: readonly string[]) {
-  const rows = await tx<{ id: string; title: string; parameters: StoredPageParameter[] }[]>`
-    select p.id, p.title, v.parameters from pages p
+  const rows = await tx<({ id: string; title: string } & StoredFields)[]>`
+    select p.id, p.title, v.object_id, v.fields from pages p
     join page_versions v on v.page_id = p.id and v.version = p.version
     where p.published and p.deleted_at is null ${ids ? tx`and p.id = any(${ids}::uuid[])` : tx``}
     order by p.title, p.id`;
-  return rows.map(({ parameters, ...page }) => ({
-    ...page,
-    parameters: presentParameters(schema, parameters),
-  }));
+  return rows.map((row) => ({ id: row.id, title: row.title, ...presentFields(schema, row) }));
 }
 
+/**
+ * Pages, newest first. With `record`, those filled from its type, each with its
+ * open link to that record: what its links show decides, or the draft before one exists.
+ */
 export function listPages(
   host: PagesHost,
   caller: Caller,
-  options: { deleted?: boolean; cursor?: string | undefined; limit: number },
+  options: {
+    deleted?: boolean;
+    record?: string | undefined;
+    cursor?: string | undefined;
+    limit: number;
+  },
 ): Promise<PagesPage<PageSummary>> {
-  return inPages(host, caller, 'read', async ({ tx }) => {
-    const filters = { list: 'pages', deleted: !!options.deleted };
+  return inPages(host, caller, 'read', async (scope) => {
+    const { tx, schema } = scope;
+    const { record } = options;
+    const filters = { list: 'pages', deleted: !!options.deleted, record };
     const after = readCursor(options.cursor, filters);
+    let object: string | undefined;
+    if (record) {
+      const { object_type_id } = await findLiveRecord(tx, caller.workspaceId, schema, record);
+      object = schema.objectsById.get(object_type_id)?.state.universalId;
+    }
     const rows = await tx<(SummaryRow & { stamp: string })[]>`
       select ${summaryColumns(tx)}, p.created_at::text as stamp from pages p
       where ${deletedFilter(tx, 'p', filters.deleted)}
+        ${
+          record
+            ? tx`and ${object ?? null}::uuid = case when p.version is null then p.object_id else
+                (select v.object_id from page_versions v where v.workspace_id = p.workspace_id
+                  and v.page_id = p.id and v.version = p.version) end`
+            : tx``
+        }
         ${before(tx, 'p.created_at', 'p.id', after)}
       order by p.created_at desc, p.id desc limit ${options.limit + 1}`;
-    return pageOf(rows, options.limit, filters, summary);
+    if (!record) return pageOf(rows, options.limit, filters, (row) => summary(schema, row));
+    const links = await openLinks(
+      tx,
+      rows.map((row) => row.id),
+      await mergedIds(scope, record),
+    );
+    const records = await pageRecords(
+      scope,
+      [...links.values()].map((link) => link.record_id),
+    );
+    return pageOf(rows, options.limit, filters, (row) => {
+      const link = links.get(row.id);
+      return {
+        ...summary(schema, row),
+        link: link ? presentLink(link, records(link.record_id)) : null,
+      };
+    });
   });
 }
 
-/** One page. `source` adds the draft, or the version named. */
+/** One page. `source` adds the draft, or the version named, whole or in part. */
 export function getPage(
   host: PagesHost,
   caller: Caller,
   id: string,
-  options: { source?: boolean; version?: number | undefined } = {},
+  options: {
+    source?: boolean;
+    version?: number | undefined;
+    offset?: number | undefined;
+    limit?: number | undefined;
+  } = {},
 ): Promise<PageDetail> {
-  return inPages(host, caller, 'read', async ({ tx, schema }) => {
-    const page = await detail(tx, id);
+  return inPages(host, caller, 'read', async (scope) => {
+    const { tx, schema } = scope;
+    const page = await detail(scope, host, id);
     if (page.deleted) throw notFound('page', { id });
     if (!options.source) return page;
     const row =
@@ -237,13 +243,101 @@ export function getPage(
         : await loadVersion(tx, id, options.version);
     const source: PageSource = {
       title: row.title,
-      html: row.html,
-      parameters: presentParameters(schema, row.parameters),
+      ...presentFields(schema, row),
+      ...sourcePart(row.html, options.offset, options.limit),
       revision: row.revision,
       version: options.version ?? null,
     };
     return { ...page, source };
   });
+}
+
+/**
+ * The record a preview shows: the caller's, else the one last previewed, else
+ * the recently updated one with the most listed fields filled.
+ */
+async function previewRecord(
+  { tx, caller, schema }: PagesScope,
+  page: PageRow,
+  shown: StoredFields,
+  asked: string | undefined,
+) {
+  const read = (id: string) => readShown(tx, caller.workspaceId, schema, shown, id);
+  if (shown.object_id === null) {
+    if (asked === undefined) return undefined;
+    throw new AppError(
+      422,
+      'invalid_page_record',
+      'this page is the same for everyone; leave record out, or give the page an object',
+    );
+  }
+  if (objectGone(schema, shown)) return undefined;
+  if (asked !== undefined) return read(asked);
+  if (page.previewed_record_id) {
+    try {
+      return await read(page.previewed_record_id);
+    } catch (error) {
+      // It was deleted, or the page shows another object now. Pick again.
+      if (!(error instanceof AppError) || error.code === 'page_data_too_large') throw error;
+    }
+  }
+  const likely = await likelyRecord(tx, caller.workspaceId, schema, shown);
+  return likely === undefined ? undefined : read(likely);
+}
+
+/** Keeps a copy of the page filled with one record, at an address that works for 15 minutes. */
+async function makePreview(
+  scope: PagesScope,
+  origin: string,
+  page: PageRow,
+  shown: Source,
+  { record: asked, version }: PreviewPageInput,
+): Promise<PagePreview> {
+  const { tx, caller, schema } = scope;
+  const filled = await previewRecord(scope, page, shown, asked);
+  if (filled && filled.id !== page.previewed_record_id)
+    await tx`update pages set previewed_record_id = ${filled.id} where id = ${page.id}`;
+  const data = filled?.data ?? {};
+  const token = newToken();
+  await tx`delete from page_previews where expires_at <= now()`;
+  const [row] = await tx<{ expires_at: Date }[]>`
+    insert into page_previews (workspace_id, page_id, token, html, data, created_by, expires_at)
+    values (${caller.workspaceId}, ${page.id}, ${token}, ${shown.html}, ${tx.json(jsonValue(data))},
+      ${tx.json(caller.actor)}, now() + make_interval(mins => ${PAGE_LIMITS.previewMinutes}))
+    returning expires_at`;
+  if (!row) throw new Error('the preview insert returned no row');
+  let record: RecordReference | null = null;
+  if (filled) record = (await references(tx, schema, [filled.id]))[filled.id] ?? null;
+  return {
+    url: `${origin}/preview/${token}`,
+    expiresAt: row.expires_at.toISOString(),
+    revision: shown.revision,
+    version: version ?? null,
+    record,
+    data,
+    empty: filled?.empty ?? shown.fields.map(({ name }) => name),
+  };
+}
+
+/** What every save answers with, so the agent can look at the page without another call. */
+async function saved(
+  scope: PagesScope,
+  host: PagesHost,
+  id: string,
+  options: { record?: string | undefined; publish?: boolean | undefined },
+): Promise<SavedPage> {
+  const { tx, schema } = scope;
+  if (options.publish) requireOrigin(host);
+  const page = await lockPage(tx, id);
+  const draft = await loadDraft(tx, id);
+  const changes = options.publish ? await publishLocked(scope, page, draft) : [];
+  return {
+    ...(await loadSummary(scope, host, id)),
+    preview: host.origin
+      ? await makePreview(scope, host.origin, page, draft, { record: options.record })
+      : null,
+    warnings: [...warningsFor(schema, draft), ...changes],
+  };
 }
 
 export function createPage(
@@ -254,20 +348,19 @@ export function createPage(
 ): Promise<SavedPage> {
   return inPages(host, caller, 'write', async (scope) => {
     const { tx, schema } = scope;
-    const id = await once(scope, 'create_page', key, input, async () => {
+    const { id, replayed } = await once(scope, key, input, async () => {
       checkSource(input.html);
-      const parameters = storeParameters(schema, input.parameters ?? []);
+      const stored = storeFields(schema, { object_id: null, fields: [] }, input);
       const [row] = await tx<{ id: string }[]>`
-        insert into pages (workspace_id, title, html, parameters, created_by, updated_by)
-        values (${caller.workspaceId}, ${input.title}, ${input.html},
-          ${tx.json(jsonValue(parameters))}, ${tx.json(caller.actor)}, ${tx.json(caller.actor)})
+        insert into pages (workspace_id, title, html, object_id, fields, created_by, updated_by)
+        values (${caller.workspaceId}, ${input.title}, ${input.html}, ${stored.object_id},
+          ${tx.json(jsonValue(stored.fields))}, ${tx.json(caller.actor)}, ${tx.json(caller.actor)})
         returning id`;
       if (!row) throw new Error('the page insert returned no row');
       return row.id;
     });
-    // Also refuses a replay whose page has been deleted since.
-    await lockPage(tx, id);
-    return { ...(await detail(tx, id)), warnings: warningsFor(schema, await loadDraft(tx, id)) };
+    // A replay changes nothing: the page may have been edited or unpublished since.
+    return saved(scope, host, id, { record: input.record, publish: input.publish && !replayed });
   });
 }
 
@@ -277,80 +370,68 @@ export function updatePage(
   id: string,
   input: UpdatePageInput,
 ): Promise<SavedPage> {
-  return inPages(host, caller, 'write', async ({ tx, schema }) => {
+  return inPages(host, caller, 'write', async (scope) => {
+    const { tx, schema } = scope;
     const page = await lockPage(tx, id);
     if (page.revision !== input.revision) throw staleRevision(page, input.revision);
-    if (input.html !== undefined) checkSource(input.html);
     const draft = await loadDraft(tx, id);
+    const html = input.edits ? applyEdits(draft.html, input.edits) : (input.html ?? draft.html);
+    if (html !== draft.html) checkSource(html);
     const next = {
       title: input.title ?? draft.title,
-      html: input.html ?? draft.html,
-      parameters: input.parameters ? storeParameters(schema, input.parameters) : draft.parameters,
+      html,
+      ...storeFields(schema, { object_id: draft.object_id, fields: draft.fields }, input),
     };
-    // Saving the same draft again is not an edit waiting to be published.
+    // Saving the same draft again is not a change waiting to be published.
     const changed =
       next.title !== draft.title ||
       next.html !== draft.html ||
-      stableJson(next.parameters) !== stableJson(draft.parameters);
+      next.object_id !== draft.object_id ||
+      stableJson(next.fields) !== stableJson(draft.fields);
     if (changed)
       await tx`update pages set title = ${next.title},
         ${next.html === draft.html ? tx`` : tx`html = ${next.html},`}
-        parameters = ${tx.json(jsonValue(next.parameters))}, revision = revision + 1,
-        updated_by = ${tx.json(caller.actor)}, updated_at = clock_timestamp() where id = ${id}`;
-    return { ...(await detail(tx, id)), warnings: warningsFor(schema, next) };
+        object_id = ${next.object_id}, fields = ${tx.json(jsonValue(next.fields))},
+        revision = revision + 1, updated_by = ${tx.json(caller.actor)},
+        updated_at = clock_timestamp() where id = ${id}`;
+    return saved(scope, host, id, input);
   });
 }
 
-/** Snapshots a draft or version with its resolved data, and returns a URL for it. */
+/** Shows the draft or a version, filled with one record. Anyone who may read the page may look. */
 export function previewPage(
   host: PagesHost,
   caller: Caller,
   id: string,
   input: PreviewPageInput,
 ): Promise<PagePreview> {
-  return inPages(host, caller, 'write', async (scope) => {
-    const { tx, schema } = scope;
+  return inPages(host, caller, 'read', async (scope) => {
+    const { tx } = scope;
     const origin = requireOrigin(host);
     // Locked, so a deletion clears this preview or is seen by it.
     const page = await lockPage(tx, id);
-    if (input.revision !== undefined && input.revision !== page.revision)
-      throw staleRevision(page, input.revision);
     const shown =
       input.version === undefined
         ? await loadDraft(tx, id)
         : await loadVersion(tx, id, input.version);
-    const personal = input.inputs ?? input.recipient ?? input.context;
-    const data = personal
-      ? (await personalize(scope, shown.parameters, input)).data
-      : boundedData(input.data ?? {});
-    const token = newToken();
-    await tx`delete from page_previews where expires_at <= now()`;
-    const [row] = await tx<{ expires_at: Date }[]>`
-      insert into page_previews (workspace_id, page_id, token, html, data, created_by, expires_at)
-      values (${caller.workspaceId}, ${id}, ${token}, ${shown.html}, ${tx.json(jsonValue(data))},
-        ${tx.json(caller.actor)}, now() + make_interval(mins => ${PAGE_LIMITS.previewMinutes}))
-      returning expires_at`;
-    if (!row) throw new Error('the preview insert returned no row');
-    return {
-      url: `${origin}/preview/${token}`,
-      expiresAt: row.expires_at.toISOString(),
-      revision: shown.revision,
-      version: input.version ?? null,
-      data,
-      warnings: warningsFor(schema, shown),
-    };
+    return makePreview(scope, origin, page, shown, input);
   });
 }
 
-const openLinksByVersion = (tx: Tx, id: string) => tx<{ version: number; links: number }[]>`
-  select l.version, count(*)::int as links from page_links l
-  where l.page_id = ${id} and ${openLink(tx, 'l')} group by l.version order by l.version desc`;
+async function published(
+  scope: PagesScope,
+  host: PagesHost,
+  id: string,
+  warnings: string[],
+): Promise<PublishedPage> {
+  return {
+    ...(await loadSummary(scope, host, id)),
+    linkCount: (await countOpening(scope.tx, id)).open,
+    warnings,
+  };
+}
 
-/**
- * Publishes the reviewed draft revision, and reopens a paused page's links on
- * the versions they were created from. Publishing a revision that is already
- * the newest version makes no second copy, so a retry is safe.
- */
+/** Makes the draft revision live on every link, and reopens the links of an unpublished page. */
 export function publishPage(
   host: PagesHost,
   caller: Caller,
@@ -358,39 +439,35 @@ export function publishPage(
   revision: number,
 ): Promise<PublishedPage> {
   return inPages(host, caller, 'write', async (scope) => {
-    const { tx, schema } = scope;
     requireOrigin(host);
-    const page = await lockPage(tx, id);
+    const page = await lockPage(scope.tx, id);
     if (page.revision !== revision) throw staleRevision(page, revision);
-    const publisher = await requirePublisher(scope, 'publish a page');
-    const draft = await loadDraft(tx, id);
-    requireParameters(schema, draft.parameters);
-    const [newest] = await tx<{ revision: number }[]>`
-      select revision from page_versions where page_id = ${id} and version = ${page.version}`;
-    let version = page.version;
-    if (newest?.revision !== revision) {
-      version = (version ?? 0) + 1;
-      await tx`insert into page_versions
-          (workspace_id, page_id, version, title, html, parameters, revision, published_by)
-        values (${caller.workspaceId}, ${id}, ${version}, ${draft.title}, ${draft.html},
-          ${tx.json(jsonValue(draft.parameters))}, ${revision}, ${tx.json(publisher)})`;
-    }
-    if (!page.published || version !== page.version)
-      await tx`update pages set published = true, version = ${version} where id = ${id}`;
-    return {
-      ...(await detail(tx, id)),
-      warnings: warningsFor(schema, draft),
-      resumedLinks: page.published ? [] : [...(await openLinksByVersion(tx, id))],
-    };
+    const draft = await loadDraft(scope.tx, id);
+    const changes = await publishLocked(scope, page, draft);
+    return published(scope, host, id, [...warningsFor(scope.schema, draft), ...changes]);
+  });
+}
+
+/** Makes an earlier version live on every link. The draft stays as it is. */
+export function usePageVersion(
+  host: PagesHost,
+  caller: Caller,
+  id: string,
+  version: number,
+): Promise<PublishedPage> {
+  return inPages(host, caller, 'write', async (scope) => {
+    requireOrigin(host);
+    const page = await lockPage(scope.tx, id);
+    return published(scope, host, id, await useVersion(scope, page, version));
   });
 }
 
 /** Pauses every link at once. */
 export function unpublishPage(host: PagesHost, caller: Caller, id: string): Promise<PageDetail> {
-  return inPages(host, caller, 'write', async ({ tx }) => {
-    const page = await lockPage(tx, id);
-    if (page.published) await tx`update pages set published = false where id = ${id}`;
-    return detail(tx, id);
+  return inPages(host, caller, 'write', async (scope) => {
+    const page = await lockPage(scope.tx, id);
+    if (page.published) await scope.tx`update pages set published = false where id = ${id}`;
+    return detail(scope, host, id);
   });
 }
 
@@ -410,26 +487,25 @@ export function deletePage(
     }
     const deletion = row && deletionOf(row);
     if (!deletion) throw new Error('the page was not deleted');
-    const [affected] = await tx<{ links: number; submissions: number }[]>`
-      select (select count(*)::int from page_links where page_id = ${id}) as links,
-        (select count(*)::int from page_submissions where page_id = ${id} and deleted_at is null)
-          as submissions`;
+    const [answers] = await tx<{ count: number }[]>`
+      select count(*)::int as count from page_submissions
+      where page_id = ${id} and deleted_at is null`;
     return {
       id,
       ...deletion,
-      affected: affected ?? { links: 0, submissions: 0 },
+      affected: { links: await countLinks(tx, id), submissions: answers?.count ?? 0 },
     };
   });
 }
 
 /** Puts a page back unpublished, with its links and answers as they were. */
 export function restorePage(host: PagesHost, caller: Caller, id: string): Promise<PageDetail> {
-  return inPages(host, caller, 'write', async ({ tx }) => {
-    const deletion = deletionOf(await lockPage(tx, id, { deleted: true }));
+  return inPages(host, caller, 'write', async (scope) => {
+    const deletion = deletionOf(await lockPage(scope.tx, id, { deleted: true }));
     if (deletion) {
       requireRestorable(deletion, 'page');
-      await tx`update pages set deleted_at = null, deleted_by = null where id = ${id}`;
+      await scope.tx`update pages set deleted_at = null, deleted_by = null where id = ${id}`;
     }
-    return detail(tx, id);
+    return detail(scope, host, id);
   });
 }

@@ -114,10 +114,6 @@ msgstr "{amount} from today"
 msgid "{answerCount, plural, one {# field} other {# fields}}"
 msgstr "{answerCount, plural, one {# field} other {# fields}}"
 
-#: src/routes/pages/links.tsx
-msgid "{count, plural, one {# link opens again on version {version}} other {# links open again on version {version}}}"
-msgstr "{count, plural, one {# link opens again on version {version}} other {# links open again on version {version}}}"
-
 #: src/routes/calendars/calendar-grid.tsx
 msgid "{count} more meeting from {from}"
 msgstr "{count} more meeting from {from}"
@@ -174,10 +170,6 @@ msgstr "{plural} have no select, member or single relation to group by"
 msgid "{rest} min"
 msgstr "{rest} min"
 
-#: src/routes/pages/editor.tsx
-msgid "{size} KB"
-msgstr "{size} KB"
-
 #: src/routes/calendars/calendar-grid.tsx
 msgid "+{hidden} more"
 msgstr "+{hidden} more"
@@ -226,13 +218,7 @@ msgstr "3 lines"
 msgid "a member"
 msgstr "a member"
 
-#: src/routes/pages/shared.tsx
-msgid "A newer version was published. Review the link again before creating it."
-msgstr "A newer version was published. Review the link again before creating it."
-
 #: src/routes/calendars/record-calendar.tsx
-#: src/routes/pages/links.tsx
-#: src/routes/pages/submissions.tsx
 msgid "About"
 msgstr "About"
 
@@ -272,10 +258,6 @@ msgstr "Add a filter · {count} active"
 #: src/routes/views/calendar-view.tsx
 msgid "Add a filter to see the rest."
 msgstr "Add a filter to see the rest."
-
-#: src/routes/pages/parameters.tsx
-msgid "Add input"
-msgstr "Add input"
 
 #: src/routes/calendars/page.tsx
 msgid "Add teammate"
@@ -349,13 +331,13 @@ msgstr "Answers deleted. You can restore them for 30 days."
 msgid "Any person or record"
 msgstr "Any person or record"
 
+#: src/routes/pages/links.tsx
+msgid "Anyone with a link can open it. It shows the record as it is now."
+msgstr "Anyone with a link can open it. It shows the record as it is now."
+
 #: src/routes/views/list-controls.tsx
 msgid "Apply filter"
 msgstr "Apply filter"
-
-#: src/routes/pages/editor.tsx
-msgid "Appointment intake"
-msgstr "Appointment intake"
 
 #: src/routes/views/list-controls.tsx
 #: src/routes/views/settings-summary.tsx
@@ -394,9 +376,9 @@ msgstr "Availability incomplete for {coverageLabel}."
 msgid "Average"
 msgstr "Average"
 
-#: src/routes/pages/links.tsx
-msgid "Back"
-msgstr "Back"
+#: src/routes/pages/page.tsx
+msgid "Back to the latest"
+msgstr "Back to the latest"
 
 #: src/routes/calendars/calendar-model.ts
 msgid "Blocks {names}'s time"
@@ -509,14 +491,6 @@ msgstr "Category"
 msgid "Chat is unavailable."
 msgstr "Chat is unavailable."
 
-#: src/routes/pages/links.tsx
-msgid "Check link"
-msgstr "Check link"
-
-#: src/routes/pages/links.tsx
-msgid "Check the link"
-msgstr "Check the link"
-
 #: src/routes/views/chat-block.tsx
 msgid "Check this view setting."
 msgstr "Check this view setting."
@@ -532,10 +506,6 @@ msgstr "Choose a date field to place records on the calendar."
 #: src/routes/views/view-bar.tsx
 msgid "Choose a field"
 msgstr "Choose a field"
-
-#: src/routes/pages/parameters.tsx
-msgid "Choose a field…"
-msgstr "Choose a field…"
 
 #: src/routes/pages/record-select.tsx
 msgid "Choose a record…"
@@ -554,10 +524,6 @@ msgstr "Choose a source"
 msgid "Choose a start and end time."
 msgstr "Choose a start and end time."
 
-#: src/routes/pages/links.tsx
-msgid "Choose a time in the future."
-msgstr "Choose a time in the future."
-
 #: src/routes/calendars/free-time-select.tsx
 msgid "Choose a time on {label}"
 msgstr "Choose a time on {label}"
@@ -566,10 +532,6 @@ msgstr "Choose a time on {label}"
 #: src/routes/calendars/schedule-dialog.tsx
 msgid "Choose an end time after the start."
 msgstr "Choose an end time after the start."
-
-#: src/routes/pages/editor.tsx
-msgid "Choose an HTML file"
-msgstr "Choose an HTML file"
 
 #: src/routes/views/list-controls.tsx
 msgid "Choose another field"
@@ -587,13 +549,9 @@ msgstr "Choose the date field to place records by"
 msgid "Choose the field whose options become columns"
 msgstr "Choose the field whose options become columns"
 
-#: src/routes/pages/parameters.tsx
-msgid "Choose…"
-msgstr "Choose…"
-
-#: src/routes/pages/submissions.tsx
-msgid "Chosen link"
-msgstr "Chosen link"
+#: src/routes/pages/shared.tsx
+msgid "Choose the record this link is for."
+msgstr "Choose the record this link is for."
 
 #: src/routes/pages/record-select.tsx
 msgid "Chosen record"
@@ -608,6 +566,9 @@ msgid "Clear all"
 msgstr "Clear all"
 
 #: src/routes/pages/submissions.tsx
+msgid "Clear filter"
+msgstr "Clear filter"
+
 #: src/routes/views/objects.tsx
 #: src/routes/views/settings-summary.tsx
 msgid "Clear filters"
@@ -657,25 +618,37 @@ msgstr "Connect Google Calendar to see your meetings here"
 msgid "contains"
 msgstr "contains"
 
-#: src/routes/pages/page.tsx
-msgid "Content"
-msgstr "Content"
-
 #: src/routes/calendars/schedule-dialog.tsx
 msgid "Continue in Chat"
 msgstr "Continue in Chat"
 
-#: src/routes/pages/links.tsx
+#: src/routes/pages/agent-prompt.tsx
 msgid "Copied"
 msgstr "Copied"
 
-#: src/routes/pages/links.tsx
-msgid "Copy it and send it yourself."
-msgstr "Copy it and send it yourself."
+#: src/routes/pages/page.tsx
+msgid "Copied. Paste it to your agent."
+msgstr "Copied. Paste it to your agent."
+
+#: src/routes/pages/agent-prompt.tsx
+msgid "Copy"
+msgstr "Copy"
+
+#: src/routes/pages/agent-prompt.tsx
+msgid "Copy failed"
+msgstr "Copy failed"
+
+#: src/routes/pages/page.tsx
+msgid "Copy for my agent"
+msgstr "Copy for my agent"
 
 #: src/routes/pages/links.tsx
 msgid "Copy link"
 msgstr "Copy link"
+
+#: src/routes/pages/share.tsx
+msgid "Copy the link from here:"
+msgstr "Copy the link from here:"
 
 #: src/routes/views/objects.tsx
 msgid "Couldn’t load {plural}"
@@ -702,11 +675,11 @@ msgid "Couldn’t load more cards"
 msgstr "Couldn’t load more cards"
 
 #: src/routes/pages/links.tsx
-#: src/routes/pages/submissions.tsx
 msgid "Couldn’t load more links"
 msgstr "Couldn’t load more links"
 
 #: src/routes/pages/pages.tsx
+#: src/routes/pages/record-pages.tsx
 msgid "Couldn’t load more pages"
 msgstr "Couldn’t load more pages"
 
@@ -735,7 +708,6 @@ msgid "Couldn’t load the calendar"
 msgstr "Couldn’t load the calendar"
 
 #: src/routes/pages/links.tsx
-#: src/routes/pages/submissions.tsx
 msgid "Couldn’t load the links"
 msgstr "Couldn’t load the links"
 
@@ -770,10 +742,6 @@ msgstr "Couldn’t load this page"
 #: src/routes/views/objects.tsx
 msgid "Couldn’t load this saved view"
 msgstr "Couldn’t load this saved view"
-
-#: src/routes/pages/links.tsx
-msgid "Couldn’t load this version"
-msgstr "Couldn’t load this version"
 
 #: src/routes/views/objects.tsx
 msgid "Couldn’t refresh {plural}"
@@ -823,18 +791,9 @@ msgstr "Couldn’t save your columns in this browser"
 msgid "Count only"
 msgstr "Count only"
 
-#: src/routes/pages/page.tsx
-msgid "Create a link to share it. Nothing was sent."
-msgstr "Create a link to share it. Nothing was sent."
-
 #: src/routes/views/view-bar.tsx
 msgid "Create a view in Standard"
 msgstr "Create a view in Standard"
-
-#: src/routes/pages/links.tsx
-#: src/routes/pages/page.tsx
-msgid "Create link"
-msgstr "Create link"
 
 #: src/routes/views/view-bar.tsx
 msgid "Create view"
@@ -843,10 +802,6 @@ msgstr "Create view"
 #: src/routes/views/list-controls.tsx
 msgid "Created"
 msgstr "Created"
-
-#: src/routes/pages/links.tsx
-msgid "Created {created} by {author}"
-msgstr "Created {created} by {author}"
 
 #: src/routes/views/settings-summary.tsx
 msgid "Created at"
@@ -875,10 +830,6 @@ msgstr "Dashboard: {name}"
 #: src/routes/dashboards/pages.tsx
 msgid "Dashboards"
 msgstr "Dashboards"
-
-#: src/routes/pages/parameters.tsx
-msgid "Date"
-msgstr "Date"
 
 #: src/routes/views/view-bar.tsx
 #: src/routes/views/views-state.ts
@@ -971,14 +922,6 @@ msgstr "Describe your own"
 msgid "Description"
 msgstr "Description"
 
-#: src/routes/pages/editor.tsx
-msgid "Discard changes"
-msgstr "Discard changes"
-
-#: src/routes/pages/editor.tsx
-msgid "Discard my edits and load it"
-msgstr "Discard my edits and load it"
-
 #: src/routes/calendars/calendar-model.ts
 msgid "Does not block time: it has no end or duration."
 msgstr "Does not block time: it has no end or duration."
@@ -991,15 +934,6 @@ msgstr "Does not block time: nobody is assigned."
 msgid "Does not block time: the assigned member has no access."
 msgstr "Does not block time: the assigned member has no access."
 
-#: src/routes/pages/links.tsx
-#: src/routes/pages/page.tsx
-msgid "Done"
-msgstr "Done"
-
-#: src/routes/pages/editor.tsx
-msgid "Download"
-msgstr "Download"
-
 #: src/routes/pages/shared.tsx
 msgid "Draft"
 msgstr "Draft"
@@ -1011,6 +945,10 @@ msgstr "Drafting view…"
 #: src/routes/views/views-state.ts
 msgid "Each group becomes a column"
 msgstr "Each group becomes a column"
+
+#: src/routes/pages/record-pages.tsx
+msgid "Each link shows this record as it is when it opens."
+msgstr "Each link shows this record as it is when it opens."
 
 #: src/routes/views/views-state.ts
 msgid "Earlier"
@@ -1061,58 +999,26 @@ msgstr "Events"
 msgid "Events can’t be merged"
 msgstr "Events can’t be merged"
 
-#: src/routes/pages/submissions.tsx
-msgid "Every link"
-msgstr "Every link"
+#: src/routes/pages/versions.tsx
+msgid "Every link shows the live version."
+msgstr "Every link shows the live version."
 
 #: src/routes/pages/page.tsx
 msgid "Every link stops working until you publish again. Answers already sent stay."
 msgstr "Every link stops working until you publish again. Answers already sent stay."
 
-#: src/routes/pages/submissions.tsx
-msgid "Every version"
-msgstr "Every version"
-
 #: src/routes/views/view-bar.tsx
 msgid "Everyone in the workspace"
 msgstr "Everyone in the workspace"
-
-#: src/routes/pages/links.tsx
-msgid "Everyone sees the same page."
-msgstr "Everyone sees the same page."
 
 #: src/routes/dashboards/chat-block.tsx
 msgid "Existing dashboard"
 msgstr "Existing dashboard"
 
-#: src/routes/pages/shared.tsx
-msgid "Expired"
-msgstr "Expired"
-
-#: src/routes/pages/links.tsx
-msgid "Expires {expires}"
-msgstr "Expires {expires}"
-
-#: src/routes/pages/parameters.tsx
-msgid "Field"
-msgstr "Field"
-
-#: src/routes/pages/parameters.tsx
-msgid "Fields the visitor can see"
-msgstr "Fields the visitor can see"
-
-#: src/routes/pages/editor.tsx
-msgid "Filled in for each link, in <0>window.retainer.data</0>. The visitor can see all of them."
-msgstr "Filled in for each link, in <0>window.retainer.data</0>. The visitor can see all of them."
-
 #: src/routes/views/list-controls.tsx
 #: src/routes/views/view-tools.tsx
 msgid "Filter"
 msgstr "Filter"
-
-#: src/routes/pages/submissions.tsx
-msgid "Filter answers"
-msgstr "Filter answers"
 
 #: src/routes/views/list-controls.tsx
 msgid "Filter by"
@@ -1139,12 +1045,8 @@ msgid "Focus list search"
 msgstr "Focus list search"
 
 #: src/routes/pages/links.tsx
-msgid "For"
-msgstr "For"
-
-#: src/routes/pages/links.tsx
-msgid "For one person, but anyone with the link can open it and answer."
-msgstr "For one person, but anyone with the link can open it and answer."
+msgid "For everyone"
+msgstr "For everyone"
 
 #: src/routes/calendars/agenda.tsx
 msgid "Free ·"
@@ -1154,10 +1056,6 @@ msgstr "Free ·"
 #: src/routes/calendars/calendar-grid.tsx
 msgid "From {0}. Only the time is shared."
 msgstr "From {0}. Only the time is shared."
-
-#: src/routes/pages/parameters.tsx
-msgid "Give each field its own name in the page."
-msgstr "Give each field its own name in the page."
 
 #: src/routes/calendars/page.tsx
 msgid "Google Calendar stopped syncing. Reconnect it to see your meetings here"
@@ -1218,14 +1116,6 @@ msgstr "Hide empty groups"
 msgid "Hide view settings"
 msgstr "Hide view settings"
 
-#: src/routes/pages/editor.tsx
-msgid "HTML file"
-msgstr "HTML file"
-
-#: src/routes/pages/parameters.tsx
-msgid "Input {position}"
-msgstr "Input {position}"
-
 #: src/routes/views/list-state.ts
 msgid "is"
 msgstr "is"
@@ -1270,10 +1160,6 @@ msgstr "is on or before"
 msgid "is within"
 msgstr "is within"
 
-#: src/routes/pages/links.tsx
-msgid "It stops working for good. Answers already sent stay."
-msgstr "It stops working for good. Answers already sent stay."
-
 #: src/routes/views/objects.tsx
 msgid "It was deleted or is no longer shared with you."
 msgstr "It was deleted or is no longer shared with you."
@@ -1289,10 +1175,6 @@ msgstr "Join"
 #: src/routes/calendars/record-calendar.tsx
 msgid "Join meeting"
 msgstr "Join meeting"
-
-#: src/routes/pages/parameters.tsx
-msgid "Label"
-msgstr "Label"
 
 #: src/routes/views/settings-summary.tsx
 msgid "largest first"
@@ -1326,42 +1208,36 @@ msgstr "Latest"
 msgid "Layout"
 msgstr "Layout"
 
-#: src/routes/pages/parameters.tsx
-msgid "Leave empty to only link the record to the answers."
-msgstr "Leave empty to only link the record to the answers."
-
-#: src/routes/pages/submissions.tsx
-msgid "Link"
-msgstr "Link"
-
-#: src/routes/pages/links.tsx
+#: src/routes/pages/share.tsx
 msgid "Link address"
 msgstr "Link address"
 
-#: src/routes/pages/links.tsx
-msgid "Link created"
-msgstr "Link created"
+#: src/routes/pages/share.tsx
+msgid "Link copied. Anyone with it can open the page."
+msgstr "Link copied. Anyone with it can open the page."
 
-#. placeholder {0}: intendedRecipient.record.label ?? t`Untitled record`
+#. placeholder {0}: recordTitle(record.record, t`Untitled record`)
 #: src/routes/pages/submissions.tsx
 msgid "Link for <0>{0}</0>"
 msgstr "Link for <0>{0}</0>"
+
+#: src/routes/pages/share.tsx
+msgid "Link for <0>{name}</0> copied. Anyone with it can open the page."
+msgstr "Link for <0>{name}</0> copied. Anyone with it can open the page."
 
 #: src/routes/calendars/record-calendar.tsx
 msgid "linked record"
 msgstr "linked record"
 
-#: src/routes/pages/personalize.tsx
-msgid "Linked to the answers. Nothing shows on the page."
-msgstr "Linked to the answers. Nothing shows on the page."
-
+#: src/routes/pages/links.tsx
 #: src/routes/pages/page.tsx
 msgid "Links"
 msgstr "Links"
 
-#: src/routes/pages/page.tsx
-msgid "Links that were paused will open again, each on its own version:"
-msgstr "Links that were paused will open again, each on its own version:"
+#: src/routes/pages/versions.tsx
+msgctxt "page version"
+msgid "Live"
+msgstr "Live"
 
 #: src/routes/views/objects.tsx
 msgid "Loading {plural}…"
@@ -1425,7 +1301,6 @@ msgstr "Loading records…"
 msgid "Loading view…"
 msgstr "Loading view…"
 
-#: src/routes/pages/links.tsx
 #: src/routes/views/board-view.tsx
 #: src/routes/views/grouped-table.tsx
 msgid "Loading…"
@@ -1435,9 +1310,29 @@ msgstr "Loading…"
 msgid "Location:"
 msgstr "Location:"
 
+#: src/routes/pages/versions.tsx
+msgid "Look"
+msgstr "Look"
+
+#: src/routes/pages/versions.tsx
+msgid "Look at version {version}"
+msgstr "Look at version {version}"
+
+#: src/routes/pages/versions.tsx
+msgid "Make live"
+msgstr "Make live"
+
+#: src/routes/pages/agent-prompt.tsx
+msgid "Make me a page in Retainer. Read get_guide(\"pages\") first, then ask me what the page is for and who will see it."
+msgstr "Make me a page in Retainer. Read get_guide(\"pages\") first, then ask me what the page is for and who will see it."
+
 #: src/routes/dashboards/pages.tsx
 msgid "Make private"
 msgstr "Make private"
+
+#: src/routes/pages/versions.tsx
+msgid "Make version {version} live"
+msgstr "Make version {version} live"
 
 #. placeholder {0}: view.search
 #: src/routes/views/settings-summary.tsx
@@ -1508,14 +1403,9 @@ msgid "My calendar"
 msgstr "My calendar"
 
 #: src/routes/dashboards/dialogs.tsx
-#: src/routes/pages/editor.tsx
 #: src/routes/views/view-bar.tsx
 msgid "Name"
 msgstr "Name"
-
-#: src/routes/pages/parameters.tsx
-msgid "Name in the page"
-msgstr "Name in the page"
 
 #: src/routes/dashboards/suggestions.ts
 msgid "New {labelPlural} by month"
@@ -1529,11 +1419,6 @@ msgstr "New {singular}"
 msgid "New dashboard"
 msgstr "New dashboard"
 
-#: src/routes/pages/page.tsx
-msgid "New links open this version. Existing links keep theirs."
-msgstr "New links open this version. Existing links keep theirs."
-
-#: src/routes/pages/editor.tsx
 #: src/routes/pages/pages.tsx
 msgid "New page"
 msgstr "New page"
@@ -1627,17 +1512,9 @@ msgstr "No deleted answers"
 msgid "No deleted pages"
 msgstr "No deleted pages"
 
-#: src/routes/pages/links.tsx
-msgid "No expiry"
-msgstr "No expiry"
-
 #: src/routes/views/list-controls.tsx
 msgid "No fields match"
 msgstr "No fields match"
-
-#: src/routes/pages/editor.tsx
-msgid "No file chosen"
-msgstr "No file chosen"
 
 #: src/routes/views/board-view.tsx
 #: src/routes/views/grouped-table.tsx
@@ -1706,6 +1583,10 @@ msgstr "Not ({0})"
 msgid "Not empty"
 msgstr "Not empty"
 
+#: src/routes/pages/versions.tsx
+msgid "Not published yet"
+msgstr "Not published yet"
+
 #: src/routes/calendars/page.tsx
 msgid "Not syncing"
 msgstr "Not syncing"
@@ -1722,14 +1603,6 @@ msgstr "Not verified: anyone with the link can answer."
 msgid "Nothing on this page. Go back to see earlier results."
 msgstr "Nothing on this page. Go back to see earlier results."
 
-#: src/routes/pages/shared.tsx
-msgid "Nothing personal: every visitor sees the same page."
-msgstr "Nothing personal: every visitor sees the same page."
-
-#: src/routes/pages/parameters.tsx
-msgid "Number"
-msgstr "Number"
-
 #: src/routes/views/objects.tsx
 msgid "Object unavailable"
 msgstr "Object unavailable"
@@ -1741,10 +1614,6 @@ msgstr "Objects on calendar"
 #: src/routes/views/settings-summary.tsx
 msgid "Occurred at"
 msgstr "Occurred at"
-
-#: src/routes/pages/editor.tsx
-msgid "One file, with its styles, scripts and images inside. Your agent can write it for you."
-msgstr "One file, with its styles, scripts and images inside. Your agent can write it for you."
 
 #: src/routes/views/view-bar.tsx
 msgid "Only its creator"
@@ -1785,10 +1654,6 @@ msgstr "Open {0}"
 msgid "Open {full}"
 msgstr "Open {full}"
 
-#: src/routes/pages/links.tsx
-msgid "Open a preview"
-msgstr "Open a preview"
-
 #: src/routes/calendars/record-calendar.tsx
 msgid "Open at source"
 msgstr "Open at source"
@@ -1800,10 +1665,6 @@ msgstr "Open chat"
 #: src/routes/views/objects.tsx
 msgid "Open focused record"
 msgstr "Open focused record"
-
-#: src/routes/pages/preview.tsx
-msgid "Open full size"
-msgstr "Open full size"
 
 #: src/routes/calendars/record-calendar.tsx
 msgid "Open in Google Calendar"
@@ -1825,26 +1686,9 @@ msgstr "Open this one first"
 msgid "Open view"
 msgstr "Open view"
 
-#: src/routes/pages/preview.tsx
-msgid "Opening preview…"
-msgstr "Opening preview…"
-
 #: src/routes/dashboards/pages.tsx
 msgid "Opens first"
 msgstr "Opens first"
-
-#: src/routes/pages/personalize.tsx
-#: src/routes/pages/preview.tsx
-msgid "Optional"
-msgstr "Optional"
-
-#: src/routes/pages/links.tsx
-msgid "Optional, in your time zone"
-msgstr "Optional, in your time zone"
-
-#: src/routes/pages/links.tsx
-msgid "Optional. Visitors never see it."
-msgstr "Optional. Visitors never see it."
 
 #: src/routes/calendars/record-calendar.tsx
 msgid "organizer"
@@ -1871,17 +1715,13 @@ msgstr "Page"
 msgid "Page actions"
 msgstr "Page actions"
 
-#: src/routes/pages/preview.tsx
-msgid "Page preview"
-msgstr "Page preview"
-
 #: src/routes/pages/page.tsx
 msgid "Page sections"
 msgstr "Page sections"
 
-#: src/routes/pages/editor.tsx
 #: src/routes/pages/page.tsx
 #: src/routes/pages/pages.tsx
+#: src/routes/pages/record-pages.tsx
 msgid "Pages"
 msgstr "Pages"
 
@@ -1905,6 +1745,10 @@ msgstr "Participants"
 msgid "Past"
 msgstr "Past"
 
+#: src/routes/pages/agent-prompt.tsx
+msgid "Paste this into Claude, ChatGPT or any agent connected to Retainer. The page appears here as it works."
+msgstr "Paste this into Claude, ChatGPT or any agent connected to Retainer. The page appears here as it works."
+
 #: src/routes/pages/shared.tsx
 msgid "Paused"
 msgstr "Paused"
@@ -1920,22 +1764,6 @@ msgstr "Percent not empty"
 #: src/routes/pages/submissions.tsx
 msgid "Person or record"
 msgstr "Person or record"
-
-#: src/routes/pages/personalize.tsx
-msgid "Personalization (JSON, optional)"
-msgstr "Personalization (JSON, optional)"
-
-#: src/routes/pages/editor.tsx
-msgid "Personalize each link"
-msgstr "Personalize each link"
-
-#: src/routes/pages/links.tsx
-msgid "Personalized"
-msgstr "Personalized"
-
-#: src/routes/pages/shared.tsx
-msgid "Personalized link"
-msgstr "Personalized link"
 
 #: src/routes/dashboards/pages.tsx
 msgid "Pick one to start, or describe your own. The agent builds it in a chat."
@@ -1953,19 +1781,6 @@ msgstr "Pinned default"
 #: src/routes/views/settings-summary.tsx
 msgid "Placed by {0}"
 msgstr "Placed by {0}"
-
-#: src/routes/pages/page.tsx
-#: src/routes/pages/preview.tsx
-msgid "Preview"
-msgstr "Preview"
-
-#: src/routes/pages/preview.tsx
-msgid "Preview with"
-msgstr "Preview with"
-
-#: src/routes/pages/preview.tsx
-msgid "Preview. Its form saves nothing."
-msgstr "Preview. Its form saves nothing."
 
 #: src/routes/views/objects.tsx
 msgid "Previous"
@@ -1987,55 +1802,29 @@ msgstr "Previous month"
 msgid "Previous week"
 msgstr "Previous week"
 
-#: src/routes/pages/links.tsx
-msgid "Public"
-msgstr "Public"
-
-#: src/routes/pages/shared.tsx
-msgid "Public link"
-msgstr "Public link"
-
 #: src/routes/pages/page.tsx
 msgid "Publish"
 msgstr "Publish"
 
 #: src/routes/pages/page.tsx
-msgid "Publish edits"
-msgstr "Publish edits"
+msgid "Publish changes"
+msgstr "Publish changes"
 
-#: src/routes/pages/page.tsx
-msgid "Publish page"
-msgstr "Publish page"
-
-#: src/routes/pages/links.tsx
-msgid "Publish the page first."
-msgstr "Publish the page first."
-
-#: src/routes/pages/page.tsx
-msgid "Publish this page?"
-msgstr "Publish this page?"
-
-#: src/routes/pages/page.tsx
 #: src/routes/pages/shared.tsx
 msgid "Published"
 msgstr "Published"
 
-#: src/routes/pages/preview.tsx
-msgid "Real records"
-msgstr "Real records"
+#: src/routes/pages/page.tsx
+msgid "Published."
+msgstr "Published."
 
-#: src/routes/pages/personalize.tsx
-msgid "Recipient"
-msgstr "Recipient"
+#: src/routes/pages/page.tsx
+msgid "Published. {linkCount, plural, one {# link shows} other {# links show}} it now."
+msgstr "Published. {linkCount, plural, one {# link shows} other {# links show}} it now."
 
 #: src/routes/views/grouped-table.tsx
 msgid "record"
 msgstr "record"
-
-#: src/routes/pages/parameters.tsx
-msgctxt "page input"
-msgid "Record"
-msgstr "Record"
 
 #: src/routes/calendars/meeting-card.tsx
 msgid "Record details"
@@ -2048,10 +1837,6 @@ msgstr "records"
 #: src/routes/views/objects.tsx
 msgid "Records"
 msgstr "Records"
-
-#: src/routes/pages/parameters.tsx
-msgid "Records from"
-msgstr "Records from"
 
 #: src/routes/views/calendar-view.tsx
 msgid "records of this month."
@@ -2069,10 +1854,6 @@ msgstr "Refreshing"
 msgid "Refreshing…"
 msgstr "Refreshing…"
 
-#: src/routes/pages/personalize.tsx
-msgid "Related records"
-msgstr "Related records"
-
 #: src/routes/calendars/page.tsx
 msgid "Remove"
 msgstr "Remove"
@@ -2089,10 +1870,6 @@ msgstr "Remove {text}"
 msgid "Remove a setting to preview the change."
 msgstr "Remove a setting to preview the change."
 
-#: src/routes/pages/parameters.tsx
-msgid "Remove field"
-msgstr "Remove field"
-
 #: src/routes/views/list-controls.tsx
 msgid "Remove filter"
 msgstr "Remove filter"
@@ -2100,18 +1877,6 @@ msgstr "Remove filter"
 #: src/routes/views/list-controls.tsx
 msgid "Remove filter: {text}"
 msgstr "Remove filter: {text}"
-
-#: src/routes/pages/parameters.tsx
-msgid "Remove input"
-msgstr "Remove input"
-
-#: src/routes/pages/parameters.tsx
-msgid "Removed field"
-msgstr "Removed field"
-
-#: src/routes/pages/parameters.tsx
-msgid "Removed object"
-msgstr "Removed object"
 
 #: src/routes/dashboards/dialogs.tsx
 #: src/routes/dashboards/pages.tsx
@@ -2121,15 +1886,6 @@ msgstr "Rename"
 #: src/routes/dashboards/dialogs.tsx
 msgid "Rename dashboard"
 msgstr "Rename dashboard"
-
-#: src/routes/pages/editor.tsx
-msgid "Replace file"
-msgstr "Replace file"
-
-#: src/routes/pages/parameters.tsx
-#: src/routes/pages/personalize.tsx
-msgid "Required"
-msgstr "Required"
 
 #: src/routes/views/list-controls.tsx
 #: src/routes/views/objects.tsx
@@ -2166,23 +1922,6 @@ msgstr "Retry filter labels"
 msgid "Review and save this view"
 msgstr "Review and save this view"
 
-#: src/routes/pages/links.tsx
-msgctxt "page link"
-msgid "Revoke"
-msgstr "Revoke"
-
-#: src/routes/pages/links.tsx
-msgid "Revoke link"
-msgstr "Revoke link"
-
-#: src/routes/pages/links.tsx
-msgid "Revoke this link?"
-msgstr "Revoke this link?"
-
-#: src/routes/pages/shared.tsx
-msgid "Revoked"
-msgstr "Revoked"
-
 #: src/routes/views/list-controls.tsx
 msgid "Row height"
 msgstr "Row height"
@@ -2190,10 +1929,6 @@ msgstr "Row height"
 #: src/routes/views/objects.tsx
 msgid "Run"
 msgstr "Run"
-
-#: src/routes/pages/preview.tsx
-msgid "Sample text"
-msgstr "Sample text"
 
 #: src/routes/views/view-bar.tsx
 msgid "Save"
@@ -2220,10 +1955,6 @@ msgstr "Save changes to this view"
 msgid "Save dashboard"
 msgstr "Save dashboard"
 
-#: src/routes/pages/editor.tsx
-msgid "Save draft"
-msgstr "Save draft"
-
 #: src/routes/views/objects.tsx
 msgid "Save the view to keep it or reset to undo."
 msgstr "Save the view to keep it or reset to undo."
@@ -2240,10 +1971,6 @@ msgstr "Saved"
 #: src/routes/views/objects.tsx
 msgid "Saved view unavailable"
 msgstr "Saved view unavailable"
-
-#: src/routes/pages/shared.tsx
-msgid "Saved. Some of this page won’t work for visitors:"
-msgstr "Saved. Some of this page won’t work for visitors:"
 
 #: src/routes/views/view-bar.tsx
 msgid "Saves the filter, sort and columns on screen now."
@@ -2311,6 +2038,11 @@ msgstr "selected"
 msgid "Set <0>RETAINER_PAGES_ORIGIN</0> on the server."
 msgstr "Set <0>RETAINER_PAGES_ORIGIN</0> on the server."
 
+#: src/routes/pages/page.tsx
+#: src/routes/pages/record-pages.tsx
+msgid "Share"
+msgstr "Share"
+
 #: src/routes/dashboards/pages.tsx
 msgid "Share with workspace"
 msgstr "Share with workspace"
@@ -2330,10 +2062,6 @@ msgstr "Show {hidden} more all-day events"
 #: src/routes/calendars/calendar-grid.tsx
 msgid "Show {what}"
 msgstr "Show {what}"
-
-#: src/routes/pages/parameters.tsx
-msgid "Show a field"
-msgstr "Show a field"
 
 #: src/routes/views/objects.tsx
 msgid "Show all {plural}"
@@ -2361,17 +2089,13 @@ msgid "Show more answers"
 msgstr "Show more answers"
 
 #: src/routes/pages/links.tsx
-#: src/routes/pages/submissions.tsx
 msgid "Show more links"
 msgstr "Show more links"
 
 #: src/routes/pages/pages.tsx
+#: src/routes/pages/record-pages.tsx
 msgid "Show more pages"
 msgstr "Show more pages"
-
-#: src/routes/pages/preview.tsx
-msgid "Show preview"
-msgstr "Show preview"
 
 #: src/routes/views/view-bar.tsx
 msgid "Show view settings"
@@ -2442,24 +2166,16 @@ msgid "Some dashboard data is unavailable"
 msgstr "Some dashboard data is unavailable"
 
 #: src/routes/pages/shared.tsx
-msgid "Some of this page won’t work for visitors:"
-msgstr "Some of this page won’t work for visitors:"
+msgid "Some of it won’t work for visitors:"
+msgstr "Some of it won’t work for visitors:"
 
 #: src/routes/views/objects.tsx
 msgid "Some saved view fields are no longer available. Review the view settings."
 msgstr "Some saved view fields are no longer available. Review the view settings."
 
 #: src/routes/pages/shared.tsx
-msgid "Someone else changed this page. Load the latest draft and redo your change."
-msgstr "Someone else changed this page. Load the latest draft and redo your change."
-
-#: src/routes/pages/editor.tsx
-msgid "Someone saved a newer draft while you were editing."
-msgstr "Someone saved a newer draft while you were editing."
-
-#: src/routes/pages/page.tsx
-msgid "Someone saved a newer draft. Close this and review it before publishing."
-msgstr "Someone saved a newer draft. Close this and review it before publishing."
+msgid "Someone saved a newer draft. Look at it, then publish."
+msgstr "Someone saved a newer draft. Look at it, then publish."
 
 #: src/routes/views/list-controls.tsx
 #: src/routes/views/view-tools.tsx
@@ -2492,21 +2208,22 @@ msgstr "Sorted by {0}, {order}"
 msgid "Start"
 msgstr "Start"
 
-#: src/routes/pages/editor.tsx
-msgid "Start from an example"
-msgstr "Start from an example"
-
-#: src/routes/pages/parameters.tsx
-msgid "Start with a letter, then use letters, digits and underscores."
-msgstr "Start with a letter, then use letters, digits and underscores."
+#: src/routes/pages/links.tsx
+msgid "Stop link"
+msgstr "Stop link"
 
 #: src/routes/dashboards/pages.tsx
 msgid "Stop opening this one first"
 msgstr "Stop opening this one first"
 
 #: src/routes/pages/links.tsx
-msgid "Stops working on"
-msgstr "Stops working on"
+msgid "Stop sharing"
+msgstr "Stop sharing"
+
+#: src/routes/pages/shared.tsx
+msgctxt "page link"
+msgid "Stopped"
+msgstr "Stopped"
 
 #: src/routes/views/list-state.ts
 msgid "Sum"
@@ -2545,10 +2262,6 @@ msgstr "tentative"
 msgid "Tentative"
 msgstr "Tentative"
 
-#: src/routes/pages/parameters.tsx
-msgid "Text"
-msgstr "Text"
-
 #: src/routes/views/views-state.ts
 msgid "The date field this calendar was placed by was removed, or can no longer place it. "
 msgstr "The date field this calendar was placed by was removed, or can no longer place it. "
@@ -2570,24 +2283,12 @@ msgid "The form was sent, but its answers would be refused. Check the page for t
 msgstr "The form was sent, but its answers would be refused. Check the page for the reason."
 
 #: src/routes/pages/preview.tsx
-msgid "The form works. A visitor would have sent:"
-msgstr "The form works. A visitor would have sent:"
-
-#: src/routes/pages/shared.tsx
-msgid "The HTML is larger than 512 KB. Make the images smaller or remove some."
-msgstr "The HTML is larger than 512 KB. Make the images smaller or remove some."
+msgid "The form works. Nothing was saved. A visitor would have sent:"
+msgstr "The form works. Nothing was saved. A visitor would have sent:"
 
 #: src/routes/views/settings-summary.tsx
 msgid "the last {amount}"
 msgstr "the last {amount}"
-
-#: src/routes/pages/links.tsx
-msgid "The link always opens version {version}, even after you publish a newer one."
-msgstr "The link always opens version {version}, even after you publish a newer one."
-
-#: src/routes/pages/links.tsx
-msgid "The link keeps these values, even if the records change or are deleted."
-msgstr "The link keeps these values, even if the records change or are deleted."
 
 #: src/routes/pages/submissions.tsx
 msgid "The link was made for"
@@ -2597,25 +2298,9 @@ msgstr "The link was made for"
 msgid "the next {amount}"
 msgstr "the next {amount}"
 
-#: src/routes/pages/personalize.tsx
-msgid "The page reads these from <0>window.retainer.data</0>."
-msgstr "The page reads these from <0>window.retainer.data</0>."
-
-#: src/routes/pages/shared.tsx
-msgid "The personalization is larger than 32 KB. Send less."
-msgstr "The personalization is larger than 32 KB. Send less."
-
-#: src/routes/pages/shared.tsx
-msgid "The records changed since you checked this link. Go back and check it again."
-msgstr "The records changed since you checked this link. Go back and check it again."
-
 #: src/routes/views/chat-block.tsx
 msgid "The view draft is incomplete."
 msgstr "The view draft is incomplete."
-
-#: src/routes/pages/links.tsx
-msgid "The visitor can see"
-msgstr "The visitor can see"
 
 #: src/routes/views/list-state.ts
 msgid "This address contains an invalid filter"
@@ -2625,6 +2310,10 @@ msgstr "This address contains an invalid filter"
 msgid "This address contains an invalid sort"
 msgstr "This address contains an invalid sort"
 
+#: src/routes/pages/links.tsx
+msgid "This address stops working for good. Sharing again makes a new one."
+msgstr "This address stops working for good. Sharing again makes a new one."
+
 #: src/routes/dashboards/chat-block.tsx
 msgid "This dashboard draft is incomplete."
 msgstr "This dashboard draft is incomplete."
@@ -2632,18 +2321,6 @@ msgstr "This dashboard draft is incomplete."
 #: src/routes/views/objects.tsx
 msgid "This draft is unavailable."
 msgstr "This draft is unavailable."
-
-#: src/routes/pages/editor.tsx
-msgid "This file is larger than {limit} KB."
-msgstr "This file is larger than {limit} KB."
-
-#: src/routes/pages/editor.tsx
-msgid "This file isn’t UTF-8 text, so it can’t be used."
-msgstr "This file isn’t UTF-8 text, so it can’t be used."
-
-#: src/routes/pages/parameters.tsx
-msgid "This is who the link is for"
-msgstr "This is who the link is for"
 
 #: src/routes/views/settings-summary.tsx
 msgid "this month"
@@ -2654,8 +2331,8 @@ msgid "This object is no longer in the schema."
 msgstr "This object is no longer in the schema."
 
 #: src/routes/pages/shared.tsx
-msgid "This page isn’t published. Publish it before creating a link."
-msgstr "This page isn’t published. Publish it before creating a link."
+msgid "This page isn’t published. Publish it before sharing."
+msgstr "This page isn’t published. Publish it before sharing."
 
 #: src/routes/dashboards/library.tsx
 msgid "This part couldn’t load"
@@ -2669,9 +2346,13 @@ msgstr "This part uses data that was removed or is unavailable"
 msgid "this quarter"
 msgstr "this quarter"
 
-#: src/routes/pages/preview.tsx
-msgid "This shows the last saved draft. Save your changes to preview them."
-msgstr "This shows the last saved draft. Save your changes to preview them."
+#: src/routes/pages/shared.tsx
+msgid "This record holds too much text for the page to show."
+msgstr "This record holds too much text for the page to show."
+
+#: src/routes/pages/shared.tsx
+msgid "This record is of another type than the page shows."
+msgstr "This record is of another type than the page shows."
 
 #: src/routes/calendars/calendar-model.ts
 #: src/routes/calendars/schedule-dialog.tsx
@@ -2706,10 +2387,6 @@ msgstr "Time is determined by the linked meeting."
 msgid "Times are in {zone}. You can edit the draft in Chat."
 msgstr "Times are in {zone}. You can edit the draft in Chat."
 
-#: src/routes/pages/editor.tsx
-msgid "Title"
-msgstr "Title"
-
 #: src/routes/views/settings-summary.tsx
 msgid "today"
 msgstr "today"
@@ -2722,10 +2399,6 @@ msgstr "Today"
 #: src/routes/views/settings-summary.tsx
 msgid "tomorrow"
 msgstr "tomorrow"
-
-#: src/routes/pages/parameters.tsx
-msgid "Type"
-msgstr "Type"
 
 #: src/routes/pages/record-select.tsx
 msgid "Type a name to search."
@@ -2768,9 +2441,10 @@ msgid "Unpublished"
 msgstr "Unpublished"
 
 #: src/routes/pages/shared.tsx
-msgid "Unpublished edits"
-msgstr "Unpublished edits"
+msgid "Unpublished changes"
+msgstr "Unpublished changes"
 
+#: src/routes/pages/page.tsx
 #: src/routes/pages/record-select.tsx
 #: src/routes/pages/shared.tsx
 #: src/routes/pages/submissions.tsx
@@ -2810,23 +2484,14 @@ msgid "Value"
 msgstr "Value"
 
 #: src/routes/pages/submissions.tsx
-msgid "Version"
-msgstr "Version"
-
-#: src/routes/pages/submissions.tsx
-msgid "Version {number}"
-msgstr "Version {number}"
-
-#: src/routes/pages/links.tsx
-#: src/routes/pages/submissions.tsx
+#: src/routes/pages/versions.tsx
 msgid "Version {version}"
 msgstr "Version {version}"
 
-#. placeholder {0}: format.date(new Date(current.publishedAt), { dateStyle: 'medium' })
-#. placeholder {1}: actorLabel(current.publishedBy, i18n)
 #: src/routes/pages/page.tsx
-msgid "Version {version}, published {0} by {1}"
-msgstr "Version {version}, published {0} by {1}"
+#: src/routes/pages/versions.tsx
+msgid "Versions"
+msgstr "Versions"
 
 #: src/routes/views/view-bar.tsx
 msgid "View actions"
@@ -2876,47 +2541,31 @@ msgstr "Week"
 msgid "What do you want to keep an eye on?"
 msgstr "What do you want to keep an eye on?"
 
-#: src/routes/pages/preview.tsx
-msgid "What the visitor’s page receives"
-msgstr "What the visitor’s page receives"
+#: src/routes/pages/submissions.tsx
+msgid "What the page showed then"
+msgstr "What the page showed then"
 
 #: src/routes/views/view-bar.tsx
 msgid "Who can see it"
 msgstr "Who can see it"
 
-#: src/routes/pages/links.tsx
-msgid "Who is it for?"
-msgstr "Who is it for?"
-
-#: src/routes/pages/preview.tsx
-msgid "Works until {expires}"
-msgstr "Works until {expires}"
-
-#: src/routes/pages/shared.tsx
-msgid "Write the personalization as one JSON object."
-msgstr "Write the personalization as one JSON object."
+#: src/routes/pages/page.tsx
+msgid "Work on the Retainer page “{title}” (page ID {id}). Read get_guide(\"pages\"), then get_page."
+msgstr "Work on the Retainer page “{title}” (page ID {id}). Read get_guide(\"pages\"), then get_page."
 
 #: src/routes/views/list-state.ts
 #: src/routes/views/settings-summary.tsx
 msgid "Yes"
 msgstr "Yes"
 
-#: src/routes/pages/parameters.tsx
-msgid "Yes or no"
-msgstr "Yes or no"
-
 #: src/routes/views/settings-summary.tsx
 msgid "yesterday"
 msgstr "yesterday"
 
-#: src/routes/pages/editor.tsx
-msgid "You can read pages here, but not create them."
-msgstr "You can read pages here, but not create them."
-
 #: src/routes/pages/page.tsx
-msgid "You have unsaved changes"
-msgstr "You have unsaved changes"
+msgid "You’re looking at version {version}"
+msgstr "You’re looking at version {version}"
 
-#: src/routes/pages/links.tsx
-msgid "Your note"
-msgstr "Your note"
+#: src/routes/pages/agent-prompt.tsx
+msgid "Your agent makes the page"
+msgstr "Your agent makes the page"

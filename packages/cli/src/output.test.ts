@@ -568,15 +568,14 @@ it.each([
 });
 
 it.each([
-  [['page', 'create', '--file', 'intake.html'], '--title'],
-  [['page', 'create', '--title', 'Intake'], '--file'],
-  [['page', 'update', 'page', '--title', 'Intake'], '--revision'],
   [['page', 'publish', 'page'], '--revision'],
-  [['page', 'link', 'page'], '--version'],
+  [['page', 'use-version', 'page'], 'arguments'],
+  [['page', 'pull'], 'arguments'],
+  [['page', 'answer', 'a1', '--delete', '--restore'], '--delete or --restore'],
   // Another command's option is refused, never ignored.
-  [['page', 'publish', 'page', '--revision', '1', '--inputs', '{}'], '--inputs'],
+  [['page', 'publish', 'page', '--revision', '1', '--force'], '--force'],
   [['page', 'links', 'page', '--deleted'], '--deleted'],
-  [['page', 'submissions', '--record', 'a', '--record', 'b'], '--record'],
+  [['page', 'answers', '--record', 'a', '--record', 'b'], '--record'],
   [['whatsapp', 'chat', 'c1', '--query', 'refund'], '--query'],
   [['whatsapp', 'chats', '--channel', 'x'], '--channel'],
 ] as const)('validates usage before login for %j', async (args, message) => {

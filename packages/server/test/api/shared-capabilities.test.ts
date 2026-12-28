@@ -37,8 +37,8 @@ import {
   setCustomerNumberWhatsApp,
 } from '../../src/operator/customer-numbers.js';
 import { changeWhatsAppTemplate } from '../../src/operator/whatsapp-templates.js';
-import { createPage, listPageLinks, publishPage } from '../../src/pages/service.js';
-import { createRecord, patchRecord } from '../../src/records/service.js';
+import { createPage, listPageLinks, publishPage, sharePage } from '../../src/pages/service.js';
+import { createRecord, mergeRecord, patchRecord } from '../../src/records/service.js';
 import { getSchema } from '../../src/schema/compiled.js';
 import { runSchemaChange } from '../../src/schema-engine/engine.js';
 import { CustomerActions } from '../../src/voice-agents/actions.js';
@@ -96,16 +96,8 @@ async function clinic(
     await createPage(host, owner, {
       title: 'Proposal',
       html: '<p id="name"></p>',
-      parameters: [
-        {
-          key: 'patient',
-          label: 'Patient',
-          type: 'record',
-          object: 'patient',
-          recipient: true,
-          fields: { patientName: 'name' },
-        },
-      ],
+      object: 'patient',
+      fields: ['name'],
     })
   ).id;
   await publishPage(host, owner, page, 1);
@@ -218,7 +210,7 @@ async function clinic(
       name: 'proposal_link',
       description: 'Make a proposal link',
       page,
-      inputs: { patient: { source: 'record', argument: 'patient' } },
+      inputs: { record: { source: 'record', argument: 'patient' } },
     },
     {
       kind: 'update',
@@ -609,7 +601,7 @@ it('saves a fact from a call once, citing the call, and from an assignment at on
   expect((await (await world.talk()).run('past_conversations')).output).toEqual(past);
 });
 
-it('makes one personal page link for each request, and keeps its address out of storage', async () => {
+it('makes one page link for each patient, and keeps its address out of storage', async () => {
   const world = await clinic();
   const talk = await world.talk();
   const links = async () =>
@@ -631,10 +623,25 @@ it('makes one personal page link for each request, and keeps its address out of 
   const url = output(await job.use('proposal_link', input)).url;
   expect(url).toMatch(/^https:\/\/pages\.invalid\/p\//);
   expect(output(await job.use('proposal_link', input)).url).toBe(url);
-  expect(await links()).toHaveLength(2);
+  // The same patient has one address, whoever asks for it.
+  expect(url).toBe((made.output as { url: string }).url);
+  expect(await links()).toHaveLength(1);
   await expect(job.use('proposal_link', { patient: world.noa })).rejects.toMatchObject({
     code: 'record_out_of_reach',
   });
+});
+
+it('gives a link made before a merge again, when an action is retried', async () => {
+  const world = await clinic();
+  const old = await createRecord(world.sql, agentCaller(world.workspaceId), 'patient', {
+    name: { first: 'Dana' },
+  });
+  const { url } = await sharePage(world.host, world.owner, world.page, { record: old.id });
+  await mergeRecord(world.sql, world.owner, world.dana, { recordId: old.id });
+  const talk = await world.talk();
+  const made = await talk.run('proposal_link', { patient: 'r1' }, 'merged');
+  expect(made).toMatchObject({ outcome: 'done', output: { url } });
+  expect(await talk.run('proposal_link', { patient: 'r1' }, 'merged')).toEqual(made);
 });
 
 it('changes contact details in a call and refuses them in a fenced assignment', async () => {
@@ -836,7 +843,7 @@ it('makes a page link about a record the action fixes, when it is in reach', asy
     (value: string) =>
     (action: CustomerAction): CustomerAction[] =>
       action.kind === 'page_link'
-        ? [{ ...action, inputs: { patient: { source: 'fixed' as const, value } } }]
+        ? [{ ...action, inputs: { record: { source: 'fixed' as const, value } } }]
         : [action];
   const agent = await swap(world, 'proposal_link', fixed(world.dana));
   const job = await assignment({ ...world, agent });

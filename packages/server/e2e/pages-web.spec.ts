@@ -1,8 +1,7 @@
-import { readFile } from 'node:fs/promises';
-import type { PageLinkDetail } from '@retainer/shared';
-import { INTAKE_HTML, INTAKE_PARAMETERS } from '../test/helpers/pages.js';
+import type { SharedPage } from '@retainer/shared';
+import { INTAKE_FIELDS, INTAKE_HTML } from '../test/helpers/pages.js';
 import { expect, test } from './fixtures.js';
-import { refreshVisiblePage, signIn } from './helpers.js';
+import { signIn } from './helpers.js';
 import { chooseKeyLanguage } from './localization-helpers.js';
 
 const shots = process.env.RETAINER_PAGES_SHOTS;
@@ -38,75 +37,115 @@ test.describe('with a Pages address', () => {
     });
   });
 
-  test('a person writes, previews, publishes, shares, reads and undoes a page', async ({
+  test('a person looks at a page an agent made, shares it, reads answers and undoes', async ({
     page,
     context,
     retainer,
   }) => {
     test.slow();
-    await signIn(page, retainer.url, retainer.keys.user);
+    page.setDefaultTimeout(10_000);
+    await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+    const { user } = retainer.keys;
+    const record = async (name: string) =>
+      (await retainer.request('/objects/patient/records', { values: { name } }, user)).id;
+    const [dana, noa] = [await record('Dana Levi'), await record('Noa Bar')];
+    await signIn(page, retainer.url, user);
     await page.getByRole('link', { name: 'Pages', exact: true }).click();
     await expect(page.getByText('No pages yet')).toBeVisible();
-    await page.getByRole('link', { name: 'New page' }).click();
-    await page.getByLabel('HTML file', { exact: true }).setInputFiles({
-      name: 'survey.html',
-      mimeType: 'text/html',
-      buffer: Buffer.from(
-        '<!doctype html><title>x</title><p id="hi"></p><form method="post" action="submit"><input name="topic" aria-label="Topic"><input name="topic" aria-label="More"><button>Send</button></form><script>document.querySelector("#hi").textContent = "Hi " + (window.retainer?.data?.name ?? "there")</script>',
-      ),
-    });
-    await expect(page.getByLabel('Title')).toHaveValue('survey');
-    await page.getByLabel('Title').fill('Visit survey');
-    await page.getByText('Personalize each link').click();
-    await page.getByRole('button', { name: 'Add input' }).click();
-    const input = page.getByRole('group', { name: 'Input 1' });
-    await input.getByLabel('Label').fill('Name');
-    await input.getByLabel('Name in the page').fill('name');
-    await page.getByRole('button', { name: 'Save draft' }).click();
 
-    // Saving lands on the preview, which runs framed and saves nothing.
-    await expect(page.getByRole('button', { name: 'Show preview' })).toBeVisible();
-    await page.getByRole('textbox', { name: 'name', exact: true }).fill('Sample');
-    await page.getByRole('button', { name: 'Show preview' }).click();
-    const frame = page.frameLocator('iframe[title="Page preview"]');
-    await expect(frame.getByText('Hi Sample')).toBeVisible();
-    await expect(page.getByText('Preview. Its form saves nothing.')).toBeVisible();
-    await frame.getByLabel('Topic').fill('<b>try</b>');
+    // Making one is the agent's job: the screen only gives the words to paste.
+    await page.getByRole('button', { name: 'New page' }).click();
+    const starter = page.getByRole('dialog', { name: 'Your agent makes the page' });
+    if (shots) await page.screenshot({ path: `${shots}/new-page.png` });
+    await starter.getByRole('button', { name: 'Copy' }).click();
+    await expect(starter.getByText('Copied')).toBeVisible();
+    expect(await page.evaluate('navigator.clipboard.readText()')).toContain('get_guide("pages")');
+    await page.keyboard.press('Escape');
+
+    const made = await retainer.request(
+      '/pages',
+      { title: 'Before your visit', html: INTAKE_HTML, ...INTAKE_FIELDS },
+      user,
+    );
+    // The page opens filled, with nothing to choose or type.
+    await page.goto(`${retainer.url}/app/pages/${made.id}`);
+    const frame = page.frameLocator('iframe[title="Before your visit"]');
+    await expect(frame.getByText(/^Hi (Dana Levi|Noa Bar)$/)).toBeVisible();
+    if (shots) await page.screenshot({ path: `${shots}/page.png` });
+    await page.getByRole('button', { name: /^Patient/ }).click();
+    await page.getByRole('option', { name: 'Dana Levi' }).click();
+    await expect(frame.getByText('Hi Dana Levi')).toBeVisible();
+    await frame.getByRole('textbox').fill('<b>try</b>');
     await frame.getByRole('button', { name: 'Send' }).click();
     await expect(frame.getByRole('heading', { name: 'Preview: nothing was saved' })).toBeVisible();
     await expect(frame.getByText('<b>try</b>')).toBeVisible();
-    if (shots) await page.screenshot({ path: `${shots}/preview.png` });
 
-    await page.getByRole('button', { name: 'Publish', exact: true }).click();
-    await page.getByRole('button', { name: 'Publish page' }).click();
-    await page.getByRole('dialog').getByRole('button', { name: 'Create link' }).click();
-    // An optional input leaves the choice between one public link and one for each person.
-    await expect(page.getByRole('button', { name: 'Public', exact: true })).toHaveAttribute(
-      'aria-pressed',
-      'true',
+    // An open page follows the agent's next save by itself.
+    const saved = await retainer.request(
+      `/pages/${made.id}`,
+      { revision: 1, edits: [{ oldText: 'Before your visit', newText: 'Before we meet' }] },
+      user,
+      'PATCH',
     );
-    await page.getByRole('button', { name: 'Check link' }).click();
-    await expect(
-      page.getByText('Nothing personal: every visitor sees the same page.'),
-    ).toBeVisible();
-    await page.getByRole('dialog').getByRole('button', { name: 'Create link' }).click();
-    const address = await page.getByLabel('Link address').inputValue();
-    expect(address).toContain(`${retainer.pagesUrl}/p/`);
-    await page.getByRole('button', { name: 'Done' }).click();
+    await expect(frame.getByRole('heading', { name: 'Before we meet' })).toBeVisible();
 
+    // One button publishes and copies the link.
+    await page.getByRole('button', { name: 'Share', exact: true }).click();
+    await expect(page.getByText(/Link for Dana Levi copied/)).toBeVisible();
+    const address = String(await page.evaluate('navigator.clipboard.readText()'));
+    expect(address).toContain(`${retainer.pagesUrl}/p/`);
     const visitor = await context.newPage();
     await visitor.goto(address);
-    await expect(visitor.getByText('Hi there')).toBeVisible();
-    await visitor.getByLabel('Topic').fill('<script>alert(1)</script>');
-    await visitor.getByLabel('More').fill('שלום');
+    await expect(visitor.getByText('Hi Dana Levi')).toBeVisible();
+    await visitor.getByRole('textbox').fill('<script>alert(1)</script>');
     await visitor.getByRole('button', { name: 'Send' }).click();
     await expect(visitor.getByRole('heading', { name: 'Thank you' })).toBeVisible();
 
+    // The link follows the record, and a design change waits for Publish.
+    await retainer.request(`/records/${dana}`, { values: { name: 'Dana Cohen' } }, user, 'PATCH');
+    await retainer.request(
+      `/pages/${made.id}`,
+      { revision: saved.revision, edits: [{ oldText: 'Before we meet', newText: 'See you soon' }] },
+      user,
+      'PATCH',
+    );
+    await expect(page.getByText('Unpublished changes')).toBeVisible();
+    await visitor.goto(address);
+    await expect(visitor.getByText('Hi Dana Cohen')).toBeVisible();
+    await expect(visitor.getByRole('heading', { name: 'Before we meet' })).toBeVisible();
+    if (shots) {
+      await page.screenshot({ path: `${shots}/unpublished-changes.png` });
+      await page.emulateMedia({ colorScheme: 'dark' });
+      await page.waitForTimeout(500);
+      await page.screenshot({ path: `${shots}/unpublished-changes-dark.png` });
+      await page.emulateMedia({ colorScheme: 'light' });
+    }
+    await page.getByRole('button', { name: 'Publish changes' }).click();
+    await expect(page.getByText(/1 link shows it now/)).toBeVisible();
+    await visitor.reload();
+    await expect(visitor.getByRole('heading', { name: 'See you soon' })).toBeVisible();
+
+    // Going back to the first version changes what the link shows.
+    const menu = async (name: string) => {
+      await page.getByRole('button', { name: 'Page actions' }).click();
+      await page.getByRole('menuitem', { name, exact: true }).click();
+    };
+    await menu('Versions');
+    if (shots) await page.screenshot({ path: `${shots}/versions.png` });
+    await page.getByRole('button', { name: 'Make version 1 live' }).click();
+    await expect(page.getByRole('button', { name: 'Make version 2 live' })).toBeVisible();
+    await page.getByRole('button', { name: 'Look at version 2' }).click();
+    await expect(page.getByText('You’re looking at version 2')).toBeVisible();
+    await expect(frame.getByRole('heading', { name: 'See you soon' })).toBeVisible();
+    await visitor.reload();
+    await expect(visitor.getByRole('heading', { name: 'Before we meet' })).toBeVisible();
+
     await page.getByRole('button', { name: /^Answers/ }).click();
     await page.getByRole('link', { name: /alert/ }).click();
-    const answers = page.getByRole('dialog', { name: 'Visit survey' });
-    await expect(answers.locator('dt')).toHaveText(['topic', 'topic']);
-    await expect(answers.locator('dd')).toHaveText(['<script>alert(1)</script>', 'שלום']);
+    const answers = page.getByRole('dialog', { name: 'Before your visit' });
+    await expect(answers.locator('dd').first()).toHaveText('<script>alert(1)</script>');
+    await answers.getByText('What the page showed then').click();
+    await expect(answers.getByText('Dana Levi', { exact: true })).toBeVisible();
     if (shots) await page.screenshot({ path: `${shots}/answers.png` });
     await answers.getByRole('button', { name: 'Delete answers' }).click();
     await expect(page.getByText('No answers yet')).toBeVisible();
@@ -114,111 +153,112 @@ test.describe('with a Pages address', () => {
     await page.getByRole('button', { name: /^Restore answers from/ }).click();
     await expect(page.getByText('No deleted answers')).toBeVisible();
 
-    // Unpublishing pauses the link, publishing says what it reopens.
-    await page.getByRole('button', { name: 'Page actions' }).click();
-    await page.getByRole('menuitem', { name: 'Unpublish' }).click();
+    // The record lists the page, with its own link.
+    await page.goto(`${retainer.url}/app/r/${noa}`);
+    const listed = page
+      .locator('section')
+      .filter({ has: page.getByRole('heading', { name: 'Pages', exact: true }) });
+    await listed.getByRole('button', { name: 'Share' }).click();
+    await expect(page.getByText(/Link for Noa Bar copied/)).toBeVisible();
+    await expect(listed.getByRole('button', { name: 'Copy link' })).toBeVisible();
+    if (shots) await page.screenshot({ path: `${shots}/record.png` });
+    await listed.getByRole('link', { name: 'Before your visit' }).click();
+    await expect(frame.getByText('Hi Noa Bar')).toBeVisible();
+
+    await menu('Links');
+    const links = page.getByRole('dialog', { name: 'Links' });
+    await expect(links.getByText('Active', { exact: true })).toHaveCount(2);
+    if (shots) await page.screenshot({ path: `${shots}/links.png` });
+    await links.getByRole('button', { name: 'Stop sharing' }).last().click();
+    await links.getByRole('button', { name: 'Stop link' }).click();
+    await expect(links.getByText('Stopped', { exact: true })).toBeVisible();
+    await page.keyboard.press('Escape');
+    await visitor.reload();
+    await expect(visitor.getByText(/^Hi /)).toHaveCount(0);
+
+    await menu('Unpublish');
     await page.getByRole('button', { name: 'Unpublish page' }).click();
     await expect(page.getByText('Unpublished', { exact: true })).toBeVisible();
-    await visitor.goto(address);
-    await expect(visitor.getByText('Hi there')).toHaveCount(0);
     await page.getByRole('button', { name: 'Publish', exact: true }).click();
-    await expect(page.getByText('1 link opens again on version 1')).toBeVisible();
-    await page.getByRole('button', { name: 'Publish page' }).click();
-    await page.getByRole('dialog').getByRole('button', { name: 'Done' }).click();
-    await visitor.goto(address);
-    await expect(visitor.getByText('Hi there')).toBeVisible();
+    await expect(page.getByText('Published', { exact: true })).toBeVisible();
 
-    await page.getByRole('button', { name: 'Links', exact: true }).click();
-    await expect(page.getByText('Active', { exact: true })).toBeVisible();
-    await page.getByRole('button', { name: 'Revoke', exact: true }).click();
-    await page.getByRole('button', { name: 'Revoke link' }).click();
-    await expect(page.getByText('Revoked', { exact: true })).toBeVisible();
-    await expect(page.getByRole('button', { name: 'Copy link' })).toHaveCount(0);
-
-    await page.getByRole('button', { name: 'Page actions' }).click();
-    await page.getByRole('menuitem', { name: 'Delete' }).click();
+    await menu('Delete');
     await page.getByRole('button', { name: 'Delete page' }).click();
-    await expect(
-      page.getByText(/Deleted Visit survey, with 1 link and 1 set of answers/),
-    ).toBeVisible();
-    await page
-      .locator('span')
-      .filter({ hasText: /^Deleted Visit survey/ })
-      .getByRole('button', { name: 'Restore', exact: true })
-      .click();
+    const gone = page.locator('span').filter({ hasText: /^Deleted Before your visit/ });
+    await expect(gone.first()).toBeVisible();
+    await gone.getByRole('button', { name: 'Restore', exact: true }).click();
     await expect(page.getByText('Restored.')).toBeVisible();
-    await expect(page.getByRole('link', { name: /Visit survey/ })).toBeVisible();
+    await expect(page.getByRole('link', { name: /Before your visit/ })).toBeVisible();
   });
 
-  test('a newer draft is never overwritten, and unsaved work is not published', async ({
+  test('sharing follows the live version while the draft shows something else', async ({
+    page,
+    context,
+    retainer,
+  }) => {
+    const { user } = retainer.keys;
+    const patient = await retainer.request(
+      '/objects/patient/records',
+      { values: { name: 'Dana Levi' } },
+      user,
+    );
+    const made = await retainer.request(
+      '/pages',
+      { title: 'Plan', html: '<p>Plan', object: 'patient', fields: ['name'], publish: true },
+      user,
+    );
+    await retainer.request(`/pages/${made.id}`, { revision: 1, object: null }, user, 'PATCH');
+    await context.grantPermissions(['clipboard-read', 'clipboard-write'], { origin: retainer.url });
+    await signIn(page, retainer.url, user);
+    await page.goto(`${retainer.url}/app/pages/${made.id}`);
+    await expect(page.getByText('Unpublished changes')).toBeVisible();
+    // The draft names nobody, and the live page still needs someone.
+    const share = page.getByRole('button', { name: 'Share', exact: true });
+    await expect(share).toBeDisabled();
+    await page.goto(`${retainer.url}/app/pages/${made.id}?version=1`);
+    await expect(page.getByLabel('Patient', { exact: true })).toBeVisible();
+    await share.click();
+    await expect(page.getByText(/^Link for Dana Levi copied/)).toBeVisible();
+
+    // A record chosen for one version never blocks another that shows none.
+    await page.goto(`${retainer.url}/app/pages/${made.id}?record=${patient.record.id}`);
+    await expect(page.frameLocator('iframe[title="Plan"]').getByText('Plan')).toBeVisible();
+
+    // Published for everyone, the link that person holds can still be copied.
+    await retainer.request(`/pages/${made.id}/publish`, { revision: 2 }, user);
+    const { items } = await retainer.request(`/pages/${made.id}/links`, undefined, user);
+    expect(items).toMatchObject([{ status: 'active', record: { id: patient.record.id } }]);
+    await page.goto(`${retainer.url}/app/pages/${made.id}`);
+    await page.getByRole('button', { name: 'Page actions' }).click();
+    await page.getByRole('menuitem', { name: 'Links', exact: true }).click();
+    await page.getByRole('dialog').getByRole('button', { name: 'Copy link' }).click();
+    await expect(page.getByText(/^Link for Dana Levi copied/)).toBeVisible();
+  });
+
+  test('a reader sees the page and its answers, and no way to change or share', async ({
     page,
     retainer,
   }) => {
-    const made = await retainer.request('/pages', { title: 'Shared', html: '<p>One' });
-    await signIn(page, retainer.url, retainer.keys.user);
-    await page.goto(`${retainer.url}/app/pages/${made.id}`);
-    await page.getByLabel('Title').fill('Mine');
-    await expect(page.getByText('You have unsaved changes')).toBeVisible();
-    await expect(page.getByRole('button', { name: 'Publish', exact: true })).toBeDisabled();
-    await retainer.request(
-      `/pages/${made.id}`,
-      { revision: 1, html: '<p>Theirs' },
-      undefined,
-      'PATCH',
-    );
-    await page.getByRole('button', { name: 'Save draft' }).click();
-    await expect(page.getByText(/Someone else changed this page/)).toBeVisible();
-    await expect(page.getByLabel('Title')).toHaveValue('Mine');
-    await page.reload();
-    await expect(page.getByLabel('Title')).toHaveValue('Shared');
-    // The file comes back whole, and its code is never on screen.
-    const [file] = await Promise.all([
-      page.waitForEvent('download'),
-      page.getByRole('button', { name: 'Download' }).click(),
-    ]);
-    expect(file.suggestedFilename()).toBe('Shared.html');
-    expect(await readFile(await file.path(), 'utf8')).toBe('<p>Theirs');
-    await expect(page.getByText('<p>')).toHaveCount(0);
-
-    // A draft saved while the question is open is not what the person agreed to.
-    await page.getByRole('button', { name: 'Publish', exact: true }).click();
-    await retainer.request(
-      `/pages/${made.id}`,
-      { revision: 2, html: '<p>Later' },
-      undefined,
-      'PATCH',
-    );
-    const publish = page.getByRole('button', { name: 'Publish page' });
-    await publish.click();
-    await expect(page.getByText(/Someone else changed this page/)).toBeVisible();
-    await refreshVisiblePage(page);
-    await expect(page.getByText(/Someone saved a newer draft/)).toBeVisible();
-    await expect(publish).toBeDisabled();
-    await page.getByRole('button', { name: 'Cancel' }).click();
-    await page.getByRole('button', { name: 'Publish', exact: true }).click();
-    await publish.click();
-    await expect(page.getByText('Create a link to share it. Nothing was sent.')).toBeVisible();
-  });
-
-  test('a reader sees answers and no way to change or share', async ({ page, retainer }) => {
     const { user, reader } = retainer.keys;
     const made = await retainer.request('/pages', { title: 'Shared', html: '<p>One' }, user);
-    await retainer.request(`/pages/${made.id}/publish`, { revision: 1 }, user);
-    await retainer.request(`/pages/${made.id}/links`, { version: 1, label: 'Desk' }, user);
+    await retainer.request(`/pages/${made.id}/share`, {}, user);
     await signIn(page, retainer.url, reader);
-    await page.goto(`${retainer.url}/app/pages/${made.id}?tab=links`);
-    await expect(page.getByText('Desk')).toBeVisible();
-    for (const name of ['Copy link', 'Revoke', 'Create link', 'Page actions', 'Preview'])
+    await page.goto(`${retainer.url}/app/pages/${made.id}`);
+    await expect(page.frameLocator('iframe[title="Shared"]').getByText('One')).toBeVisible();
+    for (const name of ['Share', 'Publish', 'Publish changes'])
       await expect(page.getByRole('button', { name, exact: true })).toHaveCount(0);
-    await page.getByRole('button', { name: 'Content' }).click();
-    await expect(page.getByLabel('Title')).toBeDisabled();
-    await expect(page.getByRole('button', { name: 'Replace file' })).toBeDisabled();
-    await expect(page.getByRole('button', { name: 'Download' })).toBeEnabled();
+    await page.getByRole('button', { name: 'Page actions' }).click();
+    await expect(page.getByRole('menuitem')).toHaveText(['Links', 'Versions']);
+    await page.getByRole('menuitem', { name: 'Links' }).click();
+    const links = page.getByRole('dialog', { name: 'Links' });
+    await expect(links.getByText('For everyone')).toBeVisible();
+    for (const name of ['Copy link', 'Stop sharing'])
+      await expect(links.getByRole('button', { name })).toHaveCount(0);
     // A failed load is an error, never “no answers”.
     await page.route('**/v1/page-submissions?**', (route) =>
       route.fulfill({ status: 403, json: { error: { code: 'forbidden', message: 'No' } } }),
     );
-    await page.getByRole('button', { name: /^Answers/ }).click();
+    await page.goto(`${retainer.url}/app/pages/${made.id}?tab=submissions`);
     await expect(page.getByText('Couldn’t load the answers')).toBeVisible();
     await expect(page.getByText('No answers yet')).toHaveCount(0);
   });
@@ -228,6 +268,7 @@ test.describe('with a Pages address', () => {
       browser,
       retainer,
     }) => {
+      const he = locale === 'he';
       const { user } = retainer.keys;
       const { id: dana } = await retainer.request(
         '/objects/patient/records',
@@ -236,13 +277,12 @@ test.describe('with a Pages address', () => {
       );
       const made = await retainer.request(
         '/pages',
-        { title: 'Before your visit', html: INTAKE_HTML, parameters: INTAKE_PARAMETERS },
+        { title: 'Before your visit', html: INTAKE_HTML, ...INTAKE_FIELDS },
         user,
       );
-      await retainer.request(`/pages/${made.id}/publish`, { revision: 1 }, user);
-      const link: PageLinkDetail = await retainer.request(
-        `/pages/${made.id}/links`,
-        { version: 1, inputs: { patient: dana, time: '10:00' } },
+      const link: SharedPage = await retainer.request(
+        `/pages/${made.id}/share`,
+        { record: dana },
         user,
       );
       const context = await browser.newContext({
@@ -253,7 +293,6 @@ test.describe('with a Pages address', () => {
       const page = await context.newPage();
       try {
         await signIn(page, retainer.url, user);
-        const he = locale === 'he';
         if (he) {
           await page.setViewportSize({ width: 1280, height: 844 });
           await chooseKeyLanguage(page, 'he');
@@ -268,57 +307,36 @@ test.describe('with a Pages address', () => {
         };
         await page.goto(`${retainer.url}/app/pages`);
         await expect(page.getByRole('link', { name: /Before your visit/ })).toBeVisible();
-        await fits('list');
-        for (const [tab, text] of [
-          ['content', he ? 'שמירת הטיוטה' : 'Save draft'],
-          ['preview', he ? 'הצגת תצוגה מקדימה' : 'Show preview'],
-          ['links', he ? 'העתקת קישור' : 'Copy link'],
-          ['submissions', he ? 'אין עדיין תשובות' : 'No answers yet'],
-        ] as const) {
-          await page.goto(`${retainer.url}/app/pages/${made.id}?tab=${tab}`);
-          await expect(page.getByText(text, { exact: true })).toBeVisible();
-          await fits(tab);
-        }
-        await page
-          .getByRole('button', { name: he ? 'יצירת קישור' : 'Create link', exact: true })
-          .tap();
-        const dialog = page.getByRole('dialog');
-        // The recipient is required, so there is no public link to choose.
+        await fits('phone-list');
+        await page.goto(`${retainer.url}/app/pages/${made.id}`);
         await expect(
-          dialog.getByRole('button', { name: he ? 'ציבורי' : 'Public', exact: true }),
-        ).toHaveCount(0);
-        await dialog.getByRole('button', { name: /^Patient/ }).tap();
-        const option = page.getByRole('option', { name: 'Dana Levi' });
-        const box = await option.boundingBox();
-        expect(box?.height).toBeGreaterThanOrEqual(44);
-        await option.tap();
-        await dialog.getByLabel('Appointment time', { exact: true }).fill('11:00');
-        await fits('create-link');
-        await dialog.getByRole('button', { name: he ? 'בדיקת הקישור' : 'Check link' }).tap();
-        await expect(dialog.getByText('Dana Levi')).toBeVisible();
-        await expect(dialog.getByText('11:00')).toBeVisible();
-        await fits('check-link');
+          page.frameLocator('iframe[title="Before your visit"]').getByText('Hi Dana Levi'),
+        ).toBeVisible();
+        await fits('phone-page');
+        await page.getByRole('button', { name: he ? 'פעולות בדף' : 'Page actions' }).tap();
+        await page.getByRole('menuitem', { name: he ? 'קישורים' : 'Links' }).tap();
+        const dialog = page.getByRole('dialog');
+        await expect(dialog.getByRole('link', { name: 'Dana Levi' })).toBeVisible();
+        await fits('phone-links');
 
-        await page.goto(link.url ?? '');
-        await expect(page.getByText('Hi Dana Levi, your appointment is at 10:00.')).toBeVisible();
+        await page.goto(link.url);
+        await expect(page.getByText('Hi Dana Levi')).toBeVisible();
         await page.getByRole('textbox').tap();
         await page.getByRole('textbox').fill('כאב <ברך>');
         await page.getByRole('button', { name: 'Send' }).tap();
         await expect(page.getByRole('heading', { name: 'Thank you' })).toBeVisible();
         await page.goto(`${retainer.url}/app/pages?tab=submissions`);
         await page.getByRole('link', { name: /כאב/ }).tap();
-        await expect(
-          page.getByRole('dialog').getByRole('link', { name: 'Dana Levi' }),
-        ).toBeVisible();
-        await expect(page.getByRole('dialog').getByText('כאב <ברך>')).toBeVisible();
-        await fits('answers');
+        await expect(dialog.getByRole('link', { name: 'Dana Levi' })).toBeVisible();
+        await expect(dialog.getByText('כאב <ברך>')).toBeVisible();
+        await fits('phone-answers');
       } finally {
         await context.close();
       }
     });
 });
 
-test('without a Pages address, drafts work and the screen says what is missing', async ({
+test('without a Pages address, drafts are kept and the screen says what is missing', async ({
   page,
   retainer,
 }) => {
@@ -327,11 +345,6 @@ test('without a Pages address, drafts work and the screen says what is missing',
   await expect(page.getByRole('link', { name: 'Pages', exact: true })).toHaveCount(0);
   await page.goto(`${retainer.url}/app/pages/${made.id}`);
   await expect(page.getByText('RETAINER_PAGES_ORIGIN')).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Publish', exact: true })).toBeDisabled();
-  await expect(page.getByRole('button', { name: 'Preview', exact: true })).toHaveCount(0);
-  await page.getByLabel('Title').fill('Later, edited');
-  await page.getByRole('button', { name: 'Save draft' }).click();
-  await expect(page.getByRole('heading', { name: 'Later, edited' })).toBeVisible();
-  await page.getByRole('button', { name: /^Answers/ }).click();
-  await expect(page.getByText('No answers yet')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Share', exact: true })).toBeDisabled();
+  await expect(page.locator('iframe')).toHaveCount(0);
 });

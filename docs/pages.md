@@ -1,15 +1,33 @@
 # Pages
 
-Publish an HTML page, share it by link and read what people answer. Visitors
-need no account. You or your agent writes the HTML; Retainer hosts it, keeps
-every published version and records who each link was made for.
+Ask your agent for a page, get a link, and read what people answer. Visitors
+need no account. A page can show a record from your workspace, such as a
+patient's treatment plan, and it always shows the record as it is now.
 
 Pages needs its own web address. On your own server,
 [set it up first](self-hosting.md#pages).
 
-## Write a page
+## Ask for one
 
-Write one complete HTML document with its styles, scripts and images inside it:
+> Make a treatment plan page for patients and give me Dana's link.
+
+Any agent connected to Retainer can do this, over MCP or the CLI. It writes the
+page, looks at it filled with a real record, and gives you the link. Nothing
+waits for approval.
+
+Later, "Yossi's link" is one more request. "Make the button green" changes every
+link already sent. When Dana's price changes on the record, Dana's link shows
+the new price by itself.
+
+In the web app, **Pages** is for looking and deciding. Open a page to see it as a
+visitor will. **Share** copies the link for the record on screen, and **Publish
+changes** makes the newest draft live. The menu has links, earlier versions,
+unpublish and delete. A record lists the pages made for its type.
+
+## How a page is written
+
+A page is one complete HTML document, with its styles, scripts and images inside
+it:
 
 ```html
 <!doctype html>
@@ -26,11 +44,8 @@ Write one complete HTML document with its styles, scripts and images inside it:
   <button type="submit">Send</button>
 </form>
 <script>
-  const { name, time } = window.retainer?.data ?? {};
-  if (name && time) {
-    document.querySelector("#welcome").textContent =
-      `Hi ${name}, your appointment is at ${time}.`;
-  }
+  const { name } = window.retainer?.data ?? {};
+  if (name) document.querySelector("#welcome").textContent = `Hi ${name}`;
 </script>
 </html>
 ```
@@ -40,66 +55,65 @@ Write one complete HTML document with its styles, scripts and images inside it:
 - **Answers** come from named controls in a form with
   `method="post" action="submit"`. Keep the action relative. With several
   forms on a page, add a hidden field to each to tell them apart.
-- **Personal details** come from `window.retainer.data`. The visitor can see
-  everything in it. Show it with `textContent`.
+- **The record** comes from `window.retainer.data`. The visitor can see
+  everything in it. Show it with `textContent`. A field with no value is
+  absent, so the page must cope without it.
 - **A custom result** uses `fetch("submit", { method: "POST", body, headers: { accept: "application/json" } })`.
   Check that the response is OK before you say it was sent.
 
-## Personalize it
-
-Declare what each link fills in. This is the example's `inputs.json`:
+What fills it is one record type and the list of its fields:
 
 ```json
-[
-  {
-    "key": "patient",
-    "label": "Patient",
-    "type": "record",
-    "object": "patient",
-    "fields": { "name": "name" },
-    "recipient": true
-  },
-  { "key": "time", "label": "Appointment time", "type": "text", "required": true }
-]
+{
+  "object": "patient",
+  "fields": ["name"]
+}
 ```
 
-A record input takes a record's ID and shows only the fields you map. The
-`recipient` is the person the link is for. In the web app these are under
-**Personalize each link**. A page that is the same for everyone needs none.
+Only the listed fields ever reach a visitor. Text written for one person belongs
+in a field on their record. A page that is the same for everyone needs neither.
 
-## From draft to answers
+## With MCP
 
-In the web app, open **Pages** and choose your HTML file. To change a page, download
-its file, edit it and replace it, or ask your agent. With the CLI:
+An agent reads `get_guide("pages")`. The tools are `list_pages`, `get_page`,
+`save_page`, `publish_page`, `share_page`, `change_page` and
+`list_page_answers`. `save_page` returns a preview address that opens for 15
+minutes without signing in, and takes small text edits, so a fix never resends
+the whole document.
+
+## With the CLI
+
+A page is a folder with `index.html` and `page.json`. For a new page, write both
+files. `page.json` needs a title, and the object and fields if there are any:
+
+```json
+{ "title": "Patient intake", "object": "patient", "fields": ["name"] }
+```
 
 ```sh
-retainer page create --file intake.html --title "Patient intake" --parameters @inputs.json
-retainer page preview <page> --inputs '{"patient":"<record>","time":"10:00"}'
-retainer page publish <page> --revision 1
-retainer page link <page> --version 1 --inputs '{"patient":"<record>","time":"10:00"}'
-retainer page submissions --page <page>
+retainer page push intake
+retainer page share <page> --record <record>
+retainer page pull <page> intake
+retainer page push intake --publish
+retainer page answers --page <page>
 ```
 
-An agent on MCP reads `get_guide("pages")` and uses `create_page`,
-`preview_page`, `publish_page`, `create_page_link` and
-`list_page_submissions`. The [SDK](sdk.mdx#publish-a-page) has the same
-operations.
-
-- **Preview** opens for 15 minutes without signing in. Its form saves nothing.
-- **Publishing sends nothing.** Copy the link and send it yourself.
-- **The link you checked is the link you get.** If a record changes between the
-  check and the link, Retainer refuses it and asks you to check again. The CLI
-  does this with `--reviewed`, which takes the preview's `data`.
-- **An agent** needs **Can act for me** to publish, make a link or reveal its
-  address. It can always draft and preview.
+`push` prints the preview address and writes the page's ID into `page.json`. If
+someone else saved since you pulled, it is refused and changes nothing. The
+[SDK](sdk.mdx#publish-a-page) has the same operations.
 
 ## What to know
 
-- A link keeps the version and the details it was made with, even after you
-  publish an edit or the record changes. Make a new link to use the edit.
-- **Anyone with a link can open it and answer.** Retainer shows who the link
-  was made for. It doesn't check who answered.
-- Unpublishing pauses every link, and publishing again reopens them. Revoking
-  closes one link for good.
-- A deleted page or set of answers can be restored for 30 days.
-- Answers stay in Pages. They don't change a record or start an automation.
+- **Anyone with a link can open it and answer.** Retainer shows whose link it
+  was. It doesn't check who answered.
+- **A change to the record shows at once** to whoever holds its link. A change
+  to the page itself stays private until it is published.
+- There is one link for each page and record, and its address never changes.
+  Stop sharing closes it for good, and sharing again makes a new address. After
+  two records are merged, both of their addresses work until you stop either one.
+- Sharing a page for the first time publishes it. Retainer never sends the link.
+- Unpublishing pauses every link, and publishing again reopens them.
+- You can go back to an earlier version. A deleted page or set of answers can be
+  restored for 30 days.
+- An answer keeps the version its visitor saw. Answers stay in Pages. They don't
+  change a record or start an automation.

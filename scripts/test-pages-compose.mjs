@@ -106,18 +106,15 @@ try {
   if (template.status === 'proposed') await sdk.decideSchemaChange(template.change.id, 'approve');
   assert.equal((await sdk.me()).pagesAvailable, true);
 
-  // The guide's own document and inputs.
+  // The guide's own document and fields.
   const guide = readFileSync(resolve(root, 'docs/pages.md'), 'utf8');
   const html = guide.match(/```html\n([\s\S]*?)```/)?.[1];
-  const parameters = JSON.parse(guide.match(/```json\n([\s\S]*?)```/)?.[1] ?? '');
+  const filled = JSON.parse(guide.match(/```json\n([\s\S]*?)```/)?.[1] ?? '');
   assert(html);
   const dana = await sdk.createRecord('patient', { values: { name: 'Dana Levi' } });
-  const page = await sdk.createPage({ title: 'Patient intake', html, parameters });
-  const { version } = await sdk.publishPage(page.id, page.revision);
-  const link = await sdk.createPageLink(page.id, {
-    version,
-    inputs: { patient: dana.id, time: '10:00' },
-  });
+  const page = await sdk.createPage({ title: 'Patient intake', html, ...filled });
+  assert.deepEqual(page.preview.data, { name: 'Dana Levi' });
+  const link = await sdk.sharePage(page.id, { record: dana.id });
   assert(link.url.startsWith(`${pages}/p/`));
 
   const { pathname } = new URL(link.url);
@@ -143,7 +140,7 @@ try {
     const { items } = await sdk.pageSubmissions({ page: page.id });
     assert.equal(items.length, 1);
     const saved = await sdk.pageSubmission(items[0].id);
-    assert.equal(saved.intendedRecipient.id, dana.id);
+    assert.equal(saved.record.id, dana.id);
     assert.deepEqual(saved.answers, [{ name: 'topic', value: 'My knee' }]);
   };
   await answers();

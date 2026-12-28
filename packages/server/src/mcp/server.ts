@@ -105,7 +105,11 @@ export function createMcpServer(
     registerAutomationTools(server, options.automations, caller, options.buildSurface);
   if (options.buildSurface === 'mcp') {
     registerWorkspaceTools(server, sql, caller, options.publicOrigin);
-    registerPageTools(server, { sql, origin: options.pagesOrigin }, caller);
+    registerPageTools(
+      server,
+      { sql, origin: options.pagesOrigin, appOrigin: options.publicOrigin },
+      caller,
+    );
     registerWhatsAppChatTools(server, { sql, whatsappNumbers }, caller);
   }
   if (options.jobs && options.buildSurface)

@@ -1,12 +1,12 @@
 import { RetainerClient } from '@retainer/sdk';
-import type { PageLinkDetail, PageSubmissionDetail, SavedPage } from '@retainer/shared';
+import type { PageSubmissionDetail, SavedPage, SharedPage } from '@retainer/shared';
 import { beforeAll, expect, it } from 'vitest';
 import { withPagesHost } from '../../src/api/pages-host.js';
 import { type McpTestClient, startTestApp, type TestApp } from '../helpers/app.js';
 import { useTestDatabase } from '../helpers/db.js';
-import { INTAKE_HTML, INTAKE_PARAMETERS } from '../helpers/pages.js';
+import { INTAKE_FIELDS, INTAKE_HTML } from '../helpers/pages.js';
 
-// One page through MCP, the SDK and REST: the same rules and answers in each (docs/specs/pages.md §8).
+// One page through MCP, the SDK and REST: the same rules and answers in each (docs/specs/pages-agent-first.md §5).
 
 const db = useTestDatabase();
 const PAGES = 'https://pages.test';
@@ -63,50 +63,56 @@ it('runs the guide’s example from an agent’s draft to an answer every client
   const guide = await ok(agent.call<string>('get_guide', { name: 'pages' }));
   expect(guide).toContain(INTAKE_HTML);
 
-  // The agent drafts, once, however often it retries.
+  // One save makes the page, once however often it retries, and shows it filled.
   const input = {
     title: 'Appointment intake',
     html: INTAKE_HTML,
-    parameters: INTAKE_PARAMETERS,
+    ...INTAKE_FIELDS,
     idempotencyKey: 'intake',
   };
-  const draft = await ok(agent.call<SavedPage>('create_page', input));
-  expect((await ok(agent.call<SavedPage>('create_page', input))).id).toBe(draft.id);
-  expect(draft).toMatchObject({ state: 'draft', revision: 1, warnings: [] });
-  const edited = await ok(
-    agent.call<SavedPage>('update_page', { id: draft.id, revision: 1, title: 'Before your visit' }),
-  );
+  const draft = await ok(agent.call<SavedPage>('save_page', input));
+  expect((await ok(agent.call<SavedPage>('save_page', input))).id).toBe(draft.id);
+  expect(draft).toMatchObject({
+    state: 'draft',
+    revision: 1,
+    warnings: [],
+    openInRetainer: expect.stringContaining(`/pages/${draft.id}`),
+    preview: { data: { name: 'Dana Levi' }, record: { id: dana }, empty: [] },
+  });
+  expect(await (await visit(draft.preview?.url ?? '')).text()).toContain('Before your visit');
+  const edits = [{ oldText: 'Before your visit', newText: 'Before we meet' }];
+  const edited = await ok(agent.call<SavedPage>('save_page', { id: draft.id, revision: 1, edits }));
   expect(edited).toMatchObject({ revision: 2, state: 'draft' });
-  expect(await code(agent.call('update_page', { id: draft.id, revision: 1, title: 'x' }))).toBe(
+  expect(await code(agent.call('save_page', { id: draft.id, revision: 1, title: 'x' }))).toBe(
     'page_changed',
   );
 
-  const inputs = { patient: dana, time: '10:00' };
-  const preview = await ok(agent.call<any>('preview_page', { id: draft.id, inputs }));
-  expect(preview.data).toEqual({ name: 'Dana Levi', time: '10:00' });
-  expect(await (await visit(preview.url)).text()).toContain('Before your visit');
-
-  // Nobody stands behind this agent, so going public is a person's.
-  expect(await code(agent.call('publish_page', { id: draft.id, revision: 2 }))).toBe(
-    'trust_required',
+  // The agent shares it itself: nothing waits for a person.
+  const link = await ok(agent.call<SharedPage>('share_page', { id: draft.id, record: dana }));
+  expect(link).toMatchObject({ status: 'active', data: { name: 'Dana Levi' } });
+  expect((await sdk.sharePage(draft.id, { record: dana })).url).toBe(link.url);
+  const more = await ok(
+    agent.call<SavedPage>('save_page', {
+      id: draft.id,
+      revision: 2,
+      title: 'Before your visit',
+      publish: true,
+    }),
   );
-  const published = await ok(person.call<any>('publish_page', { id: draft.id, revision: 2 }));
-  expect(published).toMatchObject({ state: 'published', version: 1, resumedLinks: [] });
-  const issue = { pageId: draft.id, version: 1, inputs, idempotencyKey: 'dana' };
-  expect(await code(agent.call('create_page_link', issue))).toBe('trust_required');
-  const link = await ok(person.call<PageLinkDetail>('create_page_link', issue));
-  expect((await ok(person.call<PageLinkDetail>('create_page_link', issue))).url).toBe(link.url);
-  expect(link).toMatchObject({ mode: 'personalized', data: preview.data });
+  expect(more).toMatchObject({ state: 'published', version: 2, unpublishedChanges: false });
 
-  const listed = await ok(reader.call<any>('list_page_links', { pageId: draft.id }));
-  expect(listed.items).toEqual([expect.objectContaining({ id: link.id, status: 'active' })]);
-  expect(JSON.stringify(listed)).not.toContain('/p/');
-  expect(await code(reader.call('get_page_link', { id: link.id, includeUrl: true }))).toBe(
-    'forbidden',
+  const seen = await ok(
+    reader.call<any>('get_page', { id: draft.id, source: true, links: true, record: dana }),
   );
-  expect((await sdk.pageLink(link.id, { url: true })).url).toBe(link.url);
+  expect(seen.links).toEqual([expect.objectContaining({ id: link.id, status: 'active' })]);
+  expect(seen.source.html).toContain('Before we meet');
+  expect(seen.preview.data).toEqual({ name: 'Dana Levi' });
+  const forDana = await ok(reader.call<any>('list_pages', { record: dana }));
+  expect(forDana.items[0]).toMatchObject({ id: draft.id, link: { id: link.id } });
+  expect(JSON.stringify([seen, forDana])).not.toContain('/p/');
+  expect(await code(reader.call('share_page', { id: draft.id, record: dana }))).toBe('forbidden');
 
-  const html = await (await visit(link.url ?? '')).text();
+  const html = await (await visit(link.url)).text();
   const base = /<base href="([^"]+)"/.exec(html)?.[1];
   const sent = await visit(`${PAGES}${base}submit`, {
     method: 'POST',
@@ -117,15 +123,16 @@ it('runs the guide’s example from an agent’s draft to an answer every client
   });
   expect(sent.status).toBe(200);
 
-  const { items } = await ok(reader.call<any>('list_page_submissions', { record: dana }));
+  const { items } = await ok(reader.call<any>('list_page_answers', { record: dana }));
   expect(items).toHaveLength(1);
   const viaMcp = await ok(
-    reader.call<PageSubmissionDetail>('get_page_submission', { id: items[0].id }),
+    reader.call<PageSubmissionDetail>('list_page_answers', { id: items[0].id }),
   );
   expect(await viewer.pageSubmission(items[0].id)).toEqual(viaMcp);
   expect(viaMcp).toMatchObject({
-    version: 1,
-    intendedRecipient: { id: dana, record: { label: 'Dana Levi' } },
+    version: 2,
+    record: { id: dana, record: { label: 'Dana Levi' } },
+    data: { name: 'Dana Levi' },
     respondentVerified: false,
     answers: [
       { name: 'topic', value: 'ברך <b>' },
@@ -136,39 +143,77 @@ it('runs the guide’s example from an agent’s draft to an answer every client
   expect(await viewer.page(draft.id, { source: true })).toEqual(
     await ok(reader.call('get_page', { id: draft.id, source: true })),
   );
+  // An answer goes and comes back through the undo it returns.
+  const gone = await ok(
+    agent.call<any>('change_page', { action: 'delete_answer', answer: items[0].id }),
+  );
+  expect(gone.undo).toContain('restore_answer');
+  await ok(agent.call('change_page', { action: 'restore_answer', answer: items[0].id }));
+  expect((await sdk.pageSubmissions({ page: draft.id })).items).toHaveLength(1);
 });
 
 it('deletes, restores and closes through every client, and refuses a reader', async () => {
   const page = await sdk.createPage({ title: 'Survey', html: INTAKE_HTML }, 'survey');
   expect((await sdk.createPage({ title: 'Survey', html: INTAKE_HTML }, 'survey')).id).toBe(page.id);
-  await sdk.publishPage(page.id, 1);
-  const link = await sdk.createPageLink(page.id, { version: 1 });
-  await ok(agent.call('unpublish_page', { id: page.id }));
-  expect((await visit(link.url ?? '')).status).toBe(404);
-  expect((await sdk.publishPage(page.id, 1)).resumedLinks).toEqual([{ version: 1, links: 1 }]);
-  await ok(agent.call('revoke_page_link', { id: link.id }));
-  expect((await sdk.pageLinks(page.id)).items[0]).toMatchObject({ status: 'revoked' });
-
-  const removed = await ok(agent.call<any>('delete_page', { id: page.id }));
-  expect(removed).toMatchObject({ affected: { links: 1, submissions: 0 } });
-  expect(removed.undo).toContain(`restore_page with id ${page.id}`);
-  expect((await sdk.pages({ deleted: true })).items.map((item) => item.id)).toContain(page.id);
-  expect(await ok(agent.call('restore_page', { id: page.id }))).toMatchObject({
-    state: 'unpublished',
+  const link = await sdk.sharePage(page.id);
+  const change = (input: Record<string, unknown>) => ok(agent.call<any>('change_page', input));
+  await change({ action: 'unpublish', id: page.id });
+  expect((await visit(link.url)).status).toBe(404);
+  expect((await sdk.publishPage(page.id, 1)).linkCount).toBe(1);
+  await sdk.updatePage(page.id, { revision: 1, title: 'Two', publish: true });
+  expect(await change({ action: 'use_version', id: page.id, version: 1 })).toMatchObject({
+    version: 1,
+    unpublishedChanges: true,
   });
+  await change({ action: 'stop_link', link: link.id });
+  expect((await sdk.pageLinks(page.id)).items[0]).toMatchObject({ status: 'stopped' });
+  await sdk.sharePage(page.id);
+
+  const removed = await change({ action: 'delete', id: page.id });
+  expect(removed).toMatchObject({ affected: { links: 1, submissions: 0 } });
+  expect(removed.undo).toContain(`action restore and id ${page.id}`);
+  expect((await sdk.pages({ deleted: true })).items.map((item) => item.id)).toContain(page.id);
+  expect(await change({ action: 'restore', id: page.id })).toMatchObject({ state: 'unpublished' });
 
   for (const [tool, input] of [
-    ['create_page', { title: 'x', html: 'x' }],
-    ['update_page', { id: page.id, revision: 1, title: 'x' }],
-    ['preview_page', { id: page.id }],
+    ['save_page', { title: 'x', html: 'x' }],
+    ['save_page', { id: page.id, revision: 1, title: 'x' }],
     ['publish_page', { id: page.id, revision: 1 }],
-    ['unpublish_page', { id: page.id }],
-    ['delete_page', { id: page.id }],
-    ['restore_page', { id: page.id }],
-    ['create_page_link', { pageId: page.id, version: 1 }],
-    ['revoke_page_link', { id: link.id }],
-    ['delete_page_submission', { id: page.id }],
-    ['restore_page_submission', { id: page.id }],
+    ['share_page', { id: page.id }],
+    ['change_page', { action: 'unpublish', id: page.id }],
+    ['change_page', { action: 'delete', id: page.id }],
+    ['change_page', { action: 'stop_link', link: link.id }],
+    ['change_page', { action: 'delete_answer', answer: page.id }],
   ] as const)
-    expect(await code(reader.call(tool, input)), tool).toBe('forbidden');
+    expect(await code(reader.call(tool, input)), JSON.stringify([tool, input])).toBe('forbidden');
+});
+
+it('says what a save needs before it reaches the page', async () => {
+  for (const input of [
+    { title: 'x' },
+    { title: 'x', html: 'x', revision: 1 },
+    { id: dana, title: 'x' },
+    { id: dana, revision: 1, html: 'x', edits: [{ oldText: 'a', newText: 'b' }] },
+    { id: dana, revision: 1, title: 'x', idempotencyKey: 'k' },
+  ])
+    expect((await agent.call('save_page', input)).isError, JSON.stringify(input)).toBe(true);
+});
+
+it('lets an agent read every link, page by page', async () => {
+  const page = await ok(
+    agent.call<SavedPage>('save_page', { title: 'Many', html: '<p>', ...INTAKE_FIELDS }),
+  );
+  const patients = await Promise.all(
+    Array.from({ length: 51 }, (_, index) =>
+      sdk.createRecord('patient', { values: { name: `Patient ${index}` } }),
+    ),
+  );
+  for (const { id: record } of patients) await sdk.sharePage(page.id, { record });
+  const first = await ok(agent.call<any>('get_page', { id: page.id, links: true }));
+  const rest = await ok(
+    agent.call<any>('get_page', { id: page.id, linksCursor: first.nextLinksCursor }),
+  );
+  expect(rest.nextLinksCursor).toBeNull();
+  const ids = [...first.links, ...rest.links].map((link) => link.id);
+  expect([first.links.length, new Set(ids).size]).toEqual([50, 51]);
 });

@@ -11,10 +11,11 @@ type Props = {
   /** Only this object's records; every object's when unset. */
   object?: string | undefined;
   placeholder?: string;
-} & (
-  | { multiple?: false; value: string | null; onChange: (id: string) => void }
-  | { multiple: true; value: string[]; onChange: (ids: string[]) => void }
-);
+  value: string | null;
+  /** The chosen record's name, when it is known before a search finds it. */
+  valueLabel?: string | undefined;
+  onChange: (id: string) => void;
+};
 
 /** Finds records by name. Without an object it searches the whole workspace. */
 export function RecordSelect(props: Props) {
@@ -23,7 +24,7 @@ export function RecordSelect(props: Props) {
   const [open, setOpen] = useState(false);
   const [search, setSearch] = useState('');
   const query = useDebounced(search.trim());
-  const [seen, setSeen] = useState<Record<string, PickerOption>>({});
+  const [seen, setSeen] = useState<PickerOption>();
   const found = useQuery({
     queryKey: [session.workspace.id, 'recordSelect', props.object ?? '', query],
     queryFn: async ({ signal }) =>
@@ -43,16 +44,13 @@ export function RecordSelect(props: Props) {
         : { hint: objectByName(schema, record.object)?.labelSingular ?? record.object }),
     }),
   );
-  const chosen = props.multiple ? props.value : props.value ? [props.value] : [];
-  const missing = chosen.filter((id) => !options.some((option) => option.value === id));
-  const all = [...missing.flatMap((id) => seen[id] ?? []), ...options];
-  const remember = (ids: string[]) =>
-    setSeen((before) => ({
-      ...before,
-      ...Object.fromEntries(
-        all.filter((option) => ids.includes(option.value)).map((option) => [option.value, option]),
-      ),
-    }));
+  const { value, valueLabel } = props;
+  const named =
+    seen?.value === value ? seen : value && valueLabel ? { value, label: valueLabel } : undefined;
+  const all =
+    named && !options.some((option) => option.value === named.value)
+      ? [named, ...options]
+      : options;
   const searching = search.trim() !== query || found.isPlaceholderData;
   const status = found.error
     ? i18n._(readErrorMessage(found.error))
@@ -61,36 +59,23 @@ export function RecordSelect(props: Props) {
       : searching || (found.isFetching && !found.data)
         ? t`Searching…`
         : undefined;
-  const shared = {
-    label: props.label,
-    options: all,
-    fill: true,
-    onSearchChange: setSearch,
-    onOpenChange: (next: boolean) => {
-      setOpen(next);
-      if (!next) setSearch('');
-    },
-    searching,
-    ...(status ? { status } : {}),
-    placeholder: props.placeholder ?? t`Choose a record…`,
-  };
-  return props.multiple ? (
+  return (
     <SelectMenu
-      {...shared}
-      multiple
-      value={props.value}
-      onChange={(ids) => {
-        remember(ids);
-        props.onChange(ids);
-      }}
-    />
-  ) : (
-    <SelectMenu
-      {...shared}
+      label={props.label}
+      options={all}
+      fill
+      searching={searching}
+      {...(status ? { status } : {})}
+      placeholder={props.placeholder ?? t`Choose a record…`}
       value={props.value}
       fallback={t`Chosen record`}
+      onSearchChange={setSearch}
+      onOpenChange={(next) => {
+        setOpen(next);
+        if (!next) setSearch('');
+      }}
       onChange={(id) => {
-        remember([id]);
+        setSeen(all.find((option) => option.value === id));
         props.onChange(id);
       }}
     />
