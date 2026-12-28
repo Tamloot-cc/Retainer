@@ -62,7 +62,7 @@ export function PageLinks({ page }: { page: PageDetail }) {
       hint={t`Anyone with a link can open it. It shows the record as it is now.`}
     >
       {linkCount > SEARCH_FROM || search ? (
-        <div className="max-w-sm">
+        <search className="max-w-sm">
           <Input
             type="search"
             touch
@@ -71,7 +71,7 @@ export function PageLinks({ page }: { page: PageDetail }) {
             value={search}
             onChange={(event) => setSearch(event.target.value)}
           />
-        </div>
+        </search>
       ) : null}
       {links.error && !links.isFetchNextPageError ? (
         <QueryError
