@@ -25,7 +25,7 @@ code. Apply these rules to new features and when refactoring existing ones.
 
 - Server folders import only from their own layer and those below it
   (`ARCHITECTURE.md` section 8); `pnpm lint` checks this.
-- `packages/server`, `docker/` and `docs/` are AGPL-3.0; every other package
+- `packages/server`, `docker/`, `docs/` and `apps/docs` are AGPL-3.0; every other package
   (`shared`, `sdk`, `mcp`, `web`, `extension`, `runner`, `cli`, `agent`, `voice`) and
   `plugins/retainer` are MIT. Don't import server code into the MIT packages.
 
@@ -111,9 +111,12 @@ See `ARCHITECTURE.md` section 11 for the test layers and CI.
   (`DATABASE_URL` required; fresh cloned database per test).
 - `pnpm dev` runs the server with `RETAINER_ROLE=all` from `.env`.
 - `pnpm test:docker` runs the Docker tests (extension sandbox; extensions,
-  jobs, file storage and recording in Compose). CI runs them during
-  releases. Run them before pushing a change to `docker/`, the extension
-  runtime, jobs, file storage or recording.
+  file storage, recording, Pages, the workspace agent and voice in Compose).
+  CI runs them during releases. Run them before pushing a change to `docker/`,
+  the extension runtime or any of those features.
+- `pnpm test:jobs:compose --build` runs Jobs in Compose. It is not part of
+  `test:docker`; CI runs it with the full suite. It needs `pnpm build` and
+  `node scripts/build-extension-artifacts.mjs --development` first.
 
 ## Worktrees
 

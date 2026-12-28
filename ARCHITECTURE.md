@@ -338,6 +338,22 @@ holds its plan's work in the engine; the plan keeps its own status
 See [Voice agents](docs/specs/voice-agents.md) and
 [Outbound calls](docs/specs/voice-agents-outbound.md).
 
+#### WhatsApp chats
+
+`whatsapp_number_chats` and `whatsapp_number_messages` keep a copy of every
+message on a workspace's WhatsApp numbers: what people wrote and what
+automations sent ([spec](docs/specs/whatsapp-page-v0.md)). A chat is one
+workspace number and one contact. The copies are apart from
+`customer_messages`, the queue automations answer from, and saving one never
+stops or repeats an automation's message. Attachments keep only a reference,
+and past 300 messages an hour from one sender the rest are only counted.
+
+`whatsapp_page` holds the switch an Admin turns on. Then every member, and
+their agents, can read the chats; while it is off, messages are still saved
+and nobody can read them. Reading is all it offers. The records a chat belongs
+to are matched by phone number on each read and never stored. The chats are not
+events, so search, timelines and context packs leave them out.
+
 #### Events
 
 An object type has a class. `entity` is the default: people, companies,
@@ -532,7 +548,7 @@ and contact assignments (`person.company`, `deal.company`,
 `project.primaryContact`, `proposal.company`, `job.company`, the task
 relations), where reassigning should not regroup old events. They turn it
 on only where a record belongs to its target and a change is a correction:
-`appointment.person`, `viewing.property`, `viewing.person`,
+`appointment.patient`, `viewing.property`, `viewing.person`,
 `application.person`, `application.job` and `proposal.project`.
 
 `POST /v1/events/:id/links` adds participants and `about` records to a
@@ -854,9 +870,10 @@ running its reads with the viewer's credential in the browser. See the
    confidence threshold is also `pending_review`. Accepting a pending
    assertion re-asserts it with the reviewing user as actor and retaining its source provenance
    and `observed_at`, so a value a person set after the source still stands. Acceptance
-   requires a `user` actor with write permission, not an agent choosing a
-   reviewer identity. An assertion on a member field never waits for review,
-   whatever its confidence.
+   requires a `user` actor with write permission, or an agent that person
+   trusts to decide for them (7.3), not an agent choosing a reviewer identity.
+   An assertion on a member field never waits for review, whatever its
+   confidence.
 4. **The value is always recomputable.** For each field, the winner among
    `active` and `superseded` assertions is `active`, the rest `superseded`;
    `records.data[key]` is the winner's value (relation winners instead produce
@@ -1088,7 +1105,8 @@ template definitions as examples for `propose_schema_change`.
                           ├─ Jobs executor ───────► sandbox (runner)
                           ├─ change dispatch and retention
                           ├─ file storage maintenance
-                          └─ recording maintenance
+                          ├─ recording maintenance
+                          └─ voice agent and WhatsApp maintenance
 
  Optional processes, each reaching data only through the API:
    agent   the workspace agent: web chat, WhatsApp, tasks and customer text
@@ -1098,8 +1116,7 @@ template definitions as examples for `propose_schema_change`.
 One server image, started with a role: `api` (REST, MCP and the web app),
 `worker` (the background work below), `control` (accounts mode, 7.3:
 `/account` only), `extensions` (the extension control API and secret broker
-on their own), `files` (the worker's loops, including file storage
-maintenance) or `all`.
+on their own), `files` (the worker's loops without the Jobs executor) or `all`.
 A worker process runs the consolidator (4.2) on its timer; the extension
 executor, a continuous loop that claims due extension jobs and runs them in
 the sandbox (4.5); the Jobs executor (4.9); change dispatch
@@ -1107,7 +1124,11 @@ and retention, every second, which turns the change feed
 ([extensions spec](docs/specs/extensions.md) §9.4) into extension work and prunes it; file storage maintenance, every minute, when
 file storage is configured ([docs/files.md](docs/files.md)); and recording
 maintenance, every 5 seconds, which joins, transcribes, logs and erases
-recordings ([recording spec](docs/specs/recording.md) §4.2).
+recordings ([recording spec](docs/specs/recording.md) §4.2). The consolidator's
+timer also moves unfinished customer conversations along, and when the
+workspace agent has a WhatsApp number, a loop every 2 seconds handles its
+messages. A process with the `api` role alone runs those two itself when it
+holds their settings.
 Postgres is the only dependency, with the standard `pg_trgm`, `btree_gin`
 and `unaccent` extensions for search (5.1); the job queue runs on Postgres
 too. The core calls no language model. A model API key
@@ -1125,21 +1146,22 @@ migrations and the operator CLI. What the container does on start
 (migrations, the first-boot key, the search rebuild) the deploy does once
 through `ops`, with the API stopped, so a cold start never migrates and no
 key is printed to the logs. `executor` claims and
-runs extension jobs (4.5), and `jobs` does the same for Jobs (4.9) in its own
-claim window; `changes` runs change dispatch and maintenance; `files` runs
-file storage maintenance; the scheduled `recordings` function processes
-recording jobs and provider cleanup. Recording maintenance logs failed and
-overdue work for hosted alarms. `extensions` serves the
-extension control API and secret broker; `model` is the model proxy, outside
-the database's VPC, the only way extension and job code reaches Anthropic; and
-`maintenance` answers "Retainer is updating" during a deploy, with no
-database. In accounts mode a `control` function serves
+runs extension jobs (4.5) every minute, and at once when the API queues one, and
+`jobs` does the same for Jobs (4.9) in its own claim window; `changes` runs
+change dispatch and maintenance; `files` runs file storage maintenance; the
+scheduled `recordings` function processes recording jobs and provider cleanup.
+Recording maintenance logs failed and overdue work for hosted alarms.
+`extensions` serves the extension control API and secret broker; `model` is the
+model proxy, outside the database's VPC, the only way extension and job code
+reaches Anthropic; and `maintenance` answers "Retainer is updating" during a
+deploy, with no database. In accounts mode a `control` function serves
 `/account` (7.3), and an hourly scheduled run of it removes workspaces whose
-deletion is over 7 days old (2.1); in a container the `control` or `all`
-process does that. With `RETAINER_EDGE_SECRET` set, `api` and `control`
-expect CloudFront in front of API Gateway: they refuse requests without that
-secret in `x-retainer-edge-secret`, so none bypass the edge's per-client
-limits, and take the caller's address from `CloudFront-Viewer-Address`.
+deletion is over 7 days old (2.1); in a container the `control` or `all` process
+does that. `control` also sends the CLI's queued mail. With
+`RETAINER_EDGE_SECRET` set, `api` and `control` expect CloudFront in front of
+API Gateway: they refuse requests without that secret in
+`x-retainer-edge-secret`, so none bypass the edge's per-client limits, and take
+the caller's address from `CloudFront-Viewer-Address`.
 
 `agent` runs the workspace agent and streams chat through its function URL.
 Functions inside the database's VPC have no route out, so small functions
@@ -1275,7 +1297,8 @@ How this is built:
   of known social/provider hosts contribute no URL evidence. No migration or
   backfill is needed. Existing pending suggestions and human decisions are
   left unchanged; this rule only governs new suggestions.
-- **Dismissing.** `POST /v1/review/merges/:id/dismiss`, as a `user`.
+- **Dismissing.** `POST /v1/review/merges/:id/dismiss`, as a `user` or an
+  agent they trust (7.3).
 - **Merging.** `POST /v1/records/:id/merge` with `{ "recordId": "<B>",
   "values"?: {…} }`, as a `user` with the `write` scope; `values` overrides
   any field. It takes an `Idempotency-Key`. Merging the record in the path
@@ -1462,7 +1485,8 @@ side-effect audit and a read-only transaction for each supported path.
 A [job](docs/specs/jobs.md) pins a checked plan version and the authority its
 starter approved. Shared triggers need the named member's consent. A chat
 can propose a plan while the Start card requires the member's session and a
-signed approval bound to that session and the exact review.
+signed approval bound to that session and the exact review. An agent its
+person trusts makes these decisions in their place (7.3).
 
 - **Delivery.** The record write captures matching transitions and their
   approved versions before committing. A later worker routes each occurrence
@@ -1521,7 +1545,7 @@ receipt from live operation. See [Automation authoring](docs/specs/automation-au
 A page is an HTML document a person or agent writes, publishes as immutable
 versions, and shares through links that can collect answers
 ([spec](docs/specs/pages-agent-first.md), [interface](docs/specs/pages-interface.md)).
-`pages` owns its five tables and every rule about them; REST and the public
+`pages` owns its six tables and every rule about them; REST and the public
 host are thin callers. It reads records, and writes none: a submission is not
 an event, and nothing in the CRM or the change feed reacts to one.
 
@@ -1535,6 +1559,9 @@ an event, and nothing in the CRM or the change feed reacts to one.
   the page showed when it arrived.
 - **The field list is the permission.** A version names one object and the
   fields a visitor may see. Nothing else about a record reaches the document.
+- **Files belong to versions.** A page can carry images, fonts, CSS and scripts,
+  served from its own address. `page_files` keeps each one stored while the
+  draft or any version uses it. A server without file storage refuses them.
 - **Nothing waits for a person.** Publishing and sharing are ordinary writes for
   any caller with write access. A job may share only the pages its plan names.
 - **Opening writes nothing.** Each render carries a new submission handle,
@@ -1560,7 +1587,7 @@ an event, and nothing in the CRM or the change feed reacts to one.
 | `list_automations`                 | Visible Jobs and calling automations. Postgres applies visibility before grouping, searching, counting and keyset pagination. |
 | `describe_schema`                  | The workspace (ID, name, applied templates, `initialized`), its objects and fields, and `builtIns`                                                 |
 | `query_records`                    | Structured filter, sort and pagination over one object; for an event type, its built-in columns and `linked`; `event` for every type at once (1.3) |
-| `aggregate_records`                | Count and calculate totals over matching records, optionally grouped by select, date or a single relation                  |
+| `aggregate_records`                | Count and calculate totals over matching records, optionally grouped by select, date, single relation, single member or an event's channel |
 | `get_record`                       | One record with its fields and links; an event also with its built-in columns, participants and `about`                                            |
 | `search`                           | Keyword search (Postgres full-text) across records, events and facts                                                                               |
 | `get_context(record, tokenBudget)` | A ready-to-use pack: current fields, linked records, facts and recent events, fitted to the budget                                                 |
@@ -1594,9 +1621,10 @@ applies to dashboard queries and job filters.
 
 Aggregates can group by built-in record timestamps or filterable date fields.
 Calendar periods use the workspace time zone, fill gaps, and return the latest
-periods in chronological order. Select and single-relation groups use the option
-or record label and return the largest groups first. An aggregate returns up
-to 50 groups by default, configurable to 200, and flags truncation.
+periods in chronological order. Select, single-relation and single-member groups
+use the option, record or member label and return the largest groups first. An
+aggregate returns up to 50 groups by default, configurable to 200, and flags
+truncation.
 
 ### 5.1 Search
 
@@ -1718,7 +1746,7 @@ composes `search`, `query_records` and `get_context` with its own model.
 | `POST /v1/templates/:name/apply`                  | Apply a template (needs `schema:write`)                                                                                                 |
 | `POST /v1/objects/:object/records`                | Create a record                                                                                                                         |
 | `POST /v1/objects/:object/query`                  | Filter, sort and page records; optional object-scoped keyword lookup                                                                    |
-| `POST /v1/objects/:object/aggregate`              | Count and per-field totals (empty, unique, sum, average, min, max) over a filter, optionally per option of a `select` field (`groupBy`) |
+| `POST /v1/objects/:object/aggregate`              | Count and per-field totals (empty, unique, sum, average, min, max) over a filter, optionally per group (`groupBy`, 5) |
 | `GET` · `POST /v1/dashboards`                     | List visible dashboards or pin a validated program                                                                                     |
 | `GET` · `PATCH` · `DELETE /v1/dashboards/:id`     | Read, update or delete a dashboard (1.4)                                                                                                |
 | `GET` · `POST /v1/objects/:object/views`          | The object's saved views (1.4), or save a new one                                                                                       |
@@ -1742,7 +1770,7 @@ composes `search`, `query_records` and `get_context` with its own model.
 | `GET` · `POST /v1/records/:id/comments`           | Comments on a record, newest first; adding needs a `user` actor (1.3)                                                                   |
 | `PATCH` · `DELETE /v1/comments/:id`               | Edit a comment (its author), or delete it (its author, or a `user` with `admin`)                                                        |
 | `DELETE /v1/facts/:id`                            | Retract a fact (soft delete)                                                                                                            |
-| `GET /v1/review`                                  | Pending assertions, suggested merges, deletion requests, participants matching deleted records                                          |
+| `GET /v1/review`                                  | Pending assertions, suggested merges, deletion requests, participants matching deleted records, questions from jobs |
 | `POST /v1/review/merges/:id/dismiss`              | Dismiss a suggested merge (4.2)                                                                                                         |
 | `POST /v1/assertions/:id/accept` · `/reject`      | Decide a pending assertion                                                                                                              |
 | `POST /v1/events`                                 | Log an event: 201 when created, 200 for a retry; returns matched and unmatched participants (4.1)                                       |
@@ -1760,8 +1788,12 @@ composes `search`, `query_records` and `get_context` with its own model.
 | `GET /v1/automations` · `/:kind/:id`              | Jobs and calling as one list (5), with their setups, changes and decisions under `/v1/automations/*` ([spec](docs/specs/automations.md)) |
 | `/v1/job-plans/*` · `/v1/job-drafts/*` · `/v1/jobs/*` | Draft, approve, trigger, start, follow and stop Jobs (4.9, [contract](docs/specs/jobs-contract.md)) |
 | `POST /v1/builds` · `GET /v1/builds/:id` · `POST …/keep` | Prepared dashboards, views and voice agents, and keeping one ([spec](docs/specs/feature-builds.md)) |
+| `/v1/review/requests/:id/*`                       | Answer a job's question, or withdraw the answer |
+| `GET /v1/job-record-actions`                      | The plans a person can start from a record |
+| `/v1/whatsapp-chats/*`                            | Read the chats on the workspace's WhatsApp numbers, and turn the page on or off (1.3) |
+| `/v1/whatsapp/*`                                  | The WhatsApp account a workspace connects itself: setup, conversations, consent and sending |
 | `/v1/agent/chats/*`                               | The caller's private chats with the workspace agent ([spec](docs/specs/agent.md)) |
-| `POST /v1/calendar/query` · `/v1/calendar/sources` | Schedules and availability, and which calendars a member shares ([spec](docs/specs/calendars.md)) |
+| `POST /v1/calendar/query` · `/v1/calendar/sources` · `GET /v1/records/:id/calendar` | Schedules and availability, and which calendars a member shares ([spec](docs/specs/calendars.md)) |
 | `/v1/pages/*` · `/v1/page-links/*` · `/v1/page-submissions/*` | Draft, publish and share HTML pages, and read their answers (4.10, [interface](docs/specs/pages-interface.md)) |
 | `POST /v1/undo/:id`                               | Undo a change to a view, dashboard or automation (1.4)                                                                              |
 | `/v1/deletion-requests/*`                         | Ask a person to delete records, and their decision |
@@ -1769,14 +1801,18 @@ composes `search`, `query_records` and `get_context` with its own model.
 | `POST /v1/events/:id/correction`                  | Correct a synced event's title or summary; a user with `admin` |
 | `POST /v1/feed/:id/revert`                        | Retract the field writes of one Home card |
 | `GET /v1/agent-briefing`                          | What agents are told: instructions, tools and guides (6.2) |
-| `PUT /v1/workspace/time-zone`                     | Set the workspace's IANA time zone, used by job schedules (`admin`)                                                             |
+| `GET` · `PUT /v1/workspace/time-zone`             | Read the workspace's IANA time zone, used by job schedules, or set it (`admin`)                                                             |
 | `GET` / `PUT /v1/workspace/simple-sidebar`        | Read shared Simple navigation (`read`); change as a user with `admin` |
 | `GET /v1/events/:id/content`                      | The full text behind an event (an email's body, a transcript), or its whole thread (1.3)                                                |
 | `/v1/files/*`                                     | Upload intents, finalize, metadata, short-lived downloads (docs/files.md)                                                               |
 | `/v1/recordings/*`                                | Start, upload parts, seal, finish, discard, retry, transcript, playback, speakers, settings ([recording spec](docs/specs/recording.md) §9) |
+| `/v1/recorder/*`                                  | What the desktop Companion's own grant reaches: its person, participants and LinkedIn captures ([recording spec](docs/specs/recording.md) §10.2) |
 | `/v1/extensions/*`                                | Install, approve, configure, connect, keys, runs and source imports; `runtime/*` serves runs and the model proxy                        |
 | `POST /voice-agents/hooks/twilio/call`            | Verify Twilio, admit an inbound call for a manually assigned line, and return its TwiML |
 | `POST /voice-agents/hooks/twilio/status`, `/detection` | Twilio's signed reports on a call a job placed: how it ended, and whether a mailbox answered |
+| `POST /voice-agents/hooks/twilio/message`         | Twilio's signed WhatsApp messages for a workspace's number |
+| `GET /v1/voice-numbers` · `PUT /v1/voice-lines`   | The workspace's phone numbers, and which agent answers one |
+| `GET /v1/customer-conversations` · `/:id`         | Conversations voice agents had, with their results |
 | `/v1/voice-agents/*`                              | List, read, publish, pause and preview voice agents. Conversation runtime routes separately admit a claim, action, finish and recording upload |
 
 Web sign-in and sign-out use `POST` and `DELETE /auth/session`, outside
@@ -1789,9 +1825,11 @@ also outside `/v1` and needing no key, reports the version and database status
 winning provenance, pending previews and relation references. Review responses
 include totals and separate cursors for each collection (FRONTEND.md 9.1).
 
-An OpenAPI document generated per workspace from its schema is planned but
-not built yet. docs/rest-api.md lists the core routes; files, extensions and
-jobs are described in docs/files.md and their specs.
+docs/rest-api.md lists the core routes; files, extensions and jobs are
+described in docs/files.md and their specs. The docs site builds an OpenAPI
+contract for the public routes, with request schemas from the server's
+validators ([guide](apps/docs/README.md)). One generated per workspace from
+its schema is planned but not built yet.
 
 ### 6.2 MCP
 
@@ -1815,14 +1853,16 @@ the tool list without limit and break clients' tool caching.
 | Writing | `upsert_record`, `upsert_records`, `log_event`, `remember`, `correct_synced_event`, `name_speakers`, `decide_review` |
 | Asking a person | `request_deletion`, `preview_record_action`, `preview_bulk_delete` |
 | Views, dashboards and voice agents | `list_views`, `get_view`, `check_view`, `list_dashboards`, `get_dashboard`, `check_dashboard`, `get_voice_agent`, `get_voice_agent_capabilities`, `check_voice_agent`, `get_voice_conversation`, `save_view`, `delete_view`, `save_dashboard`, `delete_dashboard`, `prepare_build`, `get_build_status` |
+| WhatsApp chats | `list_whatsapp_chats`, `get_whatsapp_chat`, `get_whatsapp_page`, `set_whatsapp_page` |
 | Pages | `list_pages`, `get_page`, `save_page`, `publish_page`, `share_page`, `change_page`, `list_page_answers` |
-| Automations | `list_automations`, `get_automation`, `get_automation_capabilities`, `prepare_automation`, `preview_automation`, `request_automation_change`, `get_automation_status`, `list_agent_changes`, `undo_change`, `set_voice_line` |
+| Automations | `list_automations`, `get_automation`, `list_automation_conversations`, `get_automation_capabilities`, `prepare_automation`, `preview_automation`, `request_automation_change`, `get_automation_status`, `list_agent_changes`, `undo_change`, `set_voice_line` |
 | Jobs | `get_job_capabilities`, `list_job_plans`, `get_job_plan`, `get_job_plan_for_edit`, `prepare_job`, `get_job_draft_status`, `preview_job_plan`, `get_job_preview`, `list_jobs`, `get_job`, `list_job_runs`, `list_job_actions`, `list_job_record_actions`, `prepare_job_bulk_start` |
 | Files, changes and extensions | `create_file_upload`, `finalize_file`, `get_file`, `download_file`, `list_changes`, `get_change`, `list_extensions`, `get_extension`, `list_extension_connections`, `list_extension_runs`, `check_inbox_address`, `preview_extension`, `install_extension`, `change_extension` |
 
 Which tools a connection sees depends on the server's features, the surface
 and the caller's permissions
-([workspace capabilities](docs/specs/workspace-capabilities.md)). Events are
+([workspace capabilities](docs/specs/workspace-capabilities.md)). The web chat
+alone also gets `get_job_reuse_context`. Events are
 listed with `query_records` on their type, or on `event` for every type at
 once, so no tool is needed per event type. An agent its person trusts (7.3)
 decides for them. Otherwise a tool that prepares something consequential
@@ -2220,9 +2260,13 @@ deleted workspaces (`workspace restore`, `workspace purge`). `model usage`
 reports daily model calls and `extension connections` reports member
 connection health. Operators also use `number assign`, `number list` and
 `number unassign` for voice agent phone lines. Assignment gives the number to
-a workspace and requires confirmation of its UUID. `--agent` is optional: an
-Admin or their trusted agent chooses who answers. The operator sets the provider's incoming call webhook in Twilio Console.
-There is no instance-wide admin HTTP API.
+a workspace and requires confirmation of its UUID; `number whatsapp` turns
+WhatsApp on for it, and `whatsapp template` manages a workspace's approved
+templates. `--agent` is optional: an Admin or their trusted agent chooses who
+answers. The operator sets the provider's incoming call webhook in Twilio
+Console. `job-plan pause` stops a plan during an incident, `user passkeys clear`
+helps a person who lost theirs, and `platform-admin grant` and `revoke` control
+staff access (7.3). There is no instance-wide admin HTTP API.
 
 ### 7.2 Per-record access
 
@@ -2255,9 +2299,10 @@ enforcement. Until then, new code keeps that path open:
    returns the people of the transaction's own workspace.
    Jobs add `retainer_set_workspace_time_zone`; standalone installations add
    `retainer_lookup_extension_key` and `retainer_oauth_reference` (4.6).
-   Discovery functions that return due IDs (extension jobs and changes,
-   file maintenance, change retention
-   and model-call pruning) are granted only to the `retainer_executor` role.
+   Most discovery functions that return due IDs (extension jobs and changes,
+   Jobs, automations, agent tasks, recordings, file maintenance, change
+   retention) and model-call pruning are granted only to the
+   `retainer_executor` role.
    Extension
    capabilities adopt/retire encrypted secrets, expose bounded secret metadata,
    discover due identifiers, arbitrate execution slots and queue file deletion.
@@ -2537,7 +2582,7 @@ hand tasks to the workspace agent, which runs in its own process
 Search is Postgres full-text only. A BM25 backend may come later as an
 option (5.1).
 
-Not built: phone-based participant matching, typed SQL
+Not built: matching a participant an agent logs by phone alone (4.1), typed SQL
 views, per-field index automation, field type changes, inferred facts,
 automatic record merges, stale-field flags, exact historical belief
 snapshots, versioned re-logging of edited sources, and search or queries
@@ -2577,9 +2622,9 @@ fresh database cloned from a migrated template per test. Run `pnpm build`
 then `pnpm test:web`; CI runs these beside the other layers, in parallel,
 split across two runners with Playwright's `--shard`.
 CI runs the Jobs worker and runner acceptance flows with Docker Compose
-(`pnpm test:jobs:compose`). The other Docker tests (extension sandbox and
-Compose tests for extensions, jobs and file storage) run locally with
-`pnpm test:docker` and during releases.
+(`pnpm test:jobs:compose`). The other Docker tests (the extension sandbox, and
+Compose tests for extensions, file storage with recording, Pages, the workspace
+agent and voice) run locally with `pnpm test:docker` and during releases.
 
 ### Rules
 
@@ -2598,14 +2643,16 @@ Compose tests for extensions, jobs and file storage) run locally with
 
 ### CI
 
-The CI workflow runs for changes beyond Markdown. On a PR, its jobs wait
-for the `ci:go` label. Review bots can run before that label, and the separate
-CI Gate blocks the PR until it is present. On a push to `main`, the jobs run
-without the label. Lint and typecheck, layers 1–4, and browser tests run as
-parallel jobs, with Postgres as a service container. Pushing a `v*` tag
-runs the release workflow, which reruns CI with the Docker tests before
-publishing (docs/releasing.md). CI needs no API keys: tests fake the
-model provider at the HTTP boundary.
+The CI workflow runs for changes beyond Markdown, `artifacts/` and the research,
+experiment and TLA+ folders in `docs/`. The docs site has its own workflow. On a
+PR, its jobs wait for the `ci:go` label. Review bots can run before that label,
+and the separate CI Gate blocks the PR until it is present. On a push to `main`,
+the jobs run without the label. Lint and typecheck, layers 1–4, and browser
+tests run as parallel jobs, with Postgres as a service container, beside the
+Jobs Compose test. Pushing a `v*` (server) or `npm-v*` (packages) tag runs the
+release workflow, which reruns CI with the Docker tests before publishing
+(docs/releasing.md). CI needs no API keys: tests fake the model provider at the
+HTTP boundary.
 
 PRs changing database migrations also run an advisory [migration compatibility
 check](docs/migration-compatibility.md): old server tests on the new schema, with
