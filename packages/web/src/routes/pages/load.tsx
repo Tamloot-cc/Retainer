@@ -9,8 +9,8 @@ import { Loading, Page } from '../../ui/index.js';
 import { QueryError } from '../state.js';
 import { pagesKey } from './shared.js';
 
-/** An open page follows an agent's work: each saved draft shows within this time. */
-const FOLLOW_MS = 4000;
+/** An open page follows an agent's work: each saved draft and new link shows within this time. */
+export const FOLLOW_MS = 4000;
 
 /** The page in the address, for its overview and for the screen that shows it whole. */
 export function LoadedPage({

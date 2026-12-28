@@ -25,14 +25,13 @@ export function RecordPages({ recordId }: { recordId: string }) {
     <Section title={t`Pages`} hint={t`Each link shows this record as it is when it opens.`}>
       <ul className="divide-y divide-border rounded-lg border border-border">
         {pages.map((page) => {
-          const live = liveVersion(page);
           return (
             <li key={page.id} className="grid gap-2 px-3 py-2.5 text-sm">
               <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
                 <Link
                   to="/pages/$id/view"
                   params={{ id: page.id }}
-                  search={{ record: recordId, ...(live ? { version: live } : {}) }}
+                  search={{ record: recordId, version: liveVersion(page) }}
                   className="min-w-0 flex-1 font-medium underline wrap-anywhere"
                   dir="auto"
                 >

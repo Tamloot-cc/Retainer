@@ -3,9 +3,9 @@ export type PagesSearch = {
   /** Answers in place of the page's overview. */
   tab?: 'submissions';
   /** The record the page is shown for. */
-  record?: string;
+  record?: string | undefined;
   /** A published version, in place of the latest draft. */
-  version?: number;
+  version?: number | undefined;
   /** The chat to open beside the page. */
   chat?: string;
   /** The answers open in the dialog. */

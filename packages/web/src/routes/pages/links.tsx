@@ -16,10 +16,12 @@ import { ActorMark } from '../../provenance/index.js';
 import { ActionGroup, Button, Dialog, Empty, Input, Loading, Section } from '../../ui/index.js';
 import { Menu, MenuAction, MenuLink } from '../../ui/menu.js';
 import { byCursor, QueryError, ReadMore, recordTitle, useDebounced } from '../state.js';
+import { FOLLOW_MS } from './load.js';
 import { useSharePage } from './share.js';
 import {
   LinkStatusBadge,
   liveObject,
+  liveVersion,
   PageRecordLink,
   PagesFailure,
   pagesKey,
@@ -35,15 +37,9 @@ export function PageLinks({ page }: { page: PageDetail }) {
   const { session } = useWorkspace();
   const [search, setSearch] = useState('');
   const query = useDebounced(search.trim());
-  const { linkCount, submissionCount } = page;
+  const { linkCount } = page;
   const links = useInfiniteQuery({
-    // The counts follow an agent's work, and take the list with them.
-    queryKey: [
-      ...pagesKey(session.workspace.id),
-      'links',
-      page.id,
-      { query, linkCount, submissionCount },
-    ],
+    queryKey: [...pagesKey(session.workspace.id), 'links', page.id, { query }],
     queryFn: (context) =>
       readWithStaleData(context, () =>
         api.pageLinks(page.id, {
@@ -55,6 +51,7 @@ export function PageLinks({ page }: { page: PageDetail }) {
       ),
     ...byCursor,
     placeholderData: keepPreviousData,
+    refetchInterval: FOLLOW_MS,
   });
   const items = links.data?.pages.flatMap((part) => part.items) ?? [];
   const title =
@@ -92,7 +89,7 @@ export function PageLinks({ page }: { page: PageDetail }) {
       ) : items.length ? (
         <ul className="divide-y divide-border rounded-lg border border-border">
           {items.map((link) => (
-            <LinkRow key={link.id} link={link} version={page.version} />
+            <LinkRow key={link.id} link={link} version={liveVersion(page)} />
           ))}
         </ul>
       ) : links.isSuccess ? (
@@ -103,7 +100,7 @@ export function PageLinks({ page }: { page: PageDetail }) {
   );
 }
 
-function LinkRow({ link, version }: { link: PageLink; version: number | null }) {
+function LinkRow({ link, version }: { link: PageLink; version: number | undefined }) {
   const { t } = useLingui();
   const { session } = useWorkspace();
   const format = useUiFormat();
@@ -124,10 +121,7 @@ function LinkRow({ link, version }: { link: PageLink; version: number | null }) 
           <Link
             to="/pages/$id/view"
             params={{ id: link.page.id }}
-            search={{
-              ...(record ? { record: record.id } : {}),
-              ...(version ? { version } : {}),
-            }}
+            search={{ record: record?.id, version }}
             className="rounded-sm hover:underline focus-visible:outline-2 focus-visible:outline-ring"
           >
             {name}
@@ -192,7 +186,9 @@ export function LinkActions({ link, children }: { link: PageLink; children?: Rea
           size="small"
           touch
           disabled={share.isPending}
-          onClick={() => share.mutate({ page: link.page.id, record: link.record?.id })}
+          onClick={() =>
+            share.mutate({ page: link.page.id, record: link.record?.id, existing: true })
+          }
         >
           <Trans>Copy link</Trans>
         </Button>

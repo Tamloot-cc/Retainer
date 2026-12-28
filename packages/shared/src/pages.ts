@@ -177,6 +177,10 @@ export const pageVersionSchema = z.strictObject({ version });
 export const sharePageSchema = z.strictObject({
   /** The record the link shows. Needed when the page has an object. */
   record: common.record.optional(),
+  existing: z
+    .boolean()
+    .optional()
+    .describe('Only return a link that is open now. Never makes one or publishes the page.'),
 });
 export type SharePageInput = z.infer<typeof sharePageSchema>;
 

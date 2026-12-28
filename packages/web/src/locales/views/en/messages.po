@@ -1138,10 +1138,6 @@ msgstr "Hidden groups: {0}"
 msgid "Hidden layers still count toward availability."
 msgstr "Hidden layers still count toward availability."
 
-#: src/routes/pages/pages.tsx
-msgid "Hide deleted pages"
-msgstr "Hide deleted pages"
-
 #: src/routes/views/view-bar.tsx
 msgid "Hide empty groups"
 msgstr "Hide empty groups"
@@ -2273,6 +2269,10 @@ msgstr "Some saved view fields are no longer available. Review the view settings
 #: src/routes/pages/shared.tsx
 msgid "Someone saved a newer draft. Look at it, then publish."
 msgstr "Someone saved a newer draft. Look at it, then publish."
+
+#: src/routes/pages/shared.tsx
+msgid "Someone stopped this link. Share the page again to make a new one."
+msgstr "Someone stopped this link. Share the page again to make a new one."
 
 #: src/routes/views/list-controls.tsx
 #: src/routes/views/view-tools.tsx

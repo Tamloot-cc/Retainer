@@ -71,7 +71,7 @@ export function PageThumbnail({
       <Link
         to="/pages/$id/view"
         params={{ id: page }}
-        search={version ? { version } : {}}
+        search={{ version }}
         aria-hidden
         tabIndex={-1}
         className="absolute inset-0"

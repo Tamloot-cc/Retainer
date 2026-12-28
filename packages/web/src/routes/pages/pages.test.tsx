@@ -155,7 +155,9 @@ describe('a link', () => {
     const stop = vi.spyOn(api, 'stopPageLink').mockResolvedValue({ ...link, status: 'stopped' });
     show(<LinkActions link={link} />);
     fireEvent.click(screen.getByRole('button', { name: 'Copy link' }));
-    await waitFor(() => expect(share).toHaveBeenCalledWith('page', { record: 'dana' }));
+    await waitFor(() =>
+      expect(share).toHaveBeenCalledWith('page', { record: 'dana', existing: true }),
+    );
     fireEvent.keyDown(screen.getByRole('button', { name: 'Link actions' }), { key: 'Enter' });
     fireEvent.click(await screen.findByRole('menuitem', { name: 'Stop sharing' }));
     expect(stop).not.toHaveBeenCalled();

@@ -411,8 +411,8 @@ export const commandGroups = [
       ],
       [
         'page share',
-        '<page> [--record <record>]',
-        'Workspace editor/admin · agent write. Returns the permanent address; asking again returns the same one',
+        '<page> [--record <record>] [--existing]',
+        'Workspace editor/admin · agent write. Returns the permanent address; asking again returns the same one. --existing never makes a new link',
         'page share <page> --record <record>',
       ],
       [

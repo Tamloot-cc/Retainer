@@ -124,6 +124,7 @@ const ownOptions: Record<string, readonly (keyof Options)[]> = {
   'page pull': ['version', 'force'],
   'page push': ['publish'],
   'page publish': ['revision'],
+  'page share': ['existing'],
   'page answers': ['page', 'deleted'],
   'page answer': ['delete', 'restore'],
   'whatsapp chats': ['unmatched'],
@@ -270,6 +271,7 @@ function parse(argv: string[]) {
       page: { type: 'string' },
       force: { type: 'boolean' },
       publish: { type: 'boolean' },
+      existing: { type: 'boolean' },
       delete: { type: 'boolean' },
       restore: { type: 'boolean' },
       deleted: { type: 'boolean' },
@@ -964,7 +966,9 @@ async function execute(ctx: CommandContext, command: string, args: string[]): Pr
         ),
       );
     case 'page share':
-      return wrap(await api.sharePage(first(), { record: options.record?.[0] }));
+      return wrap(
+        await api.sharePage(first(), { record: options.record?.[0], existing: options.existing }),
+      );
     case 'page links':
       return wrap(await api.pageLinks(first(), { query: options.query, cursor: options.cursor }));
     case 'page stop-link':

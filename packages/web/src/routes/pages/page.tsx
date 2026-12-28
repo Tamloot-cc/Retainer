@@ -266,7 +266,7 @@ function Now({ page }: { page: PageDetail }) {
           {session.pagesAvailable ? (
             <>
               <Button asChild touch>
-                <Link to="/pages/$id/view" params={params} search={live ? { version: live } : {}}>
+                <Link to="/pages/$id/view" params={params} search={{ version: live }}>
                   {live ? <Trans>Open page</Trans> : <Trans>Open draft</Trans>}
                 </Link>
               </Button>

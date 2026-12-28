@@ -40,7 +40,8 @@ function View({ page, failure }: { page: PageDetail; failure: ReactNode }) {
   const name = version ? objectOfVersion(page, version) : page.object;
   const object = name ? objectByName(schema, name) : undefined;
   const label = shown ? recordTitle(shown, t`Untitled record`) : undefined;
-  const draft = page.version === null || page.unpublishedChanges;
+  // True of a page nobody has published, too.
+  const draft = page.unpublishedChanges;
   // The live version of a page with no newer draft is already the latest.
   const older = !!version && (version !== page.version || draft);
   const marked = !version && page.state !== 'draft' && (draft || page.state === 'unpublished');

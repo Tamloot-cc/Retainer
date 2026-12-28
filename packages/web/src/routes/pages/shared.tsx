@@ -105,6 +105,7 @@ export function PageRecordLink({ record }: { record: PageRecord }) {
 const FAILURES: Record<string, ReturnType<typeof msg>> = {
   page_changed: msg`Someone saved a newer draft. Look at it, then publish.`,
   page_not_published: msg`This page isn’t published. Publish it before sharing.`,
+  page_link_closed: msg`Someone stopped this link. Share the page again to make a new one.`,
   page_record_required: msg`Choose the record this link is for.`,
   invalid_page_record: msg`This record is of another type than the page shows.`,
   restore_expired: msg`More than 30 days have passed, so this can’t be restored.`,

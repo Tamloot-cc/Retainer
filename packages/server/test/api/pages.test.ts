@@ -393,9 +393,18 @@ describe('links', () => {
     expect(stopped.body).toMatchObject({ status: 'stopped', stoppedBy: { id: 'owner' } });
     expect((await stop()).body.stoppedAt).toBe(stopped.body.stoppedAt);
     expect((await visit(first.body.url)).status).toBe(404);
+    // Copying a link from a list that is out of date never brings it back.
+    const copied = await post(`/pages/${page.id}/share`, { existing: true });
+    expect(copied).toMatchObject({ status: 409, body: { error: { code: 'page_link_closed' } } });
     const second = await share(page.id);
     expect(second.body.url).not.toBe(first.body.url);
     expect((await visit(second.body.url)).status).toBe(200);
+    const copy = await post<SharedPage>(`/pages/${page.id}/share`, { existing: true });
+    expect(copy.body.url).toBe(second.body.url);
+    // Nor does it publish a page nobody has.
+    const unseen = await draft();
+    expect((await post(`/pages/${unseen.id}/share`, { existing: true })).status).toBe(409);
+    expect((await api<PageDetail>(`/pages/${unseen.id}`)).body.state).toBe('draft');
   });
 
   it('follows a merge, closes with a deleted record and returns with it', async () => {

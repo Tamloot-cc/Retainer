@@ -1138,10 +1138,6 @@ msgstr "קבוצות מוסתרות: {0}"
 msgid "Hidden layers still count toward availability."
 msgstr "שכבות מוסתרות עדיין נלקחות בחשבון בחישוב הזמינות."
 
-#: src/routes/pages/pages.tsx
-msgid "Hide deleted pages"
-msgstr "הסתרת דפים שנמחקו"
-
 #: src/routes/views/view-bar.tsx
 msgid "Hide empty groups"
 msgstr "הסתרת קבוצות ריקות"
@@ -2273,6 +2269,10 @@ msgstr "חלק מהשדות בתצוגה השמורה אינם זמינים עו
 #: src/routes/pages/shared.tsx
 msgid "Someone saved a newer draft. Look at it, then publish."
 msgstr "מישהו שמר טיוטה חדשה יותר. עברו עליה ואז פרסמו."
+
+#: src/routes/pages/shared.tsx
+msgid "Someone stopped this link. Share the page again to make a new one."
+msgstr "מישהו הפסיק את הקישור הזה. כדי ליצור קישור חדש, יש לשתף את הדף שוב."
 
 #: src/routes/views/list-controls.tsx
 #: src/routes/views/view-tools.tsx

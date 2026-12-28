@@ -217,7 +217,7 @@ export function registerPageTools(server: McpServer, host: PagesHost, caller: Ca
     {
       title: 'Share a page',
       description:
-        'Get the permanent address of a page, or of a page filled with one record. Asking again returns the same address. A link reads its record each time it opens, so it never needs replacing. A page that was never published is published. Anyone with the address can open it; Retainer does not send it.',
+        'Get the permanent address of a page, or of a page filled with one record. Asking again returns the same address, or a new one if that link was stopped; existing: true refuses instead. A link reads its record each time it opens, so it never needs replacing. A page that was never published is published. Anyone with the address can open it; Retainer does not send it.',
       inputSchema: sharePageSchema.extend({ id }),
       annotations: { ...open, idempotentHint: true },
     },

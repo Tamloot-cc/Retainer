@@ -14,15 +14,26 @@ export function useSharePage() {
   const client = useQueryClient();
   const report = useReport();
   return useMutation({
-    mutationFn: async ({ page, record }: { page: string; record?: string | undefined }) => {
-      const shared = await api.sharePage(page, record ? { record } : {});
+    mutationFn: async ({
+      page,
+      ...input
+    }: {
+      page: string;
+      record?: string | undefined;
+      /** Copies an open link, and never makes one in place of a link stopped meanwhile. */
+      existing?: boolean;
+    }) => {
+      const shared = await api.sharePage(page, input);
       return { shared, copied: await copyText(shared.url) };
     },
     onSuccess: ({ shared, copied }) => {
       void client.invalidateQueries({ queryKey: pagesKey(session.workspace.id) });
       report(<ShareReport shared={shared} copied={copied} />);
     },
-    onError: (error) => report(<PagesFailure error={error} />, { error: true }),
+    onError: (error) => {
+      void client.invalidateQueries({ queryKey: pagesKey(session.workspace.id) });
+      report(<PagesFailure error={error} />, { error: true });
+    },
   });
 }
 

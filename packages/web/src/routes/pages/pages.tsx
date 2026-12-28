@@ -9,6 +9,7 @@ import { readWithStaleData } from '../../api/read-errors.js';
 import { useUiFormat } from '../../locales/format.js';
 import { Button, Empty, Loading, Page, RelativeTime } from '../../ui/index.js';
 import { Menu, MenuAction } from '../../ui/menu.js';
+import { MetaDot } from '../../ui/review.js';
 import { canStart } from '../agent/chats-search.js';
 import { byCursor, objectByName, QueryError, ReadMore } from '../state.js';
 import { NewPageDialog } from './agent-prompt.js';
@@ -33,19 +34,21 @@ export function PagesPage() {
       actions={
         <>
           {hasScope(session, 'write') ? <NewPage onCopy={() => setCreating(true)} /> : null}
-          <Menu
-            label={t`More`}
-            align="end"
-            trigger={
-              <Button variant="ghost" size="iconSmall" aria-label={t`More`} touch>
-                <Ellipsis size={16} />
-              </Button>
-            }
-          >
-            <MenuAction onSelect={() => setSearch({ deleted: deleted ? undefined : true })}>
-              {deleted ? <Trans>Hide deleted pages</Trans> : <Trans>Show deleted pages</Trans>}
-            </MenuAction>
-          </Menu>
+          {deleted ? null : (
+            <Menu
+              label={t`More`}
+              align="end"
+              trigger={
+                <Button variant="ghost" size="iconSmall" aria-label={t`More`} touch>
+                  <Ellipsis size={16} />
+                </Button>
+              }
+            >
+              <MenuAction onSelect={() => setSearch({ deleted: true })}>
+                <Trans>Show deleted pages</Trans>
+              </MenuAction>
+            </Menu>
+          )}
         </>
       }
     >
@@ -162,7 +165,7 @@ function PageRow({ page }: { page: PageSummary }) {
           <bdi>
             {object ? (objectByName(schema, object)?.labelSingular ?? object) : t`Everyone`}
           </bdi>
-          <span aria-hidden>·</span>
+          <MetaDot />
           <span>
             {!linkCount ? (
               <Trans>Not shared yet</Trans>
@@ -174,7 +177,7 @@ function PageRow({ page }: { page: PageSummary }) {
           </span>
           {submissionCount ? (
             <>
-              <span aria-hidden>·</span>
+              <MetaDot />
               <span>
                 <Plural value={submissionCount} one="# answer" other="# answers" />
               </span>

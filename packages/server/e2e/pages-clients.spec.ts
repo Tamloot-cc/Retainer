@@ -111,6 +111,8 @@ test('MCP makes a page, the CLI edits it, the web app publishes, a visitor answe
 
     // A person sees the change in the web app and makes it live.
     await page.goto(`${home}/pages/${draft.id}`);
+    await expect(page.getByText('Shared with 1', { exact: true })).toBeVisible();
+    await page.getByRole('link', { name: 'Review draft' }).click();
     const frame = page.frameLocator('iframe[title="Appointment intake"]');
     await expect(frame.getByRole('heading', { name: 'Before we meet' })).toBeVisible();
     await expect(frame.getByText('Hi Dana Levi')).toBeVisible();
@@ -155,8 +157,9 @@ test('MCP makes a page, the CLI edits it, the web app publishes, a visitor answe
     }
     await cli('page', 'publish', draft.id, '--revision', '2');
     expect(await cli('page', 'answer', summary.id)).toEqual(expected);
+    await page.goto(`${home}/pages/${draft.id}`);
     await page.getByRole('button', { name: /^Answers/ }).click();
-    await page.getByRole('link', { name: /הברך/ }).click();
+    await page.getByRole('button', { name: /הברך/ }).click();
     const answers = page.getByRole('dialog');
     await expect(answers.locator('dd').first()).toHaveText('הברך & <b>me</b>');
     await expect(answers.getByRole('link', { name: 'Dana Levi' })).toBeVisible();

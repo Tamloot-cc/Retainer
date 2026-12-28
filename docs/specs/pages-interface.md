@@ -25,7 +25,7 @@ caller's own.
 | `POST /pages/:id/preview` | `record`, `version` | Read scope. 201; the URL works for 15 minutes; returns the exact `data` and the `empty` fields |
 | `POST /pages/:id/publish` | `revision` | Returns `linkCount`; safe to retry |
 | `POST /pages/:id/use-version` | `version` | Shows an earlier version on every link and leaves the draft alone |
-| `POST /pages/:id/share` | `record` | Returns `url` and `data`. The same page and record give the same address. Publishes a page that never was; 409 `page_not_published` when it is unpublished |
+| `POST /pages/:id/share` | `record`, `existing` | Returns `url` and `data`. The same page and record give the same address. With `existing`, 409 `page_link_closed` instead of making a link. Publishes a page that never was; 409 `page_not_published` when it is unpublished |
 | `POST /pages/:id/unpublish` | none | Pauses every link |
 | `DELETE /pages/:id`, `POST /pages/:id/restore` | none | Deletion returns `affected`, `restoreBy` and `undo`; 410 `restore_expired` after 30 days |
 | `GET /pages/:id/links` | `query`, `cursor`, `limit` | Never a URL. `query` is part of a record's name. `lastAnswerAt` says when it was last answered |

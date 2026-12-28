@@ -1,6 +1,13 @@
 import { Plural, Trans, useLingui } from '@lingui/react/macro';
-import type { PageDetail, PageSubmission } from '@retainer/shared';
-import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import type { PageDetail, PageSubmission, PagesPage } from '@retainer/shared';
+import {
+  type InfiniteData,
+  type UseInfiniteQueryResult,
+  useInfiniteQuery,
+  useMutation,
+  useQuery,
+  useQueryClient,
+} from '@tanstack/react-query';
 import { useState } from 'react';
 import { api, hasScope, useWorkspace } from '../../api/client.js';
 import { readWithStaleData } from '../../api/read-errors.js';
@@ -40,7 +47,6 @@ export function Submissions({ page }: { page: PageDetail }) {
       ),
     ...byCursor,
   });
-  const items = list.data?.pages.flatMap((part) => part.items) ?? [];
   const filtered = !!about || !!link;
   const forRecords = !!page.object || page.versions.some(({ object }) => object);
   return (
@@ -49,7 +55,7 @@ export function Submissions({ page }: { page: PageDetail }) {
         <Muted>
           <Trans>Only answers sent through one link.</Trans>
         </Muted>
-      ) : forRecords || filtered ? (
+      ) : forRecords || about ? (
         <div className="max-w-sm">
           <RecordSelect
             label={t`Person or record`}
@@ -76,37 +82,13 @@ export function Submissions({ page }: { page: PageDetail }) {
           </Button>
         ) : null}
       </div>
-      {list.error && !list.isFetchNextPageError ? (
-        <QueryError
-          error={list.error}
-          title={list.data ? t`Couldn’t refresh the answers` : t`Couldn’t load the answers`}
-          stale={list.data ? t`Showing the last loaded answers.` : undefined}
-          retry={() => void list.refetch()}
-          retrying={list.isFetching}
-        />
-      ) : null}
-      {list.isPending ? (
-        <Loading>
-          <Trans>Loading answers…</Trans>
-        </Loading>
-      ) : items.length ? (
-        <ul className="divide-y divide-border rounded-lg border border-border">
-          {items.map((submission) => (
-            <SubmissionRow
-              key={submission.id}
-              submission={submission}
-              onOpen={() => setSearch({ submission: submission.id })}
-            />
-          ))}
-        </ul>
-      ) : list.isSuccess ? (
-        <Empty
-          title={
-            filtered ? t`No matching answers` : deleted ? t`No deleted answers` : t`No answers yet`
-          }
-        />
-      ) : null}
-      <ReadMore query={list} label={t`Show more answers`} failure={t`Couldn’t load more answers`} />
+      <SubmissionList
+        list={list}
+        empty={
+          filtered ? t`No matching answers` : deleted ? t`No deleted answers` : t`No answers yet`
+        }
+        onOpen={(submission) => setSearch({ submission })}
+      />
       {search.submission ? (
         <SubmissionDialog
           key={search.submission}
@@ -130,12 +112,34 @@ export function RecordSubmissions({ recordId }: { recordId: string }) {
     ...byCursor,
     enabled: !!session.pagesAvailable,
   });
-  const items = list.data?.pages.flatMap((part) => part.items) ?? [];
-  const failed = list.error && !list.isFetchNextPageError;
-  if (!items.length && !failed) return null;
+  // Most records have no answers, so the section waits until it has something to say.
+  if (list.data ? !list.data.pages.some(({ items }) => items.length) : !list.error) return null;
   return (
     <Section title={t`Page answers`} hint={t`Not verified: anyone with the link can answer.`}>
-      {failed ? (
+      <SubmissionList compact onRecord list={list} onOpen={setOpen} />
+      {open ? <SubmissionDialog key={open} id={open} onClose={() => setOpen(undefined)} /> : null}
+    </Section>
+  );
+}
+
+function SubmissionList({
+  list,
+  empty,
+  onRecord,
+  compact,
+  onOpen,
+}: {
+  list: UseInfiniteQueryResult<InfiniteData<PagesPage<PageSubmission>>>;
+  empty?: string;
+  onRecord?: boolean;
+  compact?: boolean;
+  onOpen: (submission: string) => void;
+}) {
+  const { t } = useLingui();
+  const items = list.data?.pages.flatMap((part) => part.items) ?? [];
+  return (
+    <>
+      {list.error && !list.isFetchNextPageError ? (
         <QueryError
           error={list.error}
           title={list.data ? t`Couldn’t refresh the answers` : t`Couldn’t load the answers`}
@@ -144,26 +148,31 @@ export function RecordSubmissions({ recordId }: { recordId: string }) {
           retrying={list.isFetching}
         />
       ) : null}
-      {items.length ? (
+      {list.isPending ? (
+        <Loading>
+          <Trans>Loading answers…</Trans>
+        </Loading>
+      ) : items.length ? (
         <ul className="divide-y divide-border rounded-lg border border-border">
           {items.map((submission) => (
             <SubmissionRow
               key={submission.id}
               submission={submission}
-              onRecord
-              onOpen={() => setOpen(submission.id)}
+              onRecord={onRecord}
+              onOpen={() => onOpen(submission.id)}
             />
           ))}
         </ul>
+      ) : list.isSuccess && empty ? (
+        <Empty title={empty} />
       ) : null}
       <ReadMore
-        compact
+        compact={compact}
         query={list}
         label={t`Show more answers`}
         failure={t`Couldn’t load more answers`}
       />
-      {open ? <SubmissionDialog key={open} id={open} onClose={() => setOpen(undefined)} /> : null}
-    </Section>
+    </>
   );
 }
 
@@ -174,7 +183,7 @@ function SubmissionRow({
 }: {
   submission: PageSubmission;
   /** Listed on the record itself, so the row names the page instead. */
-  onRecord?: boolean;
+  onRecord?: boolean | undefined;
   onOpen: () => void;
 }) {
   const { t } = useLingui();

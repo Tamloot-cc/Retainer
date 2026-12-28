@@ -12,10 +12,10 @@ import type { Tx } from '../db/tx.js';
 import { AppError, invalid, notFound } from '../errors.js';
 import { pageAddress } from '../page-address.js';
 import { likeLiteral } from '../records/query.js';
+import { referenceRows } from '../records/references.js';
 import { inPages, type PagesHost, type PagesScope, requireOrigin } from './access.js';
 import { before, pageOf, readCursor } from './cursor.js';
 import { readShown, type StoredFields } from './fields.js';
-
 import { mergedIds, pageRecords } from './records.js';
 import { newSubmitRef, newToken } from './tokens.js';
 import { linkOpens, loadDraft, lockPage, type PageRow, publishLocked } from './versions.js';
@@ -148,7 +148,7 @@ async function shownFor(
 async function openOrCreate(
   scope: PagesScope,
   page: PageRow,
-  { record }: SharePageInput,
+  { record, existing }: SharePageInput,
   authorize?: AuthorizeRecord,
 ) {
   const { tx, caller } = scope;
@@ -156,6 +156,12 @@ async function openOrCreate(
   const records = live === null ? null : await mergedIds(scope, live);
   const open = (await openLinks(tx, [page.id], records)).get(page.id);
   if (open) return { id: open.id, ...rest };
+  if (existing)
+    throw new AppError(
+      409,
+      'page_link_closed',
+      'no link is open here now; someone may have stopped it. Share without existing to make a new one',
+    );
   if (everyone && live !== null)
     throw invalid(
       'this page is the same for everyone; leave record out, or give the page an object and publish it',
@@ -215,7 +221,7 @@ export function sharePage(
     const { tx } = scope;
     const origin = requireOrigin(host);
     let page = await lockPage(tx, id);
-    if (page.version === null) {
+    if (page.version === null && !input.existing) {
       await publishLocked(scope, page, await loadDraft(tx, id));
       page = await lockPage(tx, id);
     }
@@ -262,10 +268,8 @@ export function listPageLinks(
         ${
           query
             ? tx`and exists (select 1 from records made
-                join records r on r.id = coalesce(made.merged_into_id, made.id)
-                where made.id = l.record_id and r.deleted_at is null
-                  and r.object_type_id = any(${schema.visibleObjectIds}::uuid[])
-                  and r.label ilike ${`%${likeLiteral(query)}%`})`
+                cross join lateral (${referenceRows(tx, schema, tx`array[coalesce(made.merged_into_id, made.id)]`)}) shown
+                where made.id = l.record_id and shown.label ilike ${`%${likeLiteral(query)}%`})`
             : tx``
         }
         ${before(tx, 'l.created_at', 'l.id', after)}
