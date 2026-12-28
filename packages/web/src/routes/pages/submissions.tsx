@@ -6,7 +6,7 @@ import { api, hasScope, useWorkspace } from '../../api/client.js';
 import { readWithStaleData } from '../../api/read-errors.js';
 import { useUiFormat } from '../../locales/format.js';
 import { ActionGroup, Button, Checkbox, Dialog, Empty, Loading, Muted } from '../../ui/index.js';
-import { byCursor, QueryError, ReadMore, useReport } from '../state.js';
+import { byCursor, QueryError, ReadMore, recordTitle, useReport } from '../state.js';
 import { Answers } from './preview.js';
 import { RecordSelect } from './record-select.js';
 import { RestoreReport } from './restore-report.js';
@@ -128,7 +128,7 @@ function SubmissionRow({
         {record?.record ? (
           <span className="min-w-0 text-muted-foreground wrap-anywhere">
             <Trans>
-              Link for <bdi>{record.record.label ?? t`Untitled record`}</bdi>
+              Link for <bdi>{recordTitle(record.record, t`Untitled record`)}</bdi>
             </Trans>
           </span>
         ) : null}

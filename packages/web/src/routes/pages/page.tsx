@@ -14,7 +14,6 @@ import { LinksDialog } from './links.js';
 import { PreviewFrame } from './preview.js';
 import { RecordSelect } from './record-select.js';
 import { RestoreReport } from './restore-report.js';
-import type { PageTab } from './search.js';
 import { useSharePage } from './share.js';
 import {
   PageStateBadges,
@@ -234,7 +233,7 @@ function Details({ page, failure }: { page: PageDetail; failure: ReactNode }) {
               ]}
               onChange={(tab) =>
                 setSearch({
-                  tab: tab === 'submissions' ? (tab as PageTab) : undefined,
+                  tab: tab === 'submissions' ? tab : undefined,
                   deleted: undefined,
                   about: undefined,
                 })

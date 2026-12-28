@@ -78,7 +78,7 @@ person's private memory. Nothing is cached. An open tab changes on reload.
 | Field is empty or was removed | The name is absent. The page must cope |
 | Record deleted | Page unavailable. Restoring the record brings it back |
 | Record merged | The surviving record's values |
-| Object removed, page unpublished or link stopped | Page unavailable |
+| Object changed or removed, page unpublished or link stopped | Page unavailable |
 
 **Answers.** A form can be sent long after the page opened. The attempt handle
 names the version the visitor saw, and the answer keeps that version and the

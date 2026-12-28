@@ -1216,7 +1216,7 @@ msgstr "כתובת הקישור"
 msgid "Link copied. Anyone with it can open the page."
 msgstr "הקישור הועתק. כל מי שיש לו אותו יכול לפתוח את הדף."
 
-#. placeholder {0}: record.record.label ?? t`Untitled record`
+#. placeholder {0}: recordTitle(record.record, t`Untitled record`)
 #: src/routes/pages/submissions.tsx
 msgid "Link for <0>{0}</0>"
 msgstr "קישור עבור <0>{0}</0>"

@@ -40,6 +40,7 @@ import { type DeletionRow, deletedFilter, deletionOf, requireRestorable } from '
 import { newToken } from './tokens.js';
 import {
   countLinks,
+  countOpening,
   loadDraft,
   loadVersion,
   lockPage,
@@ -80,16 +81,16 @@ const summaryColumns = (tx: Tx) => tx`
   (select v.revision from page_versions v where v.workspace_id = p.workspace_id
     and v.page_id = p.id and v.version = p.version) as published_revision`;
 
-async function loadSummary({ tx, schema }: PagesScope, id: string): Promise<PageSummary> {
+async function loadSummary({ tx, schema }: PagesScope, host: PagesHost, id: string) {
   const [row] = await tx<SummaryRow[]>`
     select ${summaryColumns(tx)} from pages p where p.id = ${id}`;
   if (!row) throw notFound('page', { id });
-  return summary(schema, row);
+  return { ...summary(schema, row), ...(await pageScreen(tx, host, id)) };
 }
 
 async function detail(scope: PagesScope, host: PagesHost, id: string): Promise<PageDetail> {
   const { tx } = scope;
-  const page = await loadSummary(scope, id);
+  const page = await loadSummary(scope, host, id);
   const versions = await tx<
     {
       version: number;
@@ -100,13 +101,13 @@ async function detail(scope: PagesScope, host: PagesHost, id: string): Promise<P
     }[]
   >`select version, title, revision, published_by, published_at
     from page_versions where page_id = ${id} order by version desc limit ${VERSIONS_SHOWN}`;
-  const [counts] = await tx<{ versions: number; submissions: number }[]>`
+  const [counts] = await tx<{ versions: number; links: number; submissions: number }[]>`
     select (select count(*)::int from page_versions where page_id = ${id}) as versions,
+      (select count(*)::int from page_links where page_id = ${id} and revoked_at is null) as links,
       (select count(*)::int from page_submissions where page_id = ${id} and deleted_at is null)
         as submissions`;
   return {
     ...page,
-    ...(await pageScreen(tx, host, id)),
     versions: versions.map((v) => ({
       version: v.version,
       title: v.title,
@@ -115,7 +116,7 @@ async function detail(scope: PagesScope, host: PagesHost, id: string): Promise<P
       publishedAt: v.published_at.toISOString(),
     })),
     versionCount: counts?.versions ?? 0,
-    linkCount: await countLinks(tx, id),
+    linkCount: counts?.links ?? 0,
     submissionCount: counts?.submissions ?? 0,
   };
 }
@@ -257,15 +258,15 @@ async function previewRecord(
   asked: string | undefined,
 ) {
   const read = (id: string) => readShown(tx, caller.workspaceId, schema, shown, id);
-  if (shown.object_id === null || objectGone(schema, shown)) {
-    if (asked !== undefined && shown.object_id === null)
-      throw new AppError(
-        422,
-        'invalid_page_record',
-        'this page is the same for everyone; leave record out, or give the page an object',
-      );
-    return undefined;
+  if (shown.object_id === null) {
+    if (asked === undefined) return undefined;
+    throw new AppError(
+      422,
+      'invalid_page_record',
+      'this page is the same for everyone; leave record out, or give the page an object',
+    );
   }
+  if (objectGone(schema, shown)) return undefined;
   if (asked !== undefined) return read(asked);
   if (page.previewed_record_id) {
     try {
@@ -321,19 +322,16 @@ async function saved(
   options: { record?: string | undefined; publish?: boolean | undefined },
 ): Promise<SavedPage> {
   const { tx, schema } = scope;
-  const changes = options.publish
-    ? (requireOrigin(host), await publishLocked(scope, await lockPage(tx, id)))
-    : [];
+  if (options.publish) requireOrigin(host);
   const page = await lockPage(tx, id);
   const draft = await loadDraft(tx, id);
-  const warnings = [...new Set([...warningsFor(schema, draft), ...changes])];
+  const changes = options.publish ? await publishLocked(scope, page, draft) : [];
   return {
-    ...(await loadSummary(scope, id)),
-    ...(await pageScreen(tx, host, id)),
+    ...(await loadSummary(scope, host, id)),
     preview: host.origin
       ? await makePreview(scope, host.origin, page, draft, { record: options.record })
       : null,
-    warnings,
+    warnings: [...warningsFor(schema, draft), ...changes],
   };
 }
 
@@ -347,11 +345,7 @@ export function createPage(
     const { tx, schema } = scope;
     const { id, replayed } = await once(scope, key, input, async () => {
       checkSource(input.html);
-      const none = { object_id: null, fields: [] };
-      const stored =
-        input.object === undefined && input.fields === undefined
-          ? none
-          : storeFields(schema, none, input);
+      const stored = storeFields(schema, { object_id: null, fields: [] }, input);
       const [row] = await tx<{ id: string }[]>`
         insert into pages (workspace_id, title, html, object_id, fields, created_by, updated_by)
         values (${caller.workspaceId}, ${input.title}, ${input.html}, ${stored.object_id},
@@ -381,9 +375,7 @@ export function updatePage(
     const next = {
       title: input.title ?? draft.title,
       html,
-      ...(input.object === undefined && input.fields === undefined
-        ? { object_id: draft.object_id, fields: draft.fields }
-        : storeFields(schema, draft, input)),
+      ...storeFields(schema, { object_id: draft.object_id, fields: draft.fields }, input),
     };
     // Saving the same draft again is not a change waiting to be published.
     const changed =
@@ -428,10 +420,9 @@ async function published(
   warnings: string[],
 ): Promise<PublishedPage> {
   return {
-    ...(await loadSummary(scope, id)),
-    ...(await pageScreen(scope.tx, host, id)),
-    linkCount: await countLinks(scope.tx, id),
-    warnings: [...new Set(warnings)],
+    ...(await loadSummary(scope, host, id)),
+    linkCount: (await countOpening(scope.tx, id)).open,
+    warnings,
   };
 }
 
@@ -446,9 +437,9 @@ export function publishPage(
     requireOrigin(host);
     const page = await lockPage(scope.tx, id);
     if (page.revision !== revision) throw staleRevision(page, revision);
-    const changes = await publishLocked(scope, page);
     const draft = await loadDraft(scope.tx, id);
-    return published(scope, host, id, [...sourceWarnings(draft.html), ...changes]);
+    const changes = await publishLocked(scope, page, draft);
+    return published(scope, host, id, [...warningsFor(scope.schema, draft), ...changes]);
   });
 }
 

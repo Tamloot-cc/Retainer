@@ -61,25 +61,33 @@ export async function countLinks(tx: Tx, page: string): Promise<number> {
   return row?.count ?? 0;
 }
 
+/** Whether a link, `l`, opens now: its page, `p`, is published and shows records of its type. */
+export const linkOpens = (tx: Tx) => tx`(p.published and exists (
+  select 1 from page_versions v where v.workspace_id = p.workspace_id and v.page_id = p.id
+    and v.version = p.version and (v.object_id is null or exists (
+      select 1 from records r join object_types o on o.id = r.object_type_id
+      where r.id = l.record_id and o.universal_id = v.object_id))))`;
+
+/** A page's links that nobody stopped, by whether they open. */
+export async function countOpening(tx: Tx, page: string) {
+  const [row] = await tx<{ open: number; closed: number }[]>`
+    select count(*) filter (where opens)::int as open,
+      count(*) filter (where not opens)::int as closed
+    from (select ${linkOpens(tx)} as opens from page_links l join pages p on p.id = l.page_id
+      where l.page_id = ${page} and l.revoked_at is null) links`;
+  return row ?? { open: 0, closed: 0 };
+}
+
 /** Makes one version live on every link. Returns what changes for links already sent. */
-async function goLive(
-  { tx }: PagesScope,
-  page: PageRow,
-  version: number,
-  next: StoredFields,
-): Promise<string[]> {
-  const warnings: string[] = [];
-  if (page.version !== null && page.version !== version) {
-    const links = await countLinks(tx, page.id);
-    const { object_id } = await loadVersion(tx, page.id, page.version);
-    if (links && object_id !== next.object_id && next.object_id !== null)
-      warnings.push(
-        `This version is filled from another kind of record, so links made before it (${links}) no longer open. Share it again for each record.`,
-      );
-  }
+async function goLive({ tx }: PagesScope, page: PageRow, version: number): Promise<string[]> {
   if (!page.published || page.version !== version)
     await tx`update pages set published = true, version = ${version} where id = ${page.id}`;
-  return warnings;
+  const { closed } = await countOpening(tx, page.id);
+  return closed
+    ? [
+        `This version is filled from another kind of record, so links made for the old kind (${closed}) do not open. Share it again for each record.`,
+      ]
+    : [];
 }
 
 function requireObject({ schema }: PagesScope, stored: StoredFields) {
@@ -95,9 +103,12 @@ function requireObject({ schema }: PagesScope, stored: StoredFields) {
  * Makes a locked page's draft live on every link. A revision that is already a
  * version is used again instead of copied, so a retry is safe.
  */
-export async function publishLocked(scope: PagesScope, page: PageRow): Promise<string[]> {
-  const { tx, caller, schema } = scope;
-  const draft = await loadDraft(tx, page.id);
+export async function publishLocked(
+  scope: PagesScope,
+  page: PageRow,
+  draft: Source,
+): Promise<string[]> {
+  const { tx, caller } = scope;
   requireObject(scope, draft);
   const [made] = await tx<{ version: number }[]>`
     select version from page_versions
@@ -115,12 +126,12 @@ export async function publishLocked(scope: PagesScope, page: PageRow): Promise<s
     if (!row) throw new Error('the version insert returned no row');
     version = row.version;
   }
-  return [...(await goLive(scope, page, version, draft)), ...fieldProblems(schema, draft)];
+  return goLive(scope, page, version);
 }
 
 /** Makes an earlier version live again. The draft stays as it is. */
 export async function useVersion(scope: PagesScope, page: PageRow, version: number) {
   const chosen = await loadVersion(scope.tx, page.id, version);
   requireObject(scope, chosen);
-  return [...(await goLive(scope, page, version, chosen)), ...fieldProblems(scope.schema, chosen)];
+  return [...fieldProblems(scope.schema, chosen), ...(await goLive(scope, page, version))];
 }

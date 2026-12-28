@@ -44,12 +44,13 @@ export function RecordSelect(props: Props) {
         : { hint: objectByName(schema, record.object)?.labelSingular ?? record.object }),
     }),
   );
-  const known = props.value !== null && options.some((option) => option.value === props.value);
-  const chosen =
-    props.value !== null && !known
-      ? (seen ?? (props.valueLabel ? { value: props.value, label: props.valueLabel } : undefined))
-      : undefined;
-  const all = chosen?.value === props.value ? [chosen, ...options] : options;
+  const { value, valueLabel } = props;
+  const named =
+    seen?.value === value ? seen : value && valueLabel ? { value, label: valueLabel } : undefined;
+  const all =
+    named && !options.some((option) => option.value === named.value)
+      ? [named, ...options]
+      : options;
   const searching = search.trim() !== query || found.isPlaceholderData;
   const status = found.error
     ? i18n._(readErrorMessage(found.error))

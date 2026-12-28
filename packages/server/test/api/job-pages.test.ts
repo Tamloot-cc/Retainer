@@ -296,6 +296,10 @@ it('returns the same link for the same intent, even when two attempts race', asy
     code: 'intent_conflict',
   });
   expect(await links(world)).toHaveLength(1);
+  // An old intent is refused like a new one while the page is unpublished.
+  await unpublishPage(world.host, world.owner, world.quote);
+  await expect(link(job, input)).rejects.toMatchObject({ code: 'page_not_published' });
+  await publishPage(world.host, world.owner, world.quote, 1);
   await stopPageLink(world.host, world.owner, id);
   await expect(link(job, input)).rejects.toMatchObject({ code: 'page_link_closed' });
   // A new item is a new address, once someone stopped the old one.

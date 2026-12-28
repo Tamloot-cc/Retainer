@@ -67,7 +67,8 @@ const common = {
 export const createPageSchema = z.strictObject({
   title: common.title,
   html,
-  object: common.object.optional(),
+  /** Without one, or with `null`, the page is the same for everyone. */
+  object: common.object.nullable().optional(),
   fields: common.fields.optional(),
   record: common.record.optional(),
   publish: common.publish.optional(),

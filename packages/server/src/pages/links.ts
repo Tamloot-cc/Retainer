@@ -17,13 +17,13 @@ import { readShown, type StoredFields } from './fields.js';
 
 import { mergedIds, pageRecords } from './records.js';
 import { newSubmitRef, newToken } from './tokens.js';
-import { lockPage, type PageRow, publishLocked } from './versions.js';
+import { linkOpens, loadDraft, lockPage, type PageRow, publishLocked } from './versions.js';
 
 export type LinkRow = {
   id: string;
   page_id: string;
   page_title: string;
-  published: boolean;
+  opens: boolean;
   record_id: string | null;
   created_by: Actor;
   created_at: Date;
@@ -33,11 +33,11 @@ export type LinkRow = {
 
 /** Never the token: only `address` reads it. */
 const linkColumns = (tx: Tx) => tx`
-  l.id, l.page_id, p.title as page_title, p.published, l.record_id,
+  l.id, l.page_id, p.title as page_title, ${linkOpens(tx)} as opens, l.record_id,
   l.created_by, l.created_at, l.revoked_at, l.revoked_by`;
 
 const statusOf = (row: LinkRow): PageLinkStatus =>
-  row.revoked_at ? 'stopped' : row.published ? 'active' : 'paused';
+  row.revoked_at ? 'stopped' : row.opens ? 'active' : 'paused';
 
 export function presentLink(row: LinkRow, record: PageLink['record']): PageLink {
   return {
@@ -76,9 +76,11 @@ export async function openLinks(
  */
 export type AuthorizeRecord = (record: string) => Promise<string>;
 
-async function liveVersion(tx: Tx, page: string): Promise<StoredFields> {
-  const [version] = await tx<StoredFields[]>`
-    select v.object_id, v.fields from pages p
+type LiveVersion = StoredFields & { revision: number };
+
+async function liveVersion(tx: Tx, page: string): Promise<LiveVersion> {
+  const [version] = await tx<LiveVersion[]>`
+    select v.object_id, v.fields, v.revision from pages p
     join page_versions v on v.workspace_id = p.workspace_id and v.page_id = p.id
       and v.version = p.version
     where p.id = ${page}`;
@@ -86,16 +88,9 @@ async function liveVersion(tx: Tx, page: string): Promise<StoredFields> {
   return version;
 }
 
-type Shown = { data: Record<string, unknown>; empty: string[] };
-
-/** A link's address and what it shows now. Refused once it is stopped. */
-async function address(
-  scope: PagesScope,
-  id: string,
-  origin: string,
-  shown: Shown,
-): Promise<{ id: string; url: string } & Shown> {
-  const [row] = await scope.tx<{ token: string }[]>`
+/** A link's address. Refused once it is stopped. */
+async function address({ tx }: PagesScope, id: string, origin: string): Promise<string> {
+  const [row] = await tx<{ token: string }[]>`
     select l.token from page_links l join pages p on p.id = l.page_id and p.deleted_at is null
     where l.id = ${id} and l.revoked_at is null`;
   if (!row)
@@ -104,7 +99,43 @@ async function address(
       'page_link_closed',
       'this link was stopped. Make another one with a new item',
     );
-  return { id, url: pageAddress(origin, row.token), ...shown };
+  return pageAddress(origin, row.token);
+}
+
+type PageState = Pick<PageRow, 'id' | 'version' | 'published' | 'revision'>;
+
+/** What a page's links show for one record now, or why they show nothing. `id` is the live record. */
+async function shownFor(
+  { tx, caller, schema }: PagesScope,
+  page: PageState,
+  record: string | undefined,
+  authorize?: AuthorizeRecord,
+) {
+  if (!page.published)
+    throw new AppError(
+      409,
+      'page_not_published',
+      `this page is ${page.version === null ? 'a draft' : 'unpublished'}, so its links do not open. Publish it first`,
+      { revision: page.revision },
+    );
+  const version = await liveVersion(tx, page.id);
+  const unpublishedChanges = page.revision !== version.revision;
+  if (version.object_id === null) {
+    if (record !== undefined)
+      throw invalid(
+        'this page is the same for everyone; leave record out, or give the page an object and publish it',
+      );
+    return { id: null, shown: { data: {}, empty: [] }, unpublishedChanges };
+  }
+  if (record === undefined)
+    throw new AppError(
+      422,
+      'page_record_required',
+      'this page is filled from a record; pass record, the ID of the one this link is for',
+    );
+  const live = authorize ? await authorize(record) : record;
+  const { id, ...shown } = await readShown(tx, caller.workspaceId, schema, version, live);
+  return { id, shown, unpublishedChanges };
 }
 
 /**
@@ -116,44 +147,19 @@ async function openOrCreate(
   page: PageRow,
   { record }: SharePageInput,
   authorize?: AuthorizeRecord,
-): Promise<{ id: string } & Shown> {
-  const { tx, caller, schema } = scope;
-  if (!page.published)
-    throw new AppError(
-      409,
-      'page_not_published',
-      `this page is ${page.version === null ? 'a draft' : 'unpublished'}, so its links do not open. Publish it first`,
-      { revision: page.revision },
-    );
-  const version = await liveVersion(tx, page.id);
-  let shown: Shown = { data: {}, empty: [] };
-  let records: string[] | null = null;
-  if (version.object_id === null) {
-    if (record !== undefined)
-      throw invalid(
-        'this page is the same for everyone; leave record out, or give the page an object and publish it',
-      );
-  } else {
-    if (record === undefined)
-      throw new AppError(
-        422,
-        'page_record_required',
-        'this page is filled from a record; pass record, the ID of the one this link is for',
-      );
-    const live = authorize ? await authorize(record) : record;
-    const { id, ...rest } = await readShown(tx, caller.workspaceId, schema, version, live);
-    shown = rest;
-    records = await mergedIds(scope, id);
-  }
+) {
+  const { tx, caller } = scope;
+  const { id: live, ...rest } = await shownFor(scope, page, record, authorize);
+  const records = live === null ? null : await mergedIds(scope, live);
   const open = (await openLinks(tx, [page.id], records)).get(page.id);
-  if (open) return { id: open.id, ...shown };
+  if (open) return { id: open.id, ...rest };
   const [link] = await tx<{ id: string }[]>`
     insert into page_links (workspace_id, page_id, record_id, token, submit_ref, submit_key, created_by)
-    values (${caller.workspaceId}, ${page.id}, ${records?.[0] ?? null}, ${newToken()},
+    values (${caller.workspaceId}, ${page.id}, ${live}, ${newToken()},
       ${newSubmitRef()}, ${randomBytes(32).toString('base64url')}, ${tx.json(caller.actor)})
     returning id`;
   if (!link) throw new Error('the link insert returned no row');
-  return { id: link.id, ...shown };
+  return { id: link.id, ...rest };
 }
 
 /**
@@ -168,13 +174,9 @@ export async function issuePageLink(
   origin: string,
   authorize: AuthorizeRecord,
 ) {
-  const { id, ...shown } = await openOrCreate(
-    scope,
-    await lockPage(scope.tx, pageId),
-    input,
-    authorize,
-  );
-  return address(scope, id, origin, shown);
+  const page = await lockPage(scope.tx, pageId);
+  const { id, shown } = await openOrCreate(scope, page, input, authorize);
+  return { id, url: await address(scope, id, origin), ...shown };
 }
 
 /** A link an automation made earlier, with what it shows now. `authorize` settles its record again first. */
@@ -184,20 +186,15 @@ export async function sharedPageLink(
   origin: string,
   authorize: AuthorizeRecord,
 ) {
-  const { tx, caller, schema } = scope;
-  const [link] = await tx<{ page_id: string; record_id: string | null }[]>`
-    select page_id, record_id from page_links where id = ${id}`;
+  const [link] = await scope.tx<(PageState & { record_id: string | null })[]>`
+    select l.record_id, p.id, p.version, p.published, p.revision
+    from page_links l join pages p on p.id = l.page_id where l.id = ${id}`;
   if (!link) throw notFound('page link', { id });
-  let shown: Shown = { data: {}, empty: [] };
-  if (link.record_id) {
-    const live = await authorize(link.record_id);
-    const version = await liveVersion(tx, link.page_id);
-    if (version.object_id !== null) {
-      const { data, empty } = await readShown(tx, caller.workspaceId, schema, version, live);
-      shown = { data, empty };
-    }
-  }
-  return address(scope, id, origin, shown);
+  // The page may be the same for everyone by now, and then its links show no record.
+  const { object_id } = link.published ? await liveVersion(scope.tx, link.id) : { object_id: null };
+  const record = object_id === null ? undefined : (link.record_id ?? undefined);
+  const { shown } = await shownFor(scope, link, record, authorize);
+  return { id, url: await address(scope, id, origin), ...shown };
 }
 
 /**
@@ -215,22 +212,15 @@ export function sharePage(
     const origin = requireOrigin(host);
     let page = await lockPage(tx, id);
     if (page.version === null) {
-      await publishLocked(scope, page);
+      await publishLocked(scope, page, await loadDraft(tx, id));
       page = await lockPage(tx, id);
     }
-    const { id: linkId, ...shown } = await openOrCreate(scope, page, input);
-    const [state] = await tx<{ changed: boolean }[]>`
-      select p.revision <> v.revision as changed from pages p
-      join page_versions v on v.workspace_id = p.workspace_id and v.page_id = p.id
-        and v.version = p.version
-      where p.id = ${id}`;
-    const { url, data, empty } = await address(scope, linkId, origin, shown);
+    const { id: linkId, shown, unpublishedChanges } = await openOrCreate(scope, page, input);
     return {
       ...(await loadLink(scope, linkId)),
-      url,
-      data,
-      empty,
-      unpublishedChanges: !!state?.changed,
+      url: await address(scope, linkId, origin),
+      ...shown,
+      unpublishedChanges,
     };
   });
 }

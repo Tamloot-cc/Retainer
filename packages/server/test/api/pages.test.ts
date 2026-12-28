@@ -463,7 +463,9 @@ describe('links', () => {
       fields: ['title'],
       publish: true,
     });
-    expect(changed.body.warnings).toEqual([expect.stringContaining('no longer open')]);
+    expect(changed.body.warnings).toEqual([expect.stringContaining('do not open')]);
+    const [listed] = (await api(`/pages/${page.id}/links`)).body.items;
+    expect(listed.status).toBe('paused');
     expect((await visit(url)).status).toBe(404);
     await post(`/pages/${page.id}/use-version`, { version: 1 });
     expect((await visit(url)).status).toBe(200);

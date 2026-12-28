@@ -39,7 +39,8 @@ const fieldNames = (object: CompiledObject) =>
 
 function visible(schema: CompiledSchema, universalId: string | null) {
   const object = schema.objectsByUniversalId.get(universalId ?? '');
-  return object && schema.objectsByName.has(object.name) && !object.hidden ? object : undefined;
+  // By ID: a new object may have taken a removed one's name.
+  return object && schema.visibleObjectIds.includes(object.id) ? object : undefined;
 }
 
 /**
@@ -52,6 +53,7 @@ export function storeFields(
   before: StoredFields,
   input: { object?: string | null | undefined; fields?: readonly string[] | undefined },
 ): StoredFields {
+  if (input.object === undefined && input.fields === undefined) return before;
   if (input.object === null) {
     if (input.fields?.length)
       throw invalid('a page without an object has no fields; leave fields out');
@@ -255,12 +257,18 @@ export async function readShown(
       `this page shows a ${object.name}, not a ${actual}. Pass the ID of a ${object.name}`,
     );
   }
-  const [workspace] = await tx<{ zone: string }[]>`select ${workspaceTimeZone(tx)} as zone`;
+  const fields = stored.fields.map(({ key, name }) => ({
+    key,
+    name,
+    field: object.activeFields.find((active) => active.key === key),
+  }));
+  const [workspace] = fields.some(({ field }) => field?.type === 'date_time')
+    ? await tx<{ zone: string }[]>`select ${workspaceTimeZone(tx)} as zone`
+    : [];
   const zone = workspace?.zone ?? 'UTC';
   const data: Record<string, unknown> = {};
   const empty: string[] = [];
-  for (const { key, name } of stored.fields) {
-    const field = object.activeFields.find((active) => active.key === key);
+  for (const { key, name, field } of fields) {
     const shown = field && projectValue(field, row.data[key], zone);
     if (shown === undefined || shown === '') empty.push(name);
     else data[name] = shown;

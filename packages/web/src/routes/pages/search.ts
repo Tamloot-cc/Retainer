@@ -1,9 +1,7 @@
-export type PageTab = 'page' | 'submissions';
-
 /** The address of the Pages screens. What is shown lives here, so a link opens the same thing. */
 export type PagesSearch = {
   /** Answers in place of the page, or of the list of pages. */
-  tab?: PageTab;
+  tab?: 'submissions';
   /** The record the page is shown for. */
   record?: string;
   /** An earlier version, in place of the latest draft. */

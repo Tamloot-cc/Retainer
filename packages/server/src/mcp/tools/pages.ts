@@ -170,7 +170,7 @@ export function registerPageTools(server: McpServer, host: PagesHost, caller: Ca
     ({ id, idempotencyKey, ...input }) =>
       run(caller, 'write', () =>
         id === undefined
-          ? createPage(host, caller, createPageSchema.parse(withoutNull(input)), idempotencyKey)
+          ? createPage(host, caller, createPageSchema.parse(input), idempotencyKey)
           : updatePage(host, caller, id, updatePageSchema.parse(input)),
       ),
   );
@@ -258,7 +258,3 @@ export function registerPageTools(server: McpServer, host: PagesHost, caller: Ca
       ),
   );
 }
-
-/** A new page with object null is one with none. */
-const withoutNull = <T extends { object?: unknown }>({ object, ...input }: T) =>
-  object === null || object === undefined ? input : { ...input, object };

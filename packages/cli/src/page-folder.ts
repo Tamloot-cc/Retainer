@@ -47,8 +47,10 @@ async function write(path: string, content: string) {
   await rename(`${path}.tmp`, path);
 }
 
+type Synced = Pick<PageDetail, 'id' | 'revision' | 'title' | 'object' | 'fields'>;
+
 /** Keeps keys this version of the CLI does not know. */
-const writePageFile = (dir: string, before: PageFile | undefined, page: PageDetail | SavedPage) =>
+const writePageFile = (dir: string, before: PageFile | undefined, page: Synced) =>
   write(
     pageFile(dir),
     `${JSON.stringify(
@@ -102,12 +104,7 @@ export async function pullPage(
   await mkdir(dir, { recursive: true });
   await write(htmlFile(dir), source.html);
   // The draft's revision, so pushing an earlier version replaces the draft with it.
-  await writePageFile(dir, before, {
-    ...page,
-    title: source.title,
-    object: source.object,
-    fields: source.fields,
-  });
+  await writePageFile(dir, before, { ...source, id: page.id, revision: page.revision });
   const { source: _source, ...rest } = page;
   return { ...rest, dir };
 }
@@ -135,7 +132,10 @@ export async function pushPage(
   };
   let saved: SavedPage;
   if (id === undefined) {
-    const filled = object == null ? {} : { object, ...(fields ? { fields } : {}) };
+    const filled = {
+      ...(object === undefined ? {} : { object }),
+      ...(fields ? { fields } : {}),
+    };
     // The same folder and content give the same key, so a push whose answer was lost makes one page.
     const key = createHash('sha256')
       .update(JSON.stringify([dir, input, filled]))
@@ -148,7 +148,7 @@ export async function pushPage(
       ...input,
       revision,
       ...(object === undefined ? {} : { object }),
-      ...(fields && object !== null ? { fields } : {}),
+      ...(fields ? { fields } : {}),
     });
   }
   await writePageFile(dir, file, saved);

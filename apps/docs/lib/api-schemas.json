@@ -1105,9 +1105,16 @@
           "minLength": 1
         },
         "object": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 200
+          "anyOf": [
+            {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            },
+            {
+              "type": "null"
+            }
+          ]
         },
         "fields": {
           "maxItems": 50,
