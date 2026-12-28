@@ -2,9 +2,9 @@ import { type CreatePageInput, PAGE_LIMITS, type PageFile, pageFileType } from '
 import type { Caller } from '../caller.js';
 import type { Tx } from '../db/tx.js';
 import { AppError, notFound } from '../errors.js';
-import type { FileMetadata, FileStorage } from '../file-storage/contract.js';
+import type { FileStorage } from '../file-storage/contract.js';
 import { openObject } from '../file-storage/read.js';
-import { lockUsableFiles } from '../files/usable.js';
+import { holdFiles, lockUsableFiles, readyFile, type UsableFile } from '../files/usable.js';
 import { inPages, type PagesHost, type PagesScope } from './access.js';
 
 type Files = NonNullable<CreatePageInput['files']>;
@@ -77,29 +77,26 @@ export async function keepFiles(tx: Tx, workspace: string, page: string) {
     select distinct ${workspace}::uuid, p.id, (f ->> 'file')::uuid
     from pages p, jsonb_array_elements(p.files) f where p.id = ${page}
     on conflict do nothing`;
-  await tx`
-    with dropped as (delete from page_files used where used.page_id = ${page} and not exists (
+  const dropped = await tx<{ file_id: string }[]>`
+    delete from page_files used where used.page_id = ${page} and not exists (
       select 1 from (select files from pages where id = ${page}
         union all select files from page_versions where page_id = ${page}) kept,
         jsonb_array_elements(kept.files) f
-      where (f ->> 'file')::uuid = used.file_id) returning file_id)
-    update files set expires_at = greatest(expires_at,
-      clock_timestamp() + make_interval(mins => ${PAGE_LIMITS.previewMinutes}))
-    where id in (select file_id from dropped)`;
+      where (f ->> 'file')::uuid = used.file_id) returning file_id`;
+  await holdFiles(
+    tx,
+    dropped.map((row) => row.file_id),
+    PAGE_LIMITS.previewMinutes,
+  );
 }
-
-type StoredObject = { storage_id: string; object_key: string; metadata: FileMetadata };
 
 /** Where one of these files is kept, if it is among them. */
 async function objectNamed(tx: Tx, files: readonly PageFile[] | undefined, name: string) {
   const file = files?.find((entry) => entry.name === name)?.file;
-  if (!file) return undefined;
-  const [row] = await tx<StoredObject[]>`
-    select storage_id, object_key, metadata from files where id = ${file} and state = 'ready'`;
-  return row;
+  return file ? readyFile(tx, file) : undefined;
 }
 
-export async function openFile(host: Pick<PagesHost, 'storage'>, row: StoredObject) {
+export async function openFile(host: Pick<PagesHost, 'storage'>, row: UsableFile) {
   const storage = requireStorage(host, row.storage_id);
   try {
     return await openObject(storage, row.object_key, row.metadata);

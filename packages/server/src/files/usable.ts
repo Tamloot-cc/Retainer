@@ -51,3 +51,19 @@ export async function lockUsableFiles(
   }
   return found;
 }
+
+/** A finished file another feature already uses: where its bytes are kept. */
+export async function readyFile(tx: Tx, id: string): Promise<UsableFile | undefined> {
+  const [row] = await tx<UsableFile[]>`
+    select id, storage_id, object_key, metadata from files where id = ${id} and state = 'ready'`;
+  return row;
+}
+
+/** Keeps files nobody uses any more for at least this long before they are collected. */
+export async function holdFiles(tx: Tx, ids: readonly string[], minutes: number): Promise<void> {
+  if (!ids.length) return;
+  await tx`
+    update files set expires_at =
+      greatest(expires_at, clock_timestamp() + make_interval(mins => ${minutes}))
+    where id = any(${[...ids].sort()}::uuid[])`;
+}
