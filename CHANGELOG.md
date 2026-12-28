@@ -4,10 +4,62 @@ All notable changes to Retainer are listed here. Versions follow
 [semantic versioning](https://semver.org); before 1.0, a minor version may
 include breaking changes.
 
-## Unreleased
+## 7.0.0
+
+### Breaking changes
+
+- **Pages show the record live.** A page now has at most one record type and a
+  list of its fields, in place of parameters, inputs and links with their own
+  frozen data. There is one link for each page and record, and it never
+  expires.
+  - `POST /v1/pages/{id}/links` is now `POST /v1/pages/{id}/share`, and
+    `POST /v1/page-links/{id}/revoke` is now `/stop`.
+    `GET /v1/page-links/{id}` is removed.
+  - The 17 MCP page tools are now seven: `list_pages`, `get_page`, `save_page`,
+    `publish_page`, `share_page`, `change_page` and `list_page_answers`.
+- **Jobs are never `stuck`.** That state is removed. A live job whose run fails
+  keeps its state, carries an `error` and tries again by itself. Lists take
+  `failing`, and stats count it apart from the states.
+- **Agent view replaces Developer view.** The View control has three levels:
+  Simple, Standard and Agent. Agent view shows everything Developer view did,
+  and also how agents read each record, list, dashboard, page and automation.
+  API names on the Schema page, an extension run's technical details, a plan's
+  code and raw tool output in a preview moved there from Standard. A browser
+  that had Developer chosen starts in Simple.
+
+### Before you upgrade
+
+- **Back up the database if you use Pages.** The upgrade converts pages and
+  links, and removes the old frozen link data. A link keeps its address and
+  starts showing the record as it is now. For each page and record, only the
+  newest link stays open. Expired links, and links with no record on a page that
+  needs one, close. Text, number, date and yes/no inputs no longer fill a page:
+  put that text in a field on the record.
+- **Upgrade the CLI and SDK** to npm 7.0.0. The page commands of 6.0.0 do not
+  work with this server.
+- **Reconnect agents that list the old page tools.** Some apps, such as Claude
+  Desktop, keep the old list until then.
+- **Self-hosted extensions.** Take the new `docker/compose.extensions.yml`
+  together with the image. It keeps one sandbox run from cutting off another's
+  API calls.
 
 ### Added
 
+- **Ask an agent for a page.** An agent makes, publishes and shares a page over
+  MCP or the CLI, and nothing waits for approval. In the web app, **New page**
+  opens the chat, and **Edit with agent** opens a chat beside the page that shows
+  each change. Pages can have their own images, fonts, CSS and scripts, and can
+  go back to an earlier version. See [Pages](docs/pages.md).
+- **One agent on every channel.** An automation can be one agent that answers
+  calls, WhatsApp and email, and also follows its own people over time. It has
+  one page, and its instructions and abilities work wherever it does. Turn each
+  channel on or off, and read its emails, chats and calls in one list.
+- **More that automation agents can do.** They can search the web, make personal
+  links to published pages, send WhatsApp templates, send designed email from
+  the workspace inbox, email named contacts outside the workspace, and
+  remember facts.
+- **WhatsApp agents see photos and PDFs**, and can leave a message such as
+  "thanks" without an answer. The conversation says why.
 - **WhatsApp page.** Everyone in a workspace can read the chats on its WhatsApp
   numbers: what people wrote, what automations sent, and whose chat each one is.
   An Admin turns it on under **Settings → Connections → Phone numbers**. Agents
@@ -25,6 +77,8 @@ include breaking changes.
   the sources the list has, by name, instead of taking stored text. Agents and
   scripts list them with `groupBy: "channel"` on `aggregate_records`,
   `POST /v1/objects/{type}/aggregate` and `retainer records aggregate`.
+- **Tamloot matches people by phone** as well as email, and links people you add
+  later. One setting chooses which meetings to import.
 
 ### Changed
 
@@ -36,15 +90,23 @@ include breaking changes.
 - **Event lists name every source.** The Source column reads "Zoom" and
   "Automation" instead of `zoom` and `voice_agent`. Saved filters and links are
   unchanged.
-- **Developer view is now part of Agent view.** The View control has three
-  levels: Simple, Standard and Agent. Agent view shows everything Developer
-  view did, and also how agents read each record, list, dashboard, page and
-  automation. API names on the Schema page, an extension run's technical
-  details, a plan's code and raw tool output in a preview moved there from
-  Standard. A browser that had Developer chosen starts in Simple.
+- **Newer models.** The workspace agent uses Claude Opus 5.6 and meeting notes
+  use Claude Sonnet 5.6 unless you set another model. WhatsApp agents and Jobs
+  cache the shared part of their prompts, which lowers their cost.
+- **A calmer web app.** Shorter, plainer text and errors, help behind info
+  buttons, one button for the agent chat, and right-to-left Hebrew chats. It
+  opens with far fewer requests.
+- **Signing in again on the same device** replaces its earlier CLI connection,
+  so connected apps no longer pile up.
 
 ### Fixed
 
+- **Connections recover.** A later success clears an earlier failed run, and Jobs
+  keep running meanwhile. Only a rejected credential or a disconnected account
+  stops them.
+- **Signing out one device** no longer signs out the others.
+- **Plans that lack a permission are refused when saved**, with the step named,
+  instead of failing in every run. Running jobs follow a trusted agent's edits.
 - **Deleted WhatsApp chats stay deleted.** An agent no longer gets the last
   messages of a chat whose conversation was deleted when the same number writes
   again within 48 hours.
