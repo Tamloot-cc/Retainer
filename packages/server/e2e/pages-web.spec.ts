@@ -220,6 +220,10 @@ test.describe('with a Pages address', () => {
     await share.click();
     await expect(page.getByText(/^Link for Dana Levi copied/)).toBeVisible();
 
+    // A record chosen for one version never blocks another that shows none.
+    await page.goto(`${retainer.url}/app/pages/${made.id}?record=${patient.record.id}`);
+    await expect(page.frameLocator('iframe[title="Plan"]').getByText('Plan')).toBeVisible();
+
     // Published for everyone, the link that person holds can still be copied.
     await retainer.request(`/pages/${made.id}/publish`, { revision: 2 }, user);
     const { items } = await retainer.request(`/pages/${made.id}/links`, undefined, user);

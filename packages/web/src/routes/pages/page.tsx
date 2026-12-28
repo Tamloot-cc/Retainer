@@ -1,4 +1,5 @@
 import { Plural, Trans, useLingui } from '@lingui/react/macro';
+import { RetainerApiError } from '@retainer/sdk';
 import type { PageDetail } from '@retainer/shared';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useNavigate, useParams } from '@tanstack/react-router';
@@ -79,7 +80,13 @@ function Details({ page, failure }: { page: PageDetail; failure: ReactNode }) {
   // Outside `pagesKey`: publishing or sharing must not reload the page someone is reading.
   const preview = useQuery({
     queryKey: [session.workspace.id, 'pagePreview', id, version ?? `draft ${revision}`, record],
-    queryFn: () => api.previewPage(id, { record, version }),
+    queryFn: () =>
+      api.previewPage(id, { record, version }).catch((error: unknown) => {
+        // Chosen for another draft or version, which showed another kind of record.
+        if (record && error instanceof RetainerApiError && error.code === 'invalid_page_record')
+          return api.previewPage(id, { version });
+        throw error;
+      }),
     enabled: available && !answers,
     refetchOnWindowFocus: false,
     refetchOnReconnect: false,
