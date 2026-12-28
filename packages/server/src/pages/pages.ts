@@ -50,6 +50,7 @@ import {
   useVersion,
 } from './versions.js';
 
+/** The newest versions a page lists. The live one is always listed too. */
 const VERSIONS_SHOWN = 100;
 
 type SummaryRow = Omit<PageRow, 'previewed_record_id'> & {
@@ -101,7 +102,9 @@ async function detail(scope: PagesScope, host: PagesHost, id: string): Promise<P
       published_at: Date;
     }[]
   >`select version, title, object_id, revision, published_by, published_at
-    from page_versions where page_id = ${id} order by version desc limit ${VERSIONS_SHOWN}`;
+    from page_versions where page_id = ${id} and (version = ${page.version} or version >
+      (select max(version) from page_versions where page_id = ${id}) - ${VERSIONS_SHOWN}::int)
+    order by version desc`;
   const [counts] = await tx<{ versions: number; links: number; submissions: number }[]>`
     select (select count(*)::int from page_versions where page_id = ${id}) as versions,
       (select count(*)::int from page_links where page_id = ${id} and revoked_at is null) as links,

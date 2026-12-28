@@ -74,7 +74,7 @@ it.each([1, 2, 3])('reads a source to its end in parts of %i, keeping characters
   let offset: number | null = 0;
   for (let part = 0; offset !== null && part < 10; part++) {
     const { html: text, nextOffset } = sourcePart(html, offset, size);
-    expect(text.isWellFormed()).toBe(true);
+    expect(Buffer.from(text).toString()).toBe(text);
     read += text;
     offset = nextOffset;
   }

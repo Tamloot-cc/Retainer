@@ -27,6 +27,7 @@ import { log } from '../log.js';
 import { logWhatsAppEvent } from '../memory/whatsapp-event.js';
 import { type AuthorizeRecord, issuePageLink, sharedPageLink } from '../pages/service.js';
 import { memberIdsIn, memberReferences } from '../records/members.js';
+import { followMerges } from '../records/participant-matches.js';
 import { prepareValues } from '../records/values.js';
 import {
   insertRecord,
@@ -1137,13 +1138,15 @@ export class CustomerActions {
     if (!origin) throw new RefusedInput(422, 'pages_not_configured', 'Page links are unavailable');
     const pages = { tx, caller, schema };
     const authorize: AuthorizeRecord = async (record) => {
+      // The link may be from before its record was merged into the one in this conversation.
+      const [current] = await followMerges(tx, caller.workspaceId, [record]);
       const live = await scopedData(
         tx,
-        scope.filter(({ id }) => id === record),
+        scope.filter(({ id }) => id === current?.id),
       );
-      if (!live.has(record))
+      if (!current || !live.has(current.id))
         throw new RefusedInput(422, 'unknown_handle', 'This record is no longer available');
-      return record;
+      return current.id;
     };
     return 'link' in source
       ? sharedPageLink(pages, source.link, origin, authorize)

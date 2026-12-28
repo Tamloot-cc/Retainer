@@ -37,8 +37,8 @@ import {
   setCustomerNumberWhatsApp,
 } from '../../src/operator/customer-numbers.js';
 import { changeWhatsAppTemplate } from '../../src/operator/whatsapp-templates.js';
-import { createPage, listPageLinks, publishPage } from '../../src/pages/service.js';
-import { createRecord, patchRecord } from '../../src/records/service.js';
+import { createPage, listPageLinks, publishPage, sharePage } from '../../src/pages/service.js';
+import { createRecord, mergeRecord, patchRecord } from '../../src/records/service.js';
 import { getSchema } from '../../src/schema/compiled.js';
 import { runSchemaChange } from '../../src/schema-engine/engine.js';
 import { CustomerActions } from '../../src/voice-agents/actions.js';
@@ -629,6 +629,19 @@ it('makes one page link for each patient, and keeps its address out of storage',
   await expect(job.use('proposal_link', { patient: world.noa })).rejects.toMatchObject({
     code: 'record_out_of_reach',
   });
+});
+
+it('gives a link made before a merge again, when an action is retried', async () => {
+  const world = await clinic();
+  const old = await createRecord(world.sql, agentCaller(world.workspaceId), 'patient', {
+    name: { first: 'Dana' },
+  });
+  const { url } = await sharePage(world.host, world.owner, world.page, { record: old.id });
+  await mergeRecord(world.sql, world.owner, world.dana, { recordId: old.id });
+  const talk = await world.talk();
+  const made = await talk.run('proposal_link', { patient: 'r1' }, 'merged');
+  expect(made).toMatchObject({ outcome: 'done', output: { url } });
+  expect(await talk.run('proposal_link', { patient: 'r1' }, 'merged')).toEqual(made);
 });
 
 it('changes contact details in a call and refuses them in a fenced assignment', async () => {

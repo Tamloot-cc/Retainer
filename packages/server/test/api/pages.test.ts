@@ -439,6 +439,20 @@ describe('links', () => {
     expect((await visit(again.body.url)).status).toBe(200);
   });
 
+  it('always lists the live version, however old', async () => {
+    const { id } = await published();
+    await db.owner`
+      insert into page_versions (workspace_id, page_id, version, title, html, fields, object_id, revision, published_by)
+      select workspace_id, page_id, n, title, html, fields, object_id, revision, published_by
+      from page_versions, generate_series(2, 120) n where page_id = ${id}`;
+    const { body } = await api<PageDetail>(`/pages/${id}`);
+    expect(body.version).toBe(1);
+    expect(body.versions.map(({ version }) => version)).toEqual([
+      ...Array.from({ length: 100 }, (_, index) => 120 - index),
+      1,
+    ]);
+  });
+
   it('says what a link needs', async () => {
     const filled = await draft(INTAKE_FIELDS);
     const plain = await published();
