@@ -18,6 +18,7 @@ import {
   createPage,
   deletePage,
   deletePageSubmission,
+  downloadPageFile,
   getPage,
   getPageSubmission,
   listPageLinks,
@@ -66,6 +67,7 @@ const pageQuery = z
       (query.version === undefined && query.offset === undefined && query.length === undefined),
     { message: 'version, offset and length select a source; add include=source' },
   );
+const fileQuery = z.strictObject({ version: number.optional() });
 const linksQuery = z.strictObject(listQuery);
 const submissionsQuery = z.strictObject({
   ...listQuery,
@@ -105,6 +107,12 @@ export function pageRoutes(app: Hono<AppEnv>, host: PagesHost) {
       201,
     ),
   );
+  app.get('/pages/:id/files/:name', read, async (c) => {
+    const { version } = readQuery(c, fileQuery);
+    return c.json(
+      await downloadPageFile(host, c.get('caller'), idParam(c), c.req.param('name'), version),
+    );
+  });
   app.get('/pages/:id', read, async (c) => {
     const { include, version, offset, length } = readQuery(c, pageQuery);
     return c.json(

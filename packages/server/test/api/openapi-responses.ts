@@ -931,6 +931,9 @@ const pageFields = {
     .optional()
     .describe('Names in window.retainer.data of fields that were renamed since.'),
 };
+const pageFiles = z
+  .array(z.object({ name: text, file: id, bytes: z.int(), sha256: text }))
+  .describe('The files beside the page.');
 const pageSummary = response<PageSummary>()(
   z.object({
     id,
@@ -940,6 +943,7 @@ const pageSummary = response<PageSummary>()(
     version: z.int().nullable().describe('The version every link shows, or null before a publish.'),
     unpublishedChanges: z.boolean().describe('The draft is newer than what links show.'),
     ...pageFields,
+    files: pageFiles,
     createdBy: actorSchema,
     updatedBy: actorSchema,
     createdAt: timestamp,
@@ -969,6 +973,7 @@ const pageDetail = response<PageDetail>()(
         title: text,
         html: text,
         ...pageFields,
+        files: pageFiles,
         offset: z.int(),
         nextOffset: z.int().nullable().describe('Where the next part starts, or null at the end.'),
         length: z.int(),

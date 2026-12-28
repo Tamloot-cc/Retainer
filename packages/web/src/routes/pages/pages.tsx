@@ -8,6 +8,7 @@ import { api, hasScope, useWorkspace } from '../../api/client.js';
 import { readWithStaleData } from '../../api/read-errors.js';
 import { useUiFormat } from '../../locales/format.js';
 import { Button, Checkbox, Empty, Loading, Page, RelativeTime, Tabs } from '../../ui/index.js';
+import { canStart } from '../agent/chats-search.js';
 import { byCursor, objectByName, QueryError, ReadMore } from '../state.js';
 import { NewPageDialog } from './agent-prompt.js';
 import {
@@ -30,11 +31,7 @@ export function PagesPage() {
       title={t`Pages`}
       icon={<FileText size={16} />}
       actions={
-        hasScope(session, 'write') ? (
-          <Button touch onClick={() => setCreating(true)}>
-            <Plus size={14} aria-hidden /> <Trans>New page</Trans>
-          </Button>
-        ) : undefined
+        hasScope(session, 'write') ? <NewPage onCopy={() => setCreating(true)} /> : undefined
       }
     >
       <div className="flex flex-col gap-4">
@@ -58,6 +55,27 @@ export function PagesPage() {
       </div>
       {creating ? <NewPageDialog onClose={() => setCreating(false)} /> : null}
     </Page>
+  );
+}
+
+/** Starts a chat with the workspace's agent, or without one gives words for the person's own. */
+function NewPage({ onCopy }: { onCopy: () => void }) {
+  const { session } = useWorkspace();
+  const label = (
+    <>
+      <Plus size={14} aria-hidden /> <Trans>New page</Trans>
+    </>
+  );
+  return canStart('page', session) ? (
+    <Button asChild touch>
+      <Link to="/chat" search={{ new: 'page' }}>
+        {label}
+      </Link>
+    </Button>
+  ) : (
+    <Button touch onClick={onCopy}>
+      {label}
+    </Button>
   );
 }
 

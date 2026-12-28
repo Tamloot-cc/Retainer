@@ -53,6 +53,13 @@ export function chatStarter(
         skill: { kind: 'view', object: { name: object.nameSingular, label: plural } },
       };
     }
+    case 'page':
+      return {
+        about: t(
+          i18n,
+        )`Say what the page is for and who will see it. The agent makes it, and you get a link to share.`,
+        skill: { kind: 'page' },
+      };
     case 'automation':
       return {
         about: t(

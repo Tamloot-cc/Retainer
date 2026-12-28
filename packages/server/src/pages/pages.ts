@@ -14,7 +14,7 @@ import {
   type UpdatePageInput,
 } from '@retainer/shared';
 import type { Caller } from '../caller.js';
-import type { StoredPageField } from '../db/schema.js';
+import type { StoredPageField, StoredPageFile } from '../db/schema.js';
 import { jsonValue, type Tx } from '../db/tx.js';
 import { AppError, notFound } from '../errors.js';
 import { claimIdempotencyKey, requestHash, storeIdempotentResult } from '../idempotency.js';
@@ -34,6 +34,7 @@ import {
   type StoredFields,
   storeFields,
 } from './fields.js';
+import { keepFiles, storeFiles, uploadedHtml } from './files.js';
 import { openLinks, presentLink } from './links.js';
 import { mergedIds, pageRecords } from './records.js';
 import { type DeletionRow, deletedFilter, deletionOf, requireRestorable } from './state.js';
@@ -55,6 +56,7 @@ const VERSIONS_SHOWN = 100;
 
 type SummaryRow = Omit<PageRow, 'previewed_record_id'> & {
   fields: StoredPageField[];
+  files: StoredPageFile[];
   published_revision: number | null;
 };
 
@@ -64,6 +66,7 @@ function summary(schema: CompiledSchema, row: SummaryRow): PageSummary {
     id: row.id,
     title: row.title,
     ...presentFields(schema, row),
+    files: row.files,
     state: row.published ? 'published' : row.version === null ? 'draft' : 'unpublished',
     revision: row.revision,
     version: row.version,
@@ -77,7 +80,7 @@ function summary(schema: CompiledSchema, row: SummaryRow): PageSummary {
 }
 
 const summaryColumns = (tx: Tx) => tx`
-  p.id, p.title, p.object_id, p.fields, p.revision, p.version, p.published, p.created_by,
+  p.id, p.title, p.object_id, p.fields, p.files, p.revision, p.version, p.published, p.created_by,
   p.updated_by, p.created_at, p.updated_at, p.deleted_at, p.deleted_by,
   (select v.revision from page_versions v where v.workspace_id = p.workspace_id
     and v.page_id = p.id and v.version = p.version) as published_revision`;
@@ -127,7 +130,10 @@ async function detail(scope: PagesScope, host: PagesHost, id: string): Promise<P
 }
 
 const warningsFor = (schema: CompiledSchema, row: Source) => [
-  ...sourceWarnings(row.html),
+  ...sourceWarnings(
+    row.html,
+    row.files.map(({ name }) => name),
+  ),
   ...fieldProblems(schema, row),
 ];
 
@@ -244,6 +250,7 @@ export function getPage(
     const source: PageSource = {
       title: row.title,
       ...presentFields(schema, row),
+      files: row.files,
       ...sourcePart(row.html, options.offset, options.limit),
       revision: row.revision,
       version: options.version ?? null,
@@ -301,8 +308,9 @@ async function makePreview(
   const token = newToken();
   await tx`delete from page_previews where expires_at <= now()`;
   const [row] = await tx<{ expires_at: Date }[]>`
-    insert into page_previews (workspace_id, page_id, token, html, data, created_by, expires_at)
-    values (${caller.workspaceId}, ${page.id}, ${token}, ${shown.html}, ${tx.json(jsonValue(data))},
+    insert into page_previews (workspace_id, page_id, token, html, files, data, created_by, expires_at)
+    values (${caller.workspaceId}, ${page.id}, ${token}, ${shown.html}, ${tx.json(shown.files)},
+      ${tx.json(jsonValue(data))},
       ${tx.json(caller.actor)}, now() + make_interval(mins => ${PAGE_LIMITS.previewMinutes}))
     returning expires_at`;
   if (!row) throw new Error('the preview insert returned no row');
@@ -340,23 +348,33 @@ async function saved(
   };
 }
 
-export function createPage(
+export async function createPage(
   host: PagesHost,
   caller: Caller,
   input: CreatePageInput,
   key?: string,
 ): Promise<SavedPage> {
+  const html = input.file ? await uploadedHtml(host, caller, input.file) : (input.html ?? '');
   return inPages(host, caller, 'write', async (scope) => {
     const { tx, schema } = scope;
-    const { id, replayed } = await once(scope, key, input, async () => {
-      checkSource(input.html);
+    const files = await storeFiles(scope, host, null, input.files ?? []);
+    // By content: a retry may have uploaded the same files again, under other IDs.
+    const request = {
+      ...input,
+      html,
+      file: undefined,
+      files: files.map(({ name, sha256 }) => ({ name, sha256 })),
+    };
+    const { id, replayed } = await once(scope, key, request, async () => {
+      checkSource(html);
       const stored = storeFields(schema, { object_id: null, fields: [] }, input);
       const [row] = await tx<{ id: string }[]>`
-        insert into pages (workspace_id, title, html, object_id, fields, created_by, updated_by)
-        values (${caller.workspaceId}, ${input.title}, ${input.html}, ${stored.object_id},
+        insert into pages (workspace_id, title, html, files, object_id, fields, created_by, updated_by)
+        values (${caller.workspaceId}, ${input.title}, ${html}, ${tx.json(files)}, ${stored.object_id},
           ${tx.json(jsonValue(stored.fields))}, ${tx.json(caller.actor)}, ${tx.json(caller.actor)})
         returning id`;
       if (!row) throw new Error('the page insert returned no row');
+      await keepFiles(tx, caller.workspaceId, row.id);
       return row.id;
     });
     // A replay changes nothing: the page may have been edited or unpublished since.
@@ -364,22 +382,24 @@ export function createPage(
   });
 }
 
-export function updatePage(
+export async function updatePage(
   host: PagesHost,
   caller: Caller,
   id: string,
   input: UpdatePageInput,
 ): Promise<SavedPage> {
+  const whole = input.file ? await uploadedHtml(host, caller, input.file) : input.html;
   return inPages(host, caller, 'write', async (scope) => {
     const { tx, schema } = scope;
     const page = await lockPage(tx, id);
     if (page.revision !== input.revision) throw staleRevision(page, input.revision);
     const draft = await loadDraft(tx, id);
-    const html = input.edits ? applyEdits(draft.html, input.edits) : (input.html ?? draft.html);
+    const html = input.edits ? applyEdits(draft.html, input.edits) : (whole ?? draft.html);
     if (html !== draft.html) checkSource(html);
     const next = {
       title: input.title ?? draft.title,
       html,
+      files: input.files ? await storeFiles(scope, host, id, input.files) : draft.files,
       ...storeFields(schema, { object_id: draft.object_id, fields: draft.fields }, input),
     };
     // Saving the same draft again is not a change waiting to be published.
@@ -387,13 +407,16 @@ export function updatePage(
       next.title !== draft.title ||
       next.html !== draft.html ||
       next.object_id !== draft.object_id ||
-      stableJson(next.fields) !== stableJson(draft.fields);
+      stableJson(next.fields) !== stableJson(draft.fields) ||
+      stableJson(next.files) !== stableJson(draft.files);
     if (changed)
       await tx`update pages set title = ${next.title},
         ${next.html === draft.html ? tx`` : tx`html = ${next.html},`}
         object_id = ${next.object_id}, fields = ${tx.json(jsonValue(next.fields))},
+        files = ${tx.json(next.files)},
         revision = revision + 1, updated_by = ${tx.json(caller.actor)},
         updated_at = clock_timestamp() where id = ${id}`;
+    if (input.files) await keepFiles(tx, caller.workspaceId, id);
     return saved(scope, host, id, input);
   });
 }

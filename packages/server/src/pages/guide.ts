@@ -1,4 +1,9 @@
-import { EXAMPLE_PAGE_FIELDS, EXAMPLE_PAGE_HTML, PAGE_AUTHORING } from '@retainer/shared';
+import {
+  EXAMPLE_PAGE_FIELDS,
+  EXAMPLE_PAGE_HTML,
+  PAGE_AUTHORING,
+  PAGE_LIMITS,
+} from '@retainer/shared';
 
 /** What an agent needs to make, publish and share a page (docs/specs/pages-agent-first.md §5). */
 export const pagesGuide = [
@@ -8,6 +13,11 @@ export const pagesGuide = [
   ...PAGE_AUTHORING.map((rule) => `- ${rule}`),
   '',
   `\`\`\`html\n${EXAMPLE_PAGE_HTML}\`\`\``,
+  '## Add files',
+  '- Upload each with create_file_upload, a PUT to its address, and finalize_file. Then pass files: [{ name, file }] to save_page, where file is the ID. The HTML loads it by that name.',
+  `- Names are plain, such as logo.png, with no folder. A file takes up to 4 MB, and a page up to 10 MB and ${PAGE_LIMITS.files} files. files is the whole list: to add one, send the ones get_page lists as well.`,
+  '- Files belong to a version, so publishing or going back moves the page and its files together.',
+  '- If you cannot send a PUT request, or the server has no file storage, use data URLs or inline SVG.',
   '## Say what fills it',
   'A page that is the same for everyone needs nothing more. A page about a record, such as a patient’s treatment plan, takes one object and the list of its fields a visitor may see:',
   `\`\`\`json\n${JSON.stringify(EXAMPLE_PAGE_FIELDS, null, 2)}\n\`\`\``,

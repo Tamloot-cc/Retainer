@@ -68,6 +68,16 @@ it('warns about what isolation breaks, and nothing in a self-contained page', ()
   ).toEqual([]);
 });
 
+it('knows the page’s own files, and names what is missing', () => {
+  const html =
+    '<link rel="stylesheet" href="look.css"><img src="./logo.png"><script src="a.js"></script>' +
+    '<style>@import "more.css"; b{background:url("bg.png")}</style>';
+  expect(sourceWarnings(html, ['look.css', 'logo.png', 'a.js', 'more.css', 'bg.png'])).toEqual([]);
+  const [warning, ...rest] = sourceWarnings(html, ['look.css', 'a.js']);
+  expect(rest).toEqual([]);
+  expect(warning).toContain('will not load: ./logo.png, more.css, bg.png.');
+});
+
 it.each([1, 2, 3])('reads a source to its end in parts of %i, keeping characters whole', (size) => {
   const html = 'a😀😀b';
   let read = '';

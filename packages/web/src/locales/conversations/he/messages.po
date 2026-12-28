@@ -575,9 +575,17 @@ msgstr "שינוי"
 msgid "Change who: {label}"
 msgstr "שינוי האנשים: {label}"
 
+#: src/routes/agent/model.ts
+msgid "Changed the page"
+msgstr "הדף שונה"
+
 #: src/routes/voice-agents/proposal-link.tsx
 msgid "Changes to approve"
 msgstr "שינויים לאישור"
+
+#: src/routes/agent/model.ts
+msgid "Changing the page"
+msgstr "שינוי הדף"
 
 #: src/routes/agent/chat.tsx
 #: src/routes/agent/composer.tsx
@@ -1064,6 +1072,10 @@ msgstr "המסירה נכשלה"
 msgid "Describe a dashboard…"
 msgstr "תיאור לוח מחוונים…"
 
+#: src/routes/agent/skills.ts
+msgid "Describe a page…"
+msgstr "תארו דף…"
+
 #. placeholder {0}: display(skill.object.label)
 #: src/routes/agent/composer.tsx
 msgid "Describe a view of {0}…"
@@ -1287,6 +1299,10 @@ msgid "Find a record…"
 msgstr "חיפוש רשומה…"
 
 #: src/routes/agent/model.ts
+msgid "Finding pages"
+msgstr "חיפוש דפים"
+
+#: src/routes/agent/model.ts
 msgid "Finding saved views"
 msgstr "חיפוש תצוגות שמורות"
 
@@ -1327,6 +1343,10 @@ msgid "Forever"
 msgstr "ללא הגבלת זמן"
 
 #: src/routes/agent/model.ts
+msgid "Found pages"
+msgstr "נמצאו דפים"
+
+#: src/routes/agent/model.ts
 msgid "Found saved views"
 msgstr "נמצאו תצוגות שמורות"
 
@@ -1344,6 +1364,10 @@ msgstr "מ־{0}"
 msgid "Full text"
 msgstr "טקסט מלא"
 
+#: src/routes/agent/model.ts
+msgid "Getting the link"
+msgstr "קבלת הקישור"
+
 #: src/routes/events/feed-filters.tsx
 msgid "gmail, zoom, web…"
 msgstr "gmail, zoom, web…"
@@ -1351,6 +1375,10 @@ msgstr "gmail, zoom, web…"
 #: src/routes/recordings/page.tsx
 msgid "Going to <0><1>{workspaceName}</1></0>. You can leave this page."
 msgstr "נשמר אל <0><1>{workspaceName}</1></0>. אפשר לעזוב את העמוד."
+
+#: src/routes/agent/model.ts
+msgid "Got the link"
+msgstr "הקישור התקבל"
 
 #: src/routes/voice-agents/preview.tsx
 msgid "Greeting"
@@ -1575,6 +1603,10 @@ msgstr "נסרקו {object}"
 #: src/routes/agent/model.ts
 msgid "Looking through {object}"
 msgstr "סריקה של {object}"
+
+#: src/routes/agent/skills.ts
+msgid "Make a page to share by link"
+msgstr "הכנת דף לשיתוף בקישור"
 
 #. placeholder {0}: item.name
 #: src/routes/voice-agents/preview.tsx
@@ -1897,6 +1929,10 @@ msgstr "התוצאה אינה ידועה"
 msgid "Override for {0}"
 msgstr "הגדרה חלופית עבור {0}"
 
+#: src/routes/agent/skills.ts
+msgid "Page"
+msgstr "דף"
+
 #: src/routes/agent/messages.tsx
 msgid "Pages found"
 msgstr "דפים שנמצאו"
@@ -1987,6 +2023,14 @@ msgstr "הכנת טיוטה"
 msgid "Preparing preview…"
 msgstr "הכנת תצוגה מקדימה…"
 
+#: src/routes/agent/model.ts
+msgid "Published the page"
+msgstr "הדף פורסם"
+
+#: src/routes/agent/model.ts
+msgid "Publishing the page"
+msgstr "פרסום הדף"
+
 #: src/routes/events/whatsapp-delivery.tsx
 msgid "Read"
 msgstr "נקרא"
@@ -2000,12 +2044,20 @@ msgid "Read a timeline"
 msgstr "נקרא ציר זמן"
 
 #: src/routes/agent/model.ts
+msgid "Read answers"
+msgstr "התשובות נקראו"
+
+#: src/routes/agent/model.ts
 msgid "Read how this workspace is set up"
 msgstr "נקראה הגדרת סביבת העבודה"
 
 #: src/routes/events/activity.tsx
 msgid "Read more"
 msgstr "קריאה נוספת"
+
+#: src/routes/agent/model.ts
+msgid "Read the page"
+msgstr "הדף נקרא"
 
 #: src/routes/agent/model.ts
 msgid "Read the workspace's memory"
@@ -2028,8 +2080,16 @@ msgid "Reading a timeline"
 msgstr "קריאת ציר זמן"
 
 #: src/routes/agent/model.ts
+msgid "Reading answers"
+msgstr "קריאת תשובות"
+
+#: src/routes/agent/model.ts
 msgid "Reading how this workspace is set up"
 msgstr "קריאת הגדרת סביבת העבודה"
+
+#: src/routes/agent/model.ts
+msgid "Reading the page"
+msgstr "קריאת הדף"
 
 #: src/routes/agent/model.ts
 msgid "Reading the workspace's memory"
@@ -2295,6 +2355,10 @@ msgid "Saved the dashboard"
 msgstr "לוח המחוונים נשמר"
 
 #: src/routes/agent/model.ts
+msgid "Saved the page"
+msgstr "הדף נשמר"
+
+#: src/routes/agent/model.ts
 msgid "Saved the view"
 msgstr "התצוגה נשמרה"
 
@@ -2326,6 +2390,10 @@ msgid "Saving the dashboard"
 msgstr "שומר את לוח המחוונים"
 
 #: src/routes/agent/model.ts
+msgid "Saving the page"
+msgstr "שמירת הדף"
+
+#: src/routes/agent/model.ts
 msgid "Saving the view"
 msgstr "שומר את התצוגה"
 
@@ -2341,6 +2409,10 @@ msgstr "בשמירה…"
 #: src/routes/agent/starter.ts
 msgid "Say what should happen and when. It can go live as soon as its checks pass, and you can undo that."
 msgstr "מתארים מה צריך לקרות ומתי. היא יכולה לעלות לאוויר מיד אחרי שהבדיקות עוברות, ואפשר לבטל זאת."
+
+#: src/routes/agent/starter.ts
+msgid "Say what the page is for and who will see it. The agent makes it, and you get a link to share."
+msgstr "ספרו למה הדף מיועד ומי יראה אותו. הסוכן יכין אותו, ותקבלו קישור לשיתוף."
 
 #: src/routes/voice-agents/decision-card.tsx
 msgid "Says first"

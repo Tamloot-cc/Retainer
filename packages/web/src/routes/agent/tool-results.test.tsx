@@ -60,4 +60,22 @@ describe('chat tool-result cards', () => {
       { type: 'automation', draftId: '01900000-0000-7000-8000-000000000000' },
     ]);
   });
+
+  it('links once to each page an answer saved, by its latest title', () => {
+    const saved = (id: string, title: string) => result('save_page', { id, title });
+    const message = {
+      id: 'assistant',
+      role: 'assistant',
+      parts: [
+        saved('a', 'Draft'),
+        saved('b', 'Other'),
+        saved('a', 'Plan'),
+        result('save_page', {}),
+      ],
+    } as ChatMessage;
+    expect(toolCards(message)).toEqual([
+      { type: 'page', draftId: 'b', title: 'Other' },
+      { type: 'page', draftId: 'a', title: 'Plan' },
+    ]);
+  });
 });

@@ -198,6 +198,7 @@ if (role === 'api' || role === 'all' || role === 'control' || role === 'extensio
   const fetch = withPagesHost(serveApp, {
     origin: config.RETAINER_PAGES_ORIGIN,
     sql: role === 'api' || role === 'all' ? extensionApiSql : undefined,
+    storage: extensions.fileStorage,
     appOrigin: accountsOrigin(config),
     clientIp,
   });

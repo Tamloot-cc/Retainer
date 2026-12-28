@@ -3,12 +3,15 @@ import { type Context, Hono } from 'hono';
 import type { Sql } from '../db/client.js';
 import { isWriterAdmissionDenied } from '../db/writer-lease.js';
 import { AppError } from '../errors.js';
+import type { FileStorage } from '../file-storage/contract.js';
 import { MAINTENANCE_RETRY_SECONDS, readOnlyViolation } from '../http/maintenance.js';
 import { log } from '../log.js';
 import { answersTooLarge } from '../pages/answers.js';
 import {
   openPage,
+  openPageFile,
   openPreview,
+  openPreviewFile,
   pageUnavailable,
   parseAnswers,
   requirePreview,
@@ -43,6 +46,8 @@ type PagesAppOptions = {
   origin: string;
   /** The Retainer app's origin, the only one that may frame a preview. */
   appOrigin?: string | undefined;
+  /** Where files beside a page are kept. */
+  storage?: FileStorage | undefined;
   /** The visitor's address, never read from a header a client can set. */
   clientIp?: (c: Context) => string | undefined;
 };
@@ -63,7 +68,7 @@ function safeError(error: unknown): AppError {
  * previews and takes answers, with no session, no workspace API and no app.
  */
 export function createPagesApp(options: PagesAppOptions) {
-  const { sql, origin } = options;
+  const { sql, origin, storage } = options;
   const limiter = new IngressLimiter(REQUESTS_PER_ADDRESS);
   const app = new Hono();
   const previewFrame = options.appOrigin ?? "'none'";
@@ -75,6 +80,8 @@ export function createPagesApp(options: PagesAppOptions) {
    */
   const documentResponse = (page: { html: string; base: string }, frameAncestors: string) => {
     const submit = `${origin}${page.base}submit`;
+    // The page's own files, served under its own attempt and nothing else.
+    const own = `${origin}${page.base}`;
     return new Response(page.html, {
       headers: {
         ...COMMON,
@@ -84,19 +91,32 @@ export function createPagesApp(options: PagesAppOptions) {
         'content-security-policy': [
           'sandbox allow-scripts allow-forms allow-modals allow-popups allow-popups-to-escape-sandbox',
           "default-src 'none'",
-          "script-src 'unsafe-inline'",
-          "style-src 'unsafe-inline'",
-          'img-src data: blob:',
-          'font-src data:',
+          `script-src 'unsafe-inline' ${own}`,
+          `style-src 'unsafe-inline' ${own}`,
+          `img-src data: blob: ${own}`,
+          `font-src data: ${own}`,
           'media-src data: blob:',
           `connect-src ${submit}`,
           `form-action ${submit} ${origin}/thanks`,
-          `base-uri ${origin}${page.base}`,
+          `base-uri ${own}`,
           `frame-ancestors ${frameAncestors}`,
         ].join('; '),
       },
     });
   };
+
+  /** A file beside a page. Opened by itself, an SVG can run nothing. */
+  const fileResponse = ({ type, body }: { type: string; body: ReadableStream<Uint8Array> }) =>
+    new Response(body, {
+      headers: {
+        ...COMMON,
+        // A sandboxed page has the origin `null`, and fonts and modules need CORS.
+        ...OPEN_CORS,
+        'cache-control': 'private, max-age=300',
+        'content-type': /^text\/|svg/.test(type) ? `${type}; charset=utf-8` : type,
+        'content-security-policy': "default-src 'none'; style-src 'unsafe-inline'; sandbox",
+      },
+    });
 
   const readAnswers = async (request: Request): Promise<PageAnswer[]> => {
     const body = await readCapped(request.body, PAGE_LIMITS.requestBytes);
@@ -138,6 +158,12 @@ export function createPagesApp(options: PagesAppOptions) {
   );
   app.get('/preview/:token', async (c) =>
     documentResponse(await openPreview(sql, c.req.param('token')), previewFrame),
+  );
+  app.get('/r/:handle/:name', async (c) =>
+    fileResponse(await openPageFile(sql, storage, c.req.param('handle'), c.req.param('name'))),
+  );
+  app.get('/preview/:token/:name', async (c) =>
+    fileResponse(await openPreviewFile(sql, storage, c.req.param('token'), c.req.param('name'))),
   );
   app.get('/thanks', (c) => notice(c.req.raw, 200, TEXT[languageOf(c.req.raw)].thanks));
 

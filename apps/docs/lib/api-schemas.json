@@ -1104,6 +1104,30 @@
           "type": "string",
           "minLength": 1
         },
+        "file": {
+          "type": "string",
+          "format": "uuid",
+          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+        },
+        "files": {
+          "maxItems": 50,
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "name": {
+                "type": "string"
+              },
+              "file": {
+                "type": "string",
+                "format": "uuid",
+                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+              }
+            },
+            "required": ["name", "file"],
+            "additionalProperties": false
+          }
+        },
         "object": {
           "anyOf": [
             {
@@ -1134,7 +1158,7 @@
           "type": "boolean"
         }
       },
-      "required": ["title", "html"],
+      "required": ["title"],
       "additionalProperties": false
     },
     "use-page-version": {
@@ -1204,6 +1228,30 @@
         "html": {
           "type": "string",
           "minLength": 1
+        },
+        "file": {
+          "type": "string",
+          "format": "uuid",
+          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+        },
+        "files": {
+          "maxItems": 50,
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "name": {
+                "type": "string"
+              },
+              "file": {
+                "type": "string",
+                "format": "uuid",
+                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+              }
+            },
+            "required": ["name", "file"],
+            "additionalProperties": false
+          }
         },
         "edits": {
           "minItems": 1,
@@ -22397,6 +22445,32 @@
             "type": "string"
           }
         },
+        "files": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "name": {
+                "type": "string"
+              },
+              "file": {
+                "type": "string",
+                "format": "uuid",
+                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+              },
+              "bytes": {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              "sha256": {
+                "type": "string"
+              }
+            },
+            "required": ["name", "file", "bytes", "sha256"]
+          },
+          "description": "The files beside the page."
+        },
         "createdBy": {
           "$ref": "#/components/schemas/Actor"
         },
@@ -22449,6 +22523,7 @@
         "unpublishedChanges",
         "object",
         "fields",
+        "files",
         "createdBy",
         "updatedBy",
         "createdAt",
@@ -22513,6 +22588,32 @@
           "additionalProperties": {
             "type": "string"
           }
+        },
+        "files": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "name": {
+                "type": "string"
+              },
+              "file": {
+                "type": "string",
+                "format": "uuid",
+                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+              },
+              "bytes": {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              "sha256": {
+                "type": "string"
+              }
+            },
+            "required": ["name", "file", "bytes", "sha256"]
+          },
+          "description": "The files beside the page."
         },
         "createdBy": {
           "$ref": "#/components/schemas/Actor"
@@ -22637,6 +22738,32 @@
                 "type": "string"
               }
             },
+            "files": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "name": {
+                    "type": "string"
+                  },
+                  "file": {
+                    "type": "string",
+                    "format": "uuid",
+                    "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                  },
+                  "bytes": {
+                    "type": "integer",
+                    "minimum": -9007199254740991,
+                    "maximum": 9007199254740991
+                  },
+                  "sha256": {
+                    "type": "string"
+                  }
+                },
+                "required": ["name", "file", "bytes", "sha256"]
+              },
+              "description": "The files beside the page."
+            },
             "offset": {
               "type": "integer",
               "minimum": -9007199254740991,
@@ -22683,6 +22810,7 @@
             "html",
             "object",
             "fields",
+            "files",
             "offset",
             "nextOffset",
             "length",
@@ -22700,6 +22828,7 @@
         "unpublishedChanges",
         "object",
         "fields",
+        "files",
         "createdBy",
         "updatedBy",
         "createdAt",
@@ -22768,6 +22897,32 @@
           "additionalProperties": {
             "type": "string"
           }
+        },
+        "files": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "name": {
+                "type": "string"
+              },
+              "file": {
+                "type": "string",
+                "format": "uuid",
+                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+              },
+              "bytes": {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              "sha256": {
+                "type": "string"
+              }
+            },
+            "required": ["name", "file", "bytes", "sha256"]
+          },
+          "description": "The files beside the page."
         },
         "createdBy": {
           "$ref": "#/components/schemas/Actor"
@@ -22841,6 +22996,7 @@
         "unpublishedChanges",
         "object",
         "fields",
+        "files",
         "createdBy",
         "updatedBy",
         "createdAt",
@@ -22907,6 +23063,32 @@
           "additionalProperties": {
             "type": "string"
           }
+        },
+        "files": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "name": {
+                "type": "string"
+              },
+              "file": {
+                "type": "string",
+                "format": "uuid",
+                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+              },
+              "bytes": {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              "sha256": {
+                "type": "string"
+              }
+            },
+            "required": ["name", "file", "bytes", "sha256"]
+          },
+          "description": "The files beside the page."
         },
         "createdBy": {
           "$ref": "#/components/schemas/Actor"
@@ -22976,6 +23158,7 @@
         "unpublishedChanges",
         "object",
         "fields",
+        "files",
         "createdBy",
         "updatedBy",
         "createdAt",

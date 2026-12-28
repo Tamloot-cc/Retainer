@@ -47,6 +47,9 @@ export const extensionToolName = (tool: string) => `${EXTENSION_PREFIX}${tool}`;
  */
 export const pinsBuilds = (tools: readonly { name: string }[]) =>
   tools.some((tool) => tool.name === 'prepare_build');
+/** Whether the chat can make and change pages. Chats started before then cannot. */
+export const pinsPages = (tools: readonly { name: string }[]) =>
+  tools.some((tool) => tool.name === 'save_page');
 export const pinsJobs = (tools: readonly { name: string }[]) =>
   tools.some((tool) => tool.name === 'prepare_job');
 /** Whether the chat pinned the shared Jobs authoring tools, not only the older one-off set. */
@@ -69,6 +72,13 @@ export const CHAT_BUILD_TOOLS = [
   'delete_view',
   'save_dashboard',
   'delete_dashboard',
+  'list_pages',
+  'get_page',
+  'save_page',
+  'publish_page',
+  'share_page',
+  'change_page',
+  'list_page_answers',
   'undo_change',
   'list_extensions',
   'check_inbox_address',

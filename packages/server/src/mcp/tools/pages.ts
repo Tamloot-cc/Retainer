@@ -53,7 +53,13 @@ const saveSchema = z
       .optional()
       .describe('Needed with id: the revision you last read or got back.'),
     title: update.title.describe('Needed for a new page.'),
-    html: update.html.describe('The whole document. Needed for a new page.'),
+    html: update.html.describe('The whole document. A new page needs it, or file.'),
+    file: update.file.describe(
+      'Instead of html: the ID of an HTML file you uploaded with create_file_upload and finalize_file.',
+    ),
+    files: update.files.describe(
+      'Images, fonts, stylesheets and scripts the HTML loads by plain name, such as logo.png: the whole list, with the IDs of finished uploads. Left out, the page keeps the files it has.',
+    ),
     edits: update.edits.describe(
       'Small changes to the HTML, in order. Each oldText must occur exactly once. All are saved or none.',
     ),
@@ -82,12 +88,13 @@ const saveSchema = z
         issue('revision', 'send the revision you read with get_page, or got from the last save');
       if (input.idempotencyKey !== undefined)
         issue('idempotencyKey', 'only a new page takes a key; revision protects a change');
-      if (input.html !== undefined && input.edits !== undefined)
-        issue('edits', 'send html or edits, not both');
+      if ([input.html, input.edits, input.file].filter((value) => value !== undefined).length > 1)
+        issue('edits', 'send only one of html, edits and file');
       return;
     }
     if (input.title === undefined) issue('title', 'a new page needs a title');
-    if (input.html === undefined) issue('html', 'a new page needs html');
+    if ((input.html === undefined) === (input.file === undefined))
+      issue('html', 'a new page needs html, or file with an uploaded HTML file');
     for (const key of ['revision', 'edits'] as const)
       if (input[key] !== undefined) issue(key, `${key} changes a page; send its id too`);
   });
@@ -174,7 +181,7 @@ export function registerPageTools(server: McpServer, host: PagesHost, caller: Ca
     {
       title: 'Save a page',
       description:
-        'Make a page, or change one. Read get_guide("pages") first. Without id it makes a page from title and html. With id and revision it changes the draft: send edits for small changes, or html for the whole document. The result has the new revision and a preview filled with a real record: open preview.url and look at the page. Links keep showing the published version until you publish; pass publish: true to do both.',
+        'Make a page, or change one. Read get_guide("pages") first. Without id it makes a page from title and html, or an uploaded file. With id and revision it changes the draft: send edits for small changes, or html for the whole document. The result has the new revision and a preview filled with a real record: open preview.url and look at the page. Links keep showing the published version until you publish; pass publish: true to do both.',
       inputSchema: saveSchema,
       annotations: open,
     },

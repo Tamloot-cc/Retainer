@@ -158,7 +158,7 @@ export class LocalFileStorage implements FileStorage {
     action: Ticket['action'],
     key: string,
     metadata?: FileMetadata,
-    audience: 'public' | 'run' = 'public',
+    audience: 'public' | 'run' | 'control' = 'public',
   ): SignedTransfer {
     const expires = Date.now() + (action === 'upload' ? 300000 : 60000);
     const token = this.tickets.sign({
@@ -169,7 +169,7 @@ export class LocalFileStorage implements FileStorage {
       ...(metadata ? { metadata } : {}),
     });
     return {
-      url: `${['head', 'erase'].includes(action) ? (this.endpoints.controlOrigin ?? this.origin) : audience === 'run' ? (this.endpoints.executionOrigin ?? this.origin) : this.origin}/objects/${key}?ticket=${token}`,
+      url: `${['head', 'erase'].includes(action) || audience === 'control' ? (this.endpoints.controlOrigin ?? this.origin) : audience === 'run' ? (this.endpoints.executionOrigin ?? this.origin) : this.origin}/objects/${key}?ticket=${token}`,
       headers: metadata ? { 'content-type': metadata.mediaType } : {},
       expiresAt: new Date(expires).toISOString(),
     };
@@ -177,7 +177,11 @@ export class LocalFileStorage implements FileStorage {
   async upload(key: string, metadata: FileMetadata, audience: 'public' | 'run' = 'public') {
     return this.transfer('upload', key, fileMetadataSchema.parse(metadata), audience);
   }
-  async download(key: string, metadata: FileMetadata, audience: 'public' | 'run' = 'public') {
+  async download(
+    key: string,
+    metadata: FileMetadata,
+    audience: 'public' | 'run' | 'control' = 'public',
+  ) {
     return this.transfer('download', key, fileMetadataSchema.parse(metadata), audience);
   }
   async head(key: string): Promise<StoredObject | null> {

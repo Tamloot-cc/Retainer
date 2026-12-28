@@ -59,7 +59,7 @@ export interface FileStorage {
   download(
     key: string,
     metadata: FileMetadata,
-    audience?: 'public' | 'run',
+    audience?: 'public' | 'run' | 'control',
   ): Promise<SignedTransfer>;
   /** Remove all content/versions; a zero-byte tombstone prevents delayed signed uploads from recreating it. */
   erase(key: string, signal?: AbortSignal): Promise<void>;
