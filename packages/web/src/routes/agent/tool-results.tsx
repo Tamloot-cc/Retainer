@@ -7,8 +7,10 @@ import {
   jobDraftReference,
   jobPrepareInput,
 } from '@retainer/shared';
+import { Link, useParams } from '@tanstack/react-router';
+import { FileText } from 'lucide-react';
 import { lazy, Suspense } from 'react';
-import { Notice } from '../../ui/index.js';
+import { Button, Notice } from '../../ui/index.js';
 import { type ChatMessage, isToolPart, toolName } from './model.js';
 
 const BuildPreview = lazy(() =>
@@ -38,11 +40,22 @@ type BuildResult = {
 export type ToolCard =
   | BuildResult
   | { type: 'automation'; draftId: string }
+  | { type: 'page'; draftId: string; title: string }
   | { type: 'job'; draft: Extract<JobDraftCard, { kind: 'job_start' }>; draftId: string }
   | { type: 'job-draft'; draftId: string }
   | { type: 'job-bulk'; planId: string; draftId: string };
 
 export function toolCards(message: ChatMessage): ToolCard[] {
+  const cards = allCards(message);
+  // An answer that saved one page several times links to it once.
+  return cards.filter(
+    (card, index) =>
+      card.type !== 'page' ||
+      !cards.slice(index + 1).some((later) => later.draftId === card.draftId),
+  );
+}
+
+function allCards(message: ChatMessage): ToolCard[] {
   return message.parts.flatMap((part): ToolCard[] => {
     if (!isToolPart(part) || part.state !== 'output-available') return [];
     const name = toolName(part);
@@ -55,6 +68,12 @@ export function toolCards(message: ChatMessage): ToolCard[] {
         (part.output as { requestId?: unknown } | null)?.requestId,
       );
       return id.success ? [{ type: 'automation', draftId: id.data }] : [];
+    }
+    if (name === 'save_page') {
+      const { id, title } = (part.output ?? {}) as { id?: unknown; title?: unknown };
+      return typeof id === 'string' && typeof title === 'string'
+        ? [{ type: 'page', draftId: id, title }]
+        : [];
     }
     if (name === 'prepare_job_bulk_start') {
       const output = part.output as { planId?: unknown; reviewId?: unknown } | null;
@@ -110,6 +129,8 @@ export function ToolResultCards({
   latest: Partial<Record<FeatureBuildKind, string>>;
   answering: boolean;
 }) {
+  // Beside a page, the chat needs no link to it.
+  const { id: beside } = useParams({ strict: false }) as { id?: string };
   return cards.map((card) => (
     <Suspense
       key={card.draftId}
@@ -127,6 +148,15 @@ export function ToolResultCards({
           chatId={chatId}
           historical={latest[card.feature] !== card.draftId}
         />
+      ) : card.type === 'page' ? (
+        card.draftId === beside ? null : (
+          <Button asChild touch className="max-w-full self-start">
+            <Link to="/pages/$id" params={{ id: card.draftId }}>
+              <FileText size={14} aria-hidden />
+              <bdi className="truncate">{card.title}</bdi>
+            </Link>
+          </Button>
+        )
       ) : answering ? null : card.type === 'automation' ? (
         <AutomationSetup requestId={card.draftId} inline />
       ) : card.type === 'job' ? (

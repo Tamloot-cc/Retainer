@@ -73,6 +73,7 @@ import { installedTools, memberSendTool } from '../extensions/tools.js';
 import { requestHash } from '../idempotency.js';
 import { jobCliIdentity } from '../job-runtime/cli-access.js';
 import { lockPerson, recheckBrowserWrite } from '../memory/profiles.js';
+import { chatPage, lockPage } from '../pages/service.js';
 import { getSchema } from '../schema/compiled.js';
 import { chatContext, datePart, workspaceDate } from './context.js';
 import {
@@ -83,6 +84,7 @@ import {
   pinsJobAuthoring,
   pinsJobBatchReview,
   pinsJobs,
+  pinsPages,
   type RetainerToolHost,
   type RetainerToolResult,
 } from './tools.js';
@@ -141,6 +143,7 @@ type SessionRow = {
   extension_tools: Record<string, ExtensionToolRef>;
   system_blocks: string[];
   last_date: string | null;
+  page_id: string | null;
   generation: number;
   limits: Record<string, number>;
   created_at: Date;
@@ -278,6 +281,25 @@ export class AgentSessions {
     });
   }
 
+  /** The person's chat beside one page: the open one, or a new one. */
+  async pageChat(caller: Caller, id: string) {
+    const owned = this.owner(caller);
+    if (!caller.scopes.some((scope) => scope === 'write' || scope === 'admin'))
+      throw forbidden('An editor must open the chat beside a page.');
+    return inWorkspace(this.sql, caller.workspaceId, async (tx) => {
+      await admitStaff(tx, caller);
+      // Locked, so two clicks at once open one chat.
+      await lockPage(tx, id);
+      const [open] = await tx<Pick<SessionRow, 'id' | 'title' | 'created_at'>[]>`
+        select id, title, created_at from agent_sessions where owner = ${owned.owner} and page_id = ${id}
+          and kind = 'chat' and status = 'open'
+          and access_kind = ${caller.staff ? 'staff' : 'ordinary'}
+        order by created_at desc limit 1`;
+      const row = open ?? (await this.insertChat(tx, caller, owned, 'web', id));
+      return { id: row.id, title: row.title, createdAt: row.created_at.toISOString() };
+    });
+  }
+
   async automationChat(
     caller: Caller,
     id: string,
@@ -359,6 +381,7 @@ export class AgentSessions {
     caller: Caller,
     owned: { owner: string; personId: string | null },
     client: 'web' | 'cli' | 'whatsapp' | undefined,
+    page: string | null = null,
   ) {
     const { tools, extensionTools } = await pinnedTools(
       tx,
@@ -374,8 +397,8 @@ export class AgentSessions {
           (client === 'cli' && !!jobCliIdentity(caller))),
     );
     const [row] = await tx<SessionRow[]>`
-      insert into agent_sessions (workspace_id, kind, client, access_kind, owner, person_id, tools, extension_tools, system_blocks, limits)
-      values (${caller.workspaceId}, 'chat', ${client ?? null}, ${caller.staff ? 'staff' : 'ordinary'}, ${owned.owner}, ${owned.personId},
+      insert into agent_sessions (workspace_id, kind, client, access_kind, owner, person_id, page_id, tools, extension_tools, system_blocks, limits)
+      values (${caller.workspaceId}, 'chat', ${client ?? null}, ${caller.staff ? 'staff' : 'ordinary'}, ${owned.owner}, ${owned.personId}, ${page},
         ${tx.json(jsonValue(tools))}, ${tx.json(jsonValue(extensionTools))},
         ${tx.json(offersReplies(client) ? [BASE_SYSTEM_PROMPT, SUGGESTED_REPLIES_PROMPT] : [BASE_SYSTEM_PROMPT])},
         ${tx.json(jsonValue(CHAT_LIMITS))})
@@ -890,6 +913,13 @@ export class AgentSessions {
       automationContext.push(
         `Automation request ${setup.id} for ${setup.title}. Read get_automation_status before continuing.`,
       );
+    if (session.page_id) {
+      const page = await chatPage(tx, session.page_id);
+      if (page)
+        automationContext.push(
+          `This chat is open beside the page ${JSON.stringify(page.title)} (page ID ${session.page_id}, draft revision ${page.revision}). The person sees each draft you save at once. Read it with get_page before changing it.`,
+        );
+    }
     if (!first && session.last_date === date.day) return automationContext;
     if (!first) return [datePart(date), ...automationContext];
     const tools = session.tools as { name: string }[];
@@ -912,6 +942,7 @@ export class AgentSessions {
         automations: tools.some(({ name }) => name === 'prepare_automation'),
         jobBatchReview: pinsJobBatchReview(tools),
         builds: pinsBuilds(tools),
+        pages: pinsPages(tools),
       }),
     ];
   }

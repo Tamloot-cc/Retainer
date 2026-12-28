@@ -21,6 +21,7 @@ let workspaceId: string;
 
 beforeAll(async () => {
   t = startTestApp(db, {
+    pagesOrigin: 'https://pages.test',
     agent: {
       runtimeSecret: RUNTIME_SECRET,
       readStoreUrl: db.url,
@@ -74,6 +75,47 @@ it('lets the key-mode agent list and run only its own key’s private views', as
   expect((await call('aggregate_records', { view: other.body.id })).body).toMatchObject({
     ok: false,
   });
+});
+
+it('opens one chat beside a page, whose agent saves, publishes and shares it', async () => {
+  const made = await t.request('/v1/pages', {
+    key: keys.writer,
+    body: { title: 'Plan', html: '<p>Hello' },
+  });
+  const page = made.body.id as string;
+  const open = (key = keys.writer) =>
+    t.request<{ id: string }>(`/v1/agent/page-chats/${page}`, { key, body: {} });
+  const [first, again] = await Promise.all([open(), open()]);
+  expect(first.status, JSON.stringify(first.body)).toBe(200);
+  expect(again.body.id).toBe(first.body.id);
+  expect((await open(keys.second)).body.id).not.toBe(first.body.id);
+  expect([(await open(keys.reader)).status, (await open(keys.other)).status]).toEqual([403, 404]);
+
+  const { id } = first.body;
+  const turn = await claimed(id);
+  expect(turn.addedParts.join('\n')).toContain(`page "Plan" (page ID ${page}, draft revision 1)`);
+  const call = async (name: string, input: object) => {
+    const { body } = await runtime(id, turn.turnToken, `/tools/${name}`, {
+      toolCallId: crypto.randomUUID(),
+      input,
+    });
+    expect(body, JSON.stringify(body)).toMatchObject({ ok: true });
+    return body.output;
+  };
+  expect(await call('get_guide', { name: 'pages' })).toContain('save_page');
+  const edits = [{ oldText: 'Hello', newText: 'Shalom' }];
+  await call('save_page', { id: page, revision: 1, title: 'Visit plan', edits });
+  await call('publish_page', { id: page, revision: 2 });
+  expect((await call('share_page', { id: page })).url).toContain('https://pages.test/p/');
+  await close(id, turn.turnToken);
+
+  // The next turn is told about the page as it is now; a deleted chat is replaced.
+  const next = await claimed(id);
+  expect(next.addedParts.join('\n')).toContain('page "Visit plan"');
+  expect(next.addedParts.join('\n')).toContain('draft revision 2');
+  await close(id, next.turnToken);
+  await t.request(`/v1/agent/chats/${id}`, { key: keys.writer, method: 'DELETE' });
+  expect((await open()).body.id).not.toBe(id);
 });
 
 it('tells the web app the agent runs only when it is set up', async () => {

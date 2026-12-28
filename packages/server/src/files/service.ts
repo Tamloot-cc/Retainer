@@ -13,6 +13,7 @@ import {
 import { requestHash } from '../idempotency.js';
 import { withRead, withWrite } from '../records/service.js';
 import type { CompiledSchema } from '../schema/compiled.js';
+import { ownsUpload } from './usable.js';
 
 export { fileMetadataSchema };
 export const fileIntentSchema = fileMetadataSchema.extend({ sourceItemId: z.uuid().optional() });
@@ -28,12 +29,6 @@ type Row = {
   request_hash: string;
   upload_expires_at: Date;
 };
-const owner = (row: Row, caller: Caller) =>
-  caller.run || caller.installation
-    ? row.installation_id === (caller.run?.installationId ?? caller.installation?.installationId)
-    : row.installation_id === null &&
-      row.created_by.type === caller.actor.type &&
-      row.created_by.id === caller.actor.id;
 const missingStorage = () =>
   new AppError(503, 'storage_unavailable', 'file storage is not configured or unavailable');
 async function lockBudget(tx: Tx, workspace: string) {
@@ -133,7 +128,7 @@ export class Files {
   async finalize(caller: Caller, id: string) {
     const candidate = await withRead(this.sql, caller, async (tx) => {
       const [row] = await tx<Row[]>`select * from files where id=${id}`;
-      if (!row || !owner(row, caller)) throw notFound('file upload');
+      if (!row || !ownsUpload(row, caller)) throw notFound('file upload');
       return row;
     });
     const adapter = this.adapter(candidate);
@@ -159,7 +154,7 @@ export class Files {
       caller,
       async (tx) => {
         const [row] = await tx<Row[]>`select * from files where id=${id} for update`;
-        if (!row || !owner(row, caller)) throw notFound('file upload');
+        if (!row || !ownsUpload(row, caller)) throw notFound('file upload');
         if (!['pending', 'ready'].includes(row.state)) throw notFound('file upload');
         const [expired] =
           await tx`select 1 from files where id=${id} and expires_at<=clock_timestamp()`;

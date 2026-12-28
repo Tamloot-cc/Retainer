@@ -2262,6 +2262,27 @@
       "when": 1798463955683,
       "tag": "0322_pages_live_cleanup",
       "breakpoints": true
+    },
+    {
+      "idx": 323,
+      "version": "7",
+      "when": 1798468009205,
+      "tag": "0323_page_files",
+      "breakpoints": true
+    },
+    {
+      "idx": 324,
+      "version": "7",
+      "when": 1798468012506,
+      "tag": "0324_page_files_access",
+      "breakpoints": true
+    },
+    {
+      "idx": 325,
+      "version": "7",
+      "when": 1798468305726,
+      "tag": "0325_page_chats",
+      "breakpoints": true
     }
   ]
 }

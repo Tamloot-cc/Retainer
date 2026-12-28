@@ -21,13 +21,14 @@ the new price by itself.
 
 In the web app, **Pages** is for looking and deciding. Open a page to see it as a
 visitor will. **Share** copies the link for the record on screen, and **Publish
-changes** makes the newest draft live. The menu has links, earlier versions,
+changes** makes the newest draft live. **Edit with agent** opens a chat beside
+the page, and each change shows there at once. The menu has links, earlier versions,
 unpublish and delete. A record lists the pages made for its type.
 
 ## How a page is written
 
-A page is one complete HTML document, with its styles, scripts and images inside
-it:
+A page is one complete HTML document. Its styles and scripts go inside it, or in
+files beside it:
 
 ```html
 <!doctype html>
@@ -50,8 +51,12 @@ it:
 </html>
 ```
 
-- **Images** go in as data URLs. The page can't load anything from a CDN or
-  another site, use browser storage, or set its own `<base>`.
+- **Files** such as images, fonts, CSS and scripts sit beside the page:
+  `<img src="logo.png">` shows the page's own `logo.png`. A file takes up to
+  4 MB, all of them up to 10 MB, and there are no subfolders. They publish and
+  go back with the page. Without [file storage](self-hosting.md) on the server,
+  use data URLs instead.
+- **Nothing else loads.** The page can't load anything from a CDN or another site, use browser storage, or set its own `<base>`.
 - **Answers** come from named controls in a form with
   `method="post" action="submit"`. Keep the action relative. With several
   forms on a page, add a hidden field to each to tell them apart.
@@ -79,11 +84,15 @@ An agent reads `get_guide("pages")`. The tools are `list_pages`, `get_page`,
 `save_page`, `publish_page`, `share_page`, `change_page` and
 `list_page_answers`. `save_page` returns a preview address that opens for 15
 minutes without signing in, and takes small text edits, so a fix never resends
-the whole document.
+the whole document. To add files, upload each with `create_file_upload` and
+`finalize_file`, then pass `files: [{ "name": "logo.png", "file": "<file ID>" }]`.
+The list replaces the one before it. A long document can be uploaded too, and
+passed as `file` in place of `html`. The agent in Retainer's own chat has the same
+tools, but can't upload files.
 
 ## With the CLI
 
-A page is a folder with `index.html` and `page.json`. For a new page, write both
+A page is a folder with `index.html`, `page.json` and the files it uses. For a new page, write both
 files. `page.json` needs a title, and the object and fields if there are any:
 
 ```json
@@ -98,7 +107,7 @@ retainer page push intake --publish
 retainer page answers --page <page>
 ```
 
-`push` prints the preview address and writes the page's ID into `page.json`. If
+`push` uploads the files that changed, prints the preview address and writes the page's ID into `page.json`. If
 someone else saved since you pulled, it is refused and changes nothing. The
 [SDK](sdk.mdx#publish-a-page) has the same operations.
 

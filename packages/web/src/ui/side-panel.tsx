@@ -72,7 +72,7 @@ export function SidePanel({
           aria-label={label}
           className={cn(
             SIDE_SLIDE,
-            '[--side-panel:420px] fixed inset-y-0 end-0 z-40 flex w-full flex-col border-s border-border bg-background md:w-(--side-panel) lg:sticky lg:top-0 lg:h-screen lg:shrink-0 lg:data-[state=closed]:ms-[calc(var(--side-panel)*-1)]',
+            '[--side-panel:420px] fixed inset-y-0 end-0 z-40 flex w-full flex-col border-s border-border bg-background md:w-(--side-panel) lg:sticky lg:top-0 lg:h-[var(--page-height,100dvh)] lg:shrink-0 lg:data-[state=closed]:ms-[calc(var(--side-panel)*-1)]',
           )}
         >
           <div className="flex justify-end border-b border-border p-2 lg:hidden">

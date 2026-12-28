@@ -49,6 +49,7 @@ export function chatContext(input: {
   automations?: boolean;
   jobBatchReview?: boolean;
   builds?: boolean;
+  pages?: boolean;
   date: { words: string; zone: string };
 }): string {
   const list = (names: string[]) => (names.length ? names.join(', ') : 'none yet');
@@ -86,6 +87,11 @@ export function chatContext(input: {
             '- For a request to run an existing Jobs record action, use list_job_record_actions and prepare_job_bulk_start to show the person the selected records and exact Start card. The plan’s review page has a Dry run button for the person to preview the pinned version.',
           ]
         : []),
+    ...(input.pages
+      ? [
+          '- To make or change a page for people outside the workspace, read get_guide("pages") first. Save, publish and share when the person asks, without waiting for approval, and say what visitors see now. You cannot upload files here: use inline SVG or data URLs.',
+        ]
+      : []),
     ...(input.client === 'web'
       ? [
           input.builds

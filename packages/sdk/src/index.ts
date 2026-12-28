@@ -2726,6 +2726,13 @@ export class RetainerClient {
       options.signal,
     );
   }
+  /** An address for one file beside the draft, or beside a version. It lasts a minute. */
+  pageFile(id: string, name: string, version?: number) {
+    return this.get<import('@retainer/shared').FileTransfer>(
+      `/v1/pages/${encodeURIComponent(id)}/files/${encodeURIComponent(name)}`,
+      { version },
+    );
+  }
   createPage(input: CreatePageInput, idempotencyKey?: string) {
     return this.post<SavedPage>('/v1/pages', input, undefined, idempotencyKey);
   }
@@ -2807,6 +2814,10 @@ export class RetainerClient {
 
   createAgentChat(signal?: AbortSignal, client?: 'web' | 'cli') {
     return this.post<AgentChat>('/v1/agent/chats', { client }, signal);
+  }
+  /** The person's chat beside a page: the open one, or a new one. */
+  pageChat(pageId: string, signal?: AbortSignal) {
+    return this.post<AgentChat>(`/v1/agent/page-chats/${encodeURIComponent(pageId)}`, {}, signal);
   }
   automationChat(planId: string, signal?: AbortSignal) {
     return this.post<AgentChat>(

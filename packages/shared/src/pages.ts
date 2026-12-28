@@ -15,6 +15,11 @@ export const PAGE_LIMITS = {
   /** The encoded request: percent-encoding triples most non-Latin text. */
   requestBytes: 512 * 1024,
   fields: 50,
+  /** One file beside a page: a hosted answer cannot carry more than about 4.5 MB. */
+  fileBytes: 4 * 1024 * 1024,
+  /** All the files of one page. */
+  filesBytes: 10 * 1024 * 1024,
+  files: 50,
   /** Replacements in one save. */
   edits: 100,
   /** The most HTML an agent reads in one part, in characters. */
@@ -38,6 +43,33 @@ export const PAGE_FIELD_TYPES = [
   'phones',
 ] as const satisfies readonly FieldType[];
 
+/** What may sit beside a page, by extension. The name decides how it is served. */
+export const PAGE_FILE_TYPES: Readonly<Record<string, string>> = {
+  png: 'image/png',
+  jpg: 'image/jpeg',
+  jpeg: 'image/jpeg',
+  gif: 'image/gif',
+  webp: 'image/webp',
+  avif: 'image/avif',
+  svg: 'image/svg+xml',
+  ico: 'image/x-icon',
+  woff: 'font/woff',
+  woff2: 'font/woff2',
+  ttf: 'font/ttf',
+  otf: 'font/otf',
+  css: 'text/css',
+  js: 'text/javascript',
+  mjs: 'text/javascript',
+};
+/** The media type a page's file is served with, or undefined when its name is not allowed. */
+export function pageFileType(name: string): string | undefined {
+  if (!/^[A-Za-z0-9_][A-Za-z0-9._-]{0,99}$/.test(name)) return undefined;
+  const extension = name.slice(name.lastIndexOf('.') + 1).toLowerCase();
+  return name.includes('.') && Object.hasOwn(PAGE_FILE_TYPES, extension)
+    ? PAGE_FILE_TYPES[extension]
+    : undefined;
+}
+
 /** Postgres stores neither a NUL nor half of a surrogate pair, which is what `Surrogate` matches. */
 export const isStorableText = (text: string) =>
   !text.includes('\0') && !/\p{Surrogate}/u.test(text);
@@ -58,21 +90,50 @@ const common = {
   object: z.string().min(1).max(200),
   /** Every field a visitor may see, by API name. Nothing else reaches the page. */
   fields: z.array(z.string().min(1).max(200)).max(PAGE_LIMITS.fields),
+  /** Every file beside the page: the whole list, like `fields`. */
+  files: z
+    .array(
+      z.strictObject({
+        /** What the HTML calls it, such as `logo.png`. */
+        name: z
+          .string()
+          .refine(
+            (name) => pageFileType(name) !== undefined,
+            `use a plain name such as logo.png, with no folder, ending in one of: ${Object.keys(PAGE_FILE_TYPES).join(', ')}`,
+          ),
+        /** The ID of a finished upload. */
+        file: z.uuid(),
+      }),
+    )
+    .max(PAGE_LIMITS.files)
+    .refine((files) => new Set(files.map(({ name }) => name.toLowerCase())).size === files.length, {
+      // Upper and lower case count as one: a folder on a Mac or Windows cannot hold both.
+      message: 'two files have the same name',
+    }),
+  /** An uploaded HTML file to use as the whole document. */
+  file: z.uuid(),
   /** The record to show in the preview. */
   record: z.uuid(),
   /** Also make the saved draft live on every link. */
   publish: z.boolean(),
 };
 
-export const createPageSchema = z.strictObject({
-  title: common.title,
-  html,
-  /** Without one, or with `null`, the page is the same for everyone. */
-  object: common.object.nullable().optional(),
-  fields: common.fields.optional(),
-  record: common.record.optional(),
-  publish: common.publish.optional(),
-});
+export const createPageSchema = z
+  .strictObject({
+    title: common.title,
+    /** The whole document. A page needs it, or `file`. */
+    html: html.optional(),
+    file: common.file.optional(),
+    files: common.files.optional(),
+    /** Without one, or with `null`, the page is the same for everyone. */
+    object: common.object.nullable().optional(),
+    fields: common.fields.optional(),
+    record: common.record.optional(),
+    publish: common.publish.optional(),
+  })
+  .refine((input) => (input.html === undefined) !== (input.file === undefined), {
+    message: 'send html, or file with the ID of an uploaded HTML file',
+  });
 export type CreatePageInput = z.infer<typeof createPageSchema>;
 
 export const pageEditSchema = z.strictObject({
@@ -89,6 +150,8 @@ export const updatePageSchema = z
     title: common.title.optional(),
     /** The whole document. */
     html: html.optional(),
+    file: common.file.optional(),
+    files: common.files.optional(),
     /** Replacements, applied in order: all of them or none. */
     edits: z.array(pageEditSchema).min(1).max(PAGE_LIMITS.edits).optional(),
     /** `null` makes the page the same for everyone. */
@@ -97,8 +160,8 @@ export const updatePageSchema = z
     record: common.record.optional(),
     publish: common.publish.optional(),
   })
-  .refine((input) => input.html === undefined || input.edits === undefined, {
-    message: 'send html or edits, not both',
+  .refine((input) => [input.html, input.edits, input.file].filter(Boolean).length < 2, {
+    message: 'send only one of html, edits and file',
   });
 export type UpdatePageInput = z.infer<typeof updatePageSchema>;
 
@@ -123,6 +186,9 @@ export type PageState = 'draft' | 'published' | 'unpublished';
 /** Something that can be put back until `restoreBy`. */
 export type PageDeletion = { deletedAt: string; deletedBy: Actor; restoreBy: string };
 
+/** A file the page loads by name. */
+export type PageFile = { name: string; file: string; bytes: number; sha256: string };
+
 /** What fills a page. */
 export type PageFields = {
   /** The object whose record fills it, or null when it is the same for everyone. */
@@ -136,6 +202,8 @@ export type PageFields = {
 export type PageSummary = PageFields & {
   id: string;
   title: string;
+  /** The draft's files. */
+  files: PageFile[];
   state: PageState;
   /** The draft's revision; send it back to save or publish. */
   revision: number;
@@ -165,6 +233,7 @@ export type PageVersion = {
 
 export type PageSource = PageFields & {
   title: string;
+  files: PageFile[];
   /** The document, or the part of it asked for. */
   html: string;
   /** Where this part starts, and where the next one does: null at the end. In characters. */

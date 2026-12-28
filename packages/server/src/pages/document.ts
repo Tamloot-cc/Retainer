@@ -64,18 +64,6 @@ const CHECKS: [RegExp, string][] = [
     /<base[\s/>]/i,
     'Remove the <base> element: Retainer sets its own, and forms and fetch("submit") depend on it.',
   ],
-  [
-    /<(?:script|img|source|video|audio|track|embed|object|input)(?=\s)[^<>]*?[\s"'](?:src|srcset|data|poster)\s*=\s*(?:["']\s*)?(?!data:|blob:|["'\s>])/i,
-    'A script, image or media file is loaded from an address and will not load. Put it inline, with images as data URLs.',
-  ],
-  [
-    /<link(?=\s)[^<>]*?[\s"']href\s*=\s*(?:["']\s*)?(?!data:|["'\s>])/i,
-    'A stylesheet, font or icon is linked from an address and will not load. Put it inline.',
-  ],
-  [
-    /@import\s|url\(\s*["']?\s*(?:https?:)?\/\//i,
-    'The CSS loads a file from another address, which will not load. Embed it as a data URL.',
-  ],
   [/<i?frame[\s>]/i, 'Frames do not load in a page.'],
   [
     /\b(?:localStorage|sessionStorage|indexedDB)\b|\bdocument\.cookie\b/,
@@ -83,9 +71,39 @@ const CHECKS: [RegExp, string][] = [
   ],
 ];
 
+/** Where a page loads something from. Each match ends at the next quote, space or bracket. */
+const LOADS = [
+  /<(?:script|img|source|video|audio|track|embed|object|input)(?=\s)[^<>]*?[\s"'](?:src|srcset|data|poster)\s*=\s*(?:["']\s*)?([^"'\s<>]+)/gi,
+  /<link(?=\s)[^<>]*?[\s"']href\s*=\s*(?:["']\s*)?([^"'\s<>]+)/gi,
+  /@import\s+["']([^"'\s<>]+)/gi,
+  /\burl\(\s*["']?\s*([^"'\s()<>]+)/gi,
+];
+/** Named in a warning at most, so a broken page does not answer with a wall of text. */
+const NAMED = 5;
+
+/** Addresses that load neither from the document itself nor from the page's files. */
+function unloadable(html: string, files: readonly string[]): string[] {
+  const own = new Set(files);
+  const missing = new Set<string>();
+  for (const pattern of LOADS)
+    for (const [, address = ''] of html.matchAll(pattern))
+      if (!/^(?:data:|blob:|#)/i.test(address) && !own.has(address.replace(/^\.\//, '')))
+        missing.add(address.slice(0, 100));
+  return [...missing];
+}
+
 /** What the page's isolation will break, for its author. Advice, not a security check. */
-export function sourceWarnings(html: string): string[] {
-  return CHECKS.filter(([pattern]) => pattern.test(html)).map(([, warning]) => warning);
+export function sourceWarnings(html: string, files: readonly string[] = []): string[] {
+  const missing = unloadable(html, files);
+  const more = missing.length - NAMED;
+  return [
+    ...CHECKS.filter(([pattern]) => pattern.test(html)).map(([, warning]) => warning),
+    ...(missing.length
+      ? [
+          `These will not load: ${missing.slice(0, NAMED).join(', ')}${more > 0 ? ` and ${more} more` : ''}. Add each as one of the page's files and use its plain name, such as logo.png, or put it inline.`,
+        ]
+      : []),
+  ];
 }
 
 /**

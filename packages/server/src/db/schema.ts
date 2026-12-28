@@ -12,6 +12,7 @@ import type {
   ObjectClass,
   OrganizationRole,
   PageAnswer,
+  PageFile,
   SchemaChangeStatus,
   SchemaIssue,
   SchemaOwner,
@@ -3527,6 +3528,8 @@ export const agentSessions = pgTable(
     personId: uuid('person_id'),
     automationPlanIds: uuid('automation_plan_ids').array().notNull().default([]),
     automationVoiceIds: uuid('automation_voice_ids').array().notNull().default([]),
+    /** The page a chat was opened beside. No foreign key: the chat outlives it. */
+    pageId: uuid('page_id'),
     title: text('title').notNull().default(''),
     status: text('status').notNull().default('open'),
     /** The pinned tool definitions, in order, as the runtime builds them. */
@@ -6274,6 +6277,7 @@ export const pages = pgTable(
     /** The one record type it shows, by universal ID, and the fields its visitors see. */
     objectId: uuid('object_id'),
     fields: jsonb('fields').$type<StoredPageField[]>().notNull().default([]),
+    files: jsonb('files').$type<PageFile[]>().notNull().default([]),
     /** The record last previewed, which the next preview shows again. */
     previewedRecordId: uuid('previewed_record_id'),
     revision: integer('revision').notNull().default(1),
@@ -6308,6 +6312,7 @@ export const pageVersions = pgTable(
     html: text('html').notNull(),
     objectId: uuid('object_id'),
     fields: jsonb('fields').$type<StoredPageField[]>().notNull().default([]),
+    files: jsonb('files').$type<PageFile[]>().notNull().default([]),
     /** The draft revision it copies. */
     revision: integer('revision').notNull(),
     publishedBy: jsonb('published_by').$type<Actor>().notNull(),
@@ -6318,6 +6323,23 @@ export const pageVersions = pgTable(
     tenantFk('page_versions_page_fk', [t.workspaceId, t.pageId], [pages.workspaceId, pages.id]),
     index('page_versions_page_idx').on(t.pageId),
     tenantPolicy('page_versions_workspace', t.workspaceId),
+  ],
+).enableRLS();
+
+/** The files a page's draft or any version uses. While a row is here, the file is kept. */
+export const pageFiles = pgTable(
+  'page_files',
+  {
+    workspaceId: workspaceId(),
+    pageId: uuid('page_id').notNull(),
+    fileId: uuid('file_id').notNull(),
+  },
+  (t) => [
+    primaryKey({ name: 'page_files_pkey', columns: [t.workspaceId, t.pageId, t.fileId] }),
+    tenantFk('page_files_page_fk', [t.workspaceId, t.pageId], [pages.workspaceId, pages.id]),
+    tenantFk('page_files_file_fk', [t.workspaceId, t.fileId], [files.workspaceId, files.id]),
+    index('page_files_file_idx').on(t.workspaceId, t.fileId),
+    tenantPolicy('page_files_workspace', t.workspaceId),
   ],
 ).enableRLS();
 
@@ -6366,6 +6388,7 @@ export const pagePreviews = pgTable(
     pageId: uuid('page_id').notNull(),
     token: text('token').notNull(),
     html: text('html').notNull(),
+    files: jsonb('files').$type<PageFile[]>().notNull().default([]),
     data: jsonb('data').$type<Record<string, unknown>>().notNull(),
     createdBy: jsonb('created_by').$type<Actor>().notNull(),
     createdAt: createdAt(),

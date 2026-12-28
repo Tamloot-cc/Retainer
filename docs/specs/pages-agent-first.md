@@ -1,7 +1,7 @@
 # Pages, agent first
 
-**Status** · Accepted 2026-12-28. PR 1 of §11 is built. PR 2 (§7 and the chat
-parts of §§8 and 9) is not. Screens are in the
+**Status** · Accepted 2026-12-28. Both PRs of §11 are
+built. Screens are in the
 [design canvas](https://claude.ai/artifact/RCrKzMdVHsPfb3Vs2DFhdX) (private to
 the maintainers). This replaces [pages.md](pages.md) §§2, 4, 5 and 8. The public
 host, its isolation and how answers are received stay as they are, except where
@@ -189,7 +189,10 @@ other site stays blocked.
   going back moves the page and its files together.
 - Over MCP, upload with `create_file_upload`, then pass
   `files: [{ name, file }]`. The CLI's `push` does this for the folder.
-- The HTML limit stays 512 KB. Files allow 10 MB for a page.
+- The HTML limit stays 512 KB. Files allow 4 MB each, because hosted answers go
+  through a function that returns at most 6 MB, and 10 MB for a page. Names are
+  flat, with no subfolders.
+- A long document can also be uploaded and passed as `file` in place of `html`.
 - A server without file storage refuses `files` and says why. Images as data
   URLs keep working.
 
@@ -226,8 +229,8 @@ field mapping form, sample text, JSON inputs and the Create link form.
   An automation writes to the record, and the page follows. It no longer
   compares values or replaces links. The plan still names its pages and must
   be allowed to read the record.
-- With PR 2, the workspace agent in web chat gets the same seven tools. Until
-  then chat has none. Jobs, tasks, voice agents and extensions still get only `pages.link`.
+- The workspace agent in web chat gets the same seven tools. It cannot upload
+  files, so it uses inline SVG and data URLs. Jobs, tasks, voice agents and extensions still get only `pages.link`.
 
 ## 10. Risks we accept
 

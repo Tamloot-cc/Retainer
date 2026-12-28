@@ -394,13 +394,13 @@ export const commandGroups = [
       [
         'page pull',
         '<page> [dir] [--version <n>] [--force]',
-        'Workspace · read. Writes index.html and page.json; --force replaces a changed index.html',
+        'Workspace · read. Writes index.html, page.json and the page’s files; --force replaces changed ones',
         'page pull <page> plan',
       ],
       [
         'page push',
         '[dir] [--record <record>] [--publish]',
-        'Workspace editor/admin · agent write. Saves the folder and returns a preview; page.json needs a title the first time. How to write a page: retainer guide pages',
+        'Workspace editor/admin · agent write. Saves the folder, with the images, fonts, CSS and scripts beside index.html, and returns a preview; page.json needs a title the first time. How to write a page: retainer guide pages',
         'page push plan',
       ],
       [

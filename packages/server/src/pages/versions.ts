@@ -1,4 +1,4 @@
-import type { Actor } from '@retainer/shared';
+import type { Actor, PageFile } from '@retainer/shared';
 import { jsonValue, type Tx } from '../db/tx.js';
 import { AppError, notFound } from '../errors.js';
 import type { PagesScope } from './access.js';
@@ -21,7 +21,12 @@ export type PageRow = {
   deleted_by: Actor | null;
 };
 
-export type Source = StoredFields & { title: string; html: string; revision: number };
+export type Source = StoredFields & {
+  title: string;
+  html: string;
+  files: PageFile[];
+  revision: number;
+};
 
 /**
  * Locks a page for a change. Everything that closes a page updates this row,
@@ -40,16 +45,23 @@ export async function lockPage(
   return row;
 }
 
+/** What a chat beside a page is told about it, or undefined once it is deleted. */
+export async function chatPage(tx: Tx, id: string) {
+  const [row] = await tx<{ title: string; revision: number }[]>`
+    select title, revision from pages where id = ${id} and deleted_at is null`;
+  return row;
+}
+
 export async function loadDraft(tx: Tx, id: string): Promise<Source> {
   const [row] = await tx<Source[]>`
-    select title, html, object_id, fields, revision from pages where id = ${id}`;
+    select title, html, files, object_id, fields, revision from pages where id = ${id}`;
   if (!row) throw notFound('page', { id });
   return row;
 }
 
 export async function loadVersion(tx: Tx, page: string, version: number): Promise<Source> {
   const [row] = await tx<Source[]>`
-    select title, html, object_id, fields, revision from page_versions
+    select title, html, files, object_id, fields, revision from page_versions
     where page_id = ${page} and version = ${version}`;
   if (!row) throw notFound(`version ${version} of this page`, { id: page, version });
   return row;
@@ -122,10 +134,10 @@ export async function publishLocked(
   if (version === undefined) {
     const [row] = await tx<{ version: number }[]>`
       insert into page_versions
-        (workspace_id, page_id, version, title, html, object_id, fields, revision, published_by)
+        (workspace_id, page_id, version, title, html, files, object_id, fields, revision, published_by)
       select ${caller.workspaceId}, ${page.id},
         coalesce((select max(version) from page_versions where page_id = ${page.id}), 0) + 1,
-        ${draft.title}, ${draft.html}, ${draft.object_id}, ${tx.json(jsonValue(draft.fields))},
+        ${draft.title}, ${draft.html}, ${tx.json(draft.files)}, ${draft.object_id}, ${tx.json(jsonValue(draft.fields))},
         ${draft.revision}, ${tx.json(caller.actor)}
       returning version`;
     if (!row) throw new Error('the version insert returned no row');

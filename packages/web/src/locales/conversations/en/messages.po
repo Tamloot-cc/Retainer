@@ -186,7 +186,7 @@ msgstr "{minutes, plural, one {# minute} other {# minutes}}"
 msgid "{name} ·"
 msgstr "{name} ·"
 
-#: src/routes/agent/automation.tsx
+#: src/routes/agent/edit-chat.tsx
 msgid "{name} chat"
 msgstr "{name} chat"
 
@@ -575,9 +575,17 @@ msgstr "Change"
 msgid "Change who: {label}"
 msgstr "Change who: {label}"
 
+#: src/routes/agent/model.ts
+msgid "Changed the page"
+msgstr "Changed the page"
+
 #: src/routes/voice-agents/proposal-link.tsx
 msgid "Changes to approve"
 msgstr "Changes to approve"
+
+#: src/routes/agent/model.ts
+msgid "Changing the page"
+msgstr "Changing the page"
 
 #: src/routes/agent/chat.tsx
 #: src/routes/agent/composer.tsx
@@ -1064,6 +1072,10 @@ msgstr "Delivery failed"
 msgid "Describe a dashboard…"
 msgstr "Describe a dashboard…"
 
+#: src/routes/agent/skills.ts
+msgid "Describe a page…"
+msgstr "Describe a page…"
+
 #. placeholder {0}: display(skill.object.label)
 #: src/routes/agent/composer.tsx
 msgid "Describe a view of {0}…"
@@ -1148,7 +1160,7 @@ msgstr "Edit and send again"
 msgid "Edit fields"
 msgstr "Edit fields"
 
-#: src/routes/agent/automation.tsx
+#: src/routes/agent/edit-chat.tsx
 msgid "Edit with agent"
 msgstr "Edit with agent"
 
@@ -1287,6 +1299,10 @@ msgid "Find a record…"
 msgstr "Find a record…"
 
 #: src/routes/agent/model.ts
+msgid "Finding pages"
+msgstr "Finding pages"
+
+#: src/routes/agent/model.ts
 msgid "Finding saved views"
 msgstr "Finding saved views"
 
@@ -1327,6 +1343,10 @@ msgid "Forever"
 msgstr "Forever"
 
 #: src/routes/agent/model.ts
+msgid "Found pages"
+msgstr "Found pages"
+
+#: src/routes/agent/model.ts
 msgid "Found saved views"
 msgstr "Found saved views"
 
@@ -1344,6 +1364,10 @@ msgstr "from {0}"
 msgid "Full text"
 msgstr "Full text"
 
+#: src/routes/agent/model.ts
+msgid "Getting the link"
+msgstr "Getting the link"
+
 #: src/routes/events/feed-filters.tsx
 msgid "gmail, zoom, web…"
 msgstr "gmail, zoom, web…"
@@ -1351,6 +1375,10 @@ msgstr "gmail, zoom, web…"
 #: src/routes/recordings/page.tsx
 msgid "Going to <0><1>{workspaceName}</1></0>. You can leave this page."
 msgstr "Going to <0><1>{workspaceName}</1></0>. You can leave this page."
+
+#: src/routes/agent/model.ts
+msgid "Got the link"
+msgstr "Got the link"
 
 #: src/routes/voice-agents/preview.tsx
 msgid "Greeting"
@@ -1575,6 +1603,10 @@ msgstr "Looked through {object}"
 #: src/routes/agent/model.ts
 msgid "Looking through {object}"
 msgstr "Looking through {object}"
+
+#: src/routes/agent/skills.ts
+msgid "Make a page to share by link"
+msgstr "Make a page to share by link"
 
 #. placeholder {0}: item.name
 #: src/routes/voice-agents/preview.tsx
@@ -1868,7 +1900,7 @@ msgstr "Opened a record"
 msgid "Opening a record"
 msgstr "Opening a record"
 
-#: src/routes/agent/automation.tsx
+#: src/routes/agent/edit-chat.tsx
 msgid "Opening chat…"
 msgstr "Opening chat…"
 
@@ -1896,6 +1928,10 @@ msgstr "Outcome unknown"
 #: src/routes/recordings/notes-settings.tsx
 msgid "Override for {0}"
 msgstr "Override for {0}"
+
+#: src/routes/agent/skills.ts
+msgid "Page"
+msgstr "Page"
 
 #: src/routes/agent/messages.tsx
 msgid "Pages found"
@@ -1987,6 +2023,14 @@ msgstr "Preparing draft"
 msgid "Preparing preview…"
 msgstr "Preparing preview…"
 
+#: src/routes/agent/model.ts
+msgid "Published the page"
+msgstr "Published the page"
+
+#: src/routes/agent/model.ts
+msgid "Publishing the page"
+msgstr "Publishing the page"
+
 #: src/routes/events/whatsapp-delivery.tsx
 msgid "Read"
 msgstr "Read"
@@ -2000,12 +2044,20 @@ msgid "Read a timeline"
 msgstr "Read a timeline"
 
 #: src/routes/agent/model.ts
+msgid "Read answers"
+msgstr "Read answers"
+
+#: src/routes/agent/model.ts
 msgid "Read how this workspace is set up"
 msgstr "Read how this workspace is set up"
 
 #: src/routes/events/activity.tsx
 msgid "Read more"
 msgstr "Read more"
+
+#: src/routes/agent/model.ts
+msgid "Read the page"
+msgstr "Read the page"
 
 #: src/routes/agent/model.ts
 msgid "Read the workspace's memory"
@@ -2028,8 +2080,16 @@ msgid "Reading a timeline"
 msgstr "Reading a timeline"
 
 #: src/routes/agent/model.ts
+msgid "Reading answers"
+msgstr "Reading answers"
+
+#: src/routes/agent/model.ts
 msgid "Reading how this workspace is set up"
 msgstr "Reading how this workspace is set up"
+
+#: src/routes/agent/model.ts
+msgid "Reading the page"
+msgstr "Reading the page"
 
 #: src/routes/agent/model.ts
 msgid "Reading the workspace's memory"
@@ -2295,6 +2355,10 @@ msgid "Saved the dashboard"
 msgstr "Saved the dashboard"
 
 #: src/routes/agent/model.ts
+msgid "Saved the page"
+msgstr "Saved the page"
+
+#: src/routes/agent/model.ts
 msgid "Saved the view"
 msgstr "Saved the view"
 
@@ -2326,6 +2390,10 @@ msgid "Saving the dashboard"
 msgstr "Saving the dashboard"
 
 #: src/routes/agent/model.ts
+msgid "Saving the page"
+msgstr "Saving the page"
+
+#: src/routes/agent/model.ts
 msgid "Saving the view"
 msgstr "Saving the view"
 
@@ -2341,6 +2409,10 @@ msgstr "Saving…"
 #: src/routes/agent/starter.ts
 msgid "Say what should happen and when. It can go live as soon as its checks pass, and you can undo that."
 msgstr "Say what should happen and when. It can go live as soon as its checks pass, and you can undo that."
+
+#: src/routes/agent/starter.ts
+msgid "Say what the page is for and who will see it. The agent makes it, and you get a link to share."
+msgstr "Say what the page is for and who will see it. The agent makes it, and you get a link to share."
 
 #: src/routes/voice-agents/decision-card.tsx
 msgid "Says first"

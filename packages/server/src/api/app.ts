@@ -523,7 +523,12 @@ export function createApp(deps: AppDeps) {
   retrievalRoutes(v1, deps.sql);
   viewRoutes(v1, deps.sql);
   dashboardRoutes(v1, deps.sql);
-  pageRoutes(v1, { sql: deps.sql, origin: deps.pagesOrigin, appOrigin: publicOrigin });
+  pageRoutes(v1, {
+    sql: deps.sql,
+    origin: deps.pagesOrigin,
+    appOrigin: publicOrigin,
+    storage: deps.fileStorage,
+  });
   whatsappChatRoutes(v1, { sql: deps.sql, whatsappNumbers });
   buildRoutes(v1, builds);
   voiceAgentRoutes(v1, customerConversations, builds);

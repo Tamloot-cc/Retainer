@@ -16,8 +16,8 @@ import {
   Page,
   SidePanelLayout,
 } from '../../ui/index.js';
-import { AutomationChatPanel, EditChatToggle, useEditChat } from '../agent/automation.js';
 import { AutomationBreadcrumbs } from '../agent/automation-breadcrumbs.js';
+import { EditChatPanel, EditChatToggle, useEditChat } from '../agent/edit-chat.js';
 import { decisionLink } from '../automations/decision-link.js';
 import { OperationFailure } from '../automations/failure.js';
 import { useAutomationChanges, useChangeLabel } from '../automations/manage.js';
@@ -98,7 +98,7 @@ function DraftAgent({
           ['archive', 'delete', 'restore_archive'].includes(action),
       );
   return (
-    <SidePanelLayout panel={<AutomationChatPanel chat={chat} name={name} />}>
+    <SidePanelLayout panel={<EditChatPanel chat={chat} name={name} />}>
       <Page
         title={<bdi>{name}</bdi>}
         breadcrumbs={<AutomationBreadcrumbs />}

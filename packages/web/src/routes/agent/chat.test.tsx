@@ -875,12 +875,16 @@ describe('ChatsPage starters (chat-builds.md §5.2)', () => {
   it.each([
     ['dashboard', {}, /Save the dashboard to keep it/, 'Dashboard'],
     ['view', { object: 'company' }, /Save the view to keep it/, 'View · \u2068Companies\u2069'],
+    ['page', {}, /you get a link to share/, 'Page'],
     ['automation', {}, /It can go live as soon as its checks pass/, 'Automation'],
   ] as const)('opens with the %s skill, creating no chat', async (kind, extra, about, badge) => {
     vi.spyOn(api, 'agentChats').mockResolvedValue({ chats: [] });
     const create = vi.spyOn(api, 'createAgentChat');
     router.search = { new: kind, ...extra };
-    show(<ChatsPage />, { session: { voiceAvailable: true }, objects: [companies] });
+    show(<ChatsPage />, {
+      session: { voiceAvailable: true, pagesAvailable: true },
+      objects: [companies],
+    });
     if (kind === 'automation') {
       expect(await screen.findByRole('heading', { name: 'New automation' })).toBeTruthy();
       expect(screen.queryByText('No chats yet')).toBeNull();
@@ -946,6 +950,7 @@ describe('ChatsPage starters (chat-builds.md §5.2)', () => {
 
   it.each([
     ['no write', { new: 'dashboard' }, { scopes: ['read'] }],
+    ['a server without Pages', { new: 'page' }, {}],
     ['an unknown object', { new: 'view', object: 'deal' }, {}],
   ] as const)('shows the plain index for %s', async (_, search, session) => {
     vi.spyOn(api, 'agentChats').mockResolvedValue({ chats: [] });

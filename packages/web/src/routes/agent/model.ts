@@ -61,6 +61,9 @@ const READ_TOOLS = new Set([
   'get_build_status',
   'list_dashboards',
   'get_dashboard',
+  'list_pages',
+  'get_page',
+  'list_page_answers',
   'list_views',
   'check_view',
   'get_guide',
@@ -81,6 +84,10 @@ const WRITE_TOOLS = new Set([
   'delete_view',
   'save_dashboard',
   'delete_dashboard',
+  'save_page',
+  'publish_page',
+  'share_page',
+  'change_page',
   'undo_change',
 ]);
 
@@ -261,6 +268,20 @@ export function toolLine(part: ToolPart, i18n: I18n = englishI18n()): string {
       return verb(t(i18n)`Saving the dashboard`, t(i18n)`Saved the dashboard`);
     case 'delete_dashboard':
       return verb(t(i18n)`Deleting the dashboard`, t(i18n)`Deleted the dashboard`);
+    case 'list_pages':
+      return verb(t(i18n)`Finding pages`, t(i18n)`Found pages`);
+    case 'get_page':
+      return verb(t(i18n)`Reading the page`, t(i18n)`Read the page`);
+    case 'list_page_answers':
+      return verb(t(i18n)`Reading answers`, t(i18n)`Read answers`);
+    case 'save_page':
+      return verb(t(i18n)`Saving the page`, t(i18n)`Saved the page`);
+    case 'publish_page':
+      return verb(t(i18n)`Publishing the page`, t(i18n)`Published the page`);
+    case 'share_page':
+      return verb(t(i18n)`Getting the link`, t(i18n)`Got the link`);
+    case 'change_page':
+      return verb(t(i18n)`Changing the page`, t(i18n)`Changed the page`);
     case 'undo_change':
       return verb(t(i18n)`Undoing the change`, t(i18n)`Undid the change`);
     case 'get_record':

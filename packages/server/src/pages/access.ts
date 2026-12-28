@@ -4,6 +4,7 @@ import type { Sql } from '../db/client.js';
 import { inWorkspace, lockSchemaShared, type Tx } from '../db/tx.js';
 import { AppError, forbidden } from '../errors.js';
 import { admitCaller } from '../extension-runtime/admission.js';
+import type { FileStorage } from '../file-storage/contract.js';
 import { type CompiledSchema, getSchema } from '../schema/compiled.js';
 
 /** What the management operations need from the server they run in. */
@@ -14,6 +15,8 @@ export type PagesHost = {
   origin?: string | undefined;
   /** The Retainer app's origin, for the address where a person sees a page. */
   appOrigin?: string | undefined;
+  /** Where files beside a page are kept. Without it, a page has none. */
+  storage?: FileStorage | undefined;
 };
 
 export type PagesScope = { tx: Tx; caller: Caller; schema: CompiledSchema };

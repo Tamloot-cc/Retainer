@@ -93,6 +93,7 @@ export function createApiHandler(
   const served = withPagesHost(app.fetch as Handler, {
     origin: config.RETAINER_PAGES_ORIGIN,
     sql,
+    storage: extensions.fileStorage,
     appOrigin: config.RETAINER_PUBLIC_ORIGIN,
     clientIp,
   });

@@ -5,9 +5,12 @@
  */
 export type { PagesHost, PagesScope } from './access.js';
 export { parseAnswers } from './answers.js';
+export { downloadPageFile } from './files.js';
 export {
   openPage,
+  openPageFile,
   openPreview,
+  openPreviewFile,
   pageUnavailable,
   requirePreview,
   submitAnswers,
@@ -39,3 +42,4 @@ export {
   listPageSubmissions,
   restorePageSubmission,
 } from './submissions.js';
+export { chatPage, lockPage } from './versions.js';
