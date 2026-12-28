@@ -160,7 +160,9 @@ it('takes only finished uploads the caller may use, within the limits', async ()
       sdk.createPage({ ...page, files: [{ name, file: logo }] }),
       name,
     ).rejects.toMatchObject({ status: 400 });
-  await expect(sdk.createPage({ ...page, files: [...files, ...files] })).rejects.toMatchObject({
+  await expect(
+    sdk.createPage({ ...page, files: [...files, { name: 'Logo.svg', file: logo }] }),
+  ).rejects.toMatchObject({
     status: 400,
   });
   await expect(sdk.createPage({ title: 'Plan' })).rejects.toMatchObject({ status: 400 });
@@ -188,7 +190,10 @@ it('keeps a file while a draft or version uses it, and collects it after', async
     files: [{ name: 'a.css', file: kept }],
     publish: true,
   });
-  await sdk.updatePage(id, { revision: 1, files: [{ name: 'b.css', file: dropped }] });
+  const { preview } = await sdk.updatePage(id, {
+    revision: 1,
+    files: [{ name: 'b.css', file: dropped }],
+  });
   await sdk.updatePage(id, { revision: 2, files: [] });
   await db.owner`update files set expires_at = clock_timestamp() - interval '1 hour'
     where id in (${kept}, ${dropped})`;
@@ -197,6 +202,10 @@ it('keeps a file while a draft or version uses it, and collects it after', async
     db.connect({ role: 'retainer_executor' }),
     storage,
   );
+  // The earlier preview is still open, with the file it shows.
+  expect(await maintenance.tick()).toEqual({ erased: 0, failed: 0 });
+  expect(await read(await visit(`${preview?.url}/b.css`))).toBe('b{}');
+  await db.owner`update page_previews set expires_at = clock_timestamp() where page_id = ${id}`;
   expect(await maintenance.tick()).toEqual({ erased: 1, failed: 0 });
   const states = await db.owner`select id, state from files where id in (${kept}, ${dropped})`;
   expect(new Map(states.map((row) => [row.id, row.state]))).toEqual(
@@ -234,6 +243,29 @@ it('moves a folder with its files through the CLI', async () => {
   await expect(pullPage(sdk, pushed.id, copy, {})).rejects.toThrow('look.css is different');
   await pullPage(sdk, pushed.id, copy, { version: 1, force: true });
   expect(await readFile(join(copy, 'look.css'), 'utf8')).toBe('p{}');
+
+  // The next push would publish a file the page does not have, so pull says so.
+  await writeFile(join(copy, 'private.png'), 'mine');
+  await expect(pullPage(sdk, pushed.id, copy, { version: 1 })).rejects.toThrow('private.png');
+  expect(await pullPage(sdk, pushed.id, copy, { version: 1, force: true })).toMatchObject({
+    extra: ['private.png'],
+  });
+});
+
+it('pulls nothing when a file changes under it', async () => {
+  const sdk = client(keys.agent);
+  const make = async (css: string) => [
+    { name: 'look.css', file: await upload(sdk, 'look.css', Buffer.from(css)) },
+  ];
+  const { id } = await sdk.createPage({ title: 'Plan', html: '<p>', files: await make('p{}') });
+  const { pageFile } = sdk;
+  sdk.pageFile = async (...input) => {
+    await sdk.updatePage(id, { revision: 1, files: await make('b{}') });
+    return pageFile.apply(sdk, input);
+  };
+  const dir = await folder();
+  await expect(pullPage(sdk, id, dir, {})).rejects.toThrow('changed while');
+  await expect(readFile(join(dir, 'index.html'))).rejects.toThrow('ENOENT');
 });
 
 it('makes one page when a push is sent again after its answer was lost', async () => {

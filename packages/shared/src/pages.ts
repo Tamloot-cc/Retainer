@@ -106,7 +106,8 @@ const common = {
       }),
     )
     .max(PAGE_LIMITS.files)
-    .refine((files) => new Set(files.map(({ name }) => name)).size === files.length, {
+    .refine((files) => new Set(files.map(({ name }) => name.toLowerCase())).size === files.length, {
+      // Upper and lower case count as one: a folder on a Mac or Windows cannot hold both.
       message: 'two files have the same name',
     }),
   /** An uploaded HTML file to use as the whole document. */

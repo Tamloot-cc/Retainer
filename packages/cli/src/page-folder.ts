@@ -149,11 +149,18 @@ export async function pullPage(
     const bytes = local.files.get(file.name);
     return bytes !== undefined && sha256(bytes) === file.sha256;
   };
+  const extra = [...local.files.keys()].filter(
+    (name) => !source.files.some((file) => file.name === name),
+  );
   if (!options.force) {
     const other = source.files.find((file) => local.files.has(file.name) && !same(file));
     if (other)
       throw new PageFolderError(
         `${join(dir, other.name)} is different from the page's file in Retainer. Pull into another folder to compare, or add --force to replace it.`,
+      );
+    if (extra.length)
+      throw new PageFolderError(
+        `The page does not have ${extra.join(', ')}, which your next push would add. Remove what does not belong, pull into another folder, or add --force to keep it.`,
       );
     if (before?.id !== undefined && before.id !== page.id)
       throw new PageFolderError(
@@ -176,9 +183,13 @@ export async function pullPage(
   const fetched = await Promise.all(
     source.files
       .filter((file) => !same(file))
-      .map(async ({ name }) => {
+      .map(async (file) => {
+        const { name } = file;
         const { url, headers } = await api.pageFile(page.id, name, options.version);
-        return [name, await transfer(url, { headers }, name)] as const;
+        const bytes = await transfer(url, { headers }, name);
+        if (sha256(bytes) !== file.sha256)
+          throw new PageFolderError(`${name} changed while it was pulled. Pull again.`);
+        return [name, bytes] as const;
       }),
   );
   await mkdir(dir, { recursive: true });
@@ -187,7 +198,7 @@ export async function pullPage(
   // The draft's revision, so pushing an earlier version replaces the draft with it.
   await writePageFile(dir, before, { ...source, id: page.id, revision: page.revision });
   const { source: _source, ...rest } = page;
-  return { ...rest, dir };
+  return { ...rest, dir, ...(extra.length ? { extra } : {}) };
 }
 
 /** Saves a folder as the page's draft. The first push makes the page and writes its ID back. */

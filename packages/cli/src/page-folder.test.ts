@@ -8,7 +8,7 @@ import { pullPage } from './page-folder.js';
 it('never pulls over a local change to page.json', async () => {
   const dir = await mkdtemp(join(tmpdir(), 'retainer-page-'));
   onTestFinished(() => rm(dir, { recursive: true, force: true }));
-  const source = { title: 'Plan', html: '<p>', object: 'patient', fields: ['name'] };
+  const source = { title: 'Plan', html: '<p>', object: 'patient', fields: ['name'], files: [] };
   let revision = 1;
   const api = {
     page: async () => ({ id: 'p1', revision, ...source, source }),
