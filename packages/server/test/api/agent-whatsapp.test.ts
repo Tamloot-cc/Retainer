@@ -51,6 +51,14 @@ type Outbound = {
 
 afterEach(() => vi.unstubAllGlobals());
 
+/** Resolves once another transaction is waiting on a lock. */
+const waitForLock = () =>
+  vi.waitFor(async () => {
+    const waiting = await db.owner`select 1 from pg_stat_activity
+      where datname = current_database() and wait_event_type = 'Lock'`;
+    expect(waiting).toHaveLength(1);
+  });
+
 async function fixture() {
   const jobs: { sessionId: string; jobToken: string }[] = [];
   const outbound: Outbound[] = [];
@@ -714,17 +722,38 @@ it('finishes a reaction before a disconnect, and sends none after it', async () 
     disconnected = true;
     return response;
   });
-  await vi.waitFor(async () => {
-    const waiting = await db.owner`select 1 from pg_stat_activity
-      where datname = current_database() and wait_event_type = 'Lock'`;
-    expect(waiting).toHaveLength(1);
-  });
+  await waitForLock();
   expect(disconnected).toBe(false);
   release();
   expect(await (await reacting).json()).toMatchObject({ ok: true });
   expect((await disconnect).status).toBe(204);
   expect((await t.react(claim, { emoji: '👍' })).status).toBe(409);
   expect(t.reactions()).toHaveLength(1);
+});
+
+it('sends no reaction once the person has stopped the chat', async () => {
+  const t = await fixture();
+  await t.activate();
+  await t.webhook(t.dm([t.message('stop me')]));
+  const { claim } = await t.next();
+  // The reaction has passed its first check and waits on the link when the stop lands.
+  const locked = await db.owner.reserve();
+  let reacting: ReturnType<typeof t.react>;
+  try {
+    await locked`begin`;
+    await locked`select id from agent_whatsapp_links where user_id = ${t.owner.userId} for update`;
+    reacting = t.react(claim, { emoji: '👍' });
+    await waitForLock();
+    const stopped = await t.call(`/v1/agent/chats/${claim.session.id}/cancel`, 'POST');
+    expect(await stopped.json()).toEqual({ cancelled: true });
+  } finally {
+    await locked`commit`;
+    locked.release();
+  }
+  expect((await reacting).status).toBe(409);
+  await t.tick();
+  expect(t.reactions()).toEqual([]);
+  expect(t.outbound.filter((m) => m.type === 'text')).toHaveLength(1);
 });
 
 it('sends no text after a reaction alone, and ignores reactions from the person', async () => {

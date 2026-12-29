@@ -1,6 +1,6 @@
 import type { PinnedTool, ToolAnswer } from '@retainer/agent';
 import { z } from 'zod';
-import type { VerifiedTurn } from '../agent-runtime/turns.js';
+import { admitAgentTurn, type VerifiedTurn } from '../agent-runtime/turns.js';
 import { lockWhatsAppLink, turnMessageIds } from '../agent-runtime/whatsapp.js';
 import type { Sql } from '../db/client.js';
 import { inWorkspace } from '../db/tx.js';
@@ -49,7 +49,7 @@ const refused = (code: string, message: string): ToolAnswer => ({
 export async function reactToMessage(
   sql: Sql,
   provider: WhatsAppTransport,
-  { workspaceId, access, turn }: VerifiedTurn,
+  { workspaceId, access, turn, binding }: VerifiedTurn,
   body: unknown,
 ): Promise<ToolAnswer> {
   if (access.kind !== 'whatsapp')
@@ -66,8 +66,10 @@ export async function reactToMessage(
     );
   const { message } = input.data;
   return inWorkspace(sql, workspaceId, async (tx) => {
-    // Held while sending: a disconnect or workspace switch waits, then nothing more goes out.
+    // Both held while sending: a disconnect, workspace switch or stop waits,
+    // then nothing more goes out.
     const link = await lockWhatsAppLink(tx, access.linkId);
+    await admitAgentTurn(tx, binding);
     const ids = await turnMessageIds(tx, turn.id);
     const target = ids.at(message ? message - 1 : -1);
     if (link?.generation !== access.generation || !target)
