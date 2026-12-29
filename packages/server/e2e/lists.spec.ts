@@ -388,6 +388,9 @@ test('explains field labels, edits table cells, and copies contact values', asyn
   await row.getByRole('link', { name: 'Avi Katz' }).click();
   const sheet = page.getByRole('dialog', { name: 'Avi Katz' });
   await sheet.getByText('Emails', { exact: true }).focus();
+  // Focus from script after a click opens no tooltip, so arrive by keyboard.
+  await page.keyboard.press('Tab');
+  await page.keyboard.press('Shift+Tab');
   await expect(page.getByRole('tooltip')).toHaveText(
     'Unique: an email identifies exactly one person.',
   );

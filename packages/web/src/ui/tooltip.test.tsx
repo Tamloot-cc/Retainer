@@ -42,8 +42,9 @@ describe('WithHint', () => {
     expect((await screen.findByRole('tooltip')).textContent).toContain('Only you see this.');
   });
 
-  // The browser test for recording settings covers the keyboard: user-event
-  // sends no focus to anything inside a disabled fieldset.
+  // The browser test for recording settings covers the keyboard. user-event
+  // sends no click to anything inside a disabled fieldset, though browsers do
+  // for a span, so this sends the press and click itself.
   it('still opens inside a disabled form section', async () => {
     render(
       <fieldset disabled>
@@ -52,7 +53,9 @@ describe('WithHint', () => {
         </WithHint>
       </fieldset>,
     );
-    await tap(screen.getByRole('button', { name: /^About / }));
+    const trigger = screen.getByRole('button', { name: /^About / });
+    fireEvent.pointerDown(trigger, { pointerType: 'touch' });
+    fireEvent.click(trigger);
     expect((await screen.findByRole('tooltip')).textContent).toContain('Only you see this.');
   });
 
