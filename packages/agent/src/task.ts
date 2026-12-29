@@ -1,6 +1,7 @@
 import { type RuntimeApi, RuntimeApiError } from './api-client.js';
 import { errorFields, logEvent } from './logger.js';
 import { runTurn, type TurnOutcome } from './turn.js';
+import { whileTyping } from './typing.js';
 
 export type RunTaskDeps = {
   api: RuntimeApi;
@@ -8,9 +9,6 @@ export type RunTaskDeps = {
   pollIntervalMs?: number;
   typingIntervalMs?: number;
 };
-
-/** Meta drops a typing indicator after 25 seconds, so it is asked for again before that. */
-const TYPING_INTERVAL_MS = 20_000;
 
 export type RunTaskInput = {
   sessionId: string;
@@ -73,14 +71,11 @@ export async function runTask(deps: RunTaskDeps, input: RunTaskInput): Promise<T
   };
   if (!claim.channel) return drain();
   const { id } = claim.session;
-  const showTyping = () => deps.api.typing(id, claim.turnToken).catch(() => {});
-  let typing = showTyping();
-  const timer = setInterval(() => {
-    typing = showTyping();
-  }, deps.typingIntervalMs ?? TYPING_INTERVAL_MS);
-  const outcome = await drain().finally(() => clearInterval(timer));
-  // A late typing request would show typing again after the answer.
-  await typing;
+  const outcome = await whileTyping(
+    () => deps.api.typing(id, claim.turnToken),
+    drain,
+    deps.typingIntervalMs,
+  );
   await deps.api.deliver(id, claim.turnToken).catch((error) => {
     logEvent('warn', 'whatsapp_deliver_failed', { sessionId: id, ...errorFields(error) });
   });

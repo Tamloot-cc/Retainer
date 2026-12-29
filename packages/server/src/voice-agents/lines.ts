@@ -1,8 +1,9 @@
-import type {
-  CustomerFinish,
-  CustomerHistory,
-  CustomerLineJob,
-  CustomerLineReply,
+import {
+  CUSTOMER_TYPING_WAIT_MS,
+  type CustomerFinish,
+  type CustomerHistory,
+  type CustomerLineJob,
+  type CustomerLineReply,
 } from '@retainer/shared';
 import type { Fragment } from 'postgres';
 import { agentPlan } from '../db/agent-work.js';
@@ -35,12 +36,13 @@ import {
   type CustomerMediaLink,
   type CustomerMessageSender,
   CustomerSendRefused,
+  type CustomerTypingSender,
   loadAgent,
   loadCustomerVersion,
   type VoiceAgentOptions,
   type VoiceAgents,
 } from './service.js';
-import { twilioMediaLink, twilioWhatsAppSender } from './twilio.js';
+import { twilioMediaLink, twilioTyping, twilioWhatsAppSender } from './twilio.js';
 import { sendWithCopy } from './whatsapp-copy.js';
 
 export { CustomerSendRefused } from './service.js';
@@ -68,6 +70,8 @@ const quietSeconds = (tx: Tx, agent: Fragment) =>
     then ${ASSIGNED_QUIET_MS / 1000}::integer else ${QUIET_MS / 1000}::integer end)`;
 /** WhatsApp answers only within 24 hours of the customer's last message; 23 leaves room. */
 const REPLY_WINDOW_MS = 23 * 60 * 60_000;
+/** Shorter than the runtime waits for a typing request, so none is under way once it answers. */
+const TYPING_MS = CUSTOMER_TYPING_WAIT_MS - 1_000;
 const RESPONSE_ATTEMPTS = 3;
 const SENDER_MESSAGES_PER_HOUR = 30;
 const REPLY_SECONDS = 180;
@@ -197,6 +201,7 @@ export class CustomerLines {
       send?: CustomerMessageSender | undefined;
       driver?: CustomerLineDriver | undefined;
       mediaLink?: CustomerMediaLink | undefined;
+      typing?: CustomerTypingSender | undefined;
     },
     /** The API's conversations, for the webhook and the runtime's reply. */
     private readonly conversations?: LineApi,
@@ -206,9 +211,11 @@ export class CustomerLines {
     this.driver = deps.driver;
     this.mediaLink =
       deps.mediaLink ?? (twilio && twilioMediaLink(twilio.accountSid, twilio.authToken));
+    this.typing = deps.typing ?? (twilio && twilioTyping(twilio.accountSid, twilio.authToken));
   }
 
   private readonly mediaLink: CustomerMediaLink | undefined;
+  private readonly typing: CustomerTypingSender | undefined;
   private readonly send: CustomerMessageSender | undefined;
   private readonly driver: CustomerLineDriver | undefined;
 
@@ -533,6 +540,21 @@ export class CustomerLines {
       });
       return { workspace: row.workspace_id, status };
     });
+  }
+
+  /** Shows typing while the runtime works on the message it claimed. A failure is only logged. */
+  async showTyping(id: string, token: string, messageId: string) {
+    const deadlineAt = Date.now() + TYPING_MS;
+    const message = await this.api().withToken(id, token, async (tx) => {
+      const [found] = await tx<{ sid: string }[]>`
+        select provider_message_id as sid from customer_messages
+        where id = ${messageId} and conversation_id = ${id} and status = 'processing'`;
+      return found;
+    });
+    if (message)
+      await this.typing?.(message.sid, deadlineAt).catch((error: unknown) => {
+        log.warn(`Showing typing for ${messageId} failed: ${(error as Error).message}`);
+      });
   }
 
   /** A temporary address for a file in the conversation, so its bytes never pass through here. */

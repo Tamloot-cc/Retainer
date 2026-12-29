@@ -7,6 +7,9 @@ import type {
   CustomerSession,
 } from './voice-agents.js';
 
+/** How long the runtime waits for a typing request. The API gives up on the provider sooner. */
+export const CUSTOMER_TYPING_WAIT_MS = 5_000;
+
 export class CustomerRuntimeError extends Error {
   constructor(readonly status: number) {
     super(`Customer runtime API returned ${status}`);
@@ -89,6 +92,12 @@ export class CustomerRuntimeApi {
       token,
       reply,
     );
+  }
+
+  /** Shows typing in the customer's chat for up to 25 more seconds. */
+  async lineTyping(id: string, token: string, messageId: string) {
+    const path = `messages/${encodeURIComponent(messageId)}/typing`;
+    await this.post(id, path, token, {}, AbortSignal.timeout(CUSTOMER_TYPING_WAIT_MS));
   }
 
   /** A temporary address for the file of a message. It needs no credential. */

@@ -510,6 +510,16 @@ conversation in which every message ended this way has the outcome
 `no_answer_needed`. The default rule and what the agent sees of photos, PDFs
 and other files are in [whatsapp-page.md](whatsapp-page.md) §6.2.
 
+While the agent works on a message, the customer sees typing and the message
+as read. WhatsApp drops the indicator after 25 seconds, so the runtime asks
+for it when it claims the message and every 20 seconds until the answer is
+ready. A failed request is logged and never stops the answer. The answer waits
+for a request still under way, five seconds at most, so typing can't show up
+behind it. A message that ends as `no_answer` shows typing briefly, then
+nothing. Twilio's
+[typing indicator](https://www.twilio.com/docs/whatsapp/api/typing-indicators-resource)
+is a public beta. Twilio can't send emoji reactions.
+
 ### 5.5 A lost runtime
 
 If the voice runtime dies, the audio stream closes. Twilio then carries on

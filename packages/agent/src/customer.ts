@@ -10,6 +10,7 @@ import {
   readCapped,
 } from '@retainer/shared';
 import { errorFields, logEvent } from './logger.js';
+import { whileTyping } from './typing.js';
 
 type Model = ReturnType<ReturnType<typeof createAnthropic>>;
 type Prompt = Parameters<Model['doGenerate']>[0]['prompt'];
@@ -496,6 +497,7 @@ export async function runCustomerLine({
   admission,
   model,
   download = fetch,
+  typingIntervalMs,
 }: {
   api: CustomerRuntimeApi;
   id: string;
@@ -503,21 +505,27 @@ export async function runCustomerLine({
   model: CustomerTextModel;
   /** Fetches a file from the provider's temporary address. */
   download?: typeof fetch;
+  typingIntervalMs?: number;
 }) {
   const { token, session, line } = await api.claim(id, admission);
   if (!line || !('history' in session.opening)) throw new Error('Not a message job');
   if (line.task === 'reply') {
     const { message } = line;
     const sent = [...session.opening.history, message].map(({ file }) => file);
-    const result = await runCustomerReply({
-      session,
-      model,
-      messageId: message.id,
-      text: message.text,
-      files: await openFiles(api, id, token, sent, download),
-      receivedAt: Date.parse(message.receivedAt),
-      action: (name, key, args, signal) => api.action(id, token, name, key, args, signal),
-    });
+    const result = await whileTyping(
+      () => api.lineTyping(id, token, message.id),
+      async () =>
+        runCustomerReply({
+          session,
+          model,
+          messageId: message.id,
+          text: message.text,
+          files: await openFiles(api, id, token, sent, download),
+          receivedAt: Date.parse(message.receivedAt),
+          action: (name, key, args, signal) => api.action(id, token, name, key, args, signal),
+        }),
+      typingIntervalMs,
+    );
     await api.lineReply(id, token, message.id, {
       status: result.status,
       ...('text' in result && { text: result.text }),
