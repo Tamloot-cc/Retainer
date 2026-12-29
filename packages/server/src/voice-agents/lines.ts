@@ -1,8 +1,9 @@
-import type {
-  CustomerFinish,
-  CustomerHistory,
-  CustomerLineJob,
-  CustomerLineReply,
+import {
+  CUSTOMER_TYPING_WAIT_MS,
+  type CustomerFinish,
+  type CustomerHistory,
+  type CustomerLineJob,
+  type CustomerLineReply,
 } from '@retainer/shared';
 import type { Fragment } from 'postgres';
 import { agentPlan } from '../db/agent-work.js';
@@ -70,7 +71,7 @@ const quietSeconds = (tx: Tx, agent: Fragment) =>
 /** WhatsApp answers only within 24 hours of the customer's last message; 23 leaves room. */
 const REPLY_WINDOW_MS = 23 * 60 * 60_000;
 /** Shorter than the runtime waits for a typing request, so none is under way once it answers. */
-const TYPING_MS = 4_000;
+const TYPING_MS = CUSTOMER_TYPING_WAIT_MS - 1_000;
 const RESPONSE_ATTEMPTS = 3;
 const SENDER_MESSAGES_PER_HOUR = 30;
 const REPLY_SECONDS = 180;
