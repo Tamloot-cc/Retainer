@@ -35,7 +35,7 @@ export function agentWhatsAppIngress(
         .catch(() => log.warn('WhatsApp dispatch wake failed'));
     return response;
   });
-  return { links, provider };
+  return { links, provider, worker };
 }
 
 export function agentWhatsAppRoutes(app: Hono<AppEnv>, links: WhatsAppLinks | undefined) {

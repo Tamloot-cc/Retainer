@@ -4,10 +4,12 @@ import { stream as honoStream } from 'hono/streaming';
 import { z } from 'zod';
 import { type AgentSessions, MAX_STREAM_BODY_BYTES } from '../../agent-sessions/service.js';
 import type { WhatsAppTransport } from '../../agent-sessions/whatsapp-provider.js';
+import type { WhatsAppWorker } from '../../agent-sessions/whatsapp-worker.js';
 import { bearerToken } from '../../auth/middleware.js';
 import { AppError } from '../../errors.js';
 import { readBody } from '../../http/request.js';
 import { type AppEnv, errorResponse, toAppError } from '../../http/response.js';
+import { log } from '../../log.js';
 
 /**
  * Bodies the runtime routes read, refused with 413 before they are buffered
@@ -48,7 +50,7 @@ async function jsonBody(c: Context): Promise<unknown> {
 export function agentRuntimeRoutes(
   app: Hono<AppEnv>,
   agent: AgentSessions,
-  whatsapp?: WhatsAppTransport,
+  whatsapp?: { provider: WhatsAppTransport; worker: WhatsAppWorker },
 ) {
   const base = '/v1/agent/runtime/sessions/:id';
   const run =
@@ -71,7 +73,10 @@ export function agentRuntimeRoutes(
       const claim = await agent.claim(token, param(c, 'id'), await jsonBody(c));
       if (claim.channel) {
         const { typingMessageId, ...channel } = claim.channel;
-        if (typingMessageId) await whatsapp?.typing(typingMessageId).catch(() => {});
+        if (typingMessageId)
+          await whatsapp?.provider
+            .typing(typingMessageId)
+            .catch(() => log.warn('WhatsApp typing failed'));
         return c.json({ ...claim, channel });
       }
       return c.json(claim);
@@ -98,6 +103,32 @@ export function agentRuntimeRoutes(
     small,
     run(async (c, token) => {
       await agent.inputSaved(turnToken(token), param(c, 'id'));
+      return c.body(null, 204);
+    }),
+  );
+  // WhatsApp only: Meta drops the typing indicator after 25 seconds, and an
+  // answer goes out when its turn closes rather than at the worker's next pass.
+  app.post(
+    `${base}/typing`,
+    small,
+    run(async (c, token) => {
+      const target = await agent.typingTarget(turnToken(token), param(c, 'id'));
+      if (target)
+        await whatsapp?.provider.typing(target).catch(() => log.warn('WhatsApp typing failed'));
+      return c.body(null, 204);
+    }),
+  );
+  app.post(
+    `${base}/deliver`,
+    small,
+    run(async (c, token) => {
+      const closed = await agent.closedWhatsAppTurn(turnToken(token), param(c, 'id'));
+      if (closed && whatsapp) {
+        const deadline = Date.now() + 20_000;
+        await whatsapp.worker.deliverTurn(closed.workspaceId, closed.turnId, deadline);
+        // Messages that came in during the turn start the next one now.
+        await whatsapp.worker.dispatch(deadline);
+      }
       return c.body(null, 204);
     }),
   );

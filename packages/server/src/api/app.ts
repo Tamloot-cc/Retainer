@@ -385,6 +385,14 @@ export function createApp(deps: AppDeps) {
   const agentTools = deps.agent?.runtimeSecret
     ? agentToolHost(deps.sql, { ...toolOptions, buildSurface: 'chat' })
     : undefined;
+  const whatsapp =
+    agentTools &&
+    deps.accountsSecret &&
+    !deps.restricted &&
+    deps.agent?.readStoreUrl &&
+    deps.agentWhatsApp
+      ? agentWhatsAppIngress(app, deps.sql, deps.agentWhatsApp, deps.agent.readStoreUrl)
+      : undefined;
   const agent =
     deps.agent?.runtimeSecret && agentTools
       ? new AgentSessions(
@@ -407,17 +415,10 @@ export function createApp(deps: AppDeps) {
               ? { jobTool: deps.jobRuntime.agentTool }
               : {}),
           },
+          whatsapp?.provider,
         )
       : undefined;
-  const whatsapp =
-    agent &&
-    deps.accountsSecret &&
-    !deps.restricted &&
-    deps.agent?.readStoreUrl &&
-    deps.agentWhatsApp
-      ? agentWhatsAppIngress(app, deps.sql, deps.agentWhatsApp, deps.agent.readStoreUrl)
-      : undefined;
-  if (agent) agentRuntimeRoutes(app, agent, whatsapp?.provider);
+  if (agent) agentRuntimeRoutes(app, agent, whatsapp);
   const recordings = deps.recordings ?? recordingOptions();
   const customerConversations = new CustomerConversations(voiceAgents);
   const customerLines = new CustomerLines(

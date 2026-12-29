@@ -15,6 +15,7 @@ import { log } from '../log.js';
 import type { AgentTaskDriver } from './dispatch.js';
 import { WHATSAPP_NOTICE, type WhatsAppNotice } from './whatsapp-link.js';
 import { refusedByMeta, replyParts, type WhatsAppTransport } from './whatsapp-provider.js';
+import { REACT_TOOL } from './whatsapp-reaction.js';
 
 const REPLY_RETRY_MS = 5 * 60_000;
 
@@ -36,25 +37,39 @@ type Delivery = {
 
 /** Locate the assistant text after this claim's user message, up to the
  * next user's message. Subsequent web turns and tool/reasoning parts are
- * outside the outbound payload. */
-export function visibleReply(messages: unknown[], userMessageId: string): string {
-  const ui = messages as { id: string; role: string; parts: { type: string; text?: string }[] }[];
+ * outside the outbound payload. A reaction is part of the answer: text
+ * around it is kept, and it can be the whole answer. */
+export function visibleReply(
+  messages: unknown[],
+  userMessageId: string,
+): { text: string; reacted: boolean } {
+  const ui = messages as {
+    id: string;
+    role: string;
+    parts: { type: string; text?: string; state?: string; output?: unknown }[];
+  }[];
   const start = ui.findIndex((message) => message.role === 'user' && message.id === userMessageId);
-  if (start < 0) return '';
+  let reacted = false;
+  if (start < 0) return { text: '', reacted };
   const answer: string[] = [];
   for (const message of ui.slice(start + 1)) {
     if (message.role === 'user') break;
     if (message.role !== 'assistant') continue;
     let text = '';
     for (const part of message.parts) {
-      if (part.type.startsWith('tool-') || part.type === 'dynamic-tool') {
+      if (part.type === `tool-${REACT_TOOL}`) {
+        const output = part.output as { error?: unknown } | undefined;
+        reacted ||= part.state === 'output-available' && !output?.error;
+        if (text.trim()) answer.push(text.trim());
+        text = '';
+      } else if (part.type.startsWith('tool-') || part.type === 'dynamic-tool') {
         answer.length = 0;
         text = '';
       } else if (part.type === 'text' && part.text) text += part.text;
     }
     if (text.trim()) answer.push(text);
   }
-  return answer.join('\n\n').trim();
+  return { text: answer.join('\n\n').trim(), reacted };
 }
 
 export class WhatsAppWorker {
@@ -169,6 +184,24 @@ export class WhatsAppWorker {
     await this.sql`delete from agent_whatsapp_adapter_state where expires_at <= now()`;
   }
 
+  /** Sends a turn's answer as soon as the turn has closed. The regular pass
+   * picks up whatever this leaves. */
+  async deliverTurn(workspace: string, turnId: string, deadline: number) {
+    const id = await inWorkspace(this.sql, workspace, async (tx) => {
+      // A pass during the turn may have put the next look a few seconds away.
+      const [row] = await tx<{ id: string }[]>`
+        update agent_whatsapp_inbox i set next_attempt_at = clock_timestamp()
+        from agent_turns t where t.id = i.turn_id and t.id = ${turnId}
+          and t.stopped_at is not null and i.state = 'claimed' and not exists (
+            select 1 from agent_whatsapp_inbox older where older.link_id = i.link_id
+              and older.generation = i.generation and older.state in ('claimed','reply','sending')
+              and (older.created_at, older.id) < (i.created_at, i.id)
+          ) returning i.id`;
+      return row?.id;
+    });
+    if (id) await this.deliver(id, workspace, deadline);
+  }
+
   private async deliver(id: string, workspace: string | null, deadline: number) {
     while (Date.now() + 8000 < deadline && (await this.deliverPart(id, workspace))) {
       // Each accepted part frees the row for the next part or a revocation.
@@ -269,7 +302,7 @@ export class WhatsAppWorker {
           if (ws)
             text = `Connected to ${ws.name}.
 
-${text}`;
+${text}`.trim();
         }
         phone = link.phone;
         sender = link.sender_id ?? undefined;
@@ -287,6 +320,7 @@ ${text}`;
       if (!sending) return;
       const parts = replyParts(text, this.origin);
       const part = parts[reservation.part];
+      if (!text) return this.finish(tx, id, 'reacted');
       if ((!phone && !sender) || !part) return this.finish(tx, id, 'discarded');
       try {
         await this.provider.sendPart({ phone, sender }, part);
@@ -310,6 +344,7 @@ ${text}`;
     });
   }
 
+  /** What to send, empty when the agent answered with a reaction alone. */
   private async reply(row: Delivery) {
     if (row.notice) return WHATSAPP_NOTICE[row.notice];
     if (row.turn_status === 'context_limit_reached' || row.turn_status === 'history_rejected')
@@ -318,7 +353,8 @@ ${text}`;
     if (row.turn_status === 'completed' && row.session_id && row.message_id) {
       this.store ??= createMastraStore({ connectionString: this.storeUrl, max: 2 });
       const messages = await readChatMessages(this.store, row.session_id);
-      return visibleReply(messages, row.message_id) || WHATSAPP_NOTICE.failed;
+      const { text, reacted } = visibleReply(messages, row.message_id);
+      return text || (reacted ? '' : WHATSAPP_NOTICE.failed);
     }
     return WHATSAPP_NOTICE.failed;
   }

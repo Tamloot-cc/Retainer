@@ -3,6 +3,7 @@ import { RuntimeApi } from '../src/api-client.js';
 import { listSessionMessages, readChatMessages } from '../src/history.js';
 import { setLogSink } from '../src/logger.js';
 import { createMastraStore } from '../src/store.js';
+import { runTask } from '../src/task.js';
 import { runTurn, type TurnOutcome } from '../src/turn.js';
 import { createMastraTestDatabase, type MastraTestDatabase } from './db.js';
 import { type FakeAnswer, FakeAnthropic } from './fake-anthropic.js';
@@ -76,6 +77,27 @@ const toolStep: FakeAnswer = {
 const answerStep = (text = 'Acme raised a seed round.', n = 2): FakeAnswer => ({
   blocks: [thinking(n), { type: 'text', text }],
   stopReason: 'end_turn',
+});
+
+describe('a WhatsApp turn', () => {
+  it('keeps asking for typing until the turn closes, then delivers once', async () => {
+    api.channel = { kind: 'whatsapp', text: 'Find Acme' };
+    api.toolAnswer = async () => {
+      await new Promise((resolve) => setTimeout(resolve, 200));
+      return { ok: true, output: { hits: [] } };
+    };
+    anthropic.enqueue(toolStep, answerStep());
+    const outcome = await runTask(
+      { api: client, mastraUrl: db.mastraUrl, typingIntervalMs: 40 },
+      { sessionId: crypto.randomUUID(), job: 'job-token' },
+    );
+    expect(outcome?.status).toBe('completed');
+    const steps = api.calls.map((call) => call.path.split('/').at(-1));
+    expect(steps.filter((step) => step === 'typing').length).toBeGreaterThan(1);
+    expect(steps.filter((step) => step === 'deliver')).toHaveLength(1);
+    expect(steps.at(-1)).toBe('deliver');
+    expect(steps.indexOf('close')).toBeLessThan(steps.indexOf('deliver'));
+  });
 });
 
 describe('a chat turn', () => {

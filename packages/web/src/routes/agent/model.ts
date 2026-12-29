@@ -313,6 +313,8 @@ export function toolLine(part: ToolPart, i18n: I18n = englishI18n()): string {
       return verb(t(i18n)`Logging an event`, t(i18n)`Logged an event`);
     case 'remember':
       return verb(t(i18n)`Remembering a fact`, t(i18n)`Remembered a fact`);
+    case 'react_to_message':
+      return verb(t(i18n)`Reacting to the message`, t(i18n)`Reacted to the message`);
     default:
       return verb(t(i18n)`Using ${name}`, t(i18n)`Used ${name}`);
   }

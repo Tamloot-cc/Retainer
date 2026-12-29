@@ -53,6 +53,7 @@ export interface WhatsAppTransport {
   sendCode(phone: string, code: string): Promise<void>;
   markAsRead(id: string): Promise<void>;
   typing(id: string): Promise<void>;
+  react(recipient: WhatsAppRecipient, id: string, emoji: string): Promise<void>;
   sendPart(recipient: WhatsAppRecipient, text: string): Promise<string>;
 }
 
@@ -204,7 +205,9 @@ export class WhatsAppProvider extends WhatsAppAdapter implements WhatsAppTranspo
   }
 
   protected override handleInboundMessage(...[inbound, contact, , options]: Inbound) {
-    if (!this.save || !inbound.id || 'group_id' in inbound || inbound.type === 'system') return;
+    if (!this.save || !inbound.id || 'group_id' in inbound) return;
+    // A reaction to one of the agent's messages asks for nothing.
+    if (inbound.type === 'system' || inbound.type === 'reaction') return;
     const matched = contactMatches(inbound, contact);
     const phone = inbound.from ?? (matched ? contact.wa_id : undefined);
     const sender = inbound.from_user_id ?? (matched ? contact.user_id : undefined);
@@ -297,6 +300,16 @@ export class WhatsAppProvider extends WhatsAppAdapter implements WhatsAppTranspo
       status: 'read',
       message_id: id,
       typing_indicator: { type: 'text' },
+    });
+  }
+
+  async react({ phone, sender }: WhatsAppRecipient, id: string, emoji: string) {
+    await this.graphApiRequest(`/${this.phoneNumberId}/messages`, {
+      messaging_product: 'whatsapp',
+      recipient_type: 'individual',
+      ...(sender ? { recipient: sender } : { to: phone }),
+      type: 'reaction',
+      reaction: { message_id: id, emoji },
     });
   }
 }

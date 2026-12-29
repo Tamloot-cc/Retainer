@@ -54,7 +54,7 @@ export async function saveChatHistory(url: string, sessionId: string, text: stri
 export async function saveTurnMessages(
   url: string,
   sessionId: string,
-  turn: { messageId: string; text: string; answer?: string },
+  turn: { messageId: string; text: string; answer?: string; reaction?: string },
 ) {
   const handle = createMastraStore({ connectionString: url, max: 1 });
   try {
@@ -75,7 +75,7 @@ export async function saveTurnMessages(
           createdAt: now,
           content: { format: 2, parts: [{ type: 'text', text: turn.text }] },
         },
-        ...(turn.answer
+        ...(turn.answer || turn.reaction
           ? [
               {
                 ...base,
@@ -84,7 +84,23 @@ export async function saveTurnMessages(
                 createdAt: new Date(now.getTime() + 1),
                 content: {
                   format: 2 as const,
-                  parts: [{ type: 'text' as const, text: turn.answer }],
+                  parts: [
+                    ...(turn.answer ? [{ type: 'text' as const, text: turn.answer }] : []),
+                    ...(turn.reaction
+                      ? [
+                          {
+                            type: 'tool-invocation' as const,
+                            toolInvocation: {
+                              state: 'result' as const,
+                              toolCallId: randomUUID(),
+                              toolName: 'react_to_message',
+                              args: { emoji: turn.reaction },
+                              result: { reacted: turn.reaction },
+                            },
+                          },
+                        ]
+                      : []),
+                  ],
                 },
               },
             ]

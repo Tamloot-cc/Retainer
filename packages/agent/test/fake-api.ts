@@ -29,6 +29,7 @@ export class FakeApi {
   claimError: { status: number; code: string } | undefined;
   firstTurn = true;
   suggestedReplies?: boolean;
+  channel?: Claim['channel'];
   tools: PinnedTool[] = [
     {
       kind: 'retainer',
@@ -99,6 +100,7 @@ export class FakeApi {
       },
       addedParts: this.addedParts,
       limits: this.limits,
+      ...(this.channel ? { channel: this.channel } : {}),
     };
     this.firstTurn = false;
     this.claimed.push(claim);
@@ -138,6 +140,10 @@ export class FakeApi {
       return this.turnStatus === 200
         ? json(200, this.turnState)
         : json(this.turnStatus, { code: 'unauthorized' });
+    if (['typing', 'deliver', 'input-saved'].includes(rest)) {
+      res.writeHead(204);
+      return res.end();
+    }
     if (rest === 'close') return json(200, { status: (body as { status: string }).status });
     if (rest.startsWith('tools/')) {
       const name = decodeURIComponent(rest.slice('tools/'.length));

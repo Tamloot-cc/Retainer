@@ -11,7 +11,7 @@ const eventSchema = z.strictObject({
   body: z.union([
     z.looseObject({
       messaging_product: z.literal('whatsapp'),
-      type: z.enum(['text', 'template']),
+      type: z.enum(['text', 'template', 'reaction']),
     }),
     z.strictObject({
       messaging_product: z.literal('whatsapp'),
