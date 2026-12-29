@@ -48,12 +48,15 @@ export function twilioTyping(
 ): CustomerTypingSender {
   const authorization = twilioAuthorization(accountSid, authToken);
   return async (message, deadlineAt) => {
+    const remaining = deadlineAt - Date.now();
+    // An expired timeout signal aborts only after the request has started.
+    if (remaining <= 0) throw new Error('The typing deadline elapsed');
     const response = await transport('https://messaging.twilio.com/v3/Indicators/Typing.json', {
       method: 'POST',
       headers: { authorization, 'content-type': 'application/json' },
       body: JSON.stringify({ channel: 'WHATSAPP', messageId: message }),
       redirect: 'error',
-      signal: AbortSignal.timeout(Math.max(0, deadlineAt - Date.now())),
+      signal: AbortSignal.timeout(remaining),
     });
     await response.body?.cancel().catch(() => {});
     if (!response.ok) throw new Error(`Twilio did not show typing (${response.status})`);

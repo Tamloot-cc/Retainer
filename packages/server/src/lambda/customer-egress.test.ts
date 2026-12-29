@@ -95,7 +95,7 @@ it('shows typing for one message, and reports a refusal', async () => {
   await expect(egress?.typing('../Messages', soon())).rejects.toThrow();
 });
 
-it('never asks for typing when the function starts after the deadline', async () => {
+it('never asks for typing after the deadline', async () => {
   vi.stubEnv('RETAINER_TWILIO_ACCOUNT_SID', 'ACtest');
   vi.stubEnv('RETAINER_TWILIO_AUTH_TOKEN', 'token-of-sixteen-chars');
   const typing = vi.fn(async () => {});
@@ -107,6 +107,10 @@ it('never asks for typing when the function starts after the deadline', async ()
   const messageId = `SM${'a'.repeat(32)}`;
   await expect(egress?.typing(messageId, Date.now() + 20)).rejects.toThrow();
   expect(typing).not.toHaveBeenCalled();
+  // Self-hosted, there is no function in between.
+  const transport = vi.fn<typeof fetch>();
+  await expect(twilioTyping('ACtest', 'token', transport)(messageId, Date.now())).rejects.toThrow();
+  expect(transport).not.toHaveBeenCalled();
 });
 
 it('reports a send that may have happened as an error, never a refusal', async () => {
