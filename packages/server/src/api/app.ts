@@ -4,6 +4,7 @@ import { OAUTH_SCOPES, pinnedMcpAddress } from '@retainer/shared';
 import { type Context, Hono, type MiddlewareHandler } from 'hono';
 import { AgentSessions } from '../agent-sessions/service.js';
 import type { WhatsAppChannelConfig } from '../agent-sessions/whatsapp-configuration.js';
+import { reactToMessage } from '../agent-sessions/whatsapp-reaction.js';
 import {
   cliOAuthSettings,
   installationOAuthSettings,
@@ -385,6 +386,14 @@ export function createApp(deps: AppDeps) {
   const agentTools = deps.agent?.runtimeSecret
     ? agentToolHost(deps.sql, { ...toolOptions, buildSurface: 'chat' })
     : undefined;
+  const whatsapp =
+    agentTools &&
+    deps.accountsSecret &&
+    !deps.restricted &&
+    deps.agent?.readStoreUrl &&
+    deps.agentWhatsApp
+      ? agentWhatsAppIngress(app, deps.sql, deps.agentWhatsApp, deps.agent.readStoreUrl)
+      : undefined;
   const agent =
     deps.agent?.runtimeSecret && agentTools
       ? new AgentSessions(
@@ -406,18 +415,13 @@ export function createApp(deps: AppDeps) {
             ...(!deps.restricted && deps.jobRuntime?.agentTool
               ? { jobTool: deps.jobRuntime.agentTool }
               : {}),
+            react:
+              whatsapp &&
+              ((turn, input) => reactToMessage(deps.sql, whatsapp.provider, turn, input)),
           },
         )
       : undefined;
-  const whatsapp =
-    agent &&
-    deps.accountsSecret &&
-    !deps.restricted &&
-    deps.agent?.readStoreUrl &&
-    deps.agentWhatsApp
-      ? agentWhatsAppIngress(app, deps.sql, deps.agentWhatsApp, deps.agent.readStoreUrl)
-      : undefined;
-  if (agent) agentRuntimeRoutes(app, agent, whatsapp?.provider);
+  if (agent) agentRuntimeRoutes(app, agent, whatsapp?.worker);
   const recordings = deps.recordings ?? recordingOptions();
   const customerConversations = new CustomerConversations(voiceAgents);
   const customerLines = new CustomerLines(

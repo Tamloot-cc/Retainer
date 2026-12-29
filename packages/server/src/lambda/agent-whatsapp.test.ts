@@ -47,6 +47,24 @@ it('sends through the configured Meta number and preserves a definite refusal', 
   });
 });
 
+it('passes a reaction through', async () => {
+  vi.stubEnv('RETAINER_AGENT_WHATSAPP_PHONE_NUMBER_ID', '1234');
+  vi.stubEnv('RETAINER_AGENT_WHATSAPP_ACCESS_TOKEN', 'test-token');
+  vi.stubEnv('RETAINER_AGENT_WHATSAPP_MESSAGING_ACCOUNT_ID', '5678');
+  const fetch = vi.fn<typeof globalThis.fetch>().mockResolvedValue(Response.json({}));
+  vi.stubGlobal('fetch', fetch);
+  const body = {
+    messaging_product: 'whatsapp',
+    to: '12125550199',
+    type: 'reaction',
+    reaction: { message_id: 'wamid', emoji: '👍' },
+  };
+  await expect(handler({ body, deadlineAt: Date.now() + 5000 })).resolves.toMatchObject({
+    status: 200,
+  });
+  expect(JSON.parse(String(fetch.mock.calls[0]?.[1]?.body))).toMatchObject(body);
+});
+
 it('refuses stale invocations and caller-selected Graph paths before sending', async () => {
   vi.stubEnv('RETAINER_AGENT_WHATSAPP_PHONE_NUMBER_ID', '1234');
   vi.stubEnv('RETAINER_AGENT_WHATSAPP_ACCESS_TOKEN', 'test-token');

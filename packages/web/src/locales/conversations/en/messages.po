@@ -2031,6 +2031,14 @@ msgstr "Published the page"
 msgid "Publishing the page"
 msgstr "Publishing the page"
 
+#: src/routes/agent/model.ts
+msgid "Reacted to the message"
+msgstr "Reacted to the message"
+
+#: src/routes/agent/model.ts
+msgid "Reacting to the message"
+msgstr "Reacting to the message"
+
 #: src/routes/events/whatsapp-delivery.tsx
 msgid "Read"
 msgstr "Read"

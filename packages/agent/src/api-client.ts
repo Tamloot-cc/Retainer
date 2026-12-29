@@ -200,6 +200,23 @@ export class RuntimeApi {
     if (status !== 204) throw new RuntimeApiError(status, 'input_saved_failed');
   }
 
+  /** Shows typing in the turn's WhatsApp chat for up to 25 more seconds. */
+  async typing(sessionId: string, turnToken: string): Promise<void> {
+    await this.#call('POST', this.#url(sessionId, 'typing'), turnToken, undefined, 8_000);
+  }
+
+  /** Sends a closed WhatsApp turn's answer now; the API's regular pass sends what this misses. */
+  async deliver(sessionId: string, turnToken: string): Promise<void> {
+    const { status } = await this.#call(
+      'POST',
+      this.#url(sessionId, 'deliver'),
+      turnToken,
+      undefined,
+      MAX_REQUEST_MS,
+    );
+    if (status !== 204) throw new RuntimeApiError(status, 'deliver_failed');
+  }
+
   async report(sessionId: string, turnToken: string, report: StepReport): Promise<ReportAnswer> {
     const { status, json } = await this.#call<ReportAnswer>(
       'POST',

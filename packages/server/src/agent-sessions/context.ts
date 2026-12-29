@@ -50,6 +50,7 @@ export function chatContext(input: {
   jobBatchReview?: boolean;
   builds?: boolean;
   pages?: boolean;
+  reactions?: boolean;
   date: { words: string; zone: string };
 }): string {
   const list = (names: string[]) => (names.length ? names.join(', ') : 'none yet');
@@ -106,6 +107,11 @@ export function chatContext(input: {
     ...(input.client === 'whatsapp'
       ? [
           '- Reply in plain text. Summarize drafts and give the authenticated Retainer review URL from the tool result.',
+        ]
+      : []),
+    ...(input.reactions
+      ? [
+          '- Use react_to_message now and then, where a person would: 👍 for a request you are starting that takes a while, ❤️ or 🎉 for good news. When a reaction says it all, such as for a "thanks", react and end without text. A question, or a request you carried out, always gets a written answer too.',
         ]
       : []),
   ].join('\n');

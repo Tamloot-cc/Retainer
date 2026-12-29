@@ -55,6 +55,7 @@ import {
   turnCancelled,
   turnState,
   turnTokenWorkspace,
+  type VerifiedTurn,
   verifyTurnToken,
 } from '../agent-runtime/turns.js';
 import { lockWhatsAppLink } from '../agent-runtime/whatsapp.js';
@@ -85,9 +86,11 @@ import {
   pinsJobBatchReview,
   pinsJobs,
   pinsPages,
+  pinsReactions,
   type RetainerToolHost,
   type RetainerToolResult,
 } from './tools.js';
+import { REACT_TOOL, reactionTool } from './whatsapp-reaction.js';
 
 /** The largest stream body the API's forward reads (§6.1). */
 export { MAX_STREAM_BODY_BYTES } from '@retainer/agent';
@@ -236,6 +239,7 @@ export class AgentSessions {
             input: unknown,
           ) => Promise<RetainerToolResult | { pending: true }>)
         | undefined;
+      react?: ((turn: VerifiedTurn, input: unknown) => Promise<RetainerToolResult>) | undefined;
     } = {},
   ) {}
 
@@ -396,6 +400,7 @@ export class AgentSessions {
         ((client === 'web' && caller.person?.check.kind === 'session') ||
           (client === 'cli' && !!jobCliIdentity(caller))),
     );
+    if (client === 'whatsapp') tools.push(reactionTool);
     const [row] = await tx<SessionRow[]>`
       insert into agent_sessions (workspace_id, kind, client, access_kind, owner, person_id, page_id, tools, extension_tools, system_blocks, limits)
       values (${caller.workspaceId}, 'chat', ${client ?? null}, ${caller.staff ? 'staff' : 'ordinary'}, ${owned.owner}, ${owned.personId}, ${page},
@@ -696,8 +701,8 @@ export class AgentSessions {
           'turn_running',
           'a turn is already running or stopping in this chat',
         );
-      const items = await tx<{ id: string; body: string; provider_message_id: string }[]>`
-        select i.id, i.body, i.provider_message_id from agent_whatsapp_inbox i
+      const items = await tx<{ id: string; body: string }[]>`
+        select i.id, i.body from agent_whatsapp_inbox i
         join (
           select id, sum(length(body) + 2) over (order by created_at, id) as chars
           from agent_whatsapp_inbox where link_id = ${linkId}
@@ -770,11 +775,7 @@ export class AgentSessions {
         },
         limits: sessionLimits(session),
         addedParts,
-        channel: {
-          kind: 'whatsapp' as const,
-          text,
-          typingMessageId: items.at(selected.length - 1)?.provider_message_id,
-        },
+        channel: { kind: 'whatsapp' as const, text },
       };
     });
     if (result instanceof AppError) throw result;
@@ -943,6 +944,7 @@ export class AgentSessions {
         jobBatchReview: pinsJobBatchReview(tools),
         builds: pinsBuilds(tools),
         pages: pinsPages(tools),
+        reactions: pinsReactions(tools),
       }),
     ];
   }
@@ -1021,6 +1023,11 @@ export class AgentSessions {
       if (error instanceof AppError) return toolError(error.code, error.message);
       throw error;
     }
+    if (name === REACT_TOOL)
+      return (
+        this.extensions.react?.(verified, input.input) ??
+        toolError('tool_unavailable', 'WhatsApp is not connected on this server')
+      );
     if (caller.agent?.task?.kind === 'job') {
       if (!this.extensions.jobTool)
         return toolError('tool_unavailable', 'the job tool broker is unavailable');

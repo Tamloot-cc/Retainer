@@ -2031,6 +2031,14 @@ msgstr "הדף פורסם"
 msgid "Publishing the page"
 msgstr "פרסום הדף"
 
+#: src/routes/agent/model.ts
+msgid "Reacted to the message"
+msgstr "הגיב להודעה באימוג׳י"
+
+#: src/routes/agent/model.ts
+msgid "Reacting to the message"
+msgstr "מגיב להודעה באימוג׳י"
+
 #: src/routes/events/whatsapp-delivery.tsx
 msgid "Read"
 msgstr "נקרא"

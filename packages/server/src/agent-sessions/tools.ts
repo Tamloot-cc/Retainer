@@ -10,6 +10,7 @@ import type { Caller } from '../caller.js';
 import type { Tx } from '../db/tx.js';
 import type { RuntimeCatalog } from '../extension-runtime/availability.js';
 import { installedTools, memberSendTool } from '../extensions/tools.js';
+import { REACT_TOOL } from './whatsapp-reaction.js';
 
 /** A Retainer tool's result for the model: its output, or an error result that says why. */
 export type RetainerToolResult = ToolAnswer;
@@ -57,6 +58,10 @@ export const pinsJobAuthoring = (tools: readonly { name: string }[]) =>
   tools.some((tool) => tool.name === 'get_job_plan_for_edit');
 export const pinsJobBatchReview = (tools: readonly { name: string }[]) =>
   tools.some((tool) => tool.name === 'prepare_job_bulk_start');
+
+/** Whether the chat can react to WhatsApp messages. Chats started before then cannot. */
+export const pinsReactions = (tools: readonly { name: string }[]) =>
+  tools.some((tool) => tool.name === REACT_TOOL);
 
 export const CHAT_BUILD_TOOLS = [
   'prepare_build',

@@ -5,6 +5,7 @@ import {
   type WhatsAppConfig,
   WhatsAppProvider,
 } from '../../src/agent-sessions/whatsapp-provider.js';
+import { reactionEmoji } from '../../src/agent-sessions/whatsapp-reaction.js';
 import { visibleReply, WhatsAppWorker } from '../../src/agent-sessions/whatsapp-worker.js';
 import { RUNTIME_ROLE } from '../../src/config.js';
 import { inWorkspace, type Tx } from '../../src/db/tx.js';
@@ -42,20 +43,33 @@ type Outbound = {
   to?: string;
   recipient?: string;
   text?: { body: string };
+  reaction?: { message_id: string; emoji: string };
+  message_id?: string;
+  typing_indicator?: { type: string };
   template?: { components: { parameters: { text: string }[] }[] };
 };
 
 afterEach(() => vi.unstubAllGlobals());
 
+/** Resolves once another transaction is waiting on a lock. */
+const waitForLock = () =>
+  vi.waitFor(async () => {
+    const waiting = await db.owner`select 1 from pg_stat_activity
+      where datname = current_database() and wait_event_type = 'Lock'`;
+    expect(waiting).toHaveLength(1);
+  });
+
 async function fixture() {
   const jobs: { sessionId: string; jobToken: string }[] = [];
   const outbound: Outbound[] = [];
   let outcome: 'accepted' | 'timeout' | 'refused' = 'accepted';
+  let reacting: Promise<void> | undefined;
   const nativeFetch = globalThis.fetch;
   vi.stubGlobal('fetch', async (input: Parameters<typeof fetch>[0], init?: RequestInit) => {
     if (!String(input).startsWith('https://graph.facebook.com/')) return nativeFetch(input, init);
     const body = JSON.parse(String(init?.body)) as Outbound;
     outbound.push(body);
+    if (body.type === 'reaction') await reacting;
     if (body.type === 'text' && outcome === 'timeout') throw new Error('connection dropped');
     if (body.type === 'text' && outcome === 'refused')
       return Response.json({ error: { code: 130429, message: 'rate limited' } }, { status: 429 });
@@ -194,6 +208,14 @@ async function fixture() {
     );
     expect(response.status, await response.text()).toBe(200);
   };
+  const react = (turn: Claim, input: unknown) =>
+    runtime(
+      turn.session.id,
+      'tools/react_to_message',
+      { toolCallId: randomUUID(), input },
+      turn.turnToken,
+    );
+  const reactions = () => outbound.filter((m) => m.type === 'reaction');
   const runtimeSql = db.connect({ role: RUNTIME_ROLE });
   const worker = new WhatsAppWorker(
     runtimeSql,
@@ -228,10 +250,20 @@ async function fixture() {
     claim,
     next,
     close,
+    react,
+    reactions,
     tick,
     outbound,
     setOutcome: (next: typeof outcome) => {
       outcome = next;
+    },
+    /** Leaves reactions waiting on Meta until the returned function is called. */
+    holdReactions: () => {
+      let release = () => {};
+      reacting = new Promise((resolve) => {
+        release = resolve;
+      });
+      return release;
     },
   };
 }
@@ -569,7 +601,179 @@ it('omits tool and reasoning parts and stops at the next web turn', () => {
       ],
       'dm',
     ),
-  ).toBe('Visible answer');
+  ).toEqual({ text: 'Visible answer', reacted: false });
+});
+
+it('keeps the text around a reaction and tells a reaction from a failed one', () => {
+  const reply = (...parts: unknown[]) =>
+    visibleReply(
+      [
+        { id: 'dm', role: 'user', parts: [] },
+        { id: 'a', role: 'assistant', parts },
+      ],
+      'dm',
+    );
+  const react = (output: unknown) => ({
+    type: 'tool-react_to_message',
+    state: 'output-available',
+    output,
+  });
+  const text = (value: string) => ({ type: 'text', text: value });
+  expect(reply(text('Logged it.'), react({ reacted: '👍' }), text('Anything else?'))).toEqual({
+    text: 'Logged it.\n\nAnything else?',
+    reacted: true,
+  });
+  expect(reply(react({ reacted: '👍' }))).toEqual({ text: '', reacted: true });
+  expect(reply(react({ error: { code: 'reaction_failed' } }))).toEqual({
+    text: '',
+    reacted: false,
+  });
+});
+
+it('accepts one emoji and nothing else as a reaction', () => {
+  expect(['👍', '❤️', '❤', '👩🏽‍💻', '🇮🇱', ' 🎉 '].map(reactionEmoji)).toEqual([
+    '👍',
+    '❤️',
+    '❤️',
+    '👩🏽‍💻',
+    '🇮🇱',
+    '🎉',
+  ]);
+  expect(['ok', '👍👍', '👍 thanks', '5', ' '].map(reactionEmoji)).toEqual(
+    Array.from({ length: 5 }),
+  );
+});
+
+it('keeps typing shown, reacts to the chosen message, and answers when the turn closes', async () => {
+  const t = await fixture();
+  await t.activate();
+  const act = (turn: Claim, action: string, body: unknown = {}) =>
+    t.runtime(turn.session.id, action, body, turn.turnToken);
+  const react = async (turn: Claim, input: unknown) => (await t.react(turn, input)).json();
+  const typing = () => t.outbound.filter((m) => m.typing_indicator).map((m) => m.message_id);
+  const texts = () => t.outbound.filter((m) => m.type === 'text').map((m) => m.text?.body);
+
+  await t.webhook(t.dm([t.message('warm-up')]));
+  const warm = (await t.next()).claim;
+  await t.webhook(t.dm([t.message('first'), t.message('second')]));
+  await t.close(warm, 'failed');
+  // Nothing is sent before a turn has closed, and closing starts what waited.
+  expect((await act(warm, 'deliver')).status).toBe(204);
+  expect(texts()).toHaveLength(1);
+  const turn = (await t.next()).claim;
+  expect(turn.session.tools).toContainEqual(expect.objectContaining({ name: 'react_to_message' }));
+  expect((await act(turn, 'typing')).status).toBe(204);
+  expect(typing()).toEqual(['second']);
+
+  expect(await react(turn, { emoji: '👍' })).toEqual({ ok: true, output: { reacted: '👍' } });
+  expect(await react(turn, { emoji: '❤', message: 1 })).toMatchObject({ ok: true });
+  expect(t.reactions()).toMatchObject([
+    { recipient: `US.${t.phone}`, reaction: { message_id: 'second', emoji: '👍' } },
+    { recipient: `US.${t.phone}`, reaction: { message_id: 'first', emoji: '❤️' } },
+  ]);
+  expect(await react(turn, { emoji: 'ok' })).toMatchObject({ error: { code: 'invalid_input' } });
+  expect(await react(turn, { emoji: '👍', message: 3 })).toMatchObject({
+    error: { code: 'message_not_found' },
+  });
+
+  await saveTurnMessages(db.url, turn.session.id, { ...turn, text: 'first', answer: 'Done.' });
+  // A pass during the turn postpones the row; the close must not wait for it.
+  await t.tick();
+  expect((await act(turn, 'deliver')).status).toBe(204);
+  expect(texts()).toHaveLength(1);
+  await t.close(turn);
+  const sent = await Promise.all([act(turn, 'deliver'), act(turn, 'deliver'), t.tick()]);
+  expect(sent.slice(0, 2).map((r) => r?.status)).toEqual([204, 204]);
+  expect(texts().slice(1)).toEqual(['Done.']);
+  expect((await act(turn, 'typing')).status).toBe(204);
+  expect(typing()).toHaveLength(1);
+  expect((await act(turn, 'tools/react_to_message', { toolCallId: 'late' })).status).toBe(409);
+  expect(t.reactions()).toHaveLength(2);
+});
+
+it('counts messages saved at the same instant in the order the agent reads them', async () => {
+  const t = await fixture();
+  await t.activate();
+  await t.webhook(t.dm([t.message('tied-1'), t.message('tied-2')]));
+  // Meta's IDs run against the rows' own order, which breaks the tie.
+  await db.owner`update agent_whatsapp_inbox i set created_at = now(),
+      provider_message_id = case n when 1 then 'z-first' else 'a-last' end
+    from (select id, row_number() over (order by id) as n from agent_whatsapp_inbox
+      where provider_message_id in ('tied-1', 'tied-2')) as ordered
+    where ordered.id = i.id`;
+  const { claim } = await t.next();
+  await t.react(claim, { emoji: '👍', message: 1 });
+  await t.react(claim, { emoji: '🎉' });
+  await t.runtime(claim.session.id, 'typing', {}, claim.turnToken);
+  expect(t.reactions().map((m) => m.reaction?.message_id)).toEqual(['z-first', 'a-last']);
+  expect(t.outbound.filter((m) => m.typing_indicator).map((m) => m.message_id)).toEqual(['a-last']);
+});
+
+it('finishes a reaction before a disconnect, and sends none after it', async () => {
+  const t = await fixture();
+  await t.activate();
+  await t.webhook(t.dm([t.message('hello')]));
+  const { claim } = await t.next();
+  const release = t.holdReactions();
+  const reacting = t.react(claim, { emoji: '👍' });
+  await vi.waitFor(() => expect(t.reactions()).toHaveLength(1));
+  let disconnected = false;
+  const disconnect = t.call(path, 'DELETE').then((response) => {
+    disconnected = true;
+    return response;
+  });
+  await waitForLock();
+  expect(disconnected).toBe(false);
+  release();
+  expect(await (await reacting).json()).toMatchObject({ ok: true });
+  expect((await disconnect).status).toBe(204);
+  expect((await t.react(claim, { emoji: '👍' })).status).toBe(409);
+  expect(t.reactions()).toHaveLength(1);
+});
+
+it('sends no reaction once the person has stopped the chat', async () => {
+  const t = await fixture();
+  await t.activate();
+  await t.webhook(t.dm([t.message('stop me')]));
+  const { claim } = await t.next();
+  // The reaction has passed its first check and waits on the link when the stop lands.
+  const locked = await db.owner.reserve();
+  let reacting: ReturnType<typeof t.react>;
+  try {
+    await locked`begin`;
+    await locked`select id from agent_whatsapp_links where user_id = ${t.owner.userId} for update`;
+    reacting = t.react(claim, { emoji: '👍' });
+    await waitForLock();
+    const stopped = await t.call(`/v1/agent/chats/${claim.session.id}/cancel`, 'POST');
+    expect(await stopped.json()).toEqual({ cancelled: true });
+  } finally {
+    await locked`commit`;
+    locked.release();
+  }
+  expect((await reacting).status).toBe(409);
+  await t.tick();
+  expect(t.reactions()).toEqual([]);
+  expect(t.outbound.filter((m) => m.type === 'text')).toHaveLength(1);
+});
+
+it('sends no text after a reaction alone, and ignores reactions from the person', async () => {
+  const t = await fixture();
+  await t.activate();
+  await t.webhook(t.dm([t.message('thanks')]));
+  const { claim } = await t.next();
+  await saveTurnMessages(db.url, claim.session.id, { ...claim, text: 'thanks', reaction: '❤️' });
+  await t.close(claim);
+  expect((await t.runtime(claim.session.id, 'deliver', {}, claim.turnToken)).status).toBe(204);
+  const { text: _, ...base } = t.message('their-reaction');
+  await t.webhook(
+    t.dm([{ ...base, type: 'reaction', reaction: { message_id: 'wamid', emoji: '👍' } }]),
+  );
+  await t.tick();
+  expect(t.jobs).toHaveLength(0);
+  expect(t.outbound.filter((m) => m.type === 'text')).toEqual([]);
+  expect(
+    await db.owner`select state, outcome from agent_whatsapp_inbox where turn_id = ${claim.turnId}`,
+  ).toEqual([{ state: 'done', outcome: 'reacted' }]);
 });
 
 it('routes signed business-ID rotation, refuses stale receipts and revokes a removed member', async () => {

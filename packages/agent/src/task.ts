@@ -6,7 +6,11 @@ export type RunTaskDeps = {
   api: RuntimeApi;
   mastraUrl: string;
   pollIntervalMs?: number;
+  typingIntervalMs?: number;
 };
+
+/** Meta drops a typing indicator after 25 seconds, so it is asked for again before that. */
+const TYPING_INTERVAL_MS = 20_000;
 
 export type RunTaskInput = {
   sessionId: string;
@@ -60,9 +64,25 @@ export async function runTask(deps: RunTaskDeps, input: RunTaskInput): Promise<T
   );
   // Read to its end: the turn's saves and its close follow the stream.
   const reader = running.stream.getReader();
-  for (;;) {
-    const { done } = await reader.read();
-    if (done) break;
-  }
-  return running.done;
+  const drain = async () => {
+    for (;;) {
+      const { done } = await reader.read();
+      if (done) break;
+    }
+    return running.done;
+  };
+  if (!claim.channel) return drain();
+  const { id } = claim.session;
+  const showTyping = () => deps.api.typing(id, claim.turnToken).catch(() => {});
+  let typing = showTyping();
+  const timer = setInterval(() => {
+    typing = showTyping();
+  }, deps.typingIntervalMs ?? TYPING_INTERVAL_MS);
+  const outcome = await drain().finally(() => clearInterval(timer));
+  // A late typing request would show typing again after the answer.
+  await typing;
+  await deps.api.deliver(id, claim.turnToken).catch((error) => {
+    logEvent('warn', 'whatsapp_deliver_failed', { sessionId: id, ...errorFields(error) });
+  });
+  return outcome;
 }
