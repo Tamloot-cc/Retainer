@@ -139,6 +139,8 @@ reply finds its assignment through the address.
 | Receptionist          | None      | Whoever calls or writes      | One per call or chat, then it finishes |
 | Opportunity scout     | None      | Nobody                       | One per schedule tick, or one standing |
 | Deal follow-up        | The deal  | The deal's contacts          | One per deal                         |
+| Renewals              | The contract | The buyer, and the account manager inside | One per contract            |
+| Enrichment            | The company | Nobody                     | One per new company, then it finishes |
 
 A standing assignment keeps its notes between wakes, so a weekly scout
 remembers what it already reported. A new assignment per tick starts clean.
@@ -146,6 +148,11 @@ The trigger chooses.
 
 One run at a time per assignment. Assignments are independent of each
 other.
+
+The clinic's coordinator is the first agent, not the model for the design.
+The others in the table test it: enrichment for volume (§9), the scout for
+memory with no record and no conversation, renewals for two parties and a
+wait that a change can cancel (§7).
 
 ## 6. Events and triggers
 
@@ -196,23 +203,58 @@ Every agent has a few tools for its own assignment: update its notes, set
 and cancel wake-ups, watch a record, read older history, ask a member,
 finish. An assignment can hold several wake-ups and watches.
 
+A wake-up and a watch can cover the same wait: "Friday, unless the contract
+is renewed first". Whichever comes first wakes the agent, and it cancels
+the other. A wake-up left behind costs one short run, which sees the
+current state and ends.
+
 ### 7.1 Context
 
-Each run starts fresh. The agent must not spend its first steps finding out
-who it is talking to, and during a call a tool call is a silence on the
-line. So the runtime loads the context before the first model step, the
-same way on every channel.
+Each run starts fresh, seconds or months after the last one. The agent must
+not spend its first steps finding out who it is talking to, and during a
+call a tool call is a silence on the line. So the runtime loads the context
+before the first model step, the same way on every channel.
 
-- **The default.** The goal, added instructions, notes, the new events,
-  pending wake-ups and the time. When `about` is set, that record's
-  context: its values, linked records, facts and recent conversations,
-  which is what `get_context` returns today. When an address matches a
-  record, that record too.
-- **The agent's `context` function**, if it has one, adds to the default.
+The rule for what to load: **if the agent could not know to look for it,
+load it.** The rest can wait behind a tool.
+
+| Part               | Holds                                                         |
+| ------------------ | ------------------------------------------------------------- |
+| Why now            | The event that started the run, and everything that arrived since the last run |
+| Where we left off  | The goal, added instructions, the last ending, the agent's notes and the open items |
+| What is true today | Current values of the `about` record, its linked records and facts, the record an address matches, the conversation, and whatever the agent's `context` function adds |
+
+The first two parts and the records are the default, built by Retainer.
+For a record it is what `get_context` returns today. The agent's `context`
+function, if it has one, adds to it: a renewals agent loads the contract, a
+weekly scout the deals that changed since Monday.
+
+**Open items.** The runtime lists what is still open on every run, however
+old it is:
+
+- Questions the agent asked a member, with the answer when there is one.
+- Pending wake-ups and watches.
+- Actions whose result is unknown (§9).
+
+It knows these because they went through its tools. A promise or a standing
+instruction that exists only in a conversation is different: "I'll call you
+Friday", "check with me before you contact legal". The agent writes those
+in its notes before it ends the run, and the default instructions tell it
+to. Notes are loaded whole and never summarized, so an instruction from
+three months ago is still in front of the agent.
+
+**Long conversations.** The conversation is loaded whole while it fits.
+When it outgrows its share of the prompt, the runtime saves a summary of
+the older part on the assignment, with the last event it covers. Later runs
+reuse that summary and add the newer messages word for word. The summary is
+rewritten only when the newer part grows too long again. Exact old wording
+stays reachable through the history tool. Coding agents call this
+compaction and do it in the harness, around the model. Here the assignment
+is the long session. It is built when the first assignment outgrows the
+prompt. Until then older messages are cut and stay reachable by tool.
 
 The instructions come first and do not change between runs, so they stay in
-the prompt cache. The loaded context follows and has a size limit. The
-agent uses tools for anything left out.
+the prompt cache. The loaded context follows and has a size limit.
 
 This one step replaces the brief a live conversation gets today and the
 loading each plan's code does by hand.
@@ -220,8 +262,13 @@ loading each plan's code does by hand.
 ### 7.2 Channels
 
 Text needs no engine of its own. An email and a WhatsApp message are both
-events, and both wake a run. A WhatsApp run starts at once, where today a
-separate live conversation answers and reports back afterwards.
+events, and both wake a run. Today a separate live conversation answers
+WhatsApp and reports back afterwards.
+
+People send several short messages in a row: "Can you book me", "Thursday",
+"after 3". Each is saved when it arrives. A chat run starts after a short
+pause since the latest message, with a limit on the total wait, so they
+reach the model together. An email starts its run at once.
 
 A phone call needs an open audio connection and a speech model, so the
 voice runtime stays a separate container. It becomes a transport:
@@ -261,24 +308,41 @@ checked where tools are dispatched.
 
 ## 9. Durability
 
-Keep the decision Jobs made: the assignment holds the state and every run
-starts fresh. An agent cannot be replayed, so replay engines add nothing
-here.
+"Durable" covers three guarantees. They are built in different places.
+
+| Guarantee  | Question                                                              | Answered by                          |
+| ---------- | --------------------------------------------------------------------- | ------------------------------------ |
+| Execution  | If a worker dies mid-run, is the work picked up without repeating an action? | The runtime core and the saved decision, below |
+| History    | Can the agent look up what happened?                                  | Events, conversations and the action log, through tools |
+| Continuity | Does a run three weeks later know where it left off, before any tool call? | The context (§7.1)              |
+
+A durable execution engine gives only the first. It does not decide what
+the model sees. Continuity is where this design does its new work.
+
+For execution, keep the decision Jobs made: the assignment holds the state
+and every run starts fresh. An agent cannot be replayed, so replay engines
+add nothing here.
 
 Keep the core of today's `job-runtime`: claim and lease, settlement, the
 inbox and delivery receipts, thread ownership, and the action log with its
 provider identities. It is built, tested and model-checked. Delete the plan
 layer above it.
 
-Add two things:
+Add three things:
 
 - **Several wake-ups and watches** per assignment, in place of one timer.
 - **A saved decision.** The model's tool calls are saved, with stable
   action IDs, before any is carried out. A worker that takes over after a
-  crash continues from them and does not ask the model again. A send whose
-  result is unknown blocks a second send until it is resolved. The four
-  crash cases are in the
-  [evaluation](persistent-agents-evaluation.md).
+  crash continues from them and does not ask the model again. An outside
+  action whose result is unknown, a send or a booking, blocks a repeat
+  until it is resolved. The runtime asks the provider by action ID where
+  the provider can answer. Where it cannot, the action is an open item
+  (§7.1) and the agent checks or asks a member. The four crash cases are in
+  the [evaluation](persistent-agents-evaluation.md).
+- **Conversations before bulk work.** An import of 5,000 companies can
+  start 5,000 assignments. Each agent has a limit on runs in progress, and
+  an event from a person (a message, a call, a member's instruction) is
+  claimed before work a trigger started.
 
 No third-party engine owns this state.
 
@@ -372,13 +436,19 @@ Build it as a new feature beside today's, then delete the old one.
 **Acceptance.** An external agent builds the clinic's agent from a plain
 request using only MCP or the CLI. The journey in
 [Persistent agents §12](persistent-agents.md#12-first-acceptance-test)
-passes, with a routine and a tool check added.
+passes, with a routine and a tool check added. Two continuity cases are
+added to it:
+
+- An instruction given three months ago, no longer among the recent
+  messages, is still followed.
+- A member answers the agent's question by email. The next day the patient
+  calls, and the agent knows the answer before it says hello.
 
 ## 14. Open questions
 
 1. **Two assignments, one address.** Is "the one that wrote last, with the
    others in context" enough for a parent with two children, or should one
-   run serve all of them?
+   run serve all of them? "Can we move both appointments?" is the case.
 2. **Chat speed on Lambda.** Is a WhatsApp answer fast enough when each
    message starts a run? Measure before deciding on an always-on worker.
 3. **The Assistant.** Should the workspace chat become a built-in agent on
@@ -387,3 +457,5 @@ passes, with a routine and a tool check added.
    trigger, and a better word than "assignment" if there is one.
 5. **Dropping the fence.** The clinic's agent runs inside a family fence
    today. This design removes it until someone asks.
+6. **The chat pause.** How long to wait for more messages, and the limit on
+   the total wait. Measure with step 3.

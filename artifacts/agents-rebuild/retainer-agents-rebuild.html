@@ -354,6 +354,8 @@ svg .off { opacity: 0.16; }
       <tr><td><b>Receptionist</b></td><td class="no">none</td><td>whoever calls or writes</td><td>one per call or chat, then it finishes</td></tr>
       <tr><td><b>Opportunity scout</b></td><td class="no">none</td><td class="no">nobody</td><td>one per schedule tick, or one that stands</td></tr>
       <tr><td><b>Deal follow-up</b></td><td>the deal</td><td>the deal's contacts</td><td>one per deal</td></tr>
+      <tr><td><b>Renewals</b></td><td>the contract</td><td>the buyer, and the account manager inside</td><td>one per contract</td></tr>
+      <tr><td><b>Enrichment</b></td><td>the company</td><td class="no">nobody</td><td>one per new company, then it finishes</td></tr>
     </tbody>
   </table></div>
   <details class="more"><summary>More: where an incoming message goes</summary><div>
@@ -377,21 +379,30 @@ svg .off { opacity: 0.16; }
     <div class="rule end-fin"><h3>Finish</h3><p>Records an outcome and retires its wake-ups.</p></div>
   </div>
   <h3>Context, loaded up front</h3>
-  <p class="prose">Each run starts fresh. The agent should not spend its first steps finding out who it is talking to, and during a call a tool call is a silence on the line.</p>
+  <p class="prose">Each run starts fresh, seconds or months after the last one. The rule for what to load: if the agent could not know to look for it, load it. The rest can wait behind a tool.</p>
+  <div class="rules">
+    <div class="rule"><span class="mono">1</span><h3>Why now</h3><p>The event that started the run, and everything that arrived since the last run.</p></div>
+    <div class="rule"><span class="mono">2</span><h3>Where we left off</h3><p>The goal, added instructions, the last ending, the agent's notes and the open items.</p></div>
+    <div class="rule"><span class="mono">3</span><h3>What is true today</h3><p>Current values of the <code>about</code> record, its linked records and facts, the conversation, and whatever the <code>context</code> function adds.</p></div>
+  </div>
   <div class="two">
-    <div class="panel"><h3>The default</h3><p class="sub">Built by Retainer for every run.</p><div class="chips"><span>goal</span><span>added instructions</span><span>notes</span><span>new events</span><span>wake-ups</span><span>the time</span><span>the <code>about</code> record</span><span>its linked records</span><span>facts</span><span>recent conversations</span></div></div>
-    <div class="panel"><h3>The agent's own</h3><p class="sub">Whatever its <code>context</code> function adds.</p><div class="chips"><span>upcoming visits</span><span>open team tasks</span><span>a price list</span></div></div>
+    <div class="panel"><h3>Open items</h3><p class="sub">Listed on every run, however old.</p><div class="chips"><span>questions asked of a member</span><span>their answers</span><span>wake-ups</span><span>watches</span><span>actions with an unknown result</span></div><p>Retainer knows these because they went through its tools. A promise or a standing instruction made only in conversation goes into the agent's notes before the run ends. Notes are loaded whole and never summarized.</p></div>
+    <div class="panel"><h3>Long conversations</h3><p class="sub">Loaded whole while they fit.</p><p>Past that, Retainer saves a summary of the older part on the assignment and adds the newer messages word for word. The summary is rewritten only when the newer part grows too long again. Exact old wording stays reachable by tool.</p></div>
   </div>
   <details class="more"><summary>More: cache, size and what this replaces</summary><div>
-    <p>The instructions come first and do not change between runs, so they stay in the prompt cache. The loaded context follows and has a size limit. The agent uses tools for anything left out.</p>
+    <p>The instructions come first and do not change between runs, so they stay in the prompt cache. The loaded context follows and has a size limit.</p>
+    <p>The summary step is what coding agents call compaction. It is built when the first assignment outgrows the prompt. Until then older messages are cut and stay reachable by tool.</p>
     <p>This one step replaces the brief a live conversation gets today and the loading each plan's code does by hand.</p>
+  </div></details>
+  <details class="more"><summary>More: a timer and a watch for the same wait</summary><div>
+    <p>"Friday, unless the contract is renewed first." Whichever comes first wakes the agent, and it cancels the other. A wake-up left behind costs one short run, which sees the current state and ends.</p>
   </div></details>
 </section>
 
 <section id="channels">
   <h2>Channels</h2>
   <div class="two">
-    <div class="panel"><h3>Email and WhatsApp</h3><p class="sub">No engine of their own.</p><p>Both arrive as events and wake a run. A WhatsApp run starts at once. Today a separate live conversation answers and reports back afterwards.</p></div>
+    <div class="panel"><h3>Email and WhatsApp</h3><p class="sub">No engine of their own.</p><p>Both arrive as events and wake a run. Today a separate live conversation answers WhatsApp and reports back afterwards.</p><p>Several chat messages in a row are each saved on arrival. The run starts after a short pause since the latest one, so they reach the model together.</p></div>
     <div class="panel"><h3>Phone</h3><p class="sub">The voice container stays, as a transport.</p><ul><li>Its prompt comes from the same instructions and context.</li><li>Its tool calls land in the same action history.</li><li>The transcript joins the assignment, and the end of the call is an event.</li></ul></div>
   </div>
 </section>
@@ -411,10 +422,20 @@ svg .off { opacity: 0.16; }
 <section id="durable">
   <h2>How it survives a month</h2>
   <p class="prose">The assignment holds the state and every run starts fresh. An agent cannot be replayed, so engines built on replay add nothing here. The durable part stays in Postgres, where it commits together with limits and the action history.</p>
-  <div class="rules">
+  <div class="tablewrap"><table class="grid">
+    <thead><tr><th>Guarantee</th><th>Question</th><th>Answered by</th></tr></thead>
+    <tbody>
+      <tr><td><b>Execution</b></td><td>If a worker dies mid-run, is the work picked up without repeating an action?</td><td>the runtime core and the saved decision</td></tr>
+      <tr><td><b>History</b></td><td>Can the agent look up what happened?</td><td>events, conversations and the action log, through tools</td></tr>
+      <tr><td><b>Continuity</b></td><td>Does a run three weeks later know where it left off, before any tool call?</td><td>the context loaded up front</td></tr>
+    </tbody>
+  </table></div>
+  <p class="prose">A durable execution engine gives only the first. Continuity is where this design does its new work.</p>
+  <div class="rules four">
     <div class="rule"><span class="mono">keep</span><h3>Today's runtime core</h3><p>Claim and lease, settlement, the inbox, thread ownership and the action log. Built, tested and model-checked.</p></div>
     <div class="rule"><span class="mono">add</span><h3>Several wake-ups</h3><p>Many reminders and watches per assignment, in place of one timer.</p></div>
-    <div class="rule"><span class="mono">add</span><h3>A saved decision</h3><p>The model's tool calls are saved before any runs. After a crash, the next worker continues from them without asking the model again.</p></div>
+    <div class="rule"><span class="mono">add</span><h3>A saved decision</h3><p>The model's tool calls are saved before any runs. After a crash, the next worker continues from them without asking the model again. A send or booking with an unknown result blocks a repeat until it is resolved.</p></div>
+    <div class="rule"><span class="mono">add</span><h3>Conversations first</h3><p>An import can start 5,000 assignments. Each agent has a limit on runs in progress, and a person's message is claimed before bulk work.</p></div>
   </div>
   <details class="more"><summary>More: engines considered</summary><div>
     <p><b>Absurd.</b> The closest fit: Postgres only, and small. First choice if our own saved decision grows into an engine.</p>
@@ -463,11 +484,12 @@ svg .off { opacity: 0.16; }
 
 <section id="open">
   <h2>Still open</h2>
-  <details class="more"><summary>Two assignments, one address</summary><div><p>Is "the one that wrote last, with the others in context" enough for a parent with two children, or should one run serve all of them?</p></div></details>
+  <details class="more"><summary>Two assignments, one address</summary><div><p>Is "the one that wrote last, with the others in context" enough for a parent with two children, or should one run serve all of them? "Can we move both appointments?" is the case.</p></div></details>
   <details class="more"><summary>Chat speed on Lambda</summary><div><p>Is a WhatsApp answer fast enough when each message starts a run? Measure before deciding on an always-on worker.</p></div></details>
   <details class="more"><summary>The Assistant</summary><div><p>Should the workspace chat become a built-in agent on this loop, or stay as it is?</p></div></details>
   <details class="more"><summary>Names</summary><div><p>"Agents" for the product, "routine" for a function on a trigger, and a better word than "assignment" if there is one.</p></div></details>
   <details class="more"><summary>Dropping the fence</summary><div><p>The clinic's agent runs inside a family fence today. This design removes it until someone asks.</p></div></details>
+  <details class="more"><summary>The chat pause</summary><div><p>How long to wait for more messages before a run starts, and the limit on the total wait. Measure when WhatsApp moves to the loop.</p></div></details>
 </section>
 
 <footer style="font-size:0.85rem;color:var(--muted)">Source: <code>docs/specs/agents-rebuild.md</code>. Today's product is on the Automations page, <code>artifacts/automations/retainer-automations.html</code>.</footer>
