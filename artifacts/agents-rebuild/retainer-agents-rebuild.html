@@ -428,8 +428,20 @@ svg .off { opacity: 0.16; }
   <h2>Channels</h2>
   <div class="two">
     <div class="panel"><h3>Email and WhatsApp</h3><p class="sub">No engine of their own.</p><p>Both arrive as events and wake a run. Today a separate live conversation answers WhatsApp and reports back afterwards.</p><p>Several chat messages in a row are each saved on arrival. The run starts after a short pause since the latest one, so they reach the model together.</p></div>
-    <div class="panel"><h3>Phone</h3><p class="sub">The voice container stays, as a transport.</p><ul><li>Its prompt comes from the same instructions and context.</li><li>Its tool calls land in the same action history.</li><li>The transcript joins the assignment, and the end of the call is an event.</li></ul></div>
+    <div class="panel"><h3>Phone</h3><p class="sub">The voice container stays, as a transport.</p><ul><li>Its tool calls land in the same action history.</li><li>The transcript joins the assignment, and the end of the call is an event.</li></ul></div>
   </div>
+  <h3>A call starts from a brief</h3>
+  <p class="prose">The speech model has less room than the text model, and a lookup is a silence on the line. So the text agent thinks before and after the call, and the speech model talks from a short brief.</p>
+  <div class="rules">
+    <div class="rule"><span class="mono">outgoing</span><h3>Written for this call</h3><p>The text agent writes it in the run that places the call: why we call, how to open, what to find out, the few facts that matter.</p></div>
+    <div class="rule"><span class="mono">incoming · known</span><h3>The standing brief</h3><p>Kept on the assignment and updated after each run: "if they call, here is where things stand". Retainer adds fresh open items and key values.</p></div>
+    <div class="rule"><span class="mono">incoming · unknown</span><h3>Voice instructions only</h3><p>Nothing is known yet. The call starts an assignment, as a message does.</p></div>
+  </div>
+  <details class="more"><summary>More: during and after the call</summary><div>
+    <p><b>During.</b> The speech model keeps its tools for the rare lookup. No model runs between the ring and the answer.</p>
+    <p><b>After.</b> The transcript arrives as an event, and the text agent does the work in a normal run: records, the follow-up, the next wake-up.</p>
+    <p><b>Later, if needed.</b> A tool that lets the speech model ask the text agent mid-call. It costs a silence.</p>
+  </div></details>
 </section>
 
 <section id="safety">
@@ -546,6 +558,7 @@ svg .off { opacity: 0.16; }
       <tr><td><b>The chat pause</b></td><td>How long to wait for more messages</td><td>Start at 4 seconds, 15 in total. Tune on real chats</td></tr>
       <tr><td><b>Chat speed on Lambda</b></td><td>Is an answer fast enough</td><td>Measure. Add the worker if a typical answer takes over about 8 seconds</td></tr>
       <tr><td><b>Events during a call</b></td><td>Should an urgent one interrupt</td><td>They wait for the run after the call</td></tr>
+      <tr><td><b>Asking the text agent mid-call</b></td><td>When the brief is not enough</td><td>Later. It costs a silence. Build it if real calls show the brief falling short</td></tr>
       <tr><td><b>A member on a channel</b></td><td>A member writing to the agent on a channel</td><td>Later. Start with the page, MCP, CLI and SDK</td></tr>
       <tr><td><b>Summary quality</b></td><td>Did the summary keep what matters</td><td>The agent's model writes it. Notes are the safety net, and the three-month case is the check</td></tr>
     </tbody>

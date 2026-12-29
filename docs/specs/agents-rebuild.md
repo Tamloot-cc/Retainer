@@ -122,8 +122,8 @@ the agent may act, hands it slots and keeps a state machine in notes.
 ## 5. The assignment
 
 An assignment belongs to one agent and owns everything that lasts: the
-goal, instructions added for this work, the agent's notes, an inbox of
-events, pending wake-ups, the action history and usage.
+goal, instructions added for this work, the agent's notes, the standing
+call brief (§7.2), an inbox of events, pending wake-ups, the action history and usage.
 
 It has one optional link, **`about`**: a record of any object. The page
 lists assignments by it, a trigger can keep one live assignment per record,
@@ -309,13 +309,34 @@ reach the model together. An email starts its run at once.
 A phone call needs an open audio connection and a speech model, so the
 voice runtime stays a separate container. It becomes a transport:
 
-- It takes its prompt from the same instructions and context builder.
 - Its tool calls go through the same dispatch and land in the same action
   history.
 - The transcript joins the assignment's history, and the end of the call is
   an event. Other events wait in the inbox while the call is live.
 
 An incoming call with no assignment starts one, as a message does.
+
+**Voice is not text with sound.** The speech model has less room than the
+text model and follows a long prompt less reliably. A tool call is a
+silence on the line, and a call starts talking at once, with no time to
+read first. So the text agent thinks before and after the call, and the
+speech model talks from a short **call brief**.
+
+| Call                              | The speech model starts with                                      |
+| --------------------------------- | ----------------------------------------------------------------- |
+| Outgoing                          | The agent's voice instructions and a brief the text agent writes in the run that places the call: why we call, how to open, what to find out, the few facts that matter, what to leave out |
+| Incoming, on a live assignment    | The voice instructions, the assignment's **standing brief**, and fresh open items and key record values from the runtime |
+| Incoming, from an unknown number  | The voice instructions only                                       |
+
+The standing brief is a short text on the assignment: "if they call, here
+is where things stand". The agent updates it at the end of a run, and the
+default instructions tell it to. No model runs between the ring and the
+answer. The runtime's fresh part covers what changed since the brief was
+written, and it has its own, smaller size limit for voice.
+
+During the call the speech model keeps its tools for the rare lookup.
+After the call the transcript arrives as an event, and the text agent does
+the work in a normal run: records, the follow-up, the next wake-up.
 
 ### 7.3 What an agent produces
 
@@ -568,15 +589,16 @@ With the step that needs them:
 | 5 | **The chat pause** (step 3) | Start at 4 seconds since the latest message and 15 in total. Tune on real chats |
 | 6 | **Chat speed on Lambda** (step 3) | Measure. Add the worker of §9.1 if a typical answer takes over about 8 seconds |
 | 7 | **Events during a call** (step 3) | They wait. The run after the call handles them. No interruption until someone asks |
-| 8 | **A member messaging over WhatsApp or email** | Later. Start with the page, MCP, the CLI and the SDK |
-| 9 | **Summary quality** (when compaction is built) | The agent's own model writes it, told to keep commitments and preferences. Notes are the safety net. The three-month case of §13 is the check |
+| 8 | **Asking the text agent during a call.** A tool the speech model calls when the brief is not enough | Later. It costs a silence. Build it if real calls show the brief falling short |
+| 9 | **A member messaging over WhatsApp or email** | Later. Start with the page, MCP, the CLI and the SDK |
+| 10 | **Summary quality** (when compaction is built) | The agent's own model writes it, told to keep commitments and preferences. Notes are the safety net. The three-month case of §13 is the check |
 
 Product choices:
 
 | #  | Open item | Suggested answer |
 | -- | --------- | ---------------- |
-| 10 | **The Assistant.** Should the workspace chat become an agent on this loop? | Not now. Decide after step 5 |
-| 11 | **Names** | Agent, assignment, run, routine. Keep "assignment" unless a tester trips on it |
-| 12 | **Dropping the family fence** | Drop it. Rebuild the clinic's agent on instructions, and add a check in a tool only if its eval shows data crossing families |
+| 11 | **The Assistant.** Should the workspace chat become an agent on this loop? | Not now. Decide after step 5 |
+| 12 | **Names** | Agent, assignment, run, routine. Keep "assignment" unless a tester trips on it |
+| 13 | **Dropping the family fence** | Drop it. Rebuild the clinic's agent on instructions, and add a check in a tool only if its eval shows data crossing families |
 
 The numbers in items 5 and 6 are starting values, not measurements.
