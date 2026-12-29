@@ -228,7 +228,8 @@ current state and ends.
 Each run starts fresh, seconds or months after the last one. The agent must
 not spend its first steps finding out who it is talking to, and during a
 call a tool call is a silence on the line. So the runtime loads the context
-before the first model step, the same way on every channel.
+before the first model step, the same way for email and chat. A call
+gets a shorter form of it, the call brief (§7.2).
 
 The rule for what to load: **if the agent could not know to look for it,
 load it.** The rest can wait behind a tool.
