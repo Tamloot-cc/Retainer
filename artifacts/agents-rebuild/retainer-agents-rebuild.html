@@ -110,6 +110,7 @@ details.more[open] > summary::before { content: "−"; }
 details.more > summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 details.more > div { margin-top: 10px; padding: 12px 16px; border-left: 3px solid var(--line); display: flex; flex-direction: column; gap: 10px; max-width: 72ch; }
 details.more b { color: var(--fg); }
+details.more ol { margin: 0; padding-left: 20px; display: flex; flex-direction: column; gap: 4px; }
 
 /* part cards */
 .parts { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
@@ -249,7 +250,7 @@ svg .off { opacity: 0.16; }
 </section>
 
 <section id="picture">
-  <h2>One agent, and what reaches it</h2>
+  <h2>One agent: what reaches it, and what it produces</h2>
   <p class="prose">An agent holds instructions, tools and one code file. Things that happen reach it as events. An event either wakes an <b>assignment</b>, where the model decides what to do, or runs a <b>routine</b>, which is plain code. Pick an example to see which parts it uses.</p>
   <div class="pick" id="pick" role="group" aria-label="Example agent">
     <button type="button" aria-pressed="true" data-k="coord">Treatment coordinator</button>
@@ -259,7 +260,7 @@ svg .off { opacity: 0.16; }
   </div>
   <figure class="figure">
     <div class="scroll">
-    <svg id="pic" viewBox="0 0 960 440" role="img" aria-label="Events on the left reach an agent in the middle. Messages, wake-ups, a person's request and record changes wake an assignment, where a run loads context, lets the model call tools and ends with wait, ask or finish. Record changes and schedules can instead run a routine, a function with no model. Both read and write records and send through email, WhatsApp and phone.">
+    <svg id="pic" viewBox="0 0 960 440" role="img" aria-label="Events on the left reach an agent in the middle. Messages, wake-ups, a person's request and record changes wake an assignment, where a run loads context, lets the model call tools and ends with wait, ask or finish. Record changes and schedules can instead run a routine, a function with no model. Both read and write records and send through email, WhatsApp and phone. An assignment also leaves questions, outcomes and its trail for the team.">
       <defs><marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" class="head"/></marker></defs>
       <text x="20" y="50" class="zlabel">EVENTS</text>
       <g data-in="coord recep"><rect x="20" y="70" width="152" height="44" rx="8" class="b-trig"/><text x="96" y="97" text-anchor="middle">Message or call</text></g>
@@ -285,17 +286,29 @@ svg .off { opacity: 0.16; }
 
       <g data-in="coord fixed"><rect x="250" y="312" width="460" height="92" rx="10" class="f-ask"/><text x="480" y="344" text-anchor="middle" class="t">Routine</text><text x="480" y="366" text-anchor="middle" class="small">a function on a trigger · no model · same action history</text><text x="480" y="386" text-anchor="middle" class="small">can start or wake an assignment</text></g>
 
-      <g data-in="coord recep scout fixed"><rect x="800" y="122" width="140" height="130" rx="10" class="b-trig"/><text x="870" y="182" text-anchor="middle" class="t">Records</text><text x="870" y="204" text-anchor="middle" class="small">read and written</text></g>
-      <g data-in="coord recep fixed"><rect x="800" y="274" width="140" height="130" rx="10" class="b-trig"/><text x="870" y="326" text-anchor="middle" class="t">Channels</text><text x="870" y="348" text-anchor="middle" class="small">email · WhatsApp</text><text x="870" y="364" text-anchor="middle" class="small">phone</text></g>
-      <g data-in="coord recep scout"><line x1="712" y1="200" x2="798" y2="190" class="arrow" marker-start="url(#ar)" marker-end="url(#ar)"/></g>
-      <g data-in="coord recep"><line x1="712" y1="250" x2="798" y2="310" class="arrow" marker-end="url(#ar)"/></g>
-      <g data-in="coord fixed"><line x1="712" y1="358" x2="798" y2="350" class="arrow" marker-end="url(#ar)"/></g>
-      <g data-in="fixed"><line x1="712" y1="330" x2="798" y2="240" class="arrow" marker-start="url(#ar)" marker-end="url(#ar)"/></g>
+      <g data-in="coord recep scout fixed"><rect x="800" y="110" width="140" height="86" rx="10" class="b-trig"/><text x="870" y="150" text-anchor="middle" class="t">Records</text><text x="870" y="170" text-anchor="middle" class="small">read and written</text></g>
+      <g data-in="coord recep scout"><rect x="800" y="214" width="140" height="86" rx="10" class="b-trig"/><text x="870" y="248" text-anchor="middle" class="t">The team</text><text x="870" y="268" text-anchor="middle" class="small">questions · outcomes</text><text x="870" y="284" text-anchor="middle" class="small">the agent's page</text></g>
+      <g data-in="coord recep fixed"><rect x="800" y="318" width="140" height="86" rx="10" class="b-trig"/><text x="870" y="352" text-anchor="middle" class="t">Channels</text><text x="870" y="372" text-anchor="middle" class="small">email · WhatsApp</text><text x="870" y="388" text-anchor="middle" class="small">phone</text></g>
+      <g data-in="coord recep scout"><line x1="712" y1="200" x2="798" y2="162" class="arrow" marker-start="url(#ar)" marker-end="url(#ar)"/></g>
+      <g data-in="coord recep scout"><line x1="712" y1="236" x2="798" y2="254" class="arrow" marker-end="url(#ar)"/></g>
+      <g data-in="coord recep"><line x1="712" y1="272" x2="798" y2="338" class="arrow" marker-end="url(#ar)"/></g>
+      <g data-in="coord fixed"><line x1="712" y1="362" x2="798" y2="370" class="arrow" marker-end="url(#ar)"/></g>
+      <g data-in="fixed"><line x1="712" y1="330" x2="798" y2="186" class="arrow" marker-start="url(#ar)" marker-end="url(#ar)"/></g>
     </svg>
     </div>
     <figcaption id="cap" aria-live="polite"><b>Treatment coordinator.</b> Follows each patient from consultation to treatment start. The agent answers and books; routines confirm visits and refresh the patient's page.</figcaption>
   </figure>
   <div class="legend"><span><i class="sw p"></i>the definition</span><span><i class="sw j"></i>lasts between runs</span><span><i class="sw r"></i>one short run</span><span><i class="sw t"></i>outside the agent</span></div>
+  <h3>What an agent produces</h3>
+  <div class="rules four">
+    <div class="rule"><h3>Records</h3><p>Writes to the CRM, each with an undo. Shown on the record, with the agent as the actor.</p></div>
+    <div class="rule"><h3>Messages and calls</h3><p>Sent through its channels. Shown as a conversation on the agent's page and the record.</p></div>
+    <div class="rule"><h3>Words for the team</h3><p>A question when it needs a person, and an outcome when it finishes.</p></div>
+    <div class="rule"><h3>Its trail</h3><p>Notes, runs and actions, on the agent's page.</p></div>
+  </div>
+  <details class="more"><summary>More: the output with no home yet</summary><div>
+    <p>A report. A scout that tells the sales lead what changed this week can send an email, write a task or build a page. None of them is a place where agents' findings collect. This is the first open question.</p>
+  </div></details>
 </section>
 
 <section id="changes">
@@ -379,7 +392,7 @@ svg .off { opacity: 0.16; }
     <div class="rule end-fin"><h3>Finish</h3><p>Records an outcome and retires its wake-ups.</p></div>
   </div>
   <h3>Context, loaded up front</h3>
-  <p class="prose">Each run starts fresh, seconds or months after the last one. The rule for what to load: if the agent could not know to look for it, load it. The rest can wait behind a tool.</p>
+  <p class="prose">Each run starts fresh, seconds or months after the last one. Nothing is carried over: records are read again every time, so a run a month later sees today's values. The rule for what to load: if the agent could not know to look for it, load it. The rest can wait behind a tool.</p>
   <div class="rules">
     <div class="rule"><span class="mono">1</span><h3>Why now</h3><p>The event that started the run, and everything that arrived since the last run.</p></div>
     <div class="rule"><span class="mono">2</span><h3>Where we left off</h3><p>The goal, added instructions, the last ending, the agent's notes and the open items.</p></div>
@@ -389,12 +402,19 @@ svg .off { opacity: 0.16; }
     <div class="panel"><h3>Open items</h3><p class="sub">Listed on every run, however old.</p><div class="chips"><span>questions asked of a member</span><span>their answers</span><span>wake-ups</span><span>watches</span><span>actions with an unknown result</span></div><p>Retainer knows these because they went through its tools. A promise or a standing instruction made only in conversation goes into the agent's notes before the run ends. Notes are loaded whole and never summarized.</p></div>
     <div class="panel"><h3>Long conversations</h3><p class="sub">Loaded whole while they fit.</p><p>Past that, Retainer saves a summary of the older part on the assignment and adds the newer messages word for word. The summary is rewritten only when the newer part grows too long again. Exact old wording stays reachable by tool.</p></div>
   </div>
-  <details class="more"><summary>More: cache, size and what this replaces</summary><div>
-    <p>The instructions come first and do not change between runs, so they stay in the prompt cache. The loaded context follows and has a size limit.</p>
+  <details class="more"><summary>More: the order of the prompt, and what is cut first</summary><div>
+    <ol><li>The instructions and the tool list, fixed for an agent version</li><li>The assignment: goal, added instructions, notes, last ending</li><li>The open items</li><li>The records</li><li>What the <code>context</code> function returned</li><li>The conversation: the summary, then recent messages</li><li>The new events and the time</li></ol>
+    <p>When the prompt is over its limit, the older conversation is cut first, then linked records. Notes, open items and new events are never cut. If the <code>context</code> function fails, the run goes on with the default and says what is missing.</p>
+  </div></details>
+  <details class="more"><summary>More: what the prompt cache does and does not do</summary><div>
+    <p>The cache lasts minutes, so it does nothing for runs that are weeks apart. It helps between the model steps of one run, between runs minutes apart in a chat, and across the assignments of a busy agent, which all start with the same instructions and tools.</p>
+  </div></details>
+  <details class="more"><summary>More: summaries, and what this replaces</summary><div>
     <p>The summary step is what coding agents call compaction. It is built when the first assignment outgrows the prompt. Until then older messages are cut and stay reachable by tool.</p>
     <p>This one step replaces the brief a live conversation gets today and the loading each plan's code does by hand.</p>
   </div></details>
-  <details class="more"><summary>More: a timer and a watch for the same wait</summary><div>
+  <details class="more"><summary>More: wake-ups the agent sets for itself</summary><div>
+    <p>Wake-ups and watches belong to an assignment, and the agent sets and cancels them during a run. Triggers belong to the definition, and the builder writes them. An agent does not edit its own definition in a run.</p>
     <p>"Friday, unless the contract is renewed first." Whichever comes first wakes the agent, and it cancels the other. A wake-up left behind costs one short run, which sees the current state and ends.</p>
   </div></details>
 </section>
@@ -440,8 +460,22 @@ svg .off { opacity: 0.16; }
   <details class="more"><summary>More: engines considered</summary><div>
     <p><b>Absurd.</b> The closest fit: Postgres only, and small. First choice if our own saved decision grows into an engine.</p>
     <p><b>Restate.</b> A separate server with its own store, for us and for every self-hoster.</p>
-    <p><b>Workflow DevKit, DBOS, Mastra durable agents.</b> Built on replay or a long-lived process, or still beta.</p>
+    <p><b>Workflow DevKit, DBOS.</b> Built on replay or a long-lived process.</p>
     <p>Dependencies are welcome where others' work helps directly: the model loop, the voice model SDK and the sandbox.</p>
+  </div></details>
+  <details class="more"><summary>More: Mastra runs the loop, not the durability</summary><div>
+    <p>The model loop runs on Mastra, as the Assistant does. Mastra can also save a snapshot of an agent so it suspends and resumes. That is not used here.</p>
+    <p><b>Two copies of the state.</b> An assignment's state must commit together with its limits, its handled events and the action log. A snapshot would sit beside that, in Mastra's own tables.</p>
+    <p><b>The smaller half.</b> It has no inbox, no lease per assignment, no routing by address and no rule against repeating a send.</p>
+    <p><b>Maturity.</b> Durable agents were in beta when checked. Read the current docs before step 1 to confirm.</p>
+  </div></details>
+  <h3>Where it runs</h3>
+  <div class="two">
+    <div class="panel"><h3>Start on Lambda</h3><p class="sub">The runtime does not know where it runs.</p><p>An event starts its run directly. Self-hosting calls the same entry point inside the server. Chat latency is measured when WhatsApp moves to the loop.</p></div>
+    <div class="panel"><h3>If chat is too slow</h3><p class="sub">A small always-on worker, for chat events only.</p><ul><li>A second task on the voice cluster. It reads from Postgres, so no load balancer.</li><li>No cold start, and a run in progress can be steered.</li><li>Bulk work stays on Lambda.</li></ul></div>
+  </div>
+  <details class="more"><summary>More: why not share the voice task</summary><div>
+    <p>That task is small and holds live audio. A heavy text run beside a call risks the audio, and every runtime deploy would cut calls in progress.</p>
   </div></details>
 </section>
 
@@ -474,9 +508,9 @@ svg .off { opacity: 0.16; }
     <div class="panel"><h3>Stays</h3><ul><li>The runtime core and the action log</li><li>The sandbox</li><li>The voice container, as a transport</li><li>Email and WhatsApp adapters, templates, numbers</li><li>Trust, undo, the stop rule, limits</li></ul></div>
   </div>
   <div class="chain">
-    <div class="node t"><span class="k">1 · the loop</span>Agent, assignment, runs, context, the saved decision. Email only</div><span class="arr">→</span>
+    <div class="node t"><span class="k">1 · the loop</span>Agent, assignment, runs, context, the saved decision, on Mastra. Email only</div><span class="arr">→</span>
     <div class="node t"><span class="k">2 · code</span>Tools, routines, context, record and schedule triggers</div><span class="arr">→</span>
-    <div class="node t"><span class="k">3 · channels</span>WhatsApp on the same loop, then voice</div><span class="arr">→</span>
+    <div class="node t"><span class="k">3 · channels</span>WhatsApp on the same loop, then voice. Measure chat speed</div><span class="arr">→</span>
     <div class="node t"><span class="k">4 · building</span>Guide, MCP, CLI, SDK, the list and the page</div><span class="arr">→</span>
     <div class="node t"><span class="k">5 · switch</span>Rebuild the clinic's agent, run evals, delete the old</div>
   </div>
@@ -484,12 +518,19 @@ svg .off { opacity: 0.16; }
 
 <section id="open">
   <h2>Still open</h2>
+  <h3>Settle before building</h3>
+  <details class="more"><summary>Reports for people</summary><div><p>Where an agent's findings land when they are for a person and belong to no record: a feed on the agent's page, a message to a member, or nothing new.</p></div></details>
+  <details class="more"><summary>The code file's API</summary><div><p>What a tool or a routine gets to work with, and how a routine's failure is retried and shown when it has no assignment.</p></div></details>
+  <h3>Settle with the step that needs them</h3>
   <details class="more"><summary>Two assignments, one address</summary><div><p>Is "the one that wrote last, with the others in context" enough for a parent with two children, or should one run serve all of them? "Can we move both appointments?" is the case.</p></div></details>
-  <details class="more"><summary>Chat speed on Lambda</summary><div><p>Is a WhatsApp answer fast enough when each message starts a run? Measure before deciding on an always-on worker.</p></div></details>
-  <details class="more"><summary>The Assistant</summary><div><p>Should the workspace chat become a built-in agent on this loop, or stay as it is?</p></div></details>
+  <details class="more"><summary>Chat speed and the chat pause</summary><div><p>Is Lambda fast enough for a WhatsApp answer, how long to wait for more messages, and the limit on the total wait.</p></div></details>
+  <details class="more"><summary>Events during a call</summary><div><p>They wait in the inbox. Should an urgent one reach a call in progress?</p></div></details>
+  <details class="more"><summary>Test mode</summary><div><p>How sends and writes are held back when the builder tests on a real record.</p></div></details>
+  <details class="more"><summary>Summary quality</summary><div><p>Which model writes the summary of a long conversation, and how we check it kept what matters.</p></div></details>
+  <h3>Product choices</h3>
+  <details class="more"><summary>The Assistant</summary><div><p>Should the workspace chat become a built-in agent on this loop?</p></div></details>
   <details class="more"><summary>Names</summary><div><p>"Agents" for the product, "routine" for a function on a trigger, and a better word than "assignment" if there is one.</p></div></details>
   <details class="more"><summary>Dropping the fence</summary><div><p>The clinic's agent runs inside a family fence today. This design removes it until someone asks.</p></div></details>
-  <details class="more"><summary>The chat pause</summary><div><p>How long to wait for more messages before a run starts, and the limit on the total wait. Measure when WhatsApp moves to the loop.</p></div></details>
 </section>
 
 <footer style="font-size:0.85rem;color:var(--muted)">Source: <code>docs/specs/agents-rebuild.md</code>. Today's product is on the Automations page, <code>artifacts/automations/retainer-automations.html</code>.</footer>

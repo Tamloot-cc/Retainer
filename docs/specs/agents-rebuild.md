@@ -203,6 +203,10 @@ Every agent has a few tools for its own assignment: update its notes, set
 and cancel wake-ups, watch a record, read older history, ask a member,
 finish. An assignment can hold several wake-ups and watches.
 
+Wake-ups and watches belong to an assignment, and the agent sets them
+during a run. Triggers belong to the definition, and the builder writes
+them. An agent does not edit its own definition in a run.
+
 A wake-up and a watch can cover the same wait: "Friday, unless the contract
 is renewed first". Whichever comes first wakes the agent, and it cancels
 the other. A wake-up left behind costs one short run, which sees the
@@ -223,6 +227,9 @@ load it.** The rest can wait behind a tool.
 | Why now            | The event that started the run, and everything that arrived since the last run |
 | Where we left off  | The goal, added instructions, the last ending, the agent's notes and the open items |
 | What is true today | Current values of the `about` record, its linked records and facts, the record an address matches, the conversation, and whatever the agent's `context` function adds |
+
+Nothing is carried from one run's context to the next. Records are read
+again every time, so a run a month later sees today's values.
 
 The first two parts and the records are the default, built by Retainer.
 For a record it is what `get_context` returns today. The agent's `context`
@@ -253,8 +260,26 @@ compaction and do it in the harness, around the model. Here the assignment
 is the long session. It is built when the first assignment outgrows the
 prompt. Until then older messages are cut and stay reachable by tool.
 
-The instructions come first and do not change between runs, so they stay in
-the prompt cache. The loaded context follows and has a size limit.
+**Order and size.** The prompt is put together in this order:
+
+1. The instructions and the tool list. They are fixed for an agent version.
+2. The assignment: goal, added instructions, notes and the last ending.
+3. The open items.
+4. The records: `about` and any record an address matches.
+5. What the `context` function returned.
+6. The conversation: the summary, if there is one, then the recent messages.
+7. The new events and the time.
+
+The loaded part has a size limit. When it is over, the older conversation
+is cut first, then linked records. Notes, open items and new events are
+never cut. If the `context` function fails or runs too long, the run goes
+on with the default and the context says what is missing.
+
+**The prompt cache.** It lasts minutes, so it does nothing for runs that
+are weeks apart. Part 1 is the same for every assignment of an agent and
+comes first, so the cache helps in three places: between the model steps of
+one run, between runs minutes apart in a chat, and across the assignments
+of a busy agent.
 
 This one step replaces the brief a live conversation gets today and the
 loading each plan's code does by hand.
@@ -280,6 +305,20 @@ voice runtime stays a separate container. It becomes a transport:
   an event. Other events wait in the inbox while the call is live.
 
 An incoming call with no assignment starts one, as a message does.
+
+### 7.3 What an agent produces
+
+| Output             | What                                              | Where a person sees it                    |
+| ------------------ | ------------------------------------------------- | ----------------------------------------- |
+| Records            | Writes to the CRM, each with an undo              | On the record, with the agent as the actor |
+| Messages and calls | Sent through its channels                         | The conversation, on the agent's page and the record |
+| Words for the team | A question (the ask ending) and an outcome (finish) | The agent's page, on the assignment      |
+| Its trail          | Notes, runs and actions                           | The agent's page                          |
+
+One output has no home yet: a **report**. A scout that tells the sales lead
+what changed this week can send an email, write a task or a note on a
+record, or build a page. None of them is a place where agents' findings
+collect. This is open (§14).
 
 ## 8. Safety: two levels
 
@@ -352,14 +391,48 @@ No third-party engine owns this state.
 | Restate                            | A separate server with its own store, for us and every self-hoster |
 | Workflow DevKit, Postgres world    | Needs an always-on worker, and it is built on replay            |
 | DBOS                               | Postgres only, but built around a long-lived process            |
-| Mastra durable agents              | Beta, and state would live in its snapshots                     |
+| Mastra durable agents              | See below                                                       |
 | AWS durable functions              | Cannot be self-hosted                                           |
 
 Dependencies are welcome where others' work helps us directly: the model
 loop, the voice model SDK and the sandbox.
 
-Hosted runs stay on Lambda. An event starts its run directly, without
-waiting for a poll. The voice runtime stays the only always-on container.
+**Mastra runs the model loop, not the durability.** The Assistant already
+runs on Mastra and this loop does too. Mastra can also save a snapshot of
+an agent or workflow so it suspends and resumes. We do not use that here:
+
+- An assignment's state must commit in one transaction with its limits,
+  its handled events and the action log. A Mastra snapshot would be a
+  second copy of the state, in Mastra's own tables.
+- It covers the smaller half. It has no inbox, no lease per assignment, no
+  routing by address and no rule against repeating a send whose result is
+  unknown.
+- Durable agents were in beta when checked on 2026-12-29, and the hosted
+  deployment already skips Mastra-only table changes.
+
+Read Mastra's current durable-agent docs before step 1 to confirm this.
+
+### 9.1 Where it runs
+
+The runtime does not know where it runs. It has one entry point: handle the
+events waiting for this assignment. Self-hosting calls it inside the server
+process.
+
+Hosted starts on Lambda. An event starts its run directly, without waiting
+for a poll. Chat latency is measured in step 3 (§13).
+
+If a WhatsApp answer is too slow, add an always-on worker for chat events
+and leave bulk work on Lambda:
+
+- It is a second small task on the cluster the voice runtime uses. It reads
+  events from Postgres, so it needs no load balancer.
+- It removes the cold start, holds the chat pause in memory and makes it
+  possible to steer a run in progress.
+- It is one more service to deploy and watch.
+
+It does not share the voice task. That task is small and holds live audio:
+a heavy text run beside a call risks the audio, and every runtime deploy
+would cut calls in progress.
 
 ## 10. Building and managing
 
@@ -424,10 +497,12 @@ from code to the model needs an eval run before the switch.
 Build it as a new feature beside today's, then delete the old one.
 
 1. **The loop.** Agent, assignment, events, runs, context, the saved
-   decision, the assignment tools. Email only. Run the four crash cases.
+   decision, the assignment tools, on Mastra's model loop. Email only. Run
+   the four crash cases.
 2. **Code and triggers.** Tools, routines, the `context` function, record
    and schedule triggers.
 3. **Channels.** WhatsApp on the same loop, then voice as a transport.
+   Measure chat latency on Lambda and add the worker of §9.1 if needed.
 4. **Building and screens.** The guide, MCP, CLI, SDK, the list and the
    page.
 5. **Switch.** Rebuild the clinic's agent, run its evals, delete Jobs, the
@@ -446,16 +521,34 @@ added to it:
 
 ## 14. Open questions
 
-1. **Two assignments, one address.** Is "the one that wrote last, with the
-   others in context" enough for a parent with two children, or should one
-   run serve all of them? "Can we move both appointments?" is the case.
-2. **Chat speed on Lambda.** Is a WhatsApp answer fast enough when each
-   message starts a run? Measure before deciding on an always-on worker.
-3. **The Assistant.** Should the workspace chat become a built-in agent on
-   this loop, or stay on Mastra?
-4. **Names.** "Agents" for the product, "routine" for a function on a
+Settle before step 1:
+
+1. **Reports for people.** Where an agent's findings land when they are for
+   a person and belong to no record (§7.3). A feed on the agent's page, a
+   message to a member, or nothing new.
+2. **The code file's API.** What a tool or a routine gets in `ctx`, and how
+   a routine's failure is retried and shown when it has no assignment.
+
+Settle with the step that needs them:
+
+3. **Two assignments, one address** (step 3). Is "the one that wrote last,
+   with the others in context" enough for a parent with two children, or
+   should one run serve all of them? "Can we move both appointments?" is
+   the case.
+4. **Chat speed and the chat pause** (step 3). Is Lambda fast enough, how
+   long to wait for more messages, and the limit on the total wait (§9.1).
+5. **Events during a call** (step 3). They wait in the inbox. Should an
+   urgent one reach a call in progress?
+6. **Test mode** (step 4). How sends and writes are held back when the
+   builder tests on a real record.
+7. **Summary quality** (when compaction is built). Which model writes the
+   summary of a long conversation, and how we check it kept what matters.
+
+Product choices:
+
+8. **The Assistant.** Should the workspace chat become a built-in agent on
+   this loop?
+9. **Names.** "Agents" for the product, "routine" for a function on a
    trigger, and a better word than "assignment" if there is one.
-5. **Dropping the fence.** The clinic's agent runs inside a family fence
-   today. This design removes it until someone asks.
-6. **The chat pause.** How long to wait for more messages, and the limit on
-   the total wait. Measure with step 3.
+10. **Dropping the fence.** The clinic's agent runs inside a family fence
+    today. This design removes it until someone asks.
