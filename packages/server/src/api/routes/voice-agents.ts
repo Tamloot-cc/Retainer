@@ -60,6 +60,13 @@ export function customerRuntimeRoutes(
     if (!isUuid(messageId)) throw customerUnauthorized();
     return c.json({ url: await lines.fileLink(idParam(c), token, messageId) });
   });
+  app.post(`${runtime}/messages/:messageId/typing`, async (c) => {
+    const token = auth(c.req.header('authorization'));
+    const messageId = c.req.param('messageId');
+    if (!isUuid(messageId)) throw customerUnauthorized();
+    await lines.showTyping(idParam(c), token, messageId);
+    return c.json({});
+  });
   app.post(`${runtime}/claim`, async (c) => {
     const credential = auth(c.req.header('authorization'));
     const { admission, callSid } = await readBody(

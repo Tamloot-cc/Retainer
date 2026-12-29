@@ -95,6 +95,12 @@ export type CustomerMessageSender = (message: {
 /** A temporary address for a file a customer sent, which opens without credentials. */
 export type CustomerMediaLink = (media: { message: string; media: string }) => Promise<string>;
 
+/**
+ * Shows typing in the chat of a message a customer sent, for up to 25 seconds. Also marks it read.
+ * Nothing reaches the provider after `deadlineAt`, so typing never shows up behind the answer.
+ */
+export type CustomerTypingSender = (message: string, deadlineAt: number) => Promise<void>;
+
 /** Hands one message or close job to the agent runtime, answered at once. */
 export type CustomerLineDriver = {
   deliverCustomer(job: { conversationId: string; admission: string }): Promise<void>;
@@ -298,6 +304,8 @@ export type VoiceAgentOptions = {
   /** Sends WhatsApp replies; defaults to Twilio with the operator's account. */
   lineSender?: CustomerMessageSender | undefined;
   mediaLink?: CustomerMediaLink | undefined;
+  /** Shows typing while a WhatsApp reply is written; defaults to Twilio like `lineSender`. */
+  lineTyping?: CustomerTypingSender | undefined;
   /** Places calls; defaults to Twilio with the operator's account. */
   dialer?: CustomerDialer | undefined;
 };

@@ -72,6 +72,9 @@ async function fixture(
     booking?: boolean;
     /** What the provider's temporary address of a file answers. */
     file?: (address: string) => Response;
+    /** Shows typing for a message, by the provider's ID. */
+    typing?: (sid: string) => Promise<void>;
+    typingIntervalMs?: number;
   } = {},
 ) {
   if (!options.shared) {
@@ -88,6 +91,7 @@ async function fixture(
         sent.push(message);
       }),
   );
+  const typing = vi.fn(options.typing ?? (async (_sid: string) => {}));
   const t = startTestApp(db, {
     publicOrigin: apiOrigin,
     voiceAgents: {
@@ -95,6 +99,7 @@ async function fixture(
       text,
       twilio,
       lineDriver: driver,
+      lineTyping: typing,
       lineSender: send,
       mediaLink: async ({ message, media }) => `https://mms.twiliocdn.com/${message}/${media}`,
       ...(options.limits && { limits: options.limits }),
@@ -169,6 +174,7 @@ async function fixture(
         admission: job.admission,
         model: options.model ?? fakeModel,
         download,
+        ...(options.typingIntervalMs && { typingIntervalMs: options.typingIntervalMs }),
       }).catch(() => undefined);
       ran++;
     }
@@ -186,6 +192,7 @@ async function fixture(
     jobs,
     sent,
     send,
+    typing,
     driver,
     runtime,
     drain,
@@ -1121,6 +1128,48 @@ it('opens a file only for the conversation it was sent in', async () => {
     f.runtime.fileLink(job.conversationId, key, theirs?.id ?? '', AbortSignal.timeout(5000));
   await expect(open(token)).rejects.toMatchObject({ status: 404 });
   await expect(open(text.secret)).rejects.toMatchObject({ status: 401 });
+});
+
+it('shows typing until the answer is ready, and answers when that fails', async () => {
+  const order: string[] = [];
+  const f = await fixture({
+    typingIntervalMs: 20,
+    typing: async () => {
+      order.push('typing');
+      throw new Error('Twilio is down');
+    },
+    model: vi.fn(async (...args: Parameters<typeof fakeModel>) => {
+      await vi.waitFor(() => expect(order.length).toBeGreaterThan(2));
+      return fakeModel(...args);
+    }),
+    send: async () => void order.push('sent'),
+  });
+  await setCustomerNumberWhatsApp(db.owner, line, true);
+  const MessageSid = sid();
+  await message(f, 'Hello', { MessageSid });
+  await f.drain();
+  expect(new Set(f.typing.mock.calls.map(([shown]) => shown))).toEqual(new Set([MessageSid]));
+  await new Promise((resolve) => setTimeout(resolve, 60));
+  expect(order.filter((step) => step === 'sent')).toHaveLength(1);
+  expect(order.at(-1)).toBe('sent');
+});
+
+it('shows typing only for the message being answered', async () => {
+  const f = await fixture();
+  await setCustomerNumberWhatsApp(db.owner, line, true);
+  await message(f, 'Hello');
+  await message(f, 'Hi', { From: 'whatsapp:+12025550199' });
+  const job = f.jobs.at(-1) as Job;
+  const { token, line: work } = await f.runtime.claim(job.conversationId, job.admission);
+  if (work?.task !== 'reply') throw new Error('Expected a reply job');
+  const [other] = await db.owner<{ id: string }[]>`
+    select id from customer_messages where id <> ${work.message.id}`;
+  const show = (key: string, id = '') => f.runtime.lineTyping(job.conversationId, key, id);
+  await show(token, other?.id);
+  await expect(show(text.secret, work.message.id)).rejects.toMatchObject({ status: 401 });
+  expect(f.typing).not.toHaveBeenCalled();
+  await show(token, work.message.id);
+  expect(f.typing).toHaveBeenCalledOnce();
 });
 
 it('copies each message once for the WhatsApp page, with the profile name and the file', async () => {

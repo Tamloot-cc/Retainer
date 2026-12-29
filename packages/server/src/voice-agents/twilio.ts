@@ -4,6 +4,7 @@ import {
   type CustomerMediaLink,
   type CustomerMessageSender,
   CustomerSendRefused,
+  type CustomerTypingSender,
 } from './service.js';
 
 /** Twilio's codes for a sender or account over its rate (sent again later). */
@@ -38,6 +39,26 @@ export function twilioWhatsAppSender(accountSid: string, authToken: string): Cus
 /** For the Twilio addresses its client does not cover. */
 export const twilioAuthorization = (accountSid: string, authToken: string) =>
   `Basic ${Buffer.from(`${accountSid}:${authToken}`).toString('base64')}`;
+
+/** Twilio's typing indicator for WhatsApp, which its client does not cover (public beta). */
+export function twilioTyping(
+  accountSid: string,
+  authToken: string,
+  transport: typeof fetch = fetch,
+): CustomerTypingSender {
+  const authorization = twilioAuthorization(accountSid, authToken);
+  return async (message, deadlineAt) => {
+    const response = await transport('https://messaging.twilio.com/v3/Indicators/Typing.json', {
+      method: 'POST',
+      headers: { authorization, 'content-type': 'application/json' },
+      body: JSON.stringify({ channel: 'WHATSAPP', messageId: message }),
+      redirect: 'error',
+      signal: AbortSignal.timeout(Math.max(0, deadlineAt - Date.now())),
+    });
+    await response.body?.cancel().catch(() => {});
+    if (!response.ok) throw new Error(`Twilio did not show typing (${response.status})`);
+  };
+}
 
 /** Where Twilio keeps media: signed addresses, or S3 for an account without media authentication. */
 const MEDIA_HOSTS = new Set(['mms.twiliocdn.com', 's3-external-1.amazonaws.com']);

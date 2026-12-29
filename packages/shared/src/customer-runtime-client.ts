@@ -91,6 +91,12 @@ export class CustomerRuntimeApi {
     );
   }
 
+  /** Shows typing in the customer's chat for up to 25 more seconds. */
+  async lineTyping(id: string, token: string, messageId: string) {
+    const path = `messages/${encodeURIComponent(messageId)}/typing`;
+    await this.post(id, path, token, {}, AbortSignal.timeout(5_000));
+  }
+
   /** A temporary address for the file of a message. It needs no credential. */
   async fileLink(id: string, token: string, messageId: string, signal: AbortSignal) {
     const path = `messages/${encodeURIComponent(messageId)}/file`;

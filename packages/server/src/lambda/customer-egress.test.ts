@@ -1,6 +1,6 @@
 import { afterEach, expect, it, vi } from 'vitest';
 import { CustomerSendRefused } from '../voice-agents/service.js';
-import { twilioMediaLink } from '../voice-agents/twilio.js';
+import { twilioMediaLink, twilioTyping } from '../voice-agents/twilio.js';
 import { createCustomerEgressHandler, hostedCustomerEgress } from './customer-egress.js';
 
 afterEach(() => vi.unstubAllEnvs());
@@ -66,6 +66,47 @@ it('hands out a file’s temporary address, and never its bytes or the account',
     await expect(egress?.mediaLink(file)).rejects.toThrow();
   }
   await expect(egress?.mediaLink({ ...file, media: '../../Calls' })).rejects.toThrow();
+});
+
+it('shows typing for one message, and reports a refusal', async () => {
+  vi.stubEnv('RETAINER_TWILIO_ACCOUNT_SID', 'ACtest');
+  vi.stubEnv('RETAINER_TWILIO_AUTH_TOKEN', 'token-of-sixteen-chars');
+  const messageId = `SM${'a'.repeat(32)}`;
+  const transport = vi.fn(async (_url: string | URL | Request, _init?: RequestInit) =>
+    Response.json({ success: true }),
+  );
+  const egress = hostedCustomerEgress(
+    'retainer-customer-egress',
+    through(
+      createCustomerEgressHandler({ typing: (sid, token) => twilioTyping(sid, token, transport) }),
+    ),
+  );
+  const soon = () => Date.now() + 4_000;
+  await expect(egress?.typing(messageId, soon())).resolves.toBeUndefined();
+  expect(transport).toHaveBeenCalledWith(
+    'https://messaging.twilio.com/v3/Indicators/Typing.json',
+    expect.objectContaining({
+      method: 'POST',
+      body: JSON.stringify({ channel: 'WHATSAPP', messageId }),
+    }),
+  );
+  transport.mockResolvedValueOnce(new Response(null, { status: 400 }));
+  await expect(egress?.typing(messageId, soon())).rejects.toThrow();
+  await expect(egress?.typing('../Messages', soon())).rejects.toThrow();
+});
+
+it('never asks for typing when the function starts after the deadline', async () => {
+  vi.stubEnv('RETAINER_TWILIO_ACCOUNT_SID', 'ACtest');
+  vi.stubEnv('RETAINER_TWILIO_AUTH_TOKEN', 'token-of-sixteen-chars');
+  const typing = vi.fn(async () => {});
+  const deliver = through(createCustomerEgressHandler({ typing: () => typing }));
+  const egress = hostedCustomerEgress('retainer-customer-egress', async (name, payload) => {
+    await new Promise((resolve) => setTimeout(resolve, 60));
+    return deliver(name, payload);
+  });
+  const messageId = `SM${'a'.repeat(32)}`;
+  await expect(egress?.typing(messageId, Date.now() + 20)).rejects.toThrow();
+  expect(typing).not.toHaveBeenCalled();
 });
 
 it('reports a send that may have happened as an error, never a refusal', async () => {

@@ -431,6 +431,7 @@ export function createApp(deps: AppDeps) {
       send: voiceAgents.options.lineSender,
       driver: voiceAgents.options.lineDriver,
       mediaLink: voiceAgents.options.mediaLink,
+      typing: voiceAgents.options.lineTyping,
     },
     customerConversations,
   );
