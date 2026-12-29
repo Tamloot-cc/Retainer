@@ -137,7 +137,7 @@ jobs:
             job — reporting only.
 
           claude_args: |
-            --model claude-opus-5-5
+            --model claude-opus-5-6
             --fallback-model claude-sonnet-5
             --effort high
             --max-turns ${{ github.event.pull_request.changed_files >= 40 && 120 || 50 }}
@@ -235,7 +235,7 @@ jobs:
               in a comment instead of pushing an empty commit.
 
           claude_args: |
-            --model claude-opus-5-5
+            --model claude-opus-5-6
             --fallback-model claude-sonnet-5
             --effort high
             --max-turns 60
