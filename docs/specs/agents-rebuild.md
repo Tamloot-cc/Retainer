@@ -178,6 +178,17 @@ Routing an incoming message:
 2. Otherwise the channel's incoming trigger starts an assignment. With no
    such trigger the message is kept and shown, and nobody answers.
 
+**Messaging the agent.** A member, or a member's agent, can write to it
+from the agent's page, MCP, the CLI or the SDK. This is today's job note,
+made one operation with two targets:
+
+- To an assignment: the message is an event. It wakes the assignment, and
+  the agent reads it as a member's word, not the customer's.
+- To the agent: it starts an assignment with the message as its goal, such
+  as "call Dana and ask about Thursday".
+
+Each message carries a key, so a retry does not deliver it twice.
+
 An assignment's own writes do not wake it. A late reply to a finished
 assignment goes through routing again and never reopens it silently.
 
@@ -367,7 +378,21 @@ inbox and delivery receipts, thread ownership, and the action log with its
 provider identities. It is built, tested and model-checked. Delete the plan
 layer above it.
 
-Add three things:
+The core already holds these, and the rebuild keeps them:
+
+- **Conversations before bulk work.** A workspace has a limit on runs in
+  progress. An event from a person (a message, a call, a member's word) is
+  claimed before work a trigger started, so an import of 5,000 companies
+  does not delay a chat.
+- **Finish needs a clear inbox.** A message that arrives during the last
+  run gets one more run.
+- **Three attempts.** A run that fails three times is shown as failed on
+  the assignment, which stays live and tries again later.
+- **No duplicate events.** A provider's repeated delivery is recognized on
+  arrival.
+- **Pause and Stop.** Stop takes effect at once, also on a run in progress.
+
+Add two things:
 
 - **Several wake-ups and watches** per assignment, in place of one timer.
 - **A saved decision.** The model's tool calls are saved, with stable
@@ -378,10 +403,6 @@ Add three things:
   the provider can answer. Where it cannot, the action is an open item
   (§7.1) and the agent checks or asks a member. The four crash cases are in
   the [evaluation](persistent-agents-evaluation.md).
-- **Conversations before bulk work.** An import of 5,000 companies can
-  start 5,000 assignments. Each agent has a limit on runs in progress, and
-  an event from a person (a message, a call, a member's instruction) is
-  claimed before work a trigger started.
 
 No third-party engine owns this state.
 
@@ -440,7 +461,9 @@ A person says what they want. The building agent:
 
 1. Reads the schema, the tools, the connected accounts and the guide.
 2. Writes the definition, the code file and the triggers.
-3. Tests it on a real record without contacting anyone or changing data.
+3. Tests it on a real record. A test run sends nothing and writes nothing:
+   each send and write returns what it would have done, and the result is
+   that list. Today's preview does this for a plan.
 4. Turns it on, if it is trusted to act for its person
    ([agent trust](agent-trust.md)). Otherwise the person gets a link and
    decides.
@@ -452,8 +475,16 @@ errors say how to fix the call.
 
 People see one list and one page per agent: its assignments and where each
 stands, its conversations, and its setup in plain words. A person can
-pause, give an assignment an instruction, answer its question or stop it.
-To change the setup they ask an agent.
+pause, message the agent or one assignment (§6), answer a question or stop
+it. To change the setup they ask an agent.
+
+States and errors are kinds and codes with the actions allowed next, never
+English to be parsed, so agents and screens read the same thing.
+
+Left out on purpose, as §8 does for safety: a required hand-over action, a
+comparison of what each version may do, a checked dry run with a result
+card, and a pause when a member's account is lost. Instructions, trust
+given at connect and a clear tool error cover them.
 
 ## 11. What goes and what stays
 
@@ -519,36 +550,33 @@ added to it:
 - A member answers the agent's question by email. The next day the patient
   calls, and the agent knows the answer before it says hello.
 
-## 14. Open questions
+## 14. Open items, each with a suggested answer
 
-Settle before step 1:
+Before step 1:
 
-1. **Reports for people.** Where an agent's findings land when they are for
-   a person and belong to no record (§7.3). A feed on the agent's page, a
-   message to a member, or nothing new.
-2. **The code file's API.** What a tool or a routine gets in `ctx`, and how
-   a routine's failure is retried and shown when it has no assignment.
+| # | Open item | Suggested answer |
+| - | --------- | ---------------- |
+| 1 | **Reports for people.** Where findings land when they are for a person and belong to no record | One more tool, "post an update". Updates show on the agent's page beside questions and outcomes, and can name a member to tell. No new object |
+| 2 | **The code file's API.** What a tool or routine gets in `ctx`, and what happens when a routine fails | `ctx` offers the same operations the agent's tools do, with SDK shapes. A routine gets three attempts, as a run does, then shows as failed on the agent's page |
+| 3 | **Mastra's durable agents.** Not read in detail | Read the current docs for an hour. Expect §9 to stand |
 
-Settle with the step that needs them:
+With the step that needs them:
 
-3. **Two assignments, one address** (step 3). Is "the one that wrote last,
-   with the others in context" enough for a parent with two children, or
-   should one run serve all of them? "Can we move both appointments?" is
-   the case.
-4. **Chat speed and the chat pause** (step 3). Is Lambda fast enough, how
-   long to wait for more messages, and the limit on the total wait (§9.1).
-5. **Events during a call** (step 3). They wait in the inbox. Should an
-   urgent one reach a call in progress?
-6. **Test mode** (step 4). How sends and writes are held back when the
-   builder tests on a real record.
-7. **Summary quality** (when compaction is built). Which model writes the
-   summary of a long conversation, and how we check it kept what matters.
+| # | Open item | Suggested answer |
+| - | --------- | ---------------- |
+| 4 | **Two assignments, one address** (step 3). "Can we move both appointments?" | Keep "the last writer gets it, with the others in context". That run acts for both through its tools and can message the other assignment (§6). Change it only if the clinic's eval fails |
+| 5 | **The chat pause** (step 3) | Start at 4 seconds since the latest message and 15 in total. Tune on real chats |
+| 6 | **Chat speed on Lambda** (step 3) | Measure. Add the worker of §9.1 if a typical answer takes over about 8 seconds |
+| 7 | **Events during a call** (step 3) | They wait. The run after the call handles them. No interruption until someone asks |
+| 8 | **A member messaging over WhatsApp or email** | Later. Start with the page, MCP, the CLI and the SDK |
+| 9 | **Summary quality** (when compaction is built) | The agent's own model writes it, told to keep commitments and preferences. Notes are the safety net. The three-month case of §13 is the check |
 
 Product choices:
 
-8. **The Assistant.** Should the workspace chat become a built-in agent on
-   this loop?
-9. **Names.** "Agents" for the product, "routine" for a function on a
-   trigger, and a better word than "assignment" if there is one.
-10. **Dropping the fence.** The clinic's agent runs inside a family fence
-    today. This design removes it until someone asks.
+| #  | Open item | Suggested answer |
+| -- | --------- | ---------------- |
+| 10 | **The Assistant.** Should the workspace chat become an agent on this loop? | Not now. Decide after step 5 |
+| 11 | **Names** | Agent, assignment, run, routine. Keep "assignment" unless a tester trips on it |
+| 12 | **Dropping the family fence** | Drop it. Rebuild the clinic's agent on instructions, and add a check in a tool only if its eval shows data crossing families |
+
+The numbers in items 5 and 6 are starting values, not measurements.

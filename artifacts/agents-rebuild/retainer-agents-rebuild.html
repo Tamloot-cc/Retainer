@@ -307,7 +307,7 @@ svg .off { opacity: 0.16; }
     <div class="rule"><h3>Its trail</h3><p>Notes, runs and actions, on the agent's page.</p></div>
   </div>
   <details class="more"><summary>More: the output with no home yet</summary><div>
-    <p>A report. A scout that tells the sales lead what changed this week can send an email, write a task or build a page. None of them is a place where agents' findings collect. This is the first open question.</p>
+    <p>A report. A scout that tells the sales lead what changed this week can send an email, write a task or build a page. None of them is a place where agents' findings collect. The suggested answer is one more tool, "post an update", shown on the agent's page.</p>
   </div></details>
 </section>
 
@@ -371,6 +371,11 @@ svg .off { opacity: 0.16; }
       <tr><td><b>Enrichment</b></td><td>the company</td><td class="no">nobody</td><td>one per new company, then it finishes</td></tr>
     </tbody>
   </table></div>
+  <details class="more"><summary>More: messaging the agent</summary><div>
+    <p>A member, or a member's agent, can write to it from the agent's page, MCP, the CLI or the SDK.</p>
+    <p><b>To an assignment.</b> The message is an event. It wakes the assignment, and the agent reads it as a member's word, not the customer's.</p>
+    <p><b>To the agent.</b> It starts an assignment with the message as its goal, such as "call Dana and ask about Thursday".</p>
+  </div></details>
   <details class="more"><summary>More: where an incoming message goes</summary><div>
     <p><b>An assignment owns the address.</b> It gets the event. When several of the agent's assignments own it, the one that wrote there last gets it, and its context lists the others.</p>
     <p><b>Nobody owns it.</b> The channel's incoming trigger starts a new assignment. With no such trigger, the message is kept and shown, and nobody answers.</p>
@@ -451,12 +456,18 @@ svg .off { opacity: 0.16; }
     </tbody>
   </table></div>
   <p class="prose">A durable execution engine gives only the first. Continuity is where this design does its new work.</p>
-  <div class="rules four">
+  <div class="rules">
     <div class="rule"><span class="mono">keep</span><h3>Today's runtime core</h3><p>Claim and lease, settlement, the inbox, thread ownership and the action log. Built, tested and model-checked.</p></div>
     <div class="rule"><span class="mono">add</span><h3>Several wake-ups</h3><p>Many reminders and watches per assignment, in place of one timer.</p></div>
     <div class="rule"><span class="mono">add</span><h3>A saved decision</h3><p>The model's tool calls are saved before any runs. After a crash, the next worker continues from them without asking the model again. A send or booking with an unknown result blocks a repeat until it is resolved.</p></div>
-    <div class="rule"><span class="mono">add</span><h3>Conversations first</h3><p>An import can start 5,000 assignments. Each agent has a limit on runs in progress, and a person's message is claimed before bulk work.</p></div>
   </div>
+  <details class="more"><summary>More: what the core already guarantees</summary><div>
+    <p><b>Conversations before bulk work.</b> A workspace has a limit on runs in progress, and a person's message is claimed before work a trigger started. An import of 5,000 companies does not delay a chat.</p>
+    <p><b>Finish needs a clear inbox.</b> A message that arrives during the last run gets one more run.</p>
+    <p><b>Three attempts.</b> A run that fails three times is shown as failed. The assignment stays live and tries again later.</p>
+    <p><b>No duplicate events.</b> A provider's repeated delivery is recognized on arrival.</p>
+    <p><b>Pause and Stop.</b> Stop takes effect at once, also on a run in progress.</p>
+  </div></details>
   <details class="more"><summary>More: engines considered</summary><div>
     <p><b>Absurd.</b> The closest fit: Postgres only, and small. First choice if our own saved decision grows into an engine.</p>
     <p><b>Restate.</b> A separate server with its own store, for us and for every self-hoster.</p>
@@ -517,20 +528,38 @@ svg .off { opacity: 0.16; }
 </section>
 
 <section id="open">
-  <h2>Still open</h2>
-  <h3>Settle before building</h3>
-  <details class="more"><summary>Reports for people</summary><div><p>Where an agent's findings land when they are for a person and belong to no record: a feed on the agent's page, a message to a member, or nothing new.</p></div></details>
-  <details class="more"><summary>The code file's API</summary><div><p>What a tool or a routine gets to work with, and how a routine's failure is retried and shown when it has no assignment.</p></div></details>
-  <h3>Settle with the step that needs them</h3>
-  <details class="more"><summary>Two assignments, one address</summary><div><p>Is "the one that wrote last, with the others in context" enough for a parent with two children, or should one run serve all of them? "Can we move both appointments?" is the case.</p></div></details>
-  <details class="more"><summary>Chat speed and the chat pause</summary><div><p>Is Lambda fast enough for a WhatsApp answer, how long to wait for more messages, and the limit on the total wait.</p></div></details>
-  <details class="more"><summary>Events during a call</summary><div><p>They wait in the inbox. Should an urgent one reach a call in progress?</p></div></details>
-  <details class="more"><summary>Test mode</summary><div><p>How sends and writes are held back when the builder tests on a real record.</p></div></details>
-  <details class="more"><summary>Summary quality</summary><div><p>Which model writes the summary of a long conversation, and how we check it kept what matters.</p></div></details>
+  <h2>Open items, each with a suggested answer</h2>
+  <h3>Before building</h3>
+  <div class="tablewrap"><table class="grid">
+    <thead><tr><th>Item</th><th>The question</th><th>Suggested</th></tr></thead>
+    <tbody>
+      <tr><td><b>Reports for people</b></td><td>Where findings land when they belong to no record</td><td>One more tool, "post an update". Updates show on the agent's page and can name a member to tell</td></tr>
+      <tr><td><b>The code file's API</b></td><td>What code gets to work with, and a routine's failure</td><td>The same operations the agent's tools offer. Three attempts, then shown as failed</td></tr>
+      <tr><td><b>Mastra's durable agents</b></td><td>Not read in detail</td><td>Read the docs for an hour. Expect the decision to stand</td></tr>
+    </tbody>
+  </table></div>
+  <h3>With the step that needs them</h3>
+  <div class="tablewrap"><table class="grid">
+    <thead><tr><th>Item</th><th>The question</th><th>Suggested</th></tr></thead>
+    <tbody>
+      <tr><td><b>Two assignments, one address</b></td><td>"Can we move both appointments?"</td><td>The last writer gets it and acts for both. Change only if the clinic's eval fails</td></tr>
+      <tr><td><b>The chat pause</b></td><td>How long to wait for more messages</td><td>Start at 4 seconds, 15 in total. Tune on real chats</td></tr>
+      <tr><td><b>Chat speed on Lambda</b></td><td>Is an answer fast enough</td><td>Measure. Add the worker if a typical answer takes over about 8 seconds</td></tr>
+      <tr><td><b>Events during a call</b></td><td>Should an urgent one interrupt</td><td>They wait for the run after the call</td></tr>
+      <tr><td><b>A member on a channel</b></td><td>A member writing to the agent on a channel</td><td>Later. Start with the page, MCP, CLI and SDK</td></tr>
+      <tr><td><b>Summary quality</b></td><td>Did the summary keep what matters</td><td>The agent's model writes it. Notes are the safety net, and the three-month case is the check</td></tr>
+    </tbody>
+  </table></div>
   <h3>Product choices</h3>
-  <details class="more"><summary>The Assistant</summary><div><p>Should the workspace chat become a built-in agent on this loop?</p></div></details>
-  <details class="more"><summary>Names</summary><div><p>"Agents" for the product, "routine" for a function on a trigger, and a better word than "assignment" if there is one.</p></div></details>
-  <details class="more"><summary>Dropping the fence</summary><div><p>The clinic's agent runs inside a family fence today. This design removes it until someone asks.</p></div></details>
+  <div class="tablewrap"><table class="grid">
+    <thead><tr><th>Item</th><th>The question</th><th>Suggested</th></tr></thead>
+    <tbody>
+      <tr><td><b>The Assistant</b></td><td>Should the workspace chat join this loop</td><td>Not now. Decide after the switch</td></tr>
+      <tr><td><b>Names</b></td><td>Agent, assignment, run, routine</td><td>Keep them unless a tester trips on one</td></tr>
+      <tr><td><b>The family fence</b></td><td>The clinic's agent runs inside one today</td><td>Drop it. Add a check in a tool only if the eval shows data crossing families</td></tr>
+    </tbody>
+  </table></div>
+  <p class="prose">The seconds above are starting values, not measurements.</p>
 </section>
 
 <footer style="font-size:0.85rem;color:var(--muted)">Source: <code>docs/specs/agents-rebuild.md</code>. Today's product is on the Automations page, <code>artifacts/automations/retainer-automations.html</code>.</footer>
