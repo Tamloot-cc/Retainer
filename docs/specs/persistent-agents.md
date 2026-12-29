@@ -5,6 +5,9 @@
 still needs a [focused recovery experiment](persistent-agents-evaluation.md).
 [Jobs](jobs.md) and [voice agents](voice-agents.md) describe today's product.
 
+[Agents: one entity, rebuilt](agents-rebuild.md) (2026-12-29) takes this
+design further and replaces it where they differ.
+
 Give an agent a goal, tools and a durable place to remember its work. Let it
 decide what to do now and when it needs to wake up again.
 

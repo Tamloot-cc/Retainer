@@ -1,0 +1,389 @@
+# Agents: one entity, rebuilt
+
+**Status** · Proposed, 2026-12-29. High level. It replaces the direction in
+[Persistent agents](persistent-agents.md) and would replace
+[Jobs](jobs.md), [Automations](automations.md), the
+[fenced agent](jobs-agent-fence.md) and the engine half of
+[Voice agents](voice-agents.md). Those specs describe today's product until
+this one is built. Visual page:
+[`artifacts/agents-rebuild/retainer-agents-rebuild.html`](../../artifacts/agents-rebuild/retainer-agents-rebuild.html).
+
+Automations, Jobs and voice agents were built in steps. Today one
+automation is a voice agent record, a job plan whose code wraps the agent,
+a live conversation engine and a layer that joins them on screen. This spec
+designs the feature again from the start, as one entity with one loop.
+
+## 1. Principles
+
+1. **An agent builds the agent.** A person describes what they want to the
+   Assistant, Claude or ChatGPT. That agent writes the definition, the
+   code and the triggers, tests them and turns them on. A person never
+   edits a definition by hand, as with views, dashboards and pages.
+2. **Trust the model.** Today's models follow instructions well. We rely on
+   Anthropic and OpenAI to resist prompt injection. Instructions are the
+   first tool for every behavior.
+3. **Safety on demand.** We add a check when a real case or a paying user
+   asks for it. Nothing is built in advance (§8).
+4. **Lean but extensible.** Few concepts, each with one obvious place to add
+   more later.
+5. **No backward compatibility.** There are no users. Existing automations
+   are rebuilt or deleted, and tables and names can change.
+
+## 2. The idea on one page
+
+```text
+Agent         instructions, tools, channels, triggers, one code file
+  Assignment  a goal the agent pursues over time
+    Run       one short visit: read what is new, act, decide what is next
+```
+
+| Concept    | Meaning                                                    | Example                              |
+| ---------- | ---------------------------------------------------------- | ------------------------------------ |
+| Agent      | A versioned role that works by itself                      | Treatment coordinator                |
+| Assignment | A goal, with its notes, inbox, wake-ups and history        | Get Dana from consultation to start  |
+| Event      | Something that deserves attention                          | A reply, a timer, a changed record   |
+| Run        | Seconds or minutes of thinking and acting on new events    | Answer Dana and set a timer          |
+| Action     | One tool call, saved before it is carried out              | Send the summary email               |
+
+An assignment lasts minutes or months. Each run is short. Nothing stays
+running between events.
+
+What changes from today:
+
+| Today                                                   | Rebuilt                                                |
+| ------------------------------------------------------- | ------------------------------------------------------ |
+| Plan code wraps the agent and offers it slots           | The agent runs the loop and calls code as tools        |
+| A live conversation engine and a job engine, with a brief and a report between them | One loop. A WhatsApp message is an event like an email |
+| A voice agent record that became "the agent"            | An agent. Voice is one of its channels                 |
+| State kept as flags in a plan's notes                   | The agent's own notes plus the action history          |
+| A plan with no agent for simple routines                | A routine: a function on the same agent                |
+
+## 3. The agent
+
+A definition has six parts. The builder writes all of them.
+
+| Part         | Holds                                                                 |
+| ------------ | --------------------------------------------------------------------- |
+| Instructions | The role in plain words: goal, how to work, when to stop, what it knows |
+| Tools        | What it may do: native tools, extension tools and its own functions (§4) |
+| Channels     | Email, WhatsApp and phone, each bound to a connected account or number |
+| Triggers     | What starts or wakes work (§6)                                        |
+| Code         | One file of functions: tools, routines and a context builder (§4)     |
+| Limits       | Days, runs, sends and model spend per assignment                      |
+
+Definitions are versioned. A run uses the active version at its start. An
+edit returns an undo, as other agent writes do
+([agent trust](agent-trust.md)).
+
+A simple automation is still an agent. "Send a fixed email when a field
+changes" is an agent with one trigger and one routine, and no model call.
+The product has one entity, one list and one page.
+
+## 4. Code: the agent calls it
+
+Each agent version may carry one code file. It runs in the sandbox Jobs
+uses today. It exports up to three kinds of function.
+
+| Kind      | Called by            | For                                                         |
+| --------- | -------------------- | ----------------------------------------------------------- |
+| Tool      | The agent, in a run  | Anything that must be exact: a designed email, a price, a check before a send |
+| Routine   | A trigger, directly  | Work that needs no judgement: confirm a visit, refresh a page |
+| `context` | The runtime, before each run | Extra data to load into the prompt (§7.1)           |
+
+```ts
+// Illustrative. The real signatures come with the build.
+export const tools = {
+  sendLetter: tool({
+    description: 'Send a designed email. kind: summary, proposal or nudge.',
+    async run({ kind, text }, ctx) {
+      if (kind === 'nudge' && !ctx.history.sent('sendLetter', { kind: 'summary' }))
+        return refuse('Send the summary first.');
+      return ctx.email.send({ to: ctx.contactEmail, ...compose(kind, text) });
+    },
+  }),
+};
+
+export const routines = {
+  async confirmVisit(event, ctx) { /* email the new or moved visit */ },
+};
+
+export async function context(ctx) {
+  return { appointments: await ctx.records.query('appointment', /* upcoming */) };
+}
+```
+
+A function can read and write records, send through the agent's channels
+and call a model for one step. A routine can also start an assignment or
+wake one, when fixed work turns into work that needs judgement.
+
+What is dropped is code as the orchestrator: a `main()` that decides when
+the agent may act, hands it slots and keeps a state machine in notes.
+
+## 5. The assignment
+
+An assignment belongs to one agent and owns everything that lasts: the
+goal, instructions added for this work, the agent's notes, an inbox of
+events, pending wake-ups, the action history and usage.
+
+It has one optional link, **`about`**: a record of any object. The page
+lists assignments by it, a trigger can keep one live assignment per record,
+and the context builder loads it. Many assignments have none.
+
+Who the agent talks to is not a field. An assignment owns the **addresses**
+it has written to or been reached on: phone numbers and email threads. A
+reply finds its assignment through the address.
+
+| Agent                 | `about`   | Talks to                     | Assignments                          |
+| --------------------- | --------- | ---------------------------- | ------------------------------------ |
+| Treatment coordinator | The child | The parent's phone and email | One per child                        |
+| Receptionist          | None      | Whoever calls or writes      | One per call or chat, then it finishes |
+| Opportunity scout     | None      | Nobody                       | One per schedule tick, or one standing |
+| Deal follow-up        | The deal  | The deal's contacts          | One per deal                         |
+
+A standing assignment keeps its notes between wakes, so a weekly scout
+remembers what it already reported. A new assignment per tick starts clean.
+The trigger chooses.
+
+One run at a time per assignment. Assignments are independent of each
+other.
+
+## 6. Events and triggers
+
+Everything that reaches an assignment is an event in its inbox: an incoming
+message, a call that ended, a wake-up coming due, a watched record change,
+an instruction from a member, an answer to a question the agent asked.
+
+A **trigger** belongs to the agent. It names what to listen for and what to
+do.
+
+| Listens for                          | Does                                                    |
+| ------------------------------------ | ------------------------------------------------------- |
+| A record change, with a filter       | Starts or wakes an assignment, or runs a routine        |
+| A schedule                           | Starts a new assignment, wakes a standing one, or runs a routine |
+| An incoming message or call on a channel | Wakes the assignment that owns the address, or starts one |
+| A person or an agent asking          | Starts an assignment by hand, with a goal and instructions |
+
+Routing an incoming message:
+
+1. If an assignment of this agent owns the address, it gets the event. When
+   several do, the one that wrote there last gets it, and its context lists
+   the others so it can answer for them.
+2. Otherwise the channel's incoming trigger starts an assignment. With no
+   such trigger the message is kept and shown, and nobody answers.
+
+An assignment's own writes do not wake it. A late reply to a finished
+assignment goes through routing again and never reopens it silently.
+
+## 7. A run
+
+```text
+Event → inbox → claim → build context → model ⇄ tools → ending → settle
+```
+
+1. Claim the assignment and the events waiting in its inbox.
+2. Build the context (§7.1).
+3. Let the model call tools until it ends its turn or reaches a limit.
+   Events that arrive meanwhile are read between steps.
+4. Save the ending and mark the events handled, in one transaction.
+
+Each run ends one of three ways. **Wait** names what it waits for: a
+wake-up, a reply, a call. **Ask** puts a question to a member. **Finish**
+records an outcome. A run with no ending, or a wait with nothing to wake
+it, is an error. The assignment stays live, shows the error and tries
+again, as jobs do today.
+
+Every agent has a few tools for its own assignment: update its notes, set
+and cancel wake-ups, watch a record, read older history, ask a member,
+finish. An assignment can hold several wake-ups and watches.
+
+### 7.1 Context
+
+Each run starts fresh. The agent must not spend its first steps finding out
+who it is talking to, and during a call a tool call is a silence on the
+line. So the runtime loads the context before the first model step, the
+same way on every channel.
+
+- **The default.** The goal, added instructions, notes, the new events,
+  pending wake-ups and the time. When `about` is set, that record's
+  context: its values, linked records, facts and recent conversations,
+  which is what `get_context` returns today. When an address matches a
+  record, that record too.
+- **The agent's `context` function**, if it has one, adds to the default.
+
+The instructions come first and do not change between runs, so they stay in
+the prompt cache. The loaded context follows and has a size limit. The
+agent uses tools for anything left out.
+
+This one step replaces the brief a live conversation gets today and the
+loading each plan's code does by hand.
+
+### 7.2 Channels
+
+Text needs no engine of its own. An email and a WhatsApp message are both
+events, and both wake a run. A WhatsApp run starts at once, where today a
+separate live conversation answers and reports back afterwards.
+
+A phone call needs an open audio connection and a speech model, so the
+voice runtime stays a separate container. It becomes a transport:
+
+- It takes its prompt from the same instructions and context builder.
+- Its tool calls go through the same dispatch and land in the same action
+  history.
+- The transcript joins the assignment's history, and the end of the call is
+  an event. Other events wait in the inbox while the call is live.
+
+An incoming call with no assignment starts one, as a message does.
+
+## 8. Safety: two levels
+
+1. **Instructions.** The default for every behavior.
+2. **Code in a tool.** When something must be exact, the builder gives the
+   agent a function of its own in place of the raw tool. The function
+   checks and then acts, or refuses with a reason the agent reads. Order of
+   messages, "send once", contact hours and "call only when asked" all fit
+   here.
+
+The runtime keeps what it has today because it is built and it bounds
+cost: the limits of §3, the stop rule (a filter on the `about` record that
+ends an assignment and blocks its sends) and the gap between proactive
+sends. Workspace isolation, row-level security and actors taken from the
+credential do not change.
+
+Not built until someone asks:
+
+- A data fence. The agent reads what its tools allow, across the workspace.
+- Declared contact hours or "once" as settings.
+- A per-action approval.
+- Prompt-injection detection or a policy language.
+
+Each has an obvious home when its time comes: a declared rule on the agent,
+checked where tools are dispatched.
+
+## 9. Durability
+
+Keep the decision Jobs made: the assignment holds the state and every run
+starts fresh. An agent cannot be replayed, so replay engines add nothing
+here.
+
+Keep the core of today's `job-runtime`: claim and lease, settlement, the
+inbox and delivery receipts, thread ownership, and the action log with its
+provider identities. It is built, tested and model-checked. Delete the plan
+layer above it.
+
+Add two things:
+
+- **Several wake-ups and watches** per assignment, in place of one timer.
+- **A saved decision.** The model's tool calls are saved, with stable
+  action IDs, before any is carried out. A worker that takes over after a
+  crash continues from them and does not ask the model again. A send whose
+  result is unknown blocks a second send until it is resolved. The four
+  crash cases are in the
+  [evaluation](persistent-agents-evaluation.md).
+
+No third-party engine owns this state.
+
+| Considered                         | Why not                                                         |
+| ---------------------------------- | --------------------------------------------------------------- |
+| Absurd                             | The closest fit: Postgres only, small. Its checkpoints would sit beside our action log. First choice if our own saved decision grows into an engine |
+| Restate                            | A separate server with its own store, for us and every self-hoster |
+| Workflow DevKit, Postgres world    | Needs an always-on worker, and it is built on replay            |
+| DBOS                               | Postgres only, but built around a long-lived process            |
+| Mastra durable agents              | Beta, and state would live in its snapshots                     |
+| AWS durable functions              | Cannot be self-hosted                                           |
+
+Dependencies are welcome where others' work helps us directly: the model
+loop, the voice model SDK and the sandbox.
+
+Hosted runs stay on Lambda. An event starts its run directly, without
+waiting for a poll. The voice runtime stays the only always-on container.
+
+## 10. Building and managing
+
+A person says what they want. The building agent:
+
+1. Reads the schema, the tools, the connected accounts and the guide.
+2. Writes the definition, the code file and the triggers.
+3. Tests it on a real record without contacting anyone or changing data.
+4. Turns it on, if it is trusted to act for its person
+   ([agent trust](agent-trust.md)). Otherwise the person gets a link and
+   decides.
+
+The same operations exist in MCP, REST, the CLI and the SDK: create, edit,
+test, turn on, pause, start an assignment, instruct one, stop one, and read
+definitions, assignments, runs and actions. Names come back beside IDs, and
+errors say how to fix the call.
+
+People see one list and one page per agent: its assignments and where each
+stands, its conversations, and its setup in plain words. A person can
+pause, give an assignment an instruction, answer its question or stop it.
+To change the setup they ask an agent.
+
+## 11. What goes and what stays
+
+| Goes                                                        | Stays                                              |
+| ----------------------------------------------------------- | -------------------------------------------------- |
+| Plan code as orchestrator, slots, the agent bridge          | The runtime core of §9                             |
+| Plan drafts, per-step grants, the family fence              | The sandbox                                        |
+| The text conversation engine, the brief and the report      | The voice container, as a transport                |
+| The Automations layer that joins a voice agent and a plan   | Email and WhatsApp adapters, templates, numbers    |
+| The names `voice_agents`, `job_plans`, `jobs`               | Trust, undo, the stop rule, the send gap, limits   |
+
+`jobs`, `job-runtime`, `voice-agents` and `automations` are about 29,000
+lines of server code today, without tests. Most of the first, third and
+fourth go.
+
+## 12. The clinic's agent, mapped
+
+The live automation in the clinic workspace is one agent with an 885-line
+plan. Under this design:
+
+| What the plan does today                                  | Becomes                                              |
+| --------------------------------------------------------- | ---------------------------------------------------- |
+| Answers, books, replies, chooses its next wake-up         | The agent                                            |
+| Picks which child a parent's follow-up is about           | One assignment per child. No special step            |
+| Loads the card, family, facts, conversations and visits   | The default context, plus a short `context` function |
+| Designed HTML emails                                      | A tool: the agent writes the words, the code builds and sends |
+| Fills the card from a recorded meeting, contacts nobody   | A routine with one model step. No assignment         |
+| Refreshes the patient's page when the card changes        | A routine                                            |
+| Confirms a new or moved visit, reminds the day before     | A routine on the appointment                         |
+| Sets the stage to booked                                  | A routine                                            |
+| Summary before nudge, page sent once, a call only when asked | Checks inside the tools that send                 |
+| Contact hours and "may write first now"                   | Instructions, and a check inside the proactive send tool |
+| Three unanswered messages, then ask the team              | Instructions, with the count in the context          |
+| Stop when treatment started or on "do not contact"        | The stop rule, as today                              |
+
+About 250 to 300 lines remain as tools and routines. Behavior that moves
+from code to the model needs an eval run before the switch.
+
+## 13. Delivery
+
+Build it as a new feature beside today's, then delete the old one.
+
+1. **The loop.** Agent, assignment, events, runs, context, the saved
+   decision, the assignment tools. Email only. Run the four crash cases.
+2. **Code and triggers.** Tools, routines, the `context` function, record
+   and schedule triggers.
+3. **Channels.** WhatsApp on the same loop, then voice as a transport.
+4. **Building and screens.** The guide, MCP, CLI, SDK, the list and the
+   page.
+5. **Switch.** Rebuild the clinic's agent, run its evals, delete Jobs, the
+   text conversation engine and the Automations layer.
+
+**Acceptance.** An external agent builds the clinic's agent from a plain
+request using only MCP or the CLI. The journey in
+[Persistent agents §12](persistent-agents.md#12-first-acceptance-test)
+passes, with a routine and a tool check added.
+
+## 14. Open questions
+
+1. **Two assignments, one address.** Is "the one that wrote last, with the
+   others in context" enough for a parent with two children, or should one
+   run serve all of them?
+2. **Chat speed on Lambda.** Is a WhatsApp answer fast enough when each
+   message starts a run? Measure before deciding on an always-on worker.
+3. **The Assistant.** Should the workspace chat become a built-in agent on
+   this loop, or stay on Mastra?
+4. **Names.** "Agents" for the product, "routine" for a function on a
+   trigger, and a better word than "assignment" if there is one.
+5. **Dropping the fence.** The clinic's agent runs inside a family fence
+   today. This design removes it until someone asks.

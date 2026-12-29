@@ -1,0 +1,497 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Retainer agents rebuild</title>
+<meta name="claude:search" content="A visual explainer of a proposed rebuild of Retainer automations as one agent entity. A diagram switches between four example agents and shows events, assignments, runs and routines. Tables map today's design to the rebuilt one and walk through a clinic example. It also covers code as tools, loaded context, two levels of safety and durability.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600;700&display=swap">
+<style>
+/* Shared look of the Retainer explainer pages. Each section = a heading + a visual, with extra text folded under "More". Same visual language as the other Retainer pages. One color per part everywhere: trigger grey, plan amber, job blue, run green. */
+:root {
+  --bg: #f6f7f9; --surface: #ffffff; --fg: #1b2230; --muted: #5b6577; --line: #d9dee7;
+  --accent: #2d5bd0;
+  --trusted: #e7eefc; --trusted-line: #8fa9e6;
+  --ext: #e5f4ec; --ext-line: #79bf98;
+  --outside: #eef0f3; --outside-line: #a9b1bf;
+  --key: #b86e00; --key-bg: #fff2d9;
+  --good: #1f7a4a; --bad: #b3342b; --code-bg: #eef1f6;
+  --sans: "IBM Plex Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --mono: "IBM Plex Mono", ui-monospace, "SF Mono", Menlo, monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #12161d; --surface: #1a1f28; --fg: #e4e8ef; --muted: #9aa4b5; --line: #2e3542;
+    --accent: #7ea2ff; --trusted: #1c2943; --trusted-line: #4766a8; --ext: #17302a; --ext-line: #3f8a64;
+    --outside: #232833; --outside-line: #566073; --key: #f0b54a; --key-bg: #3a2c12;
+    --good: #5fcf8f; --bad: #ff7d72; --code-bg: #20262f; color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #12161d; --surface: #1a1f28; --fg: #e4e8ef; --muted: #9aa4b5; --line: #2e3542;
+  --accent: #7ea2ff; --trusted: #1c2943; --trusted-line: #4766a8; --ext: #17302a; --ext-line: #3f8a64;
+  --outside: #232833; --outside-line: #566073; --key: #f0b54a; --key-bg: #3a2c12;
+  --good: #5fcf8f; --bad: #ff7d72; --code-bg: #20262f; color-scheme: dark;
+}
+* { box-sizing: border-box; }
+body {
+  margin: 0; background: var(--bg); color: var(--fg); font-family: var(--sans); font-size: 16px; line-height: 1.55;
+  padding-left: max(16px, env(safe-area-inset-left, 0px));
+  padding-right: max(16px, env(safe-area-inset-right, 0px));
+  padding-block: 40px 80px;
+}
+main { max-width: 1000px; margin: 0 auto; display: flex; flex-direction: column; gap: 64px; }
+.prose { max-width: 68ch; }
+h1, h2, h3 { text-wrap: balance; line-height: 1.25; margin: 0; }
+h1 { font-size: 2.1rem; font-weight: 700; letter-spacing: -0.01em; }
+h2 { font-size: 1.5rem; font-weight: 600; }
+h3 { font-size: 1.05rem; font-weight: 600; }
+p { margin: 0; }
+section { display: flex; flex-direction: column; gap: 18px; scroll-margin-top: 16px; }
+.eyebrow { font-family: var(--mono); font-size: 0.75rem; letter-spacing: 0.08em; text-transform: uppercase; color: var(--accent); display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+.lead { font-size: 1.1rem; color: var(--muted); }
+code, .mono { font-family: var(--mono); font-size: 0.86em; }
+p code, li code, td code, small code { background: var(--code-bg); padding: 1px 5px; border-radius: 4px; }
+pre { margin: 0; background: var(--code-bg); border-radius: 8px; padding: 12px 14px; overflow-x: auto; font-size: 0.78rem; line-height: 1.55; }
+pre code { font-size: inherit; }
+pre .s { color: var(--accent); font-weight: 500; }
+pre .c { color: var(--muted); }
+ul { margin: 0; padding-left: 1.2em; display: flex; flex-direction: column; gap: 6px; }
+
+.map { display: flex; flex-direction: column; gap: 8px; }
+.map .lvl { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.map .lvl > span { font-family: var(--mono); font-size: 0.72rem; color: var(--muted); letter-spacing: 0.06em; text-transform: uppercase; width: 170px; }
+.map a { text-decoration: none; font-size: 0.9rem; padding: 6px 12px; border: 1px solid var(--line); border-radius: 999px; background: var(--surface); color: var(--fg); }
+.map a:hover, .map a:focus-visible { border-color: var(--accent); outline: none; }
+.status { align-self: flex-start; font-size: 0.78rem; font-weight: 700; padding: 2px 10px; border-radius: 999px; border: 1.5px solid var(--key); color: var(--key); background: var(--key-bg); }
+
+/* diagrams */
+.figure { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 16px; display: flex; flex-direction: column; gap: 10px; min-width: 0; margin: 0; }
+.scroll { overflow-x: auto; }
+.figure svg { display: block; width: 100%; height: auto; }
+.scroll svg { min-width: 760px; }
+figcaption { font-size: 0.85rem; color: var(--muted); }
+svg text { font-family: var(--sans); fill: var(--fg); font-size: 13px; }
+svg .small { font-size: 11px; fill: var(--muted); }
+svg .zlabel { font-family: var(--mono); font-size: 11px; letter-spacing: 0.06em; fill: var(--muted); }
+svg .monot { font-family: var(--mono); font-size: 12px; }
+svg .b-job { fill: var(--surface); stroke: var(--trusted-line); stroke-width: 1.5; }
+svg .b-run { fill: var(--surface); stroke: var(--ext-line); stroke-width: 1.5; }
+svg .b-trig { fill: var(--surface); stroke: var(--outside-line); stroke-width: 1.5; }
+svg .b-plan { fill: var(--surface); stroke: var(--key); stroke-width: 1.5; }
+svg .b-dash { fill: none; stroke: var(--outside-line); stroke-width: 1.5; stroke-dasharray: 5 4; }
+svg .f-job { fill: var(--trusted); stroke: var(--trusted-line); stroke-width: 1; }
+svg .f-run { fill: var(--ext); stroke: var(--ext-line); stroke-width: 1; }
+svg .f-ask { fill: var(--key-bg); stroke: var(--key); stroke-width: 1; }
+svg .f-trig { fill: var(--outside); stroke: var(--outside-line); stroke-width: 1; }
+svg .z-job { fill: var(--trusted); stroke: none; }
+svg .arrow { stroke: var(--muted); stroke-width: 1.5; fill: none; }
+svg .arrow-dash { stroke: var(--muted); stroke-width: 1.5; fill: none; stroke-dasharray: 5 4; }
+svg .head { fill: var(--muted); }
+svg .dot { fill: var(--muted); }
+svg .base { stroke: var(--line); stroke-width: 1; }
+svg .badge { fill: var(--surface); stroke: var(--accent); stroke-width: 1.5; }
+svg .badge-t { fill: var(--accent); font-weight: 700; font-size: 12px; }
+.legend { display: flex; flex-wrap: wrap; gap: 14px; font-size: 0.82rem; color: var(--muted); }
+.legend span { display: inline-flex; align-items: center; gap: 6px; }
+.sw { width: 14px; height: 14px; border-radius: 3px; display: inline-block; border: 1.5px solid; }
+.sw.t { background: var(--outside); border-color: var(--outside-line); }
+.sw.p { background: var(--key-bg); border-color: var(--key); }
+.sw.j { background: var(--trusted); border-color: var(--trusted-line); }
+.sw.r { background: var(--ext); border-color: var(--ext-line); }
+
+/* folded text */
+details.more { font-size: 0.9rem; color: var(--muted); }
+details.more > summary { cursor: pointer; color: var(--accent); font-weight: 600; font-size: 0.85rem; list-style: none; display: inline-flex; align-items: center; gap: 6px; padding: 4px 0; border-radius: 4px; }
+details.more > summary::-webkit-details-marker { display: none; }
+details.more > summary::before { content: "+"; font-family: var(--mono); display: inline-block; width: 16px; height: 16px; line-height: 14px; text-align: center; border: 1.5px solid var(--accent); border-radius: 4px; }
+details.more[open] > summary::before { content: "−"; }
+details.more > summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+details.more > div { margin-top: 10px; padding: 12px 16px; border-left: 3px solid var(--line); display: flex; flex-direction: column; gap: 10px; max-width: 72ch; }
+details.more b { color: var(--fg); }
+
+/* part cards */
+.parts { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
+@media (max-width: 860px) { .parts { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 460px) { .parts { grid-template-columns: 1fr; } }
+.part { background: var(--surface); border: 1px solid var(--line); border-top: 4px solid; border-radius: 12px; padding: 14px 16px; display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.part.p { border-top-color: var(--key); }
+.part.t { border-top-color: var(--outside-line); }
+.part.j { border-top-color: var(--trusted-line); }
+.part.r { border-top-color: var(--ext-line); }
+.part .what { font-size: 0.88rem; color: var(--muted); }
+.part .k { font-family: var(--mono); font-size: 0.68rem; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); }
+.part .life { font-size: 0.86rem; font-weight: 600; }
+.chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.chips span { font-size: 0.8rem; border: 1px solid var(--line); border-radius: 8px; padding: 2px 8px; background: var(--bg); }
+
+/* cards in a row */
+.rules { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+.rules.four { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+@media (max-width: 900px) { .rules.four { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 820px) { .rules { grid-template-columns: 1fr; } }
+@media (max-width: 460px) { .rules.four { grid-template-columns: 1fr; } }
+.rule { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 14px 16px; display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.rule .mono { color: var(--accent); font-size: 0.74rem; letter-spacing: 0.04em; text-transform: uppercase; }
+.rule p { font-size: 0.88rem; color: var(--muted); }
+.rule.end-wait { border-left: 4px solid var(--trusted-line); }
+.rule.end-ask { border-left: 4px solid var(--key); }
+.rule.end-fin { border-left: 4px solid var(--ext-line); }
+
+.two { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
+@media (max-width: 760px) { .two { grid-template-columns: 1fr; } }
+.panel { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 16px 18px; display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.panel .sub { font-size: 0.85rem; color: var(--muted); }
+
+/* chain */
+.chain { display: flex; align-items: stretch; flex-wrap: wrap; gap: 6px; }
+.node { flex: 1 1 200px; min-width: 0; border-radius: 10px; padding: 12px 14px; font-size: 0.9rem; border: 1.5px solid; display: flex; flex-direction: column; gap: 8px; }
+.node .k { font-family: var(--mono); font-size: 0.7rem; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); }
+.node.j { background: var(--trusted); border-color: var(--trusted-line); }
+.node.r { background: var(--ext); border-color: var(--ext-line); }
+.node.p { background: var(--key-bg); border-color: var(--key); }
+.node.t { background: var(--outside); border-color: var(--outside-line); }
+.node .chips span { background: var(--surface); }
+.arr { align-self: center; color: var(--muted); font-family: var(--mono); flex: 0 0 auto; }
+
+/* the Automations screen, drawn */
+.screen { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; overflow: hidden; }
+.screen .top { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 10px; padding: 14px 16px 10px; }
+.screen .top b { font-size: 1.1rem; }
+.screen .new-btn { font-size: 0.82rem; font-weight: 600; padding: 4px 12px; border-radius: 8px; background: var(--accent); color: var(--surface); }
+.screen .tabs { display: flex; flex-wrap: wrap; gap: 6px 18px; padding: 0 16px; border-bottom: 1px solid var(--line); font-size: 0.88rem; color: var(--muted); }
+.screen .tabs span { padding: 6px 0; border-bottom: 2px solid transparent; }
+.screen .tabs .on { color: var(--fg); font-weight: 600; border-color: var(--accent); }
+.arow { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 6px 14px; padding: 11px 16px; border-bottom: 1px solid var(--line); }
+.arow:last-child { border-bottom: none; }
+.arow > div { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
+.arow b { font-size: 0.94rem; font-weight: 600; }
+.arow small { font-size: 0.82rem; color: var(--muted); }
+.arow .right { display: flex; flex-direction: row; flex-wrap: wrap; gap: 6px; }
+
+/* tables */
+.tablewrap { overflow-x: auto; background: var(--surface); border: 1px solid var(--line); border-radius: 12px; }
+table.grid { width: 100%; border-collapse: collapse; font-size: 0.88rem; min-width: 640px; }
+.grid th, .grid td { text-align: left; padding: 9px 12px; border-bottom: 1px solid var(--line); vertical-align: middle; }
+.grid th { color: var(--muted); font-weight: 500; font-size: 0.76rem; font-family: var(--mono); letter-spacing: 0.04em; text-transform: uppercase; }
+.grid tr:last-child td { border-bottom: none; }
+.grid td.ok { color: var(--good); font-weight: 600; }
+.grid td.no { color: var(--muted); }
+.tag { display: inline-block; font-size: 0.76rem; font-weight: 600; border-radius: 999px; padding: 0 9px; border: 1.5px solid; white-space: nowrap; }
+.tag.t { border-color: var(--outside-line); background: var(--outside); }
+.tag.j { border-color: var(--trusted-line); background: var(--trusted); }
+.tag.r { border-color: var(--ext-line); background: var(--ext); }
+.tag.k { border-color: var(--key); background: var(--key-bg); }
+.tag.none { border-color: var(--line); color: var(--muted); border-style: dashed; }
+
+/* status board */
+.board { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
+@media (max-width: 860px) { .board { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 460px) { .board { grid-template-columns: 1fr; } }
+.col { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 14px 16px; display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.col h3 { font-size: 0.78rem; font-family: var(--mono); font-weight: 500; letter-spacing: 0.06em; text-transform: uppercase; }
+.col.ok h3 { color: var(--good); }
+.col.np h3 { color: var(--accent); }
+.col.op h3 { color: var(--key); }
+.col.lt h3 { color: var(--muted); }
+.col ul { font-size: 0.88rem; padding-left: 1.1em; }
+
+footer { font-size: 0.82rem; color: var(--muted); }
+@media (prefers-reduced-motion: no-preference) { .map a { transition: border-color .15s; } }
+
+.answer { background: var(--trusted); border: 1.5px solid var(--trusted-line); border-radius: 12px; padding: 16px 20px; font-size: 1.05rem; max-width: 78ch; }
+.pick { display: flex; flex-wrap: wrap; gap: 8px; }
+.pick button { font: 600 0.9rem var(--sans); min-height: 44px; padding: 8px 14px; border: 1.5px solid var(--line); border-radius: 10px; background: var(--surface); color: var(--fg); cursor: pointer; }
+.pick button[aria-pressed="true"] { border-color: var(--accent); background: var(--trusted); }
+.pick button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+svg .f-frame { fill: none; stroke: var(--key); stroke-width: 2; }
+svg .t { font-weight: 600; font-size: 14px; }
+svg .off { opacity: 0.16; }
+.story { display: grid; grid-template-columns: 90px repeat(2, minmax(0, 1fr)); gap: 8px 12px; list-style: none; padding: 0; margin: 0; }
+.story > li { display: contents; }
+.story .day { font-family: var(--mono); font-size: 0.8rem; color: var(--muted); padding-top: 14px; }
+.story .cell { border-radius: 10px; border: 1.5px solid; padding: 11px 14px; font-size: 0.9rem; min-width: 0; }
+.story .cell b { display: block; }
+.story .live { background: var(--ext); border-color: var(--ext-line); grid-column: 2; }
+.story .work { background: var(--trusted); border-color: var(--trusted-line); grid-column: 3; }
+.story .hd { font-weight: 600; font-size: 0.9rem; }
+.story .note { grid-column: 2 / 4; font-size: 0.82rem; color: var(--muted); padding: 0 14px; }
+@media (max-width: 640px) {
+  .story { grid-template-columns: minmax(0, 1fr); }
+  .story .day, .story .live, .story .work, .story .note { grid-column: 1; }
+  .story .day { padding-top: 8px; }
+  .story .cell::before { content: "Live conversation"; display: block; font-size: 0.74rem; color: var(--muted); }
+  .story .work::before { content: "Between conversations"; }
+  .story .hd { display: none; }
+}
+.grid td b { white-space: nowrap; }
+</style>
+</head>
+<body>
+<main>
+<header style="display:flex;flex-direction:column;gap:16px">
+  <span class="status">Proposed · 29 Dec 2026</span>
+  <h1>Agents, rebuilt as one entity</h1>
+  <p class="lead prose">Automations, Jobs and voice agents grew in steps. This is the same feature designed again from the start: one agent, one loop, and code that the agent calls.</p>
+  <p class="answer"><b>The change in one line.</b> Today a plan's code wraps the agent and decides when it may act. Rebuilt, the agent runs the work and calls code as a tool. A simple routine is a function on the same agent, with no model call.</p>
+</header>
+
+<section id="principles">
+  <h2>Five principles</h2>
+  <div class="rules">
+    <div class="rule"><h3>An agent builds the agent</h3><p>A person describes what they want to the Assistant, Claude or ChatGPT. That agent writes the setup, tests it and turns it on, as with views and pages.</p></div>
+    <div class="rule"><h3>Trust the model</h3><p>Today's models follow instructions well, and their makers guard against prompt injection. Instructions come first for every behavior.</p></div>
+    <div class="rule"><h3>Safety on demand</h3><p>A check is added when a real case or a paying user asks for it. Nothing is built in advance.</p></div>
+    <div class="rule"><h3>Lean but extensible</h3><p>Few concepts, each with one obvious place to add more later.</p></div>
+    <div class="rule"><h3>Free to break things</h3><p>There are no users. Existing automations are rebuilt or deleted, and names can change.</p></div>
+  </div>
+</section>
+
+<section id="picture">
+  <h2>One agent, and what reaches it</h2>
+  <p class="prose">An agent holds instructions, tools and one code file. Things that happen reach it as events. An event either wakes an <b>assignment</b>, where the model decides what to do, or runs a <b>routine</b>, which is plain code. Pick an example to see which parts it uses.</p>
+  <div class="pick" id="pick" role="group" aria-label="Example agent">
+    <button type="button" aria-pressed="true" data-k="coord">Treatment coordinator</button>
+    <button type="button" aria-pressed="false" data-k="recep">Receptionist</button>
+    <button type="button" aria-pressed="false" data-k="scout">Opportunity scout</button>
+    <button type="button" aria-pressed="false" data-k="fixed">Fixed email only</button>
+  </div>
+  <figure class="figure">
+    <div class="scroll">
+    <svg id="pic" viewBox="0 0 960 440" role="img" aria-label="Events on the left reach an agent in the middle. Messages, wake-ups, a person's request and record changes wake an assignment, where a run loads context, lets the model call tools and ends with wait, ask or finish. Record changes and schedules can instead run a routine, a function with no model. Both read and write records and send through email, WhatsApp and phone.">
+      <defs><marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" class="head"/></marker></defs>
+      <text x="20" y="50" class="zlabel">EVENTS</text>
+      <g data-in="coord recep"><rect x="20" y="70" width="152" height="44" rx="8" class="b-trig"/><text x="96" y="97" text-anchor="middle">Message or call</text></g>
+      <g data-in="coord scout"><rect x="20" y="132" width="152" height="44" rx="8" class="b-trig"/><text x="96" y="159" text-anchor="middle">Wake-up or watch</text></g>
+      <g data-in="coord"><rect x="20" y="194" width="152" height="44" rx="8" class="b-trig"/><text x="96" y="221" text-anchor="middle">A person asks</text></g>
+      <g data-in="coord fixed"><rect x="20" y="272" width="152" height="44" rx="8" class="b-trig"/><text x="96" y="299" text-anchor="middle">Record change</text></g>
+      <g data-in="scout"><rect x="20" y="334" width="152" height="44" rx="8" class="b-trig"/><text x="96" y="361" text-anchor="middle">Schedule</text></g>
+
+      <g data-in="coord recep"><line x1="174" y1="92" x2="246" y2="160" class="arrow" marker-end="url(#ar)"/></g>
+      <g data-in="coord scout"><line x1="174" y1="154" x2="246" y2="190" class="arrow" marker-end="url(#ar)"/></g>
+      <g data-in="coord"><line x1="174" y1="216" x2="246" y2="220" class="arrow" marker-end="url(#ar)"/></g>
+      <g data-in="coord"><line x1="174" y1="288" x2="246" y2="256" class="arrow" marker-end="url(#ar)"/></g>
+      <g data-in="coord fixed"><line x1="174" y1="302" x2="246" y2="344" class="arrow" marker-end="url(#ar)"/></g>
+      <g data-in="scout"><line x1="174" y1="350" x2="246" y2="284" class="arrow" marker-end="url(#ar)"/></g>
+
+      <g data-in="coord recep scout fixed"><rect x="230" y="14" width="500" height="412" rx="14" class="f-frame"/><text x="250" y="38" class="t">The agent</text></g>
+      <g data-in="coord recep scout"><rect x="250" y="50" width="148" height="50" rx="8" class="b-plan"/><text x="324" y="72" text-anchor="middle">Instructions</text><text x="324" y="89" text-anchor="middle" class="small">the role, in plain words</text>
+      <rect x="406" y="50" width="148" height="50" rx="8" class="b-plan"/><text x="480" y="72" text-anchor="middle">Tools</text><text x="480" y="89" text-anchor="middle" class="small">one list, every channel</text></g>
+      <g data-in="coord fixed"><rect x="562" y="50" width="148" height="50" rx="8" class="b-plan"/><text x="636" y="72" text-anchor="middle">Code file</text><text x="636" y="89" text-anchor="middle" class="small">tools · routines · context</text></g>
+
+      <g data-in="coord recep scout"><rect x="250" y="122" width="460" height="172" rx="10" class="f-job"/><text x="480" y="148" text-anchor="middle" class="t">Assignment</text><text x="480" y="168" text-anchor="middle" class="small">a goal · notes · inbox · wake-ups · history · lasts minutes or months</text>
+      <rect x="270" y="186" width="420" height="92" rx="10" class="f-run"/><text x="480" y="214" text-anchor="middle" class="t">Run</text><text x="480" y="236" text-anchor="middle" class="small">load context → model calls tools → wait, ask or finish</text><text x="480" y="256" text-anchor="middle" class="small">seconds or minutes, then nothing is running</text></g>
+
+      <g data-in="coord fixed"><rect x="250" y="312" width="460" height="92" rx="10" class="f-ask"/><text x="480" y="344" text-anchor="middle" class="t">Routine</text><text x="480" y="366" text-anchor="middle" class="small">a function on a trigger · no model · same action history</text><text x="480" y="386" text-anchor="middle" class="small">can start or wake an assignment</text></g>
+
+      <g data-in="coord recep scout fixed"><rect x="800" y="122" width="140" height="130" rx="10" class="b-trig"/><text x="870" y="182" text-anchor="middle" class="t">Records</text><text x="870" y="204" text-anchor="middle" class="small">read and written</text></g>
+      <g data-in="coord recep fixed"><rect x="800" y="274" width="140" height="130" rx="10" class="b-trig"/><text x="870" y="326" text-anchor="middle" class="t">Channels</text><text x="870" y="348" text-anchor="middle" class="small">email · WhatsApp</text><text x="870" y="364" text-anchor="middle" class="small">phone</text></g>
+      <g data-in="coord recep scout"><line x1="712" y1="200" x2="798" y2="190" class="arrow" marker-start="url(#ar)" marker-end="url(#ar)"/></g>
+      <g data-in="coord recep"><line x1="712" y1="250" x2="798" y2="310" class="arrow" marker-end="url(#ar)"/></g>
+      <g data-in="coord fixed"><line x1="712" y1="358" x2="798" y2="350" class="arrow" marker-end="url(#ar)"/></g>
+      <g data-in="fixed"><line x1="712" y1="330" x2="798" y2="240" class="arrow" marker-start="url(#ar)" marker-end="url(#ar)"/></g>
+    </svg>
+    </div>
+    <figcaption id="cap" aria-live="polite"><b>Treatment coordinator.</b> Follows each patient from consultation to treatment start. The agent answers and books; routines confirm visits and refresh the patient's page.</figcaption>
+  </figure>
+  <div class="legend"><span><i class="sw p"></i>the definition</span><span><i class="sw j"></i>lasts between runs</span><span><i class="sw r"></i>one short run</span><span><i class="sw t"></i>outside the agent</span></div>
+</section>
+
+<section id="changes">
+  <h2>What changes from today</h2>
+  <div class="tablewrap"><table class="grid">
+    <thead><tr><th>Today</th><th>Rebuilt</th></tr></thead>
+    <tbody>
+      <tr><td>Plan code wraps the agent and offers it slots</td><td>The agent runs the loop and calls code as tools</td></tr>
+      <tr><td>A live conversation engine and a job engine, with a brief and a report between them</td><td>One loop. A WhatsApp message is an event, like an email</td></tr>
+      <tr><td>A voice agent record that became "the agent"</td><td>An agent. Voice is one of its channels</td></tr>
+      <tr><td>State kept as flags in a plan's notes</td><td>The agent's own notes plus the action history</td></tr>
+      <tr><td>A plan with no agent, for simple routines</td><td>A routine: a function on the same agent</td></tr>
+    </tbody>
+  </table></div>
+</section>
+
+<section id="code">
+  <h2>Code: the agent calls it</h2>
+  <p class="prose">Each agent may carry one code file, run in the same sandbox Jobs uses today. It exports up to three kinds of function.</p>
+  <div class="rules">
+    <div class="rule"><span class="mono">tool</span><h3>Called by the agent</h3><p>Anything that must be exact: a designed email, a price, a check before a send.</p></div>
+    <div class="rule"><span class="mono">routine</span><h3>Called by a trigger</h3><p>Work that needs no judgement: confirm a visit, refresh a page, send a fixed email.</p></div>
+    <div class="rule"><span class="mono">context</span><h3>Called before each run</h3><p>Extra data to load into the prompt, so the agent starts informed.</p></div>
+  </div>
+  <figure class="figure">
+<pre><code><span class="c">// Illustrative. The real signatures come with the build.</span>
+<span class="s">export const tools</span> = {
+  sendLetter: tool({
+    description: 'Send a designed email. kind: summary, proposal or nudge.',
+    async run({ kind, text }, ctx) {
+      if (kind === 'nudge' &amp;&amp; !ctx.history.sent('sendLetter', { kind: 'summary' }))
+        return refuse('Send the summary first.');
+      return ctx.email.send({ to: ctx.contactEmail, ...compose(kind, text) });
+    },
+  }),
+};
+
+<span class="s">export const routines</span> = {
+  async confirmVisit(event, ctx) { <span class="c">/* email the new or moved visit */</span> },
+};
+
+<span class="s">export async function context</span>(ctx) {
+  return { appointments: await ctx.records.query('appointment', <span class="c">/* upcoming */</span>) };
+}</code></pre>
+    <figcaption>What is dropped is code as the orchestrator: a <code>main()</code> that decides when the agent may act and keeps a state machine in notes.</figcaption>
+  </figure>
+</section>
+
+<section id="assignment">
+  <h2>An assignment needs no record</h2>
+  <p class="prose">An assignment has one optional link, <code>about</code>: a record of any object. Who the agent talks to is not a field. The assignment owns the phone numbers and email threads it has used, and a reply finds it through them.</p>
+  <div class="tablewrap"><table class="grid">
+    <thead><tr><th>Agent</th><th>About</th><th>Talks to</th><th>Assignments</th></tr></thead>
+    <tbody>
+      <tr><td><b>Treatment coordinator</b></td><td>the child</td><td>the parent's phone and email</td><td>one per child</td></tr>
+      <tr><td><b>Receptionist</b></td><td class="no">none</td><td>whoever calls or writes</td><td>one per call or chat, then it finishes</td></tr>
+      <tr><td><b>Opportunity scout</b></td><td class="no">none</td><td class="no">nobody</td><td>one per schedule tick, or one that stands</td></tr>
+      <tr><td><b>Deal follow-up</b></td><td>the deal</td><td>the deal's contacts</td><td>one per deal</td></tr>
+    </tbody>
+  </table></div>
+  <details class="more"><summary>More: where an incoming message goes</summary><div>
+    <p><b>An assignment owns the address.</b> It gets the event. When several of the agent's assignments own it, the one that wrote there last gets it, and its context lists the others.</p>
+    <p><b>Nobody owns it.</b> The channel's incoming trigger starts a new assignment. With no such trigger, the message is kept and shown, and nobody answers.</p>
+    <p>A standing assignment keeps its notes between wakes, so a weekly scout remembers what it already reported.</p>
+  </div></details>
+</section>
+
+<section id="run">
+  <h2>One run</h2>
+  <div class="chain">
+    <div class="node t"><span class="k">1 · claim</span>The assignment and the events waiting in its inbox</div><span class="arr">→</span>
+    <div class="node p"><span class="k">2 · context</span>Loaded before the first model step, the same on every channel</div><span class="arr">→</span>
+    <div class="node r"><span class="k">3 · act</span>The model calls tools. Each call is saved before it is carried out</div><span class="arr">→</span>
+    <div class="node j"><span class="k">4 · ending</span>Saved with the handled events, in one transaction</div>
+  </div>
+  <div class="rules">
+    <div class="rule end-wait"><h3>Wait</h3><p>Names what it waits for: a wake-up, a reply or a call.</p></div>
+    <div class="rule end-ask"><h3>Ask</h3><p>Puts a question to a member. The answer wakes it.</p></div>
+    <div class="rule end-fin"><h3>Finish</h3><p>Records an outcome and retires its wake-ups.</p></div>
+  </div>
+  <h3>Context, loaded up front</h3>
+  <p class="prose">Each run starts fresh. The agent should not spend its first steps finding out who it is talking to, and during a call a tool call is a silence on the line.</p>
+  <div class="two">
+    <div class="panel"><h3>The default</h3><p class="sub">Built by Retainer for every run.</p><div class="chips"><span>goal</span><span>added instructions</span><span>notes</span><span>new events</span><span>wake-ups</span><span>the time</span><span>the <code>about</code> record</span><span>its linked records</span><span>facts</span><span>recent conversations</span></div></div>
+    <div class="panel"><h3>The agent's own</h3><p class="sub">Whatever its <code>context</code> function adds.</p><div class="chips"><span>upcoming visits</span><span>open team tasks</span><span>a price list</span></div></div>
+  </div>
+  <details class="more"><summary>More: cache, size and what this replaces</summary><div>
+    <p>The instructions come first and do not change between runs, so they stay in the prompt cache. The loaded context follows and has a size limit. The agent uses tools for anything left out.</p>
+    <p>This one step replaces the brief a live conversation gets today and the loading each plan's code does by hand.</p>
+  </div></details>
+</section>
+
+<section id="channels">
+  <h2>Channels</h2>
+  <div class="two">
+    <div class="panel"><h3>Email and WhatsApp</h3><p class="sub">No engine of their own.</p><p>Both arrive as events and wake a run. A WhatsApp run starts at once. Today a separate live conversation answers and reports back afterwards.</p></div>
+    <div class="panel"><h3>Phone</h3><p class="sub">The voice container stays, as a transport.</p><ul><li>Its prompt comes from the same instructions and context.</li><li>Its tool calls land in the same action history.</li><li>The transcript joins the assignment, and the end of the call is an event.</li></ul></div>
+  </div>
+</section>
+
+<section id="safety">
+  <h2>Safety: two levels</h2>
+  <div class="two">
+    <div class="panel"><h3>1 · Instructions</h3><p class="sub">The default for every behavior.</p><p>"Follow up at most three times. Call only when the patient asks."</p></div>
+    <div class="panel"><h3>2 · Code in a tool</h3><p class="sub">When something must be exact.</p><p>The builder gives the agent its own function in place of the raw tool. It checks, then acts, or refuses with a reason the agent reads.</p></div>
+  </div>
+  <div class="two">
+    <div class="panel"><h3>Kept, because it is built</h3><div class="chips"><span>limits on days, runs, sends and spend</span><span>the stop rule</span><span>the gap between proactive sends</span><span>workspace isolation</span><span>undo</span></div></div>
+    <div class="panel"><h3>Not built until someone asks</h3><div class="chips"><span>a data fence</span><span>contact hours as a setting</span><span>"send once" as a setting</span><span>per-action approval</span><span>injection detection</span></div></div>
+  </div>
+</section>
+
+<section id="durable">
+  <h2>How it survives a month</h2>
+  <p class="prose">The assignment holds the state and every run starts fresh. An agent cannot be replayed, so engines built on replay add nothing here. The durable part stays in Postgres, where it commits together with limits and the action history.</p>
+  <div class="rules">
+    <div class="rule"><span class="mono">keep</span><h3>Today's runtime core</h3><p>Claim and lease, settlement, the inbox, thread ownership and the action log. Built, tested and model-checked.</p></div>
+    <div class="rule"><span class="mono">add</span><h3>Several wake-ups</h3><p>Many reminders and watches per assignment, in place of one timer.</p></div>
+    <div class="rule"><span class="mono">add</span><h3>A saved decision</h3><p>The model's tool calls are saved before any runs. After a crash, the next worker continues from them without asking the model again.</p></div>
+  </div>
+  <details class="more"><summary>More: engines considered</summary><div>
+    <p><b>Absurd.</b> The closest fit: Postgres only, and small. First choice if our own saved decision grows into an engine.</p>
+    <p><b>Restate.</b> A separate server with its own store, for us and for every self-hoster.</p>
+    <p><b>Workflow DevKit, DBOS, Mastra durable agents.</b> Built on replay or a long-lived process, or still beta.</p>
+    <p>Dependencies are welcome where others' work helps directly: the model loop, the voice model SDK and the sandbox.</p>
+  </div></details>
+</section>
+
+<section id="clinic">
+  <h2>The clinic's agent, mapped</h2>
+  <p class="prose">The live clinic automation is one agent with an 885-line plan. About 250 to 300 lines remain, as tools and routines.</p>
+  <div class="tablewrap"><table class="grid">
+    <thead><tr><th>What the plan does today</th><th>Becomes</th><th></th></tr></thead>
+    <tbody>
+      <tr><td>Answers, books, replies, chooses its next wake-up</td><td>The agent</td><td><span class="tag r">agent</span></td></tr>
+      <tr><td>Picks which child a parent's follow-up is about</td><td>One assignment per child</td><td><span class="tag r">agent</span></td></tr>
+      <tr><td>Three unanswered messages, then ask the team</td><td>Instructions, with the count in the context</td><td><span class="tag r">agent</span></td></tr>
+      <tr><td>Loads the card, family, facts and visits</td><td>The default context plus a short function</td><td><span class="tag k">context</span></td></tr>
+      <tr><td>Designed HTML emails</td><td>The agent writes the words, the code builds and sends</td><td><span class="tag k">tool</span></td></tr>
+      <tr><td>Summary before nudge, page sent once, a call only when asked</td><td>Checks inside the tools that send</td><td><span class="tag k">tool</span></td></tr>
+      <tr><td>Contact hours and "may write first now"</td><td>Instructions, and a check in the proactive send tool</td><td><span class="tag k">tool</span></td></tr>
+      <tr><td>Fills the card from a recorded meeting, contacts nobody</td><td>One model step, no assignment</td><td><span class="tag j">routine</span></td></tr>
+      <tr><td>Refreshes the patient's page when the card changes</td><td>On a record change</td><td><span class="tag j">routine</span></td></tr>
+      <tr><td>Confirms a new or moved visit, reminds the day before</td><td>On the appointment</td><td><span class="tag j">routine</span></td></tr>
+      <tr><td>Stop when treatment started or on "do not contact"</td><td>The stop rule, as today</td><td><span class="tag t">runtime</span></td></tr>
+    </tbody>
+  </table></div>
+  <p class="prose">Behavior that moves from code to the model needs an eval run before the switch.</p>
+</section>
+
+<section id="goes">
+  <h2>What goes, what stays, and in what order</h2>
+  <div class="two">
+    <div class="panel"><h3>Goes</h3><ul><li>Plan code as orchestrator, slots, the agent bridge</li><li>Plan drafts, per-step grants, the family fence</li><li>The text conversation engine, the brief and the report</li><li>The layer that joins a voice agent and a plan</li><li>The names <code>voice_agents</code>, <code>job_plans</code>, <code>jobs</code></li></ul></div>
+    <div class="panel"><h3>Stays</h3><ul><li>The runtime core and the action log</li><li>The sandbox</li><li>The voice container, as a transport</li><li>Email and WhatsApp adapters, templates, numbers</li><li>Trust, undo, the stop rule, limits</li></ul></div>
+  </div>
+  <div class="chain">
+    <div class="node t"><span class="k">1 · the loop</span>Agent, assignment, runs, context, the saved decision. Email only</div><span class="arr">→</span>
+    <div class="node t"><span class="k">2 · code</span>Tools, routines, context, record and schedule triggers</div><span class="arr">→</span>
+    <div class="node t"><span class="k">3 · channels</span>WhatsApp on the same loop, then voice</div><span class="arr">→</span>
+    <div class="node t"><span class="k">4 · building</span>Guide, MCP, CLI, SDK, the list and the page</div><span class="arr">→</span>
+    <div class="node t"><span class="k">5 · switch</span>Rebuild the clinic's agent, run evals, delete the old</div>
+  </div>
+</section>
+
+<section id="open">
+  <h2>Still open</h2>
+  <details class="more"><summary>Two assignments, one address</summary><div><p>Is "the one that wrote last, with the others in context" enough for a parent with two children, or should one run serve all of them?</p></div></details>
+  <details class="more"><summary>Chat speed on Lambda</summary><div><p>Is a WhatsApp answer fast enough when each message starts a run? Measure before deciding on an always-on worker.</p></div></details>
+  <details class="more"><summary>The Assistant</summary><div><p>Should the workspace chat become a built-in agent on this loop, or stay as it is?</p></div></details>
+  <details class="more"><summary>Names</summary><div><p>"Agents" for the product, "routine" for a function on a trigger, and a better word than "assignment" if there is one.</p></div></details>
+  <details class="more"><summary>Dropping the fence</summary><div><p>The clinic's agent runs inside a family fence today. This design removes it until someone asks.</p></div></details>
+</section>
+
+<footer style="font-size:0.85rem;color:var(--muted)">Source: <code>docs/specs/agents-rebuild.md</code>. Today's product is on the Automations page, <code>artifacts/automations/retainer-automations.html</code>.</footer>
+</main>
+<script>
+{
+  const caps = {
+    coord: ['Treatment coordinator.', 'Follows each patient from consultation to treatment start. The agent answers and books; routines confirm visits and refresh the patient\u2019s page.'],
+    recep: ['Receptionist.', 'Each call or chat starts an assignment with no record. It answers, writes a task for the team and finishes.'],
+    scout: ['Opportunity scout.', 'A schedule wakes one standing assignment. It reads the data, notes what it already reported and writes what is new. It talks to nobody.'],
+    fixed: ['Fixed email only.', 'One trigger and one routine: when a field changes, send a prepared email. No model, no assignment, and still the same agent page.'],
+  };
+  const pick = document.getElementById('pick'), cap = document.getElementById('cap');
+  pick.addEventListener('click', (e) => {
+    const b = e.target.closest('button');
+    if (!b) return;
+    for (const x of pick.children) x.setAttribute('aria-pressed', String(x === b));
+    for (const g of document.querySelectorAll('#pic [data-in]')) g.classList.toggle('off', !g.dataset.in.split(' ').includes(b.dataset.k));
+    const name = document.createElement('b');
+    name.textContent = caps[b.dataset.k][0];
+    cap.replaceChildren(name, ' ' + caps[b.dataset.k][1]);
+  });
+}
+</script>
+
+</body>
+</html>
