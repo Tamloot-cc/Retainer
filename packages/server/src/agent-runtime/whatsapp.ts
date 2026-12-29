@@ -33,6 +33,14 @@ export async function lockWhatsAppLink(tx: Tx, id: string) {
   return link;
 }
 
+/** Meta's IDs of the messages a turn answers, in the order the agent reads them. */
+export async function turnMessageIds(tx: Tx, turnId: string) {
+  const rows = await tx<{ provider_message_id: string | null }[]>`
+    select provider_message_id from agent_whatsapp_inbox
+    where turn_id = ${turnId} order by created_at, id`;
+  return rows.map((row) => row.provider_message_id);
+}
+
 /** The sender registry is global, so moves and linking serialize across workspaces. */
 export async function lockWhatsAppRegistry(tx: Tx) {
   await tx`select pg_advisory_xact_lock(21423, 0)`;

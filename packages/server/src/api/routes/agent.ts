@@ -3,13 +3,11 @@ import { bodyLimit } from 'hono/body-limit';
 import { stream as honoStream } from 'hono/streaming';
 import { z } from 'zod';
 import { type AgentSessions, MAX_STREAM_BODY_BYTES } from '../../agent-sessions/service.js';
-import type { WhatsAppTransport } from '../../agent-sessions/whatsapp-provider.js';
 import type { WhatsAppWorker } from '../../agent-sessions/whatsapp-worker.js';
 import { bearerToken } from '../../auth/middleware.js';
 import { AppError } from '../../errors.js';
 import { readBody } from '../../http/request.js';
 import { type AppEnv, errorResponse, toAppError } from '../../http/response.js';
-import { log } from '../../log.js';
 
 /**
  * Bodies the runtime routes read, refused with 413 before they are buffered
@@ -50,7 +48,7 @@ async function jsonBody(c: Context): Promise<unknown> {
 export function agentRuntimeRoutes(
   app: Hono<AppEnv>,
   agent: AgentSessions,
-  whatsapp?: { provider: WhatsAppTransport; worker: WhatsAppWorker },
+  whatsapp?: WhatsAppWorker,
 ) {
   const base = '/v1/agent/runtime/sessions/:id';
   const run =
@@ -70,16 +68,7 @@ export function agentRuntimeRoutes(
     `${base}/claim`,
     small,
     run(async (c, token) => {
-      const claim = await agent.claim(token, param(c, 'id'), await jsonBody(c));
-      if (claim.channel) {
-        const { typingMessageId, ...channel } = claim.channel;
-        if (typingMessageId)
-          await whatsapp?.provider
-            .typing(typingMessageId)
-            .catch(() => log.warn('WhatsApp typing failed'));
-        return c.json({ ...claim, channel });
-      }
-      return c.json(claim);
+      return c.json(await agent.claim(token, param(c, 'id'), await jsonBody(c)));
     }),
   );
   app.post(
@@ -112,9 +101,7 @@ export function agentRuntimeRoutes(
     `${base}/typing`,
     small,
     run(async (c, token) => {
-      const target = await agent.typingTarget(turnToken(token), param(c, 'id'));
-      if (target)
-        await whatsapp?.provider.typing(target).catch(() => log.warn('WhatsApp typing failed'));
+      await whatsapp?.showTyping(turnToken(token), param(c, 'id'));
       return c.body(null, 204);
     }),
   );
@@ -122,13 +109,7 @@ export function agentRuntimeRoutes(
     `${base}/deliver`,
     small,
     run(async (c, token) => {
-      const closed = await agent.closedWhatsAppTurn(turnToken(token), param(c, 'id'));
-      if (closed && whatsapp) {
-        const deadline = Date.now() + 20_000;
-        await whatsapp.worker.deliverTurn(closed.workspaceId, closed.turnId, deadline);
-        // Messages that came in during the turn start the next one now.
-        await whatsapp.worker.dispatch(deadline);
-      }
+      await whatsapp?.turnClosed(turnToken(token), param(c, 'id'), Date.now() + 20_000);
       return c.body(null, 204);
     }),
   );

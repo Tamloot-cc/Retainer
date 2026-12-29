@@ -90,8 +90,7 @@ import {
   type RetainerToolHost,
   type RetainerToolResult,
 } from './tools.js';
-import type { WhatsAppTransport } from './whatsapp-provider.js';
-import { REACT_TOOL, reactionEmoji, reactionInput, reactionTool } from './whatsapp-reaction.js';
+import { REACT_TOOL, reactionTool } from './whatsapp-reaction.js';
 
 /** The largest stream body the API's forward reads (§6.1). */
 export { MAX_STREAM_BODY_BYTES } from '@retainer/agent';
@@ -240,8 +239,8 @@ export class AgentSessions {
             input: unknown,
           ) => Promise<RetainerToolResult | { pending: true }>)
         | undefined;
+      react?: ((turn: VerifiedTurn, input: unknown) => Promise<RetainerToolResult>) | undefined;
     } = {},
-    private readonly whatsapp?: WhatsAppTransport | undefined,
   ) {}
 
   /** Closes the read store's pool. */
@@ -702,8 +701,8 @@ export class AgentSessions {
           'turn_running',
           'a turn is already running or stopping in this chat',
         );
-      const items = await tx<{ id: string; body: string; provider_message_id: string }[]>`
-        select i.id, i.body, i.provider_message_id from agent_whatsapp_inbox i
+      const items = await tx<{ id: string; body: string }[]>`
+        select i.id, i.body from agent_whatsapp_inbox i
         join (
           select id, sum(length(body) + 2) over (order by created_at, id) as chars
           from agent_whatsapp_inbox where link_id = ${linkId}
@@ -776,11 +775,7 @@ export class AgentSessions {
         },
         limits: sessionLimits(session),
         addedParts,
-        channel: {
-          kind: 'whatsapp' as const,
-          text,
-          typingMessageId: items.at(selected.length - 1)?.provider_message_id,
-        },
+        channel: { kind: 'whatsapp' as const, text },
       };
     });
     if (result instanceof AppError) throw result;
@@ -1028,7 +1023,11 @@ export class AgentSessions {
       if (error instanceof AppError) return toolError(error.code, error.message);
       throw error;
     }
-    if (name === REACT_TOOL) return this.react(workspaceId, verified, input.input);
+    if (name === REACT_TOOL)
+      return (
+        this.extensions.react?.(verified, input.input) ??
+        toolError('tool_unavailable', 'WhatsApp is not connected on this server')
+      );
     if (caller.agent?.task?.kind === 'job') {
       if (!this.extensions.jobTool)
         return toolError('tool_unavailable', 'the job tool broker is unavailable');
@@ -1062,55 +1061,6 @@ export class AgentSessions {
     return this.extensionTool(caller, verified.access, verified.turn.deadline, ref, {
       toolCallId: input.toolCallId,
       input: input.input ?? {},
-    });
-  }
-
-  /** Reacts to one of the WhatsApp messages this turn answers. */
-  private async react(
-    workspaceId: string,
-    { access, turn }: VerifiedTurn,
-    body: unknown,
-  ): Promise<RetainerToolResult> {
-    if (access.kind !== 'whatsapp' || !this.whatsapp)
-      return toolError(
-        'tool_not_available',
-        'reactions work only while answering a message sent from WhatsApp',
-      );
-    const input = reactionInput.safeParse(body);
-    const emoji = input.success ? reactionEmoji(input.data.emoji) : undefined;
-    if (!input.success || !emoji)
-      return toolError(
-        'invalid_input',
-        'send one emoji, and optionally message as a number from 1, such as { "emoji": "👍" }',
-      );
-    const { whatsapp } = this;
-    return inWorkspace(this.sql, workspaceId, async (tx) => {
-      // Held while sending: a disconnect or workspace switch waits, then nothing more goes out.
-      const link = await lockWhatsAppLink(tx, access.linkId);
-      const messages = await tx<{ provider_message_id: string | null }[]>`
-        select provider_message_id from agent_whatsapp_inbox
-        where turn_id = ${turn.id} order by created_at, id`;
-      const target = messages.at(
-        input.data.message ? input.data.message - 1 : -1,
-      )?.provider_message_id;
-      if (link?.generation !== access.generation || !target)
-        return toolError(
-          'message_not_found',
-          `this turn answers ${messages.length} message(s); leave message out for the latest`,
-        );
-      try {
-        await whatsapp.react(
-          { phone: link.phone, sender: link.sender_id ?? undefined },
-          target,
-          emoji,
-        );
-      } catch {
-        return toolError(
-          'reaction_failed',
-          'WhatsApp did not confirm the reaction. Answer in text instead.',
-        );
-      }
-      return { ok: true, output: { reacted: emoji } };
     });
   }
 
@@ -1349,29 +1299,6 @@ export class AgentSessions {
       if (verified.access.kind !== 'whatsapp') return;
       await tx`update agent_whatsapp_inbox set body = null
         where turn_id = ${verified.turn.id} and body is not null`;
-    });
-  }
-
-  /** The latest WhatsApp message a running turn answers, to keep typing shown on. */
-  async typingTarget(token: string, sessionId: string) {
-    return inWorkspace(this.sql, turnTokenWorkspace(token), async (tx) => {
-      const { live, access, turn } = await verifyTurnToken(tx, token, sessionId);
-      if (!live || access.kind !== 'whatsapp') return undefined;
-      const [row] = await tx<{ provider_message_id: string | null }[]>`
-        select provider_message_id from agent_whatsapp_inbox
-        where turn_id = ${turn.id} order by created_at desc, id desc limit 1`;
-      return row?.provider_message_id ?? undefined;
-    });
-  }
-
-  /** The WhatsApp turn this token ran, once it has closed. */
-  async closedWhatsAppTurn(token: string, sessionId: string) {
-    const workspaceId = turnTokenWorkspace(token);
-    return inWorkspace(this.sql, workspaceId, async (tx) => {
-      const { access, turn } = await verifyTurnToken(tx, token, sessionId);
-      return access.kind === 'whatsapp' && turn.stopped_at
-        ? { workspaceId, turnId: turn.id }
-        : undefined;
     });
   }
 

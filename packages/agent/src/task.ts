@@ -10,7 +10,7 @@ export type RunTaskDeps = {
 };
 
 /** Meta drops a typing indicator after 25 seconds, so it is asked for again before that. */
-export const TYPING_INTERVAL_MS = 20_000;
+const TYPING_INTERVAL_MS = 20_000;
 
 export type RunTaskInput = {
   sessionId: string;
@@ -73,9 +73,10 @@ export async function runTask(deps: RunTaskDeps, input: RunTaskInput): Promise<T
   };
   if (!claim.channel) return drain();
   const { id } = claim.session;
-  let typing: Promise<void> = Promise.resolve();
+  const showTyping = () => deps.api.typing(id, claim.turnToken).catch(() => {});
+  let typing = showTyping();
   const timer = setInterval(() => {
-    typing = deps.api.typing(id, claim.turnToken).catch(() => {});
+    typing = showTyping();
   }, deps.typingIntervalMs ?? TYPING_INTERVAL_MS);
   const outcome = await drain().finally(() => clearInterval(timer));
   // A late typing request would show typing again after the answer.

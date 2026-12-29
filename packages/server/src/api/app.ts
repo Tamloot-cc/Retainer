@@ -4,6 +4,7 @@ import { OAUTH_SCOPES, pinnedMcpAddress } from '@retainer/shared';
 import { type Context, Hono, type MiddlewareHandler } from 'hono';
 import { AgentSessions } from '../agent-sessions/service.js';
 import type { WhatsAppChannelConfig } from '../agent-sessions/whatsapp-configuration.js';
+import { reactToMessage } from '../agent-sessions/whatsapp-reaction.js';
 import {
   cliOAuthSettings,
   installationOAuthSettings,
@@ -414,11 +415,13 @@ export function createApp(deps: AppDeps) {
             ...(!deps.restricted && deps.jobRuntime?.agentTool
               ? { jobTool: deps.jobRuntime.agentTool }
               : {}),
+            react:
+              whatsapp &&
+              ((turn, input) => reactToMessage(deps.sql, whatsapp.provider, turn, input)),
           },
-          whatsapp?.provider,
         )
       : undefined;
-  if (agent) agentRuntimeRoutes(app, agent, whatsapp);
+  if (agent) agentRuntimeRoutes(app, agent, whatsapp?.worker);
   const recordings = deps.recordings ?? recordingOptions();
   const customerConversations = new CustomerConversations(voiceAgents);
   const customerLines = new CustomerLines(

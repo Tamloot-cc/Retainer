@@ -200,6 +200,14 @@ async function fixture() {
     );
     expect(response.status, await response.text()).toBe(200);
   };
+  const react = (turn: Claim, input: unknown) =>
+    runtime(
+      turn.session.id,
+      'tools/react_to_message',
+      { toolCallId: randomUUID(), input },
+      turn.turnToken,
+    );
+  const reactions = () => outbound.filter((m) => m.type === 'reaction');
   const runtimeSql = db.connect({ role: RUNTIME_ROLE });
   const worker = new WhatsAppWorker(
     runtimeSql,
@@ -234,6 +242,8 @@ async function fixture() {
     claim,
     next,
     close,
+    react,
+    reactions,
     tick,
     outbound,
     setOutcome: (next: typeof outcome) => {
@@ -631,11 +641,9 @@ it('keeps typing shown, reacts to the chosen message, and answers when the turn 
   await t.activate();
   const act = (turn: Claim, action: string, body: unknown = {}) =>
     t.runtime(turn.session.id, action, body, turn.turnToken);
-  const react = async (turn: Claim, input: unknown) =>
-    (await act(turn, 'tools/react_to_message', { toolCallId: randomUUID(), input })).json();
+  const react = async (turn: Claim, input: unknown) => (await t.react(turn, input)).json();
   const typing = () => t.outbound.filter((m) => m.typing_indicator).map((m) => m.message_id);
   const texts = () => t.outbound.filter((m) => m.type === 'text').map((m) => m.text?.body);
-  const reactions = () => t.outbound.filter((m) => m.type === 'reaction');
 
   await t.webhook(t.dm([t.message('warm-up')]));
   const warm = (await t.next()).claim;
@@ -646,13 +654,12 @@ it('keeps typing shown, reacts to the chosen message, and answers when the turn 
   expect(texts()).toHaveLength(1);
   const turn = (await t.next()).claim;
   expect(turn.session.tools).toContainEqual(expect.objectContaining({ name: 'react_to_message' }));
-  expect(typing()).toEqual(['warm-up', 'second']);
   expect((await act(turn, 'typing')).status).toBe(204);
-  expect(typing()).toEqual(['warm-up', 'second', 'second']);
+  expect(typing()).toEqual(['second']);
 
   expect(await react(turn, { emoji: '👍' })).toEqual({ ok: true, output: { reacted: '👍' } });
   expect(await react(turn, { emoji: '❤', message: 1 })).toMatchObject({ ok: true });
-  expect(reactions()).toMatchObject([
+  expect(t.reactions()).toMatchObject([
     { recipient: `US.${t.phone}`, reaction: { message_id: 'second', emoji: '👍' } },
     { recipient: `US.${t.phone}`, reaction: { message_id: 'first', emoji: '❤️' } },
   ]);
@@ -671,9 +678,9 @@ it('keeps typing shown, reacts to the chosen message, and answers when the turn 
   expect(sent.slice(0, 2).map((r) => r?.status)).toEqual([204, 204]);
   expect(texts().slice(1)).toEqual(['Done.']);
   expect((await act(turn, 'typing')).status).toBe(204);
-  expect(typing()).toHaveLength(3);
+  expect(typing()).toHaveLength(1);
   expect((await act(turn, 'tools/react_to_message', { toolCallId: 'late' })).status).toBe(409);
-  expect(reactions()).toHaveLength(2);
+  expect(t.reactions()).toHaveLength(2);
 });
 
 it('counts messages saved at the same instant in the order the agent reads them', async () => {
@@ -687,23 +694,11 @@ it('counts messages saved at the same instant in the order the agent reads them'
       where provider_message_id in ('tied-1', 'tied-2')) as ordered
     where ordered.id = i.id`;
   const { claim } = await t.next();
-  const react = (input: unknown) =>
-    t.runtime(
-      claim.session.id,
-      'tools/react_to_message',
-      { toolCallId: randomUUID(), input },
-      claim.turnToken,
-    );
-  await react({ emoji: '👍', message: 1 });
-  await react({ emoji: '🎉' });
+  await t.react(claim, { emoji: '👍', message: 1 });
+  await t.react(claim, { emoji: '🎉' });
   await t.runtime(claim.session.id, 'typing', {}, claim.turnToken);
-  expect(
-    t.outbound.filter((m) => m.type === 'reaction').map((m) => m.reaction?.message_id),
-  ).toEqual(['z-first', 'a-last']);
-  expect(t.outbound.filter((m) => m.typing_indicator).map((m) => m.message_id)).toEqual([
-    'a-last',
-    'a-last',
-  ]);
+  expect(t.reactions().map((m) => m.reaction?.message_id)).toEqual(['z-first', 'a-last']);
+  expect(t.outbound.filter((m) => m.typing_indicator).map((m) => m.message_id)).toEqual(['a-last']);
 });
 
 it('finishes a reaction before a disconnect, and sends none after it', async () => {
@@ -711,17 +706,9 @@ it('finishes a reaction before a disconnect, and sends none after it', async () 
   await t.activate();
   await t.webhook(t.dm([t.message('hello')]));
   const { claim } = await t.next();
-  const react = async () =>
-    t.runtime(
-      claim.session.id,
-      'tools/react_to_message',
-      { toolCallId: randomUUID(), input: { emoji: '👍' } },
-      claim.turnToken,
-    );
-  const reactions = () => t.outbound.filter((m) => m.type === 'reaction');
   const release = t.holdReactions();
-  const reacting = react();
-  await vi.waitFor(() => expect(reactions()).toHaveLength(1));
+  const reacting = t.react(claim, { emoji: '👍' });
+  await vi.waitFor(() => expect(t.reactions()).toHaveLength(1));
   let disconnected = false;
   const disconnect = t.call(path, 'DELETE').then((response) => {
     disconnected = true;
@@ -736,8 +723,8 @@ it('finishes a reaction before a disconnect, and sends none after it', async () 
   release();
   expect(await (await reacting).json()).toMatchObject({ ok: true });
   expect((await disconnect).status).toBe(204);
-  expect((await react()).status).toBe(409);
-  expect(reactions()).toHaveLength(1);
+  expect((await t.react(claim, { emoji: '👍' })).status).toBe(409);
+  expect(t.reactions()).toHaveLength(1);
 });
 
 it('sends no text after a reaction alone, and ignores reactions from the person', async () => {

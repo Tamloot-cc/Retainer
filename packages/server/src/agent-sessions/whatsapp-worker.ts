@@ -1,11 +1,12 @@
 import { createMastraStore, readChatMessages } from '@retainer/agent';
 import { mintToken, WHATSAPP_JOB_PREFIX } from '../agent-runtime/tokens.js';
-import { GRACE_MS } from '../agent-runtime/turns.js';
+import { GRACE_MS, turnTokenWorkspace, verifyTurnToken } from '../agent-runtime/turns.js';
 import {
   fenceWhatsAppLink,
   inWhatsAppRegistry,
   lockWhatsAppLink,
   lockWhatsAppRegistry,
+  turnMessageIds,
   WHATSAPP_IDLE,
   WHATSAPP_IDLE_MS,
 } from '../agent-runtime/whatsapp.js';
@@ -18,6 +19,13 @@ import { refusedByMeta, replyParts, type WhatsAppTransport } from './whatsapp-pr
 import { REACT_TOOL } from './whatsapp-reaction.js';
 
 const REPLY_RETRY_MS = 5 * 60_000;
+
+/** Whether inbox row `i` is its chat's next one to answer, so replies keep their order. */
+const oldestUnanswered = (tx: Tx) => tx`not exists (
+  select 1 from agent_whatsapp_inbox older where older.link_id = i.link_id
+    and older.generation = i.generation and older.state in ('claimed','reply','sending')
+    and (older.created_at, older.id) < (i.created_at, i.id)
+)`;
 
 type Delivery = {
   id: string;
@@ -103,28 +111,33 @@ export class WhatsAppWorker {
     );
     for (const { id, workspace_id: workspace } of due) {
       if (Date.now() >= deadline) break;
-      const handed = await inWorkspace(this.sql, workspace, async (tx) => {
-        const [link] = await tx<{ session_id: string | null; generation: number }[]>`
-          select session_id, generation from agent_whatsapp_links where id = ${id}
-            and workspace_id = ${workspace} and (dispatch_until is null or dispatch_until <= clock_timestamp())
-            for update skip locked`;
-        if (!link) return undefined;
-        const [busy] = await tx`select 1 from agent_turns where session_id = ${link.session_id}
-          and stopped_at is null and deadline + make_interval(secs => ${GRACE_MS / 1000}) > clock_timestamp()`;
-        if (busy) return undefined;
-        const [waiting] = await tx`select 1 from agent_whatsapp_inbox where link_id = ${id}
-          and generation = ${link.generation} and state = 'waiting' limit 1`;
-        if (!waiting) return undefined;
-        const { token, hash } = mintToken(WHATSAPP_JOB_PREFIX, workspace, id);
-        await tx`update agent_whatsapp_links set dispatch_hash = ${hash},
-          dispatch_until = clock_timestamp() + interval '30 seconds' where id = ${id}`;
-        return token;
-      });
-      if (!handed) continue;
-      await this.driver.deliver({ sessionId: id, jobToken: handed }).catch(() => {
-        log.warn('Dispatching WhatsApp agent work failed');
-      });
+      await this.dispatchLink(id, workspace);
     }
+  }
+
+  /** Starts a chat's next turn if it is free and messages are waiting. */
+  private async dispatchLink(id: string, workspace: string) {
+    const handed = await inWorkspace(this.sql, workspace, async (tx) => {
+      const [link] = await tx<{ session_id: string | null; generation: number }[]>`
+        select session_id, generation from agent_whatsapp_links where id = ${id}
+          and workspace_id = ${workspace} and (dispatch_until is null or dispatch_until <= clock_timestamp())
+          for update skip locked`;
+      if (!link) return undefined;
+      const [busy] = await tx`select 1 from agent_turns where session_id = ${link.session_id}
+        and stopped_at is null and deadline + make_interval(secs => ${GRACE_MS / 1000}) > clock_timestamp()`;
+      if (busy) return undefined;
+      const [waiting] = await tx`select 1 from agent_whatsapp_inbox where link_id = ${id}
+        and generation = ${link.generation} and state = 'waiting' limit 1`;
+      if (!waiting) return undefined;
+      const { token, hash } = mintToken(WHATSAPP_JOB_PREFIX, workspace, id);
+      await tx`update agent_whatsapp_links set dispatch_hash = ${hash},
+        dispatch_until = clock_timestamp() + interval '30 seconds' where id = ${id}`;
+      return token;
+    });
+    if (!handed) return;
+    await this.driver.deliver({ sessionId: id, jobToken: handed }).catch(() => {
+      log.warn('Dispatching WhatsApp agent work failed');
+    });
   }
 
   async tick(deadline: number) {
@@ -163,11 +176,7 @@ export class WhatsAppWorker {
       this.sql,
       (tx) => tx<{ id: string; workspace_id: string | null }[]>`
       select i.id, i.workspace_id from agent_whatsapp_inbox i
-      where i.state in ('claimed', 'reply') and not exists (
-        select 1 from agent_whatsapp_inbox older where older.link_id = i.link_id
-          and older.generation = i.generation and older.state in ('claimed','reply','sending')
-          and (older.created_at, older.id) < (i.created_at, i.id)
-      ) and next_attempt_at <= clock_timestamp()
+      where i.state in ('claimed', 'reply') and ${oldestUnanswered(tx)} and next_attempt_at <= clock_timestamp()
       order by next_attempt_at, created_at limit 50`,
     );
     for (const row of candidates) {
@@ -184,22 +193,34 @@ export class WhatsAppWorker {
     await this.sql`delete from agent_whatsapp_adapter_state where expires_at <= now()`;
   }
 
-  /** Sends a turn's answer as soon as the turn has closed. The regular pass
-   * picks up whatever this leaves. */
-  async deliverTurn(workspace: string, turnId: string, deadline: number) {
-    const id = await inWorkspace(this.sql, workspace, async (tx) => {
+  /** Shows typing on the latest message a running turn answers. */
+  async showTyping(token: string, sessionId: string) {
+    const id = await inWorkspace(this.sql, turnTokenWorkspace(token), async (tx) => {
+      const { live, access, turn } = await verifyTurnToken(tx, token, sessionId);
+      return live && access.kind === 'whatsapp'
+        ? (await turnMessageIds(tx, turn.id)).at(-1)
+        : undefined;
+    });
+    if (id) await this.provider.typing(id).catch(() => log.warn('WhatsApp typing failed'));
+  }
+
+  /** Sends a closed turn's answer now, then starts the chat's next turn if
+   * messages came in meanwhile. The regular pass picks up whatever this leaves. */
+  async turnClosed(token: string, sessionId: string, deadline: number) {
+    const workspace = turnTokenWorkspace(token);
+    const closed = await inWorkspace(this.sql, workspace, async (tx) => {
+      const { access, turn } = await verifyTurnToken(tx, token, sessionId);
+      if (access.kind !== 'whatsapp' || !turn.stopped_at) return undefined;
       // A pass during the turn may have put the next look a few seconds away.
       const [row] = await tx<{ id: string }[]>`
         update agent_whatsapp_inbox i set next_attempt_at = clock_timestamp()
-        from agent_turns t where t.id = i.turn_id and t.id = ${turnId}
-          and t.stopped_at is not null and i.state = 'claimed' and not exists (
-            select 1 from agent_whatsapp_inbox older where older.link_id = i.link_id
-              and older.generation = i.generation and older.state in ('claimed','reply','sending')
-              and (older.created_at, older.id) < (i.created_at, i.id)
-          ) returning i.id`;
-      return row?.id;
+        where i.turn_id = ${turn.id} and i.state = 'claimed' and ${oldestUnanswered(tx)}
+        returning i.id`;
+      return { link: access.linkId, reply: row?.id };
     });
-    if (id) await this.deliver(id, workspace, deadline);
+    if (!closed) return;
+    if (closed.reply) await this.deliver(closed.reply, workspace, deadline);
+    await this.dispatchLink(closed.link, workspace);
   }
 
   private async deliver(id: string, workspace: string | null, deadline: number) {

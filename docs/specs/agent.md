@@ -823,7 +823,7 @@ POST /v1/agent/runtime/sessions/:id/tools/:name    one Retainer or extension too
 POST /v1/agent/runtime/sessions/:id/report         report one step's usage → continue or stop (§10.2)
 GET  /v1/agent/runtime/sessions/:id/turn           the turn's state, to notice a cancel (§6.5)
 POST /v1/agent/runtime/sessions/:id/close          close the turn with its counts
-POST /v1/agent/runtime/sessions/:id/typing         WhatsApp turns: show typing again
+POST /v1/agent/runtime/sessions/:id/typing         WhatsApp turns: show typing
 POST /v1/agent/runtime/sessions/:id/deliver        WhatsApp turns: send the closed turn's answer now
 ```
 
