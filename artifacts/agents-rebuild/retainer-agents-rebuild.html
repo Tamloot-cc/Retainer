@@ -544,15 +544,18 @@ svg .off { opacity: 0.16; }
     fixed: ['Fixed email only.', 'One trigger and one routine: when a field changes, send a prepared email. No model, no assignment, and still the same agent page.'],
   };
   const pick = document.getElementById('pick'), cap = document.getElementById('cap');
-  pick.addEventListener('click', (e) => {
-    const b = e.target.closest('button');
-    if (!b) return;
+  const show = (b) => {
     for (const x of pick.children) x.setAttribute('aria-pressed', String(x === b));
     for (const g of document.querySelectorAll('#pic [data-in]')) g.classList.toggle('off', !g.dataset.in.split(' ').includes(b.dataset.k));
     const name = document.createElement('b');
     name.textContent = caps[b.dataset.k][0];
     cap.replaceChildren(name, ' ' + caps[b.dataset.k][1]);
+  };
+  pick.addEventListener('click', (e) => {
+    const b = e.target.closest('button');
+    if (b) show(b);
   });
+  show(pick.querySelector('[aria-pressed="true"]'));
 }
 </script>
 
