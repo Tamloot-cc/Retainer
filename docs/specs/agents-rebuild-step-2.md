@@ -518,7 +518,7 @@ when it is turned on again.
 | ------------------------- | ---------------------------------------------------------------------- |
 | `job_plans`               | `pending_version_id`                                                   |
 | `job_actions`             | `picked_up_at`, and an index of functions waiting for a worker         |
-| `job_plan_versions`       | The member who saved or restored it                                    |
+| `job_plan_versions`       | The member who saved or restored it, and an index of pending checks    |
 | `job_triggers`            | `name`, `action`; source kind `email`; the partial unique index |
 | `job_trigger_occurrences` | `focus_record_id` nullable for an email, which needs `event_id`        |
 | `job_threads`             | `first_action_id` nullable, `account_binding`, a foreign key on the job |
