@@ -685,23 +685,33 @@ describe('polling', () => {
   it('pages long threads across runs within the budget and reserves each email once', async () => {
     const h = await installed();
     const inbox = h.own().id;
-    // Three threads; one longer than the five-page budget (2 emails per fake page).
-    const long = h.addThread(inbox, '2026-12-11T11:00:00.000Z', 13);
+    // Three threads; one longer than the ten-page budget (2 emails per fake page).
+    const long = h.addThread(inbox, '2026-12-11T11:00:00.000Z', 23);
     h.addThread(inbox, '2026-12-11T10:00:00.000Z', 1);
     h.addThread(inbox, '2026-12-11T10:00:00.000Z', 2);
     h.reset();
     const runs = await h.pollUntilDone();
-    expect(runs).toBeGreaterThan(2);
-    expect(Math.max(...h.callsPerPoll)).toBe(5);
-    expect(h.children).toHaveLength(16);
-    expect(new Set(h.children.map((c) => c.input.sourceItemId)).size).toBe(16);
-    expect(h.items.size).toBe(16);
+    expect(runs).toBeGreaterThan(1);
+    expect(Math.max(...h.callsPerPoll)).toBe(10);
+    expect(h.children).toHaveLength(26);
+    expect(new Set(h.children.map((c) => c.input.sourceItemId)).size).toBe(26);
+    expect(h.items.size).toBe(26);
     expect([...h.items.values()].filter((i) => i.externalId.startsWith(`${long}:`))).toHaveLength(
-      13,
+      23,
     );
     await h.importAll();
-    expect(h.events).toHaveLength(16);
+    expect(h.events).toHaveLength(26);
     expectOnlyOwnPaths(h);
+  });
+
+  it('reads more than four busy conversations in one poll', async () => {
+    const h = await installed();
+    const inbox = h.own().id;
+    // Three list pages (2 threads per fake page) and five threads.
+    for (let i = 0; i < 5; i++) h.addThread(inbox, '2026-12-11T11:59:00.000Z', 1);
+    h.reset();
+    expect(await h.pollUntilDone()).toBe(1);
+    expect(h.children).toHaveLength(5);
   });
 
   it('picks up a new reply in a months-old thread and skips what is already imported', async () => {
@@ -790,13 +800,13 @@ describe('polling', () => {
   it('rescans from the floor when the thread cursor becomes invalid', async () => {
     const h = await installed();
     const inbox = h.own().id;
-    for (let i = 0; i < 6; i++) h.addThread(inbox, `2026-12-11T0${i}:00:00.000Z`, 1);
-    // One run reads the first list page and pages through two threads.
+    for (let i = 0; i < 10; i++) h.addThread(inbox, `2026-12-11T0${i}:00:00.000Z`, 1);
+    // One run stops within the budget, with a list cursor saved.
     await h.run(RESEND_INBOX.poll, { scheduledAt: '' });
     const scan = h.kv.get('scan')?.value as { active: { listAfter: string } };
     h.threads.delete(scan.active.listAfter);
     await h.pollUntilDone();
-    expect(h.items.size).toBe(5);
+    expect(h.items.size).toBe(9);
   });
 });
 

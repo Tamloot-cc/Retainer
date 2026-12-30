@@ -15,8 +15,12 @@ import {
 export const RESEND_ORIGIN = 'https://api.resend.com';
 /** The most of one Resend answer the runner reads. */
 const ANSWER_BYTES = 16 * 1024 * 1024;
-/** Provider pages (thread lists and email lists) one scheduled poll may read. */
-export const POLL_PAGE_BUDGET = 5;
+/**
+ * Provider pages (thread lists and email lists) one scheduled poll may read. Every
+ * thread active within the overlap is read again, so this is also how many conversations
+ * can be busy at once before replies wait for a later poll.
+ */
+export const POLL_PAGE_BUDGET = 10;
 /** Each completed scan reaches this far below the previous one's upper watermark. */
 export const POLL_OVERLAP_MS = 5 * 60_000;
 /** Pages of 100 earlier source items one poll rechecks during a recovery pass. */
