@@ -16,6 +16,7 @@ import {
   agentManifestSchema,
   agentStepRequestSchema,
   agentStepResultSchema,
+  cutText,
   JOB_RUNTIME_LIMITS,
 } from '@retainer/shared';
 import { z } from 'zod';
@@ -62,8 +63,8 @@ class Interrupted extends Error {
   }
 }
 
-/** A null character in a line of JSON. The database cannot store one. */
-const NUL = /(?<!\\)(?:\\\\)*\\u0000/;
+/** A null character or half an emoji in a line of JSON. The database can store neither. */
+const UNSTORABLE = /(?<!\\)(?:\\\\)*\\u(?:0000|d[89a-f][0-9a-f]{2})/i;
 
 async function runSandbox(
   dir: string,
@@ -90,12 +91,13 @@ async function runSandbox(
   let steps = Promise.resolve();
   const take = (message: z.infer<typeof messageSchema>, line: string) => {
     if (ended || message.kind === 'log') return;
-    if (NUL.test(line)) {
+    if (UNSTORABLE.test(line)) {
       ended = true;
       return resolve({
         ok: false,
         code: 'invalid_text',
-        message: 'A step’s input or the result has a null character (\\0). Take it out.',
+        message:
+          'A step’s input or the result has a null character (\\0) or half an emoji, as when text is cut in the middle of one. Take it out. [...text].slice(0, n).join("") cuts between characters.',
       });
     }
     if (message.kind === 'step') {
@@ -103,7 +105,15 @@ async function runSandbox(
       // One at a time and in the order asked, so every attempt makes them in the same order.
       steps = steps.then(async () => {
         if (signal.aborted) return;
-        const answer = await step(request);
+        const bytes = Buffer.byteLength(JSON.stringify(request));
+        const answer =
+          bytes > AGENT_CODE_LIMITS.stepBytes
+            ? {
+                status: 'failed' as const,
+                code: 'input_too_large',
+                message: `the step’s input is ${bytes} bytes and the limit is ${AGENT_CODE_LIMITS.stepBytes}`,
+              }
+            : await step(request);
         reply(
           answer.status === 'done'
             ? { id, result: answer.result }
@@ -130,7 +140,7 @@ async function runSandbox(
         return resolve({
           ok: false,
           code: code.success ? code.data : 'function_failed',
-          message: (message.message ?? 'the function failed').slice(0, 2000),
+          message: cutText(message.message ?? 'the function failed', 2000),
         });
       }
       const bytes = Buffer.byteLength(JSON.stringify(message.result));
@@ -208,7 +218,7 @@ export async function checkAgentCode(
       const [line, column] = at?.split(':').map(Number) ?? [];
       return {
         code,
-        message: message.slice(0, 1024),
+        message: cutText(message, 1024),
         ...(line && { line }),
         ...(column && { column }),
       };

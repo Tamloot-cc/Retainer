@@ -277,6 +277,9 @@ finished steps return their saved results.
 - A step's result is at most 60,000 characters. Over it the step fails with
   `result_too_large` and says to narrow the request, because code cannot read a
   cut result. A function's result is at most 60,000 bytes of JSON.
+- A step's input is at most 1 MiB. Over it the step fails with
+  `input_too_large`, and nothing is saved or sent. Text with a null character or
+  half an emoji cannot be stored: the call fails with `invalid_text`.
 - Reads are saved whole, so the second attempt sees the free slot the first
   one saw.
 

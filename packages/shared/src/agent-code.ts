@@ -18,6 +18,8 @@ export const AGENT_CODE_LIMITS = {
   compiledBytes: JOB_RUNTIME_LIMITS.compiledBytes,
   /** A function's result as JSON. A hosted invocation answers with at most 64 KiB. */
   resultBytes: 60_000,
+  /** A step's request as JSON. */
+  stepBytes: 1024 * 1024,
   steps: 200,
   /** How long an agent with code may run. */
   runSeconds: 300,
@@ -26,6 +28,10 @@ export const AGENT_CODE_LIMITS = {
   tools: 50,
   routines: 50,
 } as const;
+
+/** Cuts text without leaving half an emoji at the end, which Postgres does not store in JSON. */
+export const cutText = (text: string, max: number) =>
+  text.slice(0, max).replace(/[\uD800-\uDBFF]$/, '');
 
 const digest = z.string().regex(/^[a-f0-9]{64}$/);
 const timestamp = z.iso.datetime({ offset: true });

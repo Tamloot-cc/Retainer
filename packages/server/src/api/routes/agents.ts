@@ -1,4 +1,5 @@
 import {
+  AGENT_CODE_LIMITS,
   AGENT_FUNCTION_PREFIX,
   AGENT_RUN_PREFIX,
   agentMessageSchema,
@@ -176,7 +177,12 @@ export function agentRunRoutes(
   };
   app.post(`${AGENT_FUNCTION_PREFIX}step`, async (c) => {
     const held = await call(c);
-    return c.json(await runtime.step(held, await readBody(c, agentStepRequestSchema, 1024 * 1024)));
+    return c.json(
+      await runtime.step(
+        held,
+        await readBody(c, agentStepRequestSchema, AGENT_CODE_LIMITS.stepBytes),
+      ),
+    );
   });
   app.get(`${AGENT_FUNCTION_PREFIX}state`, async (c) => c.json(await runtime.goOn(await call(c))));
 }

@@ -212,7 +212,7 @@ describe('a call', () => {
     ).toEqual({ status: 'failed', code: 'function_fenced' });
   }, 40_000);
 
-  it('refuses a null character, which the database cannot store, and not its spelling', async () => {
+  it('refuses text the database cannot store, and not its spelling', async () => {
     const say = (text: string) =>
       call(
         `export const routines = { async a(): Promise<{ outcome: string }> { return { outcome: ${text} }; } };`,
@@ -222,7 +222,29 @@ describe('a call', () => {
     expect(await say(String.raw`'a\0b'`)).toMatchObject({
       output: { ok: false, code: 'invalid_text' },
     });
-    expect(await say(String.raw`'a\\u0000b'`)).toMatchObject({ output: { ok: true } });
+    expect(await say(`'Thanks 😀'.slice(0, 8)`)).toMatchObject({
+      output: { ok: false, code: 'invalid_text' },
+    });
+    for (const fine of [String.raw`'a\\u0000b'`, String.raw`'\\ud83d'`, `'Thanks 😀'`])
+      expect(await say(fine)).toMatchObject({ output: { ok: true } });
+  }, 40_000);
+
+  it('fails a step that is too large, which the code can catch', async () => {
+    const asked: string[] = [];
+    const found = await call(
+      `export const routines = { async a(_: RoutineEvent, ctx: Ctx) {
+        try { await ctx.get_context('big', { record: 'x'.repeat(1_200_000) }); }
+        catch (error) { return { outcome: (error as { code: string }).code }; }
+        return { outcome: 'sent' };
+      } };`,
+      { kind: 'routine', name: 'a', input: {} },
+      (request) => {
+        asked.push(request.step);
+        return { status: 'done', result: {} };
+      },
+    );
+    expect(found).toMatchObject({ output: { ok: true, result: { outcome: 'input_too_large' } } });
+    expect(asked).toEqual([]);
   }, 40_000);
 
   it('refuses a result that is too large', async () => {

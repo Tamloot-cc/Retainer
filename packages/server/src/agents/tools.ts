@@ -12,6 +12,7 @@ import {
   type AgentToolError,
   assignmentStartInputSchema,
   assignmentToolInputs,
+  cutText,
   emailReplyInputSchema,
   emailSendInputSchema,
 } from '@retainer/shared';
@@ -458,5 +459,5 @@ export function toolFailure(action: JobAction) {
     // The general advice is for a model. Code has its own way on.
     MESSAGES[error.code] ? error.fix : '',
   ];
-  return { code: error.code, message: text.filter(Boolean).join(' ').slice(0, 4000) };
+  return { code: error.code, message: cutText(text.filter(Boolean).join(' '), 4000) };
 }

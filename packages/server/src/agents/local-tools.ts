@@ -3,6 +3,7 @@ import {
   type AgentAssignmentTool,
   type AssignmentStartInput,
   type assignmentToolInputs,
+  cutText,
   type JobRecordFilter,
 } from '@retainer/shared';
 import type { z } from 'zod';
@@ -55,7 +56,7 @@ function capped(output: unknown, whole = false): Json {
   return {
     truncated: true,
     note: `The result was ${text.length} characters and is cut at ${TOOL_RESULT_MAX}. Narrow the call to read the rest.`,
-    text: text.slice(0, TOOL_RESULT_MAX),
+    text: cutText(text, TOOL_RESULT_MAX),
   };
 }
 
