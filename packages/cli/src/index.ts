@@ -26,6 +26,8 @@ import {
   jobState,
   jobTriggerPreviewInput,
   pinnedMcpAddress,
+  resolveActionSchema,
+  type StartAssignmentInput,
 } from '@retainer/shared';
 import { interactiveChat, sendMessage, startFailure } from './agent-chat.js';
 import { commandGroups } from './commands.js';
@@ -82,6 +84,8 @@ const noArguments = new Set([
   'page list',
   'page answers',
   'whatsapp chats',
+  'agents',
+  'agent create',
 ]);
 const twoArguments = new Set([
   'role',
@@ -91,6 +95,9 @@ const twoArguments = new Set([
   'job-plan withdraw',
   'page pull',
   'page use-version',
+  'agent restore',
+  'assignment answer',
+  'assignment resolve',
 ]);
 const fileCommands = new Set([
   'schema-changes propose',
@@ -116,6 +123,9 @@ const fileCommands = new Set([
   'view update',
   'dashboard create',
   'dashboard update',
+  'agent create',
+  'agent save',
+  'agent start',
 ]);
 
 /** Options that only these commands take. Anywhere else they are refused, never ignored. */
@@ -128,6 +138,8 @@ const ownOptions: Record<string, readonly (keyof Options)[]> = {
   'page answers': ['page', 'deleted'],
   'page answer': ['delete', 'restore'],
   'whatsapp chats': ['unmatched'],
+  'assignment answer': ['option'],
+  'assignment resolve': ['outcome'],
 };
 /** Every option these commands take, besides the ones all commands share. */
 const onlyOptions: Record<string, readonly (keyof Options)[]> = {
@@ -145,7 +157,14 @@ const sharedOptions: readonly string[] = [
 ] satisfies (keyof Options)[];
 const allOwnOptions = [...new Set(Object.values(ownOptions).flat())];
 
-const idempotentJobs = new Set(['job note', 'job-plan run-now']);
+const needsKey = new Set([
+  'job note',
+  'job-plan run-now',
+  'agent start',
+  'agent message',
+  'assignment message',
+]);
+const needsMessage = new Set(['job note', 'agent message', 'assignment message']);
 
 function validateArguments(command: string, args: string[], options: Options) {
   const expected =
@@ -181,13 +200,20 @@ function validateArguments(command: string, args: string[], options: Options) {
     throw new Usage('Choose either --org or --workspace for a role change.');
   if (command === 'duplicates merge') required(options.keep, '--keep');
   if (fileCommands.has(command)) required(options.file, '--file <path|->');
-  if (idempotentJobs.has(command)) required(options['idempotency-key'], '--idempotency-key <key>');
+  if (needsKey.has(command)) required(options['idempotency-key'], '--idempotency-key <key>');
   if (options.remote && command === 'build prepare') required(options.reason, '--reason');
   if (options.draft && (command !== 'job-plan show' || !options['for-edit']))
     throw new Usage('--draft requires job-plan show --for-edit.');
   if (options['for-edit'] && command !== 'job-plan show')
     throw new Usage('--for-edit applies to job-plan show.');
-  if (command === 'job note') required(options.message, '--message <text>');
+  if (needsMessage.has(command)) required(options.message, '--message <text>');
+  if (command === 'assignment answer' && !options.option === !options.message)
+    throw new Usage('Answer with --option <option> or --message <text>.');
+  if (
+    command === 'assignment resolve' &&
+    !resolveActionSchema.shape.outcome.safeParse(options.outcome).success
+  )
+    throw new Usage('Give --outcome done, not_done or dropped.');
   if (
     command === 'job-plan pause' ||
     command === 'job-plan resume' ||
@@ -275,6 +301,8 @@ function parse(argv: string[]) {
       delete: { type: 'boolean' },
       restore: { type: 'boolean' },
       deleted: { type: 'boolean' },
+      option: { type: 'string' },
+      outcome: { type: 'string' },
     },
   });
 }
@@ -1393,6 +1421,68 @@ async function execute(ctx: CommandContext, command: string, args: string[]): Pr
       return direct
         ? wrap(await api.archiveJobPlan(first()))
         : waiting(await api.requestAction('archive job plan', first()));
+    case 'agents':
+      return wrap(await api.agents({ cursor: options.cursor }));
+    case 'agent show':
+      return wrap(await api.agent(first()));
+    case 'agent create':
+      return wrap(await api.createAgent(await readInput()));
+    case 'agent save':
+      return wrap(await api.saveAgentVersion(first(), await readInput()));
+    case 'agent restore':
+      return wrap(await api.restoreAgentVersion(first(), required(args[1], '<version>')));
+    case 'agent on':
+      return wrap(await api.setAgentState(first(), 'on'));
+    case 'agent pause':
+      return wrap(await api.setAgentState(first(), 'paused'));
+    case 'agent archive':
+      return wrap(await api.setAgentState(first(), 'archived'));
+    case 'agent start':
+      return wrap(
+        await api.startAssignment(first(), {
+          ...(await readInput<StartAssignmentInput>()),
+          idempotencyKey: jobRequestKey(),
+        }),
+      );
+    case 'agent message':
+    case 'assignment message': {
+      const message = {
+        text: required(options.message, '--message <text>'),
+        idempotencyKey: jobRequestKey(),
+      };
+      return wrap(
+        command === 'agent message'
+          ? await api.messageAgent(first(), message)
+          : await api.messageAssignment(first(), message),
+      );
+    }
+    case 'assignments':
+      return wrap(await api.assignments(first(), { cursor: options.cursor }));
+    case 'assignment show':
+      return wrap(await api.assignment(first()));
+    case 'assignment runs':
+      return wrap(await api.assignmentRuns(first(), { cursor: options.cursor }));
+    case 'assignment actions':
+      return wrap(await api.assignmentActions(first(), { cursor: options.cursor }));
+    case 'assignment answer':
+      return wrap(
+        await api.answerAssignmentQuestion(
+          first(),
+          required(args[1], '<question>'),
+          options.option
+            ? { option: options.option }
+            : { text: required(options.message, '--message <text>') },
+        ),
+      );
+    case 'assignment resolve':
+      return wrap(
+        await api.resolveAssignmentAction(first(), required(args[1], '<action>'), {
+          outcome: resolveActionSchema.shape.outcome.parse(options.outcome),
+          ...(options.message && { note: options.message }),
+        }),
+      );
+    case 'assignment stop':
+      return wrap(await api.stopAssignment(first()));
     default:
       throw new Usage('Use retainer --help to choose a command.');
   }
@@ -1487,6 +1577,23 @@ async function main(argv: string[]) {
     }
     if (error instanceof RetainerUnsupportedFeatureError) {
       print({ error: error.code, message, feature: error.feature }, json);
+      return 1;
+    }
+    if (
+      error instanceof RetainerApiError &&
+      error.status === 404 &&
+      /^(?:agents|agent (?!chat)|assignment)/.test(command) &&
+      error.message.startsWith('no route for ')
+    ) {
+      print(
+        {
+          error: 'unsupported_feature',
+          message:
+            'Agents are off on this server. Its operator turns them on with RETAINER_AGENTS=true.',
+          feature: 'agents',
+        },
+        json,
+      );
       return 1;
     }
     if (error instanceof RetainerApiError && error.code === 'person_required' && error.details) {

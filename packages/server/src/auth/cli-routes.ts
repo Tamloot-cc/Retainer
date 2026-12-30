@@ -11,6 +11,13 @@ const record = `(?:${id}|me|workspace)`;
 const v1Reads = new RegExp(
   `^/v1/(automations(?:/capabilities|/${id}(?:/conversations)?|/agent-changes|/(?:job|plan|voice_agent|question)/${id}|/requests/${id}/status)?|agent-briefing|templates|review|assigned|members(?:/${id}/assignments)?|deletion-requests/${id}|assertions/${id}|schema(?:/changes(?:/${id})?)?|extensions(?:/catalog|/${id})?|voice-numbers|voice-agents(?:/${id})?|records/(?:${id}(?:/(?:assertions|events|linked|delete-impact))?|${record}/(?:context|timeline|facts))|builds/${id}/status|dashboards(?:/${id})?|pages(?:/${id}(?:/links|/files/[^/]+)?)?|page-submissions(?:/${id})?|whatsapp-chats(?:/page|/${id})?|views/${id}|objects/${object}/views|events/${id}(?:/content)?)$`,
 );
+/** Agents and assignments (agents-rebuild-step-1 §9). The routes exist only with RETAINER_AGENTS on. */
+const agentReads = new RegExp(
+  `^/v1/(?:agents(?:/${id}(?:/assignments)?)?|assignments/${id}(?:/(?:runs|actions))?)$`,
+);
+const agentWrites = new RegExp(
+  `^/v1/(?:agents(?:/${id}/(?:versions(?:/${id}/restore)?|state|assignments|messages))?|assignments/${id}/(?:messages|stop|questions/${id}/answer|actions/${id}/resolve))$`,
+);
 const jobReads = new RegExp(
   `^/v1/(job-record-actions|job-drafts/${id}|job-plans(?:/${id}(?:/authoring|/stats|/sweeps|/versions/${id}/preview/${id})?)?|jobs(?:/capabilities|/${id}(?:/(?:runs|actions))?)?)$`,
 );
@@ -67,6 +74,8 @@ const writeKinds: Record<WriteNoticeType, string> = {
   changed_job_plans: 'Changed job plans',
   changed_jobs: 'Changed jobs',
   prepared_job_plans: 'Prepared job plans',
+  changed_agents: 'Changed agents',
+  changed_assignments: 'Changed assignments',
   changed_views: 'Changed views',
   changed_dashboards: 'Changed dashboards',
   undid_change: 'Undid a change',
@@ -100,6 +109,10 @@ function writeNoticeType(method: string, area: string | undefined, action: strin
       return 'changed_job_plans';
     case 'jobs':
       return 'changed_jobs';
+    case 'agents':
+      return 'changed_agents';
+    case 'assignments':
+      return 'changed_assignments';
     case 'job-drafts':
       return 'prepared_job_plans';
     default:
@@ -125,7 +138,8 @@ export function admitCliRoutes() {
     if (!caller.cli) return next();
     const { method, path } = c.req;
     const cli = caller.cli;
-    if (method === 'GET' && (v1Reads.test(path) || jobReads.test(path))) return next();
+    if (method === 'GET' && (v1Reads.test(path) || jobReads.test(path) || agentReads.test(path)))
+      return next();
     if (method === 'POST' && (v1ReadPosts.test(path) || jobReadPosts.test(path))) return next();
     // Reads nothing of the workspace, but only its admins choose the address.
     if (method === 'GET' && path === '/v1/extensions/resend-inbox/address') {
@@ -144,7 +158,7 @@ export function admitCliRoutes() {
     const upload = method === 'POST' && uploadPosts.test(path);
     if (
       upload ||
-      (method === 'POST' && v1WritePosts.test(path)) ||
+      (method === 'POST' && (v1WritePosts.test(path) || agentWrites.test(path))) ||
       (method === 'PATCH' && v1WritePatches.test(path)) ||
       (method === 'DELETE' && v1WriteDeletes.test(path))
     ) {

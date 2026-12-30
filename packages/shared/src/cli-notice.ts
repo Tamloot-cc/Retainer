@@ -12,6 +12,8 @@ export type CliNoticeEvent =
         | 'changed_job_plans'
         | 'changed_jobs'
         | 'prepared_job_plans'
+        | 'changed_agents'
+        | 'changed_assignments'
         | 'changed_views'
         | 'changed_dashboards'
         | 'undid_change'

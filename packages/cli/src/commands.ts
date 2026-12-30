@@ -682,6 +682,109 @@ export const commandGroups = [
     ],
   },
   {
+    title: 'Agents',
+    commands: [
+      [
+        'agents',
+        '[--cursor <cursor>]',
+        'Workspace · read. Agents work on assignments by themselves over email. Only on servers where they are turned on; how to build one: retainer guide agents',
+        'agents',
+      ],
+      ['agent show', '<agent>', 'Workspace · read the running definition', 'agent show <agent>'],
+      [
+        'agent create',
+        '--file <path|->',
+        'Workspace editor/admin · acts for you. Creates a draft from {name, description, definition}',
+        'agent create --file agent.json',
+      ],
+      [
+        'agent save',
+        '<agent> --file <path|->',
+        'Workspace editor/admin · acts for you. Saves the whole definition as a new version and runs it; undo.versionId goes back',
+        'agent save <agent> --file agent.json',
+      ],
+      [
+        'agent restore',
+        '<agent> <version>',
+        'Workspace editor/admin · acts for you. An earlier version runs again',
+        'agent restore <agent> <version>',
+      ],
+      ['agent on', '<agent>', 'Workspace editor/admin · acts for you', 'agent on <agent>'],
+      [
+        'agent pause',
+        '<agent>',
+        'Workspace editor/admin · acts for you. Starts and sends nothing until it is on again',
+        'agent pause <agent>',
+      ],
+      [
+        'agent archive',
+        '<agent>',
+        'Workspace editor/admin · acts for you. Stops its assignments for good',
+        'agent archive <agent>',
+      ],
+      [
+        'agent start',
+        '<agent> --file <path|-> --idempotency-key <key>',
+        'Workspace editor/admin · acts for you. Starts an assignment from {goal, instructions, about, key}',
+        'agent start <agent> --file assignment.json --idempotency-key visit-1',
+      ],
+      [
+        'agent message',
+        '<agent> --message <text> --idempotency-key <key>',
+        'Workspace editor/admin · acts for you. Starts an assignment with the message as its goal',
+        "agent message <agent> --message 'Ask Dana how the visit went' --idempotency-key visit-1",
+      ],
+      [
+        'assignments',
+        '<agent> [--cursor <cursor>]',
+        'Workspace · read an agent’s assignments',
+        'assignments <agent>',
+      ],
+      [
+        'assignment show',
+        '<assignment>',
+        'Workspace · read its state, notes, open questions and unknown sends',
+        'assignment show <assignment>',
+      ],
+      [
+        'assignment runs',
+        '<assignment> [--cursor <cursor>]',
+        'Workspace · read',
+        'assignment runs <assignment>',
+      ],
+      [
+        'assignment actions',
+        '<assignment> [--cursor <cursor>]',
+        'Workspace · read every tool call it made and what it was shown',
+        'assignment actions <assignment>',
+      ],
+      [
+        'assignment message',
+        '<assignment> --message <text> --idempotency-key <key>',
+        'Workspace editor/admin · acts for you',
+        "assignment message <assignment> --message 'She moved to Sunday' --idempotency-key note-1",
+      ],
+      [
+        'assignment answer',
+        '<assignment> <question> --option <option> | --message <text>',
+        'Workspace editor/admin · acts for you. Only the member who was asked can answer',
+        'assignment answer <assignment> <question> --option Yes',
+      ],
+      [
+        'assignment resolve',
+        '<assignment> <action> --outcome <done|not_done|dropped> [--message <note>]',
+        'Workspace editor/admin · acts for you. Settles a send with an unknown result, after checking it',
+        'assignment resolve <assignment> <action> --outcome done',
+      ],
+      [
+        'assignment stop',
+        '<assignment>',
+        'Workspace editor/admin · acts for you. Ends it for good',
+        'assignment stop <assignment>',
+      ],
+    ],
+  },
+  {
     title: 'WhatsApp',
     commands: [
       [

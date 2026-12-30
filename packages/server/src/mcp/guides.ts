@@ -8,6 +8,7 @@
 
 import { INPUT_SCHEMA_RULES } from '@retainer/shared';
 import { z } from 'zod';
+import { agentsGuide } from '../agents/guide.js';
 import { dashboardGuide } from '../dashboards/guide.js';
 import { pagesGuide } from '../pages/guide.js';
 import { whatsappChatsGuide } from '../whatsapp-chats/guide.js';
@@ -894,6 +895,13 @@ export const GUIDES = {
     text: whatsappChatsGuide,
     promptIntro: 'Help me read our WhatsApp chats.',
   },
+  agents: {
+    title: 'Build and run an agent',
+    description:
+      'Build an agent that works on assignments over email by itself, start one, follow it and fix it.',
+    text: agentsGuide,
+    promptIntro: 'Help me build an agent that does work for us over email.',
+  },
   log_from_chat: {
     title: 'Log what your user tells you',
     description:
@@ -922,6 +930,14 @@ export function guideText(name: keyof typeof GUIDES) {
     : text;
 }
 
-type GuideName = keyof typeof GUIDES;
+export type GuideName = keyof typeof GUIDES;
 
-export const GUIDE_NAMES = Object.keys(GUIDES) as [GuideName, ...GuideName[]];
+/** The guides every server has. */
+export const GUIDE_NAMES = Object.keys(GUIDES).filter((name) => name !== 'agents') as [
+  GuideName,
+  ...GuideName[],
+];
+
+/** The guides of one server: the agents guide only where RETAINER_AGENTS is on. */
+export const guideNames = (agents: boolean): [GuideName, ...GuideName[]] =>
+  agents ? [...GUIDE_NAMES, 'agents'] : GUIDE_NAMES;

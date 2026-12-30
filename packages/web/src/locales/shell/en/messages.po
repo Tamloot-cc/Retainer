@@ -526,6 +526,14 @@ msgid "Changed {member} to {role}"
 msgstr "Changed {member} to {role}"
 
 #: src/accounts/cli-history.ts
+msgid "Changed agents"
+msgstr "Changed agents"
+
+#: src/accounts/cli-history.ts
+msgid "Changed assignments"
+msgstr "Changed assignments"
+
+#: src/accounts/cli-history.ts
 msgid "Changed dashboards"
 msgstr "Changed dashboards"
 

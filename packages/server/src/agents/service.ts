@@ -27,6 +27,7 @@ import {
 } from '@retainer/shared';
 import { z } from 'zod';
 import type { Caller } from '../caller.js';
+import { recheckCliDataWrite } from '../db/cli.js';
 import type { Sql } from '../db/client.js';
 import { after, page } from '../db/pagination.js';
 import { inWorkspace, jsonValue, lockSchemaShared, type Tx } from '../db/tx.js';
@@ -124,13 +125,17 @@ export class Agents {
     const acting =
       caller.actor.type === 'user' || caller.trusted
         ? caller
-        : await actForPerson(tx, caller, 'editor');
+        : // An unattended CLI window is the person's yes. It is checked and noted below.
+          caller.cli?.windowId
+          ? { userId: caller.cli.userId }
+          : await actForPerson(tx, caller, 'editor');
     if (!acting?.userId) throw trustRequired('editor', what);
     await lockSchemaShared(tx, caller.workspaceId);
     await lockJobMember(tx, caller.workspaceId, acting.userId);
     const live = await liveJobMember(tx, caller.workspaceId, acting.userId);
     if (!live || live.role === 'viewer')
       throw forbidden(`Only a workspace Editor or Admin can ${what}.`);
+    await recheckCliDataWrite(tx, caller.workspaceId, caller.cli);
     return { userId: acting.userId, name: live.user_name };
   }
 

@@ -526,6 +526,14 @@ msgid "Changed {member} to {role}"
 msgstr "התפקיד של {member} שונה ל־{role}"
 
 #: src/accounts/cli-history.ts
+msgid "Changed agents"
+msgstr "סוכנים שונו"
+
+#: src/accounts/cli-history.ts
+msgid "Changed assignments"
+msgstr "מטלות של סוכנים שונו"
+
+#: src/accounts/cli-history.ts
 msgid "Changed dashboards"
 msgstr "לוחות מחוונים ששונו"
 

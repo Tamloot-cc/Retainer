@@ -156,7 +156,20 @@ it.each([
   [['job', 'note', 'job', '--message', 'Ready'], '--idempotency-key'],
   [['job-plan', 'held', 'plan'], '--file'],
   [['jobs', '--state', 'unknown-state'], 'Choose a job state'],
-] as const)('validates Jobs usage before login for %j', async (args, message) => {
+  [['agent', 'create'], '--file'],
+  [['agent', 'start', 'agent', '--file', 'work.json'], '--idempotency-key'],
+  [['agent', 'message', 'agent', '--idempotency-key', 'a'], '--message'],
+  [['agent', 'restore', 'agent'], 'Check the arguments for retainer agent restore'],
+  [['assignment', 'answer', 'assignment', 'question'], '--option <option> or --message'],
+  [
+    ['assignment', 'answer', 'assignment', 'question', '--option', 'Yes', '--message', 'Yes'],
+    '--option <option> or --message',
+  ],
+  [
+    ['assignment', 'resolve', 'assignment', 'action', '--outcome', 'sent'],
+    'done, not_done or dropped',
+  ],
+] as const)('validates usage before login for %j', async (args, message) => {
   await expect(command(...args)).resolves.toMatchObject({
     code: 2,
     data: { message: expect.stringContaining(message) },
@@ -583,4 +596,109 @@ it.each([
     code: 2,
     data: { error: 'invalid_usage', message: expect.stringContaining(message) },
   });
+});
+
+/** Runs commands against a server that has agents, or one that has them off. */
+async function agentServer(off: boolean) {
+  const workspace = { id: 'workspace-id', slug: 'sales', name: 'Sales', role: 'admin' };
+  const calls: { request: string; body?: unknown }[] = [];
+  const server = createServer(async (request, response) => {
+    const body = await text(request);
+    response.setHeader('content-type', 'application/json');
+    if (request.url === '/account') {
+      response.end(JSON.stringify({ organizations: [{ workspaces: [workspace] }] }));
+      return;
+    }
+    const called = `${request.method} ${request.url}`;
+    calls.push({ request: called, ...(body && { body: JSON.parse(body) }) });
+    if (off)
+      response
+        .writeHead(404)
+        .end(JSON.stringify({ error: { code: 'not_found', message: `no route for ${called}` } }));
+    else response.end(JSON.stringify({ id: 'answer' }));
+  });
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const address = server.address();
+  if (!address || typeof address === 'string') throw new Error('missing test address');
+  const origin = `http://127.0.0.1:${address.port}`;
+  await saveFixtureLogin(origin, workspace.slug);
+  return {
+    calls,
+    use: (...args: string[]) => command(...args, '--server', origin),
+    close: () =>
+      new Promise<void>((resolve, reject) =>
+        server.close((error) => (error ? reject(error) : resolve())),
+      ),
+  };
+}
+
+it('sends each agent command to its route', async () => {
+  const server = await agentServer(false);
+  try {
+    const file = join(config, 'agent.json');
+    await writeFile(file, JSON.stringify({ goal: 'Ask Dana.' }));
+    const key = ['--idempotency-key', 'key-1'];
+    const said = { text: 'Hello', idempotencyKey: 'key-1' };
+    const commands: [args: string[], request: string, body?: unknown][] = [
+      [['agents'], 'GET /v1/agents'],
+      [['agent', 'show', 'a'], 'GET /v1/agents/a'],
+      [['agent', 'create', '--file', file], 'POST /v1/agents', { goal: 'Ask Dana.' }],
+      [['agent', 'save', 'a', '--file', file], 'POST /v1/agents/a/versions', { goal: 'Ask Dana.' }],
+      [['agent', 'restore', 'a', 'v'], 'POST /v1/agents/a/versions/v/restore'],
+      [['agent', 'on', 'a'], 'POST /v1/agents/a/state', { state: 'on' }],
+      [['agent', 'pause', 'a'], 'POST /v1/agents/a/state', { state: 'paused' }],
+      [['agent', 'archive', 'a'], 'POST /v1/agents/a/state', { state: 'archived' }],
+      [
+        ['agent', 'start', 'a', '--file', file, ...key],
+        'POST /v1/agents/a/assignments',
+        { goal: 'Ask Dana.', idempotencyKey: 'key-1' },
+      ],
+      [['agent', 'message', 'a', '--message', 'Hello', ...key], 'POST /v1/agents/a/messages', said],
+      [['assignments', 'a'], 'GET /v1/agents/a/assignments'],
+      [['assignment', 'show', 's'], 'GET /v1/assignments/s'],
+      [['assignment', 'runs', 's'], 'GET /v1/assignments/s/runs'],
+      [['assignment', 'actions', 's'], 'GET /v1/assignments/s/actions'],
+      [
+        ['assignment', 'message', 's', '--message', 'Hello', ...key],
+        'POST /v1/assignments/s/messages',
+        said,
+      ],
+      [
+        ['assignment', 'answer', 's', 'q', '--option', 'Yes'],
+        'POST /v1/assignments/s/questions/q/answer',
+        { option: 'Yes' },
+      ],
+      [
+        ['assignment', 'resolve', 's', 'x', '--outcome', 'done', '--message', 'In Sent'],
+        'POST /v1/assignments/s/actions/x/resolve',
+        { outcome: 'done', note: 'In Sent' },
+      ],
+      [['assignment', 'stop', 's'], 'POST /v1/assignments/s/stop'],
+    ];
+    for (const [args, request, body] of commands) {
+      const answer = await server.use(...args);
+      expect(answer, args.join(' ')).toMatchObject({ code: 0, data: { result: { id: 'answer' } } });
+      const call = server.calls.at(-1);
+      expect(call?.request, args.join(' ')).toBe(request);
+      if (body) expect(call?.body, args.join(' ')).toEqual(body);
+    }
+  } finally {
+    await server.close();
+  }
+}, 30_000);
+
+it('says when the server has agents off', async () => {
+  const server = await agentServer(true);
+  try {
+    await expect(server.use('agents')).resolves.toMatchObject({
+      code: 1,
+      data: {
+        error: 'unsupported_feature',
+        feature: 'agents',
+        message: expect.stringContaining('RETAINER_AGENTS=true'),
+      },
+    });
+  } finally {
+    await server.close();
+  }
 });

@@ -6,17 +6,11 @@ import type { Sql } from '../../db/client.js';
 import { describeSchema } from '../../schema-engine/service.js';
 import { applyTemplateFor, templatesFor } from '../../templates/service.js';
 import { reachableWorkspaces } from '../../workspaces/reachable.js';
-import { GUIDE_NAMES, GUIDES, guideText } from '../guides.js';
+import { GUIDES, type GuideName, guideText } from '../guides.js';
 import { run } from '../shared.js';
 
 const applyTemplateInput = z.strictObject({
   name: z.string().min(1).describe('Template name from list_templates, e.g. "sales" or "starter".'),
-});
-
-const GUIDE_LIST = GUIDE_NAMES.map((name) => `"${name}": ${GUIDES[name].description}`).join(' ');
-
-const getGuideInput = z.strictObject({
-  name: z.enum(GUIDE_NAMES).describe('The guide to read, e.g. "discover_schema".'),
 });
 
 const noInput = z.strictObject({});
@@ -25,7 +19,9 @@ export function registerSetupTools(
   server: McpServer,
   sql: Sql,
   caller: Caller,
-  publicOrigin?: string,
+  publicOrigin: string | undefined,
+  /** The guides this server serves, as tools and prompts. */
+  guides: readonly [GuideName, ...GuideName[]],
 ): void {
   server.registerTool(
     'list_workspaces',
@@ -112,21 +108,24 @@ export function registerSetupTools(
     ({ name }) => run(caller, 'schema:write', () => applyTemplateFor(sql, caller, name)),
   );
 
+  const guideList = guides.map((name) => `"${name}": ${GUIDES[name].description}`).join(' ');
   server.registerTool(
     'get_guide',
     {
       title: 'Read a guide',
       description:
-        `Returns step-by-step instructions, as markdown, for a task you do rarely. ${GUIDE_LIST} ` +
+        `Returns step-by-step instructions, as markdown, for a task you do rarely. ${guideList} ` +
         'Read "discover_schema" when describe_schema says initialized: false, or when your ' +
         'user asks you to set up or redesign the workspace.',
-      inputSchema: getGuideInput,
+      inputSchema: z.strictObject({
+        name: z.enum(guides).describe('The guide to read, e.g. "discover_schema".'),
+      }),
       annotations: { readOnlyHint: true, openWorldHint: false },
     },
     ({ name }) => run(caller, 'read', async () => guideText(name)),
   );
 
-  for (const name of GUIDE_NAMES) {
+  for (const name of guides) {
     const guide = GUIDES[name];
     const args = 'promptArgs' in guide ? { argsSchema: guide.promptArgs } : {};
     server.registerPrompt(

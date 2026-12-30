@@ -193,7 +193,7 @@ export function renderEvent(
       return `${head} ${who(payload.by)} started this assignment.\nGoal: ${text(payload.goal, AGENT_TEXT_MAX)}${payload.instructions ? `\nInstructions: ${text(payload.instructions, AGENT_TEXT_MAX)}` : ''}`;
     case 'message': {
       const body = bodies.get(String(payload.eventId));
-      return `${head} An email arrived on a thread you own (event record ${String(payload.eventId)}).${body ? `\n${body.title ? `${body.title}\n` : ''}${text(body.text, 20_000)}` : '\nRead it with get_context or history_read.'}`;
+      return `${head} An email arrived on a thread you own. To answer it, call email_reply with replyTo ${String(payload.eventId)}, not the reply reference in its text.${body ? `\n${body.title ? `${body.title}\n` : ''}${text(body.text, 20_000)}` : '\nRead it with get_context or history_read.'}`;
     }
     case 'wakeup':
       return `${head} A wake-up you set came due (${String(payload.wakeupId)}): ${text(payload.reason)}`;

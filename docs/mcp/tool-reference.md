@@ -66,6 +66,26 @@ ends. The person gets an email with a link to pause it. Another member's account
 always waits for that member. Without the switch, a change with new power returns
 `needsDecision` with a link.
 
+## Agents
+
+Agents work on assignments by themselves over email. These tools exist only on a server
+where agents are turned on. Read `get_guide("agents")` first, or the
+[Agents guide](../guides/agents.md).
+
+| Step | Tools |
+| --- | --- |
+| Find an agent | `list_agents`, `get_agent` |
+| Make or change one, and go back | `create_agent`, `save_agent_version`, `restore_agent_version` |
+| Turn it on, pause or archive it | `set_agent_state` |
+| Give it work | `start_assignment`, `message_agent` |
+| Follow the work | `list_assignments`, `get_assignment` |
+| See what it did and why | `list_assignment_runs`, `list_assignment_actions` |
+| Tell it something, or answer its question | `message_assignment`, `answer_assignment_question` |
+| Settle a send whose result is unknown | `resolve_assignment_action` |
+| End one assignment | `stop_assignment` |
+
+Every change needs **Can act for me**. Without it the tools answer `trust_required`.
+
 ## Jobs authoring
 
 On a Jobs-enabled workspace, connect over OAuth as a member with write access

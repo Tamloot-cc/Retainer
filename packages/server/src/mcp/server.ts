@@ -1,5 +1,6 @@
 import { McpServer } from '@modelcontextprotocol/server';
 import { automationListInput } from '@retainer/shared';
+import type { Agents } from '../agents/service.js';
 import type { Automations } from '../automations/service.js';
 import type { BuildSurface } from '../builds/service.js';
 import type { Caller } from '../caller.js';
@@ -12,9 +13,11 @@ import { type AutomationAvailability, listAutomations } from '../reads/automatio
 import { VERSION } from '../version.js';
 import { whatsappNumbers } from '../voice-agents/numbers.js';
 import { VoiceAgents } from '../voice-agents/service.js';
+import { guideNames } from './guides.js';
 import { SERVER_ICON } from './icon.js';
 import { INSTRUCTIONS } from './instructions.js';
 import { run } from './shared.js';
+import { registerAgentTools } from './tools/agents.js';
 import { registerAutomationTools } from './tools/automations.js';
 import { registerBuildTools } from './tools/builds.js';
 import { registerChangeTools } from './tools/changes.js';
@@ -51,6 +54,8 @@ export function createMcpServer(
     jobs?: JobDraftTools | undefined;
     automationAvailability?: AutomationAvailability | undefined;
     automations?: Automations | undefined;
+    /** Agents of the rebuild, when `RETAINER_AGENTS` is on. */
+    agents?: Agents | undefined;
     /** Where pinned MCP addresses live, for list_workspaces (accounts spec 4.7). */
     publicOrigin?: string | undefined;
     /** Where visitors open pages; without it page tools draft and read only. */
@@ -81,7 +86,9 @@ export function createMcpServer(
   );
   registerExtensionTools(server, extensions, caller);
   registerFileTools(server, new Files(sql, options.fileStorage, options.fileQuota), caller);
-  registerSetupTools(server, sql, caller, options.publicOrigin);
+  // The Assistant has a fixed tool list, so only connected agents get these.
+  const agents = options.buildSurface === 'mcp' ? options.agents : undefined;
+  registerSetupTools(server, sql, caller, options.publicOrigin, guideNames(!!agents));
   registerReadTools(server, sql, caller);
   server.registerTool(
     'list_automations',
@@ -103,6 +110,7 @@ export function createMcpServer(
   );
   if (options.automations && options.buildSurface)
     registerAutomationTools(server, options.automations, caller, options.buildSurface);
+  if (agents) registerAgentTools(server, agents, caller);
   if (options.buildSurface === 'mcp') {
     registerWorkspaceTools(server, sql, caller, options.publicOrigin);
     registerWhatsAppChatTools(server, { sql, whatsappNumbers }, caller);

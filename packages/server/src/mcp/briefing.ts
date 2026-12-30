@@ -1,7 +1,7 @@
 import type { AgentBriefing } from '@retainer/shared';
 import type { Caller } from '../caller.js';
 import type { Sql } from '../db/client.js';
-import { GUIDE_NAMES, GUIDES, guideText } from './guides.js';
+import { GUIDES, guideNames, guideText } from './guides.js';
 import { type InProcessMcpOptions, inProcessMcp, listTools } from './in-process.js';
 import { INSTRUCTIONS } from './instructions.js';
 
@@ -22,7 +22,7 @@ export function agentBriefing(sql: Sql, options: InProcessMcpOptions = {}) {
         description: tool.description ?? '',
         inputSchema: tool.inputSchema,
       })),
-      guides: GUIDE_NAMES.map((name) => ({
+      guides: guideNames(!!options.agents).map((name) => ({
         name,
         description: GUIDES[name].description,
         markdown: guideText(name),
