@@ -298,6 +298,9 @@ finished steps return their saved results.
   This holds for the whole attempt once the code has been told, also when the
   step's result arrives a moment later: what the code did without it is
   dropped, and the call is carried on with it.
+- **A failed call takes its waiting steps with it.** A step that was saved but
+  not yet carried out, such as an email in an extension's queue, ends as failed
+  with `function_ended` in the transaction that ends the call. It never goes out.
 - **An unknown extension call holds its account.** While a write or send of an
   extension tool is unknown, others on the same account are refused in this
   assignment with `effect_unresolved`, from the model and from code. An unknown

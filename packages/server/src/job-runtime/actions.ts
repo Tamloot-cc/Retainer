@@ -414,6 +414,17 @@ export async function refuseReserved(tx: Tx, action: JobAction, code: string, re
 }
 
 /**
+ * Ends the steps of a function that still wait to be carried out, as the function ends without
+ * them. One in an extension's queue would otherwise go out after its function has failed.
+ */
+export async function refuseSteps(tx: Tx, workspaceId: string, callId: string, code: string) {
+  const steps = await tx<JobAction[]>`select * from job_actions
+    where workspace_id=${workspaceId} and parent_id=${callId} and status='pending'
+      and dispatch_state='reserved' order by id for update`;
+  for (const step of steps) await refuseReserved(tx, step, code);
+}
+
+/**
  * Lets this lease dispatch an action again after another lost it. Only for what
  * is safe to repeat: an agent's turn, a function whose steps keep their own
  * entries, and a request the provider recognizes by the action's ID.
@@ -745,9 +756,7 @@ export async function dropFunctionCall(
   planId: string,
   action: JobAction,
 ): Promise<JobAction> {
-  const steps = await tx<JobAction[]>`select * from job_actions where workspace_id=${workspaceId}
-    and parent_id=${action.id} and status='pending' and dispatch_state='reserved' for update`;
-  for (const step of steps) await refuseReserved(tx, step, 'dropped');
+  await refuseSteps(tx, workspaceId, action.id, 'dropped');
   const [dropped] = await tx<
     JobAction[]
   >`update job_actions set status='failed',error_code='dropped',

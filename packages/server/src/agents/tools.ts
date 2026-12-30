@@ -389,6 +389,7 @@ const MESSAGES: Record<string, [message: string, fix: string]> = {
     'The function failed.',
     'Steps listed as done happened. Do not repeat the call unchanged; ask a member if it stays broken.',
   ],
+  function_ended: ['The function failed before this step was carried out.', 'It did not happen.'],
   function_stopped: [
     'A step of this function has an unknown result, so nothing after it runs.',
     'Settle that step first.',

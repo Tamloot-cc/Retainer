@@ -89,6 +89,8 @@ export class FakeMail {
   tooLong = false;
   /** Runs as a worker in `crash` mode dies. */
   crashed: (() => Promise<unknown>) | undefined;
+  /** Takes a send into a queue of the provider, where it waits before it is granted. */
+  queue: OutsideService['dispatch'];
   incoming: Incoming[] = [];
   account!: JobAccountBinding;
 
@@ -121,7 +123,7 @@ export class FakeMail {
       ? async () => {
           throw new AppError(422, 'invalid_input', '`text` takes at most 18000 characters');
         }
-      : undefined;
+      : this.queue;
 
   private service(): OutsideService {
     const refuse = this.refuse;

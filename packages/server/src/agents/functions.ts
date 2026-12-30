@@ -17,6 +17,7 @@ import {
   claimJobThread,
   readAction,
   refuseReserved,
+  refuseSteps,
   reserveJobAction,
   resolveJobAction,
   saveRefusedCall,
@@ -183,6 +184,8 @@ export class FunctionQueue {
       const action = await readAction(tx, call.workspaceId, call.jobId, call.actionId, true);
       // Settled since or not, the code went on without the result: the call is carried on instead.
       const stopped = await isStopped(tx, call, action);
+      if (!output.ok && !stopped)
+        await refuseSteps(tx, call.workspaceId, call.actionId, 'function_ended');
       const steps = output.ok && !stopped ? [] : await stepsOf(tx, call.actionId);
       const outcome: JobActionOutcome = stopped
         ? { status: 'unknown', errorCode: 'step_unresolved', result: { steps } }
@@ -323,6 +326,7 @@ export async function serveStep(
         };
       if (prior) {
         const message = `The step ${JSON.stringify(request.step)} was asked for twice with different requests. Give every step its own name: in a loop, put the item in it.`;
+        await refuseSteps(tx, ws, call.actionId, 'function_ended');
         await resolveJobAction(tx, ws, call.actionId, call.nonce, {
           status: 'failed',
           errorCode: 'intent_conflict',
