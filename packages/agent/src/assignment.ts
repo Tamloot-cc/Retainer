@@ -1,0 +1,295 @@
+import { Agent } from '@mastra/core/agent';
+import type { IMastraLogger } from '@mastra/core/logger';
+import type { Processor } from '@mastra/core/processors';
+import { createTool } from '@mastra/core/tools';
+import {
+  AGENT_RUN_PREFIX,
+  type AgentRunLoad,
+  type AgentRunNext,
+  type AgentRunResult,
+  type AgentRunSaved,
+  type AgentRunSettlement,
+  type AgentRunStep,
+} from '@retainer/shared';
+import { ANTHROPIC_PROVIDER_OPTIONS, MODEL_MAX_RETRIES, systemMessages } from './agent.js';
+import { MAX_REQUEST_MS } from './api-client.js';
+import { errorFields, logEvent } from './logger.js';
+
+/**
+ * The server's side of one run (agents-rebuild-step-1 §5.1). Every call is
+ * safe to repeat: an answer is saved by its number, a call is carried out by
+ * its action ID, and events are read from a cursor.
+ */
+export type AssignmentApi = {
+  load(): Promise<AgentRunLoad>;
+  save(step: AgentRunStep): Promise<AgentRunSaved>;
+  carry(actionId: string): Promise<AgentRunResult>;
+  next(after: string): Promise<AgentRunNext>;
+  fail(code: string, message?: string): Promise<AgentRunSettlement>;
+};
+
+/** The server refused the run's credential: another worker has the assignment, or it ended. */
+export class RunLostError extends Error {
+  constructor(readonly code: string) {
+    super(`the run was lost: ${code}`);
+    this.name = 'RunLostError';
+  }
+}
+
+/** A send waits for its provider, so one call may take longer than the other runtime routes. */
+const CARRY_MS = 110_000;
+/** A request that got no answer is sent again this many times. */
+const REQUEST_RETRIES = 2;
+
+/** The run routes over HTTP, with the run's own credential. It never logs bodies. */
+export function assignmentApi(options: {
+  origin: string;
+  runToken: string;
+  fetch?: typeof fetch;
+  signal?: AbortSignal;
+}): AssignmentApi {
+  const base = `${options.origin.replace(/\/+$/, '')}${AGENT_RUN_PREFIX}`;
+  const send = options.fetch ?? fetch;
+  async function call<T>(
+    method: 'GET' | 'POST',
+    path: string,
+    body?: unknown,
+    ms = MAX_REQUEST_MS,
+  ) {
+    for (let attempt = 0; ; attempt++) {
+      let response: Response;
+      try {
+        const timeout = AbortSignal.timeout(ms);
+        response = await send(`${base}${path}`, {
+          method,
+          headers: {
+            authorization: `Bearer ${options.runToken}`,
+            ...(body !== undefined && { 'content-type': 'application/json' }),
+          },
+          ...(body !== undefined && { body: JSON.stringify(body) }),
+          signal: options.signal ? AbortSignal.any([timeout, options.signal]) : timeout,
+        });
+      } catch (error) {
+        if (attempt >= REQUEST_RETRIES || options.signal?.aborted) throw error;
+        continue;
+      }
+      if (response.ok) return (await response.json()) as T;
+      if (response.status >= 500 && attempt < REQUEST_RETRIES) continue;
+      const answer = (await response.json().catch(() => null)) as {
+        error?: { code?: string };
+      } | null;
+      throw new RunLostError(answer?.error?.code ?? `http_${response.status}`);
+    }
+  }
+  return {
+    load: () => call('POST', 'load'),
+    save: (step) => call('POST', 'steps', step),
+    carry: (actionId) =>
+      call('POST', `actions/${encodeURIComponent(actionId)}`, undefined, CARRY_MS),
+    next: (after) => call('GET', `events?after=${encodeURIComponent(after)}`),
+    fail: (code, message) => call('POST', 'fail', { code, ...(message && { message }) }),
+  };
+}
+
+type StepUsage = {
+  inputTokens?: number;
+  outputTokens?: number;
+  cachedInputTokens?: number;
+  cacheCreationInputTokens?: number;
+};
+
+/** A step's usage as the server prices it: plain input apart from cache reads and writes. */
+export function runUsage(model: string, usage: StepUsage | undefined): AgentRunStep['usage'] {
+  const cacheReadTokens = usage?.cachedInputTokens ?? 0;
+  const cacheWriteTokens = usage?.cacheCreationInputTokens ?? 0;
+  return {
+    model,
+    inputTokens: Math.max(0, (usage?.inputTokens ?? 0) - cacheReadTokens - cacheWriteTokens),
+    outputTokens: usage?.outputTokens ?? 0,
+    cacheReadTokens,
+    cacheWriteTokens,
+  };
+}
+
+const message = (error: unknown) =>
+  (error instanceof Error ? error.message : String(error)).slice(0, 1000);
+
+/**
+ * One run of an assignment (agents-rebuild-step-1 §5.4). Mastra runs the
+ * model loop and nothing else: the server saves each answer before any of its
+ * calls is carried out, carries the calls out itself, and says when the run
+ * has ended. The loop holds no state of its own between runs, so a run that
+ * dies is picked up by the next one from what the server saved.
+ *
+ * Returns how the run ended, or nothing when the run was lost to another
+ * worker.
+ */
+export async function runAssignment(options: {
+  api: AssignmentApi;
+  logger?: IMastraLogger;
+  signal?: AbortSignal;
+}): Promise<AgentRunSettlement | undefined> {
+  const { api } = options;
+  const load = await api.load();
+  if (load.ended) return load.ended;
+
+  let ended: AgentRunSettlement | undefined;
+  let lost: unknown;
+  let seq = load.seq;
+  const abort = new AbortController();
+  const end = (settlement: AgentRunSettlement) => {
+    ended ??= settlement;
+    abort.abort();
+  };
+  const deadline = AbortSignal.timeout(Math.max(1, Date.parse(load.deadline) - Date.now()));
+  const signal = AbortSignal.any([
+    abort.signal,
+    deadline,
+    ...(options.signal ? [options.signal] : []),
+  ]);
+  /** What each tool call of the step in hand returned, by the model's call ID. */
+  const results = new Map<string, unknown>();
+  const stopped = { error: { code: 'run_ended', message: 'The run has ended.' } };
+
+  /** Saves the answer before any tool runs, then carries its calls out in order. */
+  const saveStep: Required<Pick<Processor, 'id' | 'processOutputStep'>> = {
+    id: 'retainer-assignment-step',
+    async processOutputStep({ stepNumber, text, toolCalls, usage, messages, finishReason }) {
+      // A request that failed gave no answer to save: the run reports the failure itself.
+      if (!finishReason || finishReason === 'error' || signal.aborted) return messages;
+      try {
+        const calls = toolCalls ?? [];
+        const saved = await api.save({
+          number: load.nextNumber + stepNumber,
+          ...(text ? { message: text.slice(0, 100_000) } : {}),
+          calls: calls.map((call) => ({
+            id: call.toolCallId,
+            tool: call.toolName,
+            input: call.args,
+          })),
+          seq,
+          usage: runUsage(load.model, usage as StepUsage),
+        });
+        if (saved.ended) {
+          end(saved.ended);
+          return messages;
+        }
+        results.clear();
+        for (const [index, call] of saved.calls.entries()) {
+          const id = call.id ?? calls[index]?.toolCallId;
+          if (ended) {
+            if (id) results.set(id, stopped);
+            continue;
+          }
+          const carried = await api.carry(call.actionId);
+          if (id) results.set(id, carried.output);
+          if (carried.ended) end(carried.ended);
+        }
+      } catch (error) {
+        lost ??= error;
+        abort.abort();
+      }
+      return messages;
+    },
+  };
+
+  const tools: Record<string, unknown> = {};
+  for (const tool of load.tools)
+    tools[tool.name] = createTool({
+      id: tool.name,
+      description: tool.description,
+      inputSchema: tool.inputSchema as never,
+      // The server has carried the call out already: this returns its saved result.
+      execute: async (_input, context) => {
+        const id = (context as { agent?: { toolCallId?: string } })?.agent?.toolCallId;
+        return (id && results.has(id) ? results.get(id) : stopped) as never;
+      },
+    });
+
+  const agent = new Agent({
+    id: 'retainer-assignment',
+    name: 'Retainer assignment',
+    // Part 1 of the prompt, cached across the runs of every assignment of the agent.
+    instructions: systemMessages([load.system]),
+    model: load.model,
+    // Only the provider call is retried, before its response starts (see createRetainerAgent).
+    maxRetries: 0,
+    // biome-ignore lint/suspicious/noExplicitAny: Mastra's ToolsInput.
+    tools: tools as any,
+    outputProcessors: [saveStep],
+    durable: false,
+    errorProcessorDefaults: false,
+  });
+  if (options.logger) agent.__setLogger(options.logger);
+
+  /** Before each further model request: has the run ended, and what arrived meanwhile. */
+  const prepareStep = async (args: { stepNumber?: number; messageList?: unknown }) => {
+    if ((args.stepNumber ?? 0) > 0 && !ended && !lost) {
+      try {
+        const next = await api.next(seq);
+        if (next.ended) end(next.ended);
+        else {
+          seq = next.seq;
+          if (next.events)
+            (
+              args.messageList as { add(message: unknown, source: string): unknown } | undefined
+            )?.add({ role: 'user', content: next.events }, 'input');
+        }
+      } catch (error) {
+        lost ??= error;
+        abort.abort();
+      }
+    }
+    if (signal.aborted) throw new Error('run stopped');
+    return { modelSettings: { maxRetries: MODEL_MAX_RETRIES } };
+  };
+
+  let failure: unknown;
+  try {
+    const output = await agent.stream(load.context, {
+      // The server counts the answers and ends the run past its limit.
+      maxSteps: 1000,
+      stopWhen: () => ended !== undefined || lost !== undefined,
+      providerOptions: { anthropic: ANTHROPIC_PROVIDER_OPTIONS as never },
+      abortSignal: signal,
+      prepareStep: prepareStep as never,
+      hooks: {
+        // The server has carried the call out already, by its own check of the input:
+        // the model reads that result, whatever Mastra would make of the input.
+        beforeToolCall: ({ context }: { context?: { toolCallId?: string } }) => {
+          const id = context?.toolCallId;
+          return { proceed: false, output: id && results.has(id) ? results.get(id) : stopped };
+        },
+      },
+    } as never);
+    for await (const chunk of output.fullStream as AsyncIterable<{
+      type: string;
+      payload?: { error?: unknown };
+    }>)
+      if (chunk.type === 'error') failure ??= chunk.payload?.error;
+  } catch (error) {
+    failure ??= error;
+  }
+
+  if (ended) return ended;
+  if (lost instanceof RunLostError) {
+    logEvent('warn', 'assignment_run_lost', { code: lost.code });
+    return undefined;
+  }
+  // The loop stopped without the server ending the run: say why, so the run is not left to its lease.
+  const cause = lost ?? failure;
+  const code = deadline.aborted
+    ? 'run_timeout'
+    : options.signal?.aborted
+      ? 'execution_unavailable'
+      : cause
+        ? 'model_unavailable'
+        : 'run_no_ending';
+  if (cause) logEvent('error', 'assignment_run_failed', { code, ...errorFields(cause) });
+  try {
+    return await api.fail(code, cause ? message(cause) : undefined);
+  } catch (error) {
+    logEvent('warn', 'assignment_run_lost', errorFields(error));
+    return undefined;
+  }
+}

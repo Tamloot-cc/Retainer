@@ -1,0 +1,293 @@
+import type {
+  AgentRunLoad,
+  AgentRunResult,
+  AgentRunSaved,
+  AgentRunSettlement,
+  AgentRunStep,
+} from '@retainer/shared';
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { createAgentApp } from '../src/app.js';
+import { type AssignmentApi, RunLostError, runAssignment } from '../src/assignment.js';
+import { setLogSink } from '../src/logger.js';
+import { FakeAnthropic } from './fake-anthropic.js';
+
+let anthropic: FakeAnthropic;
+
+beforeAll(async () => {
+  setLogSink(() => {});
+  anthropic = await new FakeAnthropic().start();
+  process.env.ANTHROPIC_BASE_URL = anthropic.url;
+  process.env.ANTHROPIC_API_KEY = 'sk-ant-test-key';
+});
+afterAll(async () => {
+  await anthropic?.stop();
+});
+beforeEach(() => anthropic.reset());
+
+const DONE: AgentRunSettlement = { state: 'done', retrying: false };
+const ENDINGS = new Set(['wait', 'ask', 'finish']);
+const tool = (name: string) => ({
+  name,
+  description: `${name}.`,
+  inputSchema: { type: 'object', properties: {}, additionalProperties: true },
+});
+
+/** The server's side of a run, scripted: it records the order of every call. */
+function fakeServer(
+  options: {
+    events?: Record<number, string>;
+    ended?: AgentRunSettlement;
+    onSave?: (step: AgentRunStep) => AgentRunSaved | undefined;
+    onCarry?: (tool: string) => AgentRunResult | undefined;
+  } = {},
+) {
+  const log: string[] = [];
+  const steps: AgentRunStep[] = [];
+  const actions = new Map<string, string>();
+  let seq = 4;
+  const load: AgentRunLoad = {
+    model: 'anthropic/claude-sonnet-5-6',
+    system: 'You are the follow-up agent.',
+    context: 'Goal: ask Dana how the visit went.',
+    tools: ['email_send', 'get_record', 'wait', 'finish'].map(tool),
+    seq: String(seq),
+    nextNumber: 1,
+    deadline: new Date(Date.now() + 60_000).toISOString(),
+  };
+  const api: AssignmentApi = {
+    async load() {
+      log.push('load');
+      return options.ended ? { ended: options.ended } : load;
+    },
+    async save(step) {
+      log.push(`save ${step.number}`);
+      steps.push(step);
+      const scripted = options.onSave?.(step);
+      if (scripted) return scripted;
+      if (!step.calls.length) return { ended: { state: 'failed', retrying: false } };
+      return {
+        calls: step.calls.map((call, index) => {
+          const actionId = `action-${step.number}-${index}`;
+          actions.set(actionId, call.tool);
+          return { actionId, tool: call.tool, id: call.id ?? null };
+        }),
+      };
+    },
+    async carry(actionId) {
+      const name = actions.get(actionId) ?? '?';
+      log.push(`carry ${name}`);
+      const scripted = options.onCarry?.(name);
+      if (scripted) return scripted;
+      if (ENDINGS.has(name)) return { output: { ended: true }, ended: DONE };
+      return { output: { ok: name } };
+    },
+    async next(after) {
+      log.push(`next ${after}`);
+      const events = options.events?.[steps.length] ?? null;
+      if (events) seq++;
+      return { events, seq: String(seq) };
+    },
+    async fail(code) {
+      log.push(`fail ${code}`);
+      return { state: 'failed', retrying: false };
+    },
+  };
+  return { api, log, steps };
+}
+
+const use = (id: string, name: string, input: unknown = {}) => ({
+  type: 'tool_use' as const,
+  id,
+  name,
+  input,
+});
+const answer = (...blocks: ReturnType<typeof use>[]) => ({
+  blocks,
+  stopReason: 'tool_use',
+  usage: { input_tokens: 120, output_tokens: 30, cache_read_input_tokens: 400 },
+});
+const lastUserText = (index: number) =>
+  JSON.stringify(
+    (
+      (anthropic.requests[index]?.body.messages ?? []) as { role: string; content: unknown }[]
+    ).filter((m) => m.role === 'user'),
+  );
+
+describe('one run of an assignment', () => {
+  it('saves each answer before its calls, carries them in order, and stops on the ending', async () => {
+    const server = fakeServer();
+    anthropic.enqueue(
+      answer(use('t1', 'get_record', { id: 'r1' }), use('t2', 'email_send', { body: 'Hi' })),
+      answer(use('t3', 'finish', { outcome: 'Asked.' })),
+    );
+
+    expect(await runAssignment({ api: server.api })).toEqual(DONE);
+    expect(server.log).toEqual([
+      'load',
+      'save 1',
+      'carry get_record',
+      'carry email_send',
+      'next 4',
+      'save 2',
+      'carry finish',
+    ]);
+    expect(anthropic.requests).toHaveLength(2);
+    expect(server.steps[0]).toMatchObject({
+      number: 1,
+      seq: '4',
+      calls: [
+        { id: 't1', tool: 'get_record', input: { id: 'r1' } },
+        { id: 't2', tool: 'email_send', input: { body: 'Hi' } },
+      ],
+      // Plain input apart from what the cache served.
+      usage: { model: 'anthropic/claude-sonnet-5-6', outputTokens: 30, cacheReadTokens: 400 },
+    });
+
+    // The prompt: the cached system part, the context, and the server's results for the calls.
+    const first = anthropic.requests[0]?.body as { system: unknown; tools: { name: string }[] };
+    expect(JSON.stringify(first.system)).toContain('You are the follow-up agent.');
+    expect(JSON.stringify(first.system)).toContain('cache_control');
+    expect(first.tools.map((t) => t.name)).toEqual(['email_send', 'get_record', 'wait', 'finish']);
+    expect(lastUserText(0)).toContain('Goal: ask Dana how the visit went.');
+    expect(lastUserText(1)).toContain('get_record');
+    expect(lastUserText(1)).toContain('email_send');
+  });
+
+  it('shows the model the server’s result even for input Mastra would refuse', async () => {
+    const server = fakeServer();
+    // `strict` wants `to`, and the server has carried the call out by its own check.
+    const original = server.api.load;
+    server.api.load = async () => {
+      const load = await original();
+      if (load.ended) return load;
+      return {
+        ...load,
+        tools: [
+          {
+            name: 'email_send',
+            description: 'Send.',
+            inputSchema: {
+              type: 'object',
+              properties: { to: { type: 'string' } },
+              required: ['to'],
+              additionalProperties: false,
+            },
+          },
+          tool('finish'),
+        ],
+      };
+    };
+    anthropic.enqueue(
+      answer(use('t1', 'email_send', { recipient: 'dana@example.com' })),
+      answer(use('t2', 'finish', { outcome: 'Done.' })),
+    );
+    expect(await runAssignment({ api: server.api })).toEqual(DONE);
+    expect(lastUserText(1)).toContain('ok');
+    expect(lastUserText(1)).not.toContain('validation failed');
+  });
+
+  it('shows the next step what arrived in between, and saves the new cursor', async () => {
+    const server = fakeServer({ events: { 1: 'Dana replied: it went well.' } });
+    anthropic.enqueue(
+      answer(use('t1', 'email_send')),
+      answer(use('t2', 'finish', { outcome: 'Done.' })),
+    );
+
+    expect(await runAssignment({ api: server.api })).toEqual(DONE);
+    expect(lastUserText(1)).toContain('Dana replied: it went well.');
+    expect(server.steps.map((step) => step.seq)).toEqual(['4', '5']);
+  });
+
+  it('asks the model nothing when the run has ended at load', async () => {
+    const server = fakeServer({ ended: { state: 'stopped', retrying: false } });
+    expect(await runAssignment({ api: server.api })).toEqual({ state: 'stopped', retrying: false });
+    expect(anthropic.requests).toHaveLength(0);
+    expect(server.log).toEqual(['load']);
+  });
+
+  it('carries nothing out when the save ends the run', async () => {
+    const server = fakeServer({ onSave: () => ({ ended: { state: 'stopped', retrying: false } }) });
+    anthropic.enqueue(answer(use('t1', 'email_send')));
+    expect(await runAssignment({ api: server.api })).toEqual({ state: 'stopped', retrying: false });
+    expect(server.log).toEqual(['load', 'save 1']);
+    expect(anthropic.requests).toHaveLength(1);
+  });
+
+  it('carries out nothing after a call that ended the run', async () => {
+    const server = fakeServer({
+      onCarry: (name) =>
+        name === 'get_record'
+          ? { output: null, ended: { state: 'stopped', retrying: false } }
+          : undefined,
+    });
+    anthropic.enqueue(answer(use('t1', 'get_record'), use('t2', 'email_send')));
+    expect(await runAssignment({ api: server.api })).toEqual({ state: 'stopped', retrying: false });
+    expect(server.log).toEqual(['load', 'save 1', 'carry get_record']);
+  });
+
+  it('saves an answer with no call, which the server ends', async () => {
+    const server = fakeServer();
+    anthropic.enqueue({ blocks: [{ type: 'text', text: 'All good.' }], stopReason: 'end_turn' });
+    expect(await runAssignment({ api: server.api })).toEqual({ state: 'failed', retrying: false });
+    expect(server.steps[0]).toMatchObject({ number: 1, message: 'All good.', calls: [] });
+    expect(server.log).toEqual(['load', 'save 1']);
+  });
+
+  it('stops without a word when the server no longer knows the run', async () => {
+    const server = fakeServer({
+      onSave: () => {
+        throw new RunLostError('stale_lease');
+      },
+    });
+    anthropic.enqueue(answer(use('t1', 'email_send')), answer(use('t2', 'finish')));
+    expect(await runAssignment({ api: server.api })).toBeUndefined();
+    expect(server.log).toEqual(['load', 'save 1']);
+    expect(anthropic.requests).toHaveLength(1);
+  });
+
+  it('reports a model that cannot be reached', async () => {
+    const server = fakeServer();
+    anthropic.enqueue({ error: { status: 400, type: 'invalid_request_error', message: 'no' } });
+    expect(await runAssignment({ api: server.api })).toEqual({ state: 'failed', retrying: false });
+    expect(server.log).toEqual(['load', 'fail model_unavailable']);
+  });
+});
+
+describe('the run route', () => {
+  const SECRET = 'r'.repeat(32);
+  const requests: { url: string; authorization: string | null }[] = [];
+  const app = createAgentApp({
+    apiOrigin: 'http://retainer.test',
+    runtimeSecret: SECRET,
+    mastraUrl: 'postgres://unused',
+    // The server answers that the run has ended, so the model is never asked.
+    fetch: (async (input: RequestInfo | URL, init?: RequestInit) => {
+      requests.push({
+        url: String(input),
+        authorization: new Headers(init?.headers).get('authorization'),
+      });
+      return Response.json({ ended: { state: 'done', retrying: false } });
+    }) as typeof fetch,
+  });
+  const post = (authorization: string, body: unknown) =>
+    app.request('/assignments/run', {
+      method: 'POST',
+      headers: { authorization, 'content-type': 'application/json' },
+      body: JSON.stringify(body),
+    });
+
+  it('takes a run only with the runtime credential', async () => {
+    expect((await post('Bearer wrong', { runToken: 'run-token' })).status).toBe(401);
+    expect((await post(`Bearer ${SECRET}`, {})).status).toBe(400);
+    expect(requests).toEqual([]);
+  });
+
+  it('answers at once and drives the run with the run credential, not its own', async () => {
+    expect((await post(`Bearer ${SECRET}`, { runToken: 'run-token' })).status).toBe(202);
+    await vi.waitFor(() => expect(requests).toHaveLength(1));
+    expect(requests[0]).toEqual({
+      url: 'http://retainer.test/v1/assignments/runtime/load',
+      authorization: 'Bearer run-token',
+    });
+  });
+});

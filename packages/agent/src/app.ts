@@ -1,9 +1,10 @@
 import { createHash, timingSafeEqual } from 'node:crypto';
-import { CustomerRuntimeApi } from '@retainer/shared';
+import { agentRunDeliverySchema, CustomerRuntimeApi } from '@retainer/shared';
 import { Hono } from 'hono';
 import { cors } from 'hono/cors';
 import { z } from 'zod';
 import { RuntimeApi, RuntimeApiError } from './api-client.js';
+import { assignmentApi, runAssignment } from './assignment.js';
 import {
   anthropicCustomerModel,
   type CustomerTextModel,
@@ -132,6 +133,26 @@ export function createAgentApp(options: AgentAppOptions) {
       },
       { sessionId, job, build: options.build },
     ).catch((e) => logEvent('error', 'task_failed', { sessionId, ...errorFields(e) }));
+    return new Response(null, { status: 202 });
+  });
+
+  /**
+   * One run of an assignment (agents-rebuild-step-1 §5.1, self-hosted): the
+   * worker's delivery, with the runtime credential. Answered at once; the run
+   * goes on in the background with its own credential and ends on the server.
+   */
+  app.post('/assignments/run', async (c) => {
+    if (!isRuntime(c.req.header('authorization'), options.runtimeSecret))
+      return error(401, 'unauthorized');
+    const delivery = agentRunDeliverySchema.safeParse(await c.req.json().catch(() => null));
+    if (!delivery.success) return error(400, 'invalid_request');
+    void runAssignment({
+      api: assignmentApi({
+        origin: options.apiOrigin,
+        runToken: delivery.data.runToken,
+        ...(options.fetch && { fetch: options.fetch }),
+      }),
+    }).catch((e) => logEvent('error', 'assignment_run_failed', errorFields(e)));
     return new Response(null, { status: 202 });
   });
 

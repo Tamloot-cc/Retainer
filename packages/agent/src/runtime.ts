@@ -1,5 +1,6 @@
 export { RuntimeApi } from './api-client.js';
 export { type AgentAppOptions, createAgentApp, parseStreamBody } from './app.js';
+export { type AssignmentApi, assignmentApi, RunLostError, runAssignment } from './assignment.js';
 export { type AgentRuntimeConfig, loadAgentRuntimeConfig, quietMastra } from './config.js';
 export {
   anthropicCustomerModel,
