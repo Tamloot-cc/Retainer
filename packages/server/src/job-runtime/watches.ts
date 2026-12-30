@@ -168,32 +168,33 @@ export async function fireRecordWatches(
   conditionMatches: WatchMatcher,
 ) {
   if (!changes.length) return;
-  // A merge changes the address of the watch. Keep waiting on the survivor.
-  const moved = new Set<string>();
-  for (const change of changes) {
-    if (change.operation !== 'merge' || !change.mergedInto) continue;
-    const rows = await tx<{ id: string }[]>`update job_watches set record_id=${change.mergedInto}
-      where workspace_id=${workspaceId} and record_id=${change.recordId}
-        and fired_at is null and cancelled_at is null returning id`;
-    for (const row of rows) moved.add(row.id);
-  }
   const watches = await tx<
     JobWatch[]
   >`select w.id,w.job_id,j.plan_id,w.record_id,w.condition,w.reason
     from job_watches w join jobs j on j.workspace_id=w.workspace_id and j.id=w.job_id
-    where w.workspace_id=${workspaceId} and (w.record_id=any(${changes.map((c) => c.recordId)}::uuid[])
-      ${moved.size ? tx`or w.id=any(${[...moved]}::uuid[])` : tx``})
+    where w.workspace_id=${workspaceId} and w.record_id=any(${changes.map((c) => c.recordId)}::uuid[])
       and w.cancelled_at is null and w.fired_at is null and j.ended_at is null
       and (${writerJobId}::uuid is null or w.job_id<>${writerJobId}::uuid)
     order by j.plan_id,w.job_id,w.id`;
   for (const watch of watches) {
-    const transferred = moved.has(watch.id);
-    if (transferred && watch.condition === null) continue;
-    // The survivor may already have all the merged fields and no feed entry of its own.
-    const change =
-      changes.find((c) => c.recordId === watch.record_id) ??
-      (transferred ? { operation: 'merge', mergedInto: null, fieldKeys: [] } : undefined);
+    let change = changes.find((c) => c.recordId === watch.record_id);
     if (!change) continue;
+    const survivor = change.operation === 'merge' && change.mergedInto;
+    if (survivor) {
+      // Cancellation locks the assignment before the watch. Transfer in the same order.
+      await lockPlanRouting(tx, workspaceId, watch.plan_id);
+      await lockJob(tx, workspaceId, watch.job_id);
+      const [moved] = await tx`update job_watches set record_id=${survivor}
+        where id=${watch.id} and fired_at is null and cancelled_at is null returning id`;
+      if (!moved || watch.condition === null) continue;
+      watch.record_id = survivor;
+      change = changes.find((c) => c.recordId === survivor) ?? {
+        ...change,
+        recordId: survivor,
+        mergedInto: null,
+        fieldKeys: [],
+      };
+    }
     // A condition that can no longer be checked, as when its field was retired, must not
     // fail the write. The watch fires and says so: the assignment looks for itself.
     const condition = { invalid: false };
@@ -212,8 +213,10 @@ export async function fireRecordWatches(
       if (!matched) continue;
     }
     // The locks a stop or a cancellation takes, in their order, before the watch is claimed.
-    await lockPlanRouting(tx, workspaceId, watch.plan_id);
-    await lockJob(tx, workspaceId, watch.job_id);
+    if (!survivor) {
+      await lockPlanRouting(tx, workspaceId, watch.plan_id);
+      await lockJob(tx, workspaceId, watch.job_id);
+    }
     const [claimed] = await tx`update job_watches set fired_at=clock_timestamp()
       where id=${watch.id} and fired_at is null and cancelled_at is null returning id`;
     if (!claimed) continue;

@@ -7,6 +7,7 @@ import { AppError } from '../../src/errors.js';
 import { resolveJobAction, submitJobAction } from '../../src/job-runtime/actions.js';
 import { abandonDispatches, lockJob } from '../../src/job-runtime/state.js';
 import type { JobRun } from '../../src/job-runtime/types.js';
+import { cancelWatch } from '../../src/job-runtime/watches.js';
 import { jobRules } from '../../src/jobs/rules.js';
 import { createRecord, deleteRecord, mergeRecord, patchRecord } from '../../src/records/service.js';
 import { getSchema } from '../../src/schema/compiled.js';
@@ -1526,36 +1527,49 @@ it('returns the exact gap opening after an unprompted wake', async () => {
   expect(w.mail.requests).toHaveLength(1);
 });
 
-it('evaluates moved conditions against the survivor during the merge', async () => {
-  const w = await agentWorld(db);
-  const person = await dana(w);
-  const duplicate = (
-    await createRecord(w.sql, w.caller, 'person', { name: { first: 'Dana', last: 'Levi' } })
-  ).record.id;
-  await updateRecord(w.sql, w.caller, person, { jobTitle: 'Booked' });
-  const schema = await inWorkspace(w.sql, w.workspaceId, (tx) => getSchema(tx, w.workspaceId));
-  const key = required(
-    required(schema.objectsByName.get('person')).fieldsByName.get('jobTitle'),
-  ).key;
-  const id = await w.start((await w.agent()).id, { goal: 'Watch Dana' });
-  await w.run(id, [
-    call('watch_set', {
-      recordId: duplicate,
-      condition: { [key]: { eq: 'Booked' } },
-      reason: 'Booked',
-    }),
-    call('watch_set', {
-      recordId: duplicate,
-      condition: { [key]: { eq: 'Cancelled' } },
-      reason: 'Cancelled',
-    }),
-    waitFor('watch'),
-  ]);
-  await mergeRecord(w.sql, w.caller, person, { recordId: duplicate });
-  expect((await w.inbox(id)).filter((e) => e.kind === 'watch')).toMatchObject([
-    { payload: { recordId: person, reason: 'Booked' } },
-  ]);
-});
+it.each([false, true])(
+  'evaluates moved conditions against the survivor with concurrent cancellation %s',
+  async (cancel) => {
+    const w = await agentWorld(db);
+    const person = await dana(w);
+    const duplicate = (
+      await createRecord(w.sql, w.caller, 'person', { name: { first: 'Dana', last: 'Levi' } })
+    ).record.id;
+    await updateRecord(w.sql, w.caller, person, { jobTitle: 'Booked' });
+    const schema = await inWorkspace(w.sql, w.workspaceId, (tx) => getSchema(tx, w.workspaceId));
+    const key = required(
+      required(schema.objectsByName.get('person')).fieldsByName.get('jobTitle'),
+    ).key;
+    const id = await w.start((await w.agent()).id, { goal: 'Watch Dana' });
+    await w.run(id, [
+      call('watch_set', {
+        recordId: duplicate,
+        condition: { [key]: { eq: 'Booked' } },
+        reason: 'Booked',
+      }),
+      call('watch_set', {
+        recordId: duplicate,
+        condition: { [key]: { eq: 'Cancelled' } },
+        reason: 'Cancelled',
+      }),
+      waitFor('watch'),
+    ]);
+    const [watch] = await w.owner<
+      { id: string }[]
+    >`select id from job_watches where job_id=${id} and reason='Booked'`;
+    const [cancelled] = await Promise.all([
+      cancel &&
+        inWorkspace(w.sql, w.workspaceId, async (tx) => {
+          await lockJob(tx, w.workspaceId, id);
+          return cancelWatch(tx, w.workspaceId, id, required(watch).id);
+        }),
+      mergeRecord(w.sql, w.caller, person, { recordId: duplicate }),
+    ]);
+    expect((await w.inbox(id)).filter((e) => e.kind === 'watch')).toMatchObject(
+      cancelled ? [] : [{ payload: { recordId: person, reason: 'Booked' } }],
+    );
+  },
+);
 
 it('moves the pending watch when a duplicate is merged', async () => {
   const w = await agentWorld(db);
