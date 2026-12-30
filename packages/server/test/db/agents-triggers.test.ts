@@ -547,6 +547,22 @@ describe.concurrent('a schedule', () => {
     ]);
   });
 
+  it('starts the next assignment when the standing one is in its last run', async () => {
+    const w = await world();
+    const agent = await w.agent({ triggers: [w.daily({ key: 'trigger' })] });
+    await w.due(agent.id);
+    await w.process();
+    const id = required((await w.jobs(agent.id))[0]).id;
+    await w.owner`update jobs set limits=limits || '{"maxRuns":1}'::jsonb where id=${id}`;
+    const session = required(await w.claim(id));
+    await session.open();
+    await w.due(agent.id);
+    await w.process();
+    expect(await w.jobs(agent.id)).toHaveLength(2);
+    await session.answer(finish());
+    expect((await w.jobs(agent.id)).map(({ state }) => state)).toEqual(['done', 'running']);
+  });
+
   it('keeps its next time across versions, and skips what a pause missed', async () => {
     const w = await world();
     const agent = await w.agent({ triggers: [w.daily()] });

@@ -121,12 +121,10 @@ async function callOf(run: AgentRun, delivery: JobDelivery, manifest: AgentManif
   return call;
 }
 
-/** Whether only routines have run on the assignment and nothing is left to wake it. */
+/** Whether nothing is left to wake the assignment. What the model waits for is one of these. */
 async function isOver(tx: Tx, { workspaceId, jobId }: JobLease) {
   const [row] = await tx<{ over: boolean }[]>`select not (
-    exists(select 1 from job_runs where workspace_id=${workspaceId} and job_id=${jobId}
-      and model_answers>0)
-    or exists(select 1 from job_watches where workspace_id=${workspaceId} and job_id=${jobId}
+    exists(select 1 from job_watches where workspace_id=${workspaceId} and job_id=${jobId}
       and cancelled_at is null and fired_at is null)
     or exists(select 1 from job_questions where workspace_id=${workspaceId} and job_id=${jobId}
       and closed_at is null)

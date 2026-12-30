@@ -589,10 +589,19 @@ export async function resolveJobAction(
   tell = true,
 ): Promise<JobAction> {
   const [ref] = await tx<
-    { job_id: string; plan_id: string; agent: boolean; kind: string; late: boolean }[]
+    {
+      job_id: string;
+      plan_id: string;
+      agent: boolean;
+      kind: string;
+      late: boolean;
+      held: boolean;
+    }[]
   >`select a.job_id,j.plan_id,j.plan_kind='agent' as agent,a.kind,
       a.kind='function' and a.decision_id is not null and not a.request->'operation' ? 'role'
-        and (a.dispatch_run_id<>a.first_run_id or a.request ? 'told') as late from job_actions a
+        and (a.dispatch_run_id<>a.first_run_id or a.request ? 'told') as late,
+      exists(select 1 from job_actions c where c.id=a.parent_id and c.status='unknown'
+        and c.request->'operation'->>'role'='routine') as held from job_actions a
     join jobs j on j.workspace_id=a.workspace_id and j.id=a.job_id
     where a.workspace_id=${workspaceId} and a.id=${actionId}`;
   if (!ref) throw notFound('job action');
@@ -651,13 +660,17 @@ export async function resolveJobAction(
   if (outcome.modelUsd)
     await tx`update job_runs set model_usd=model_usd+${outcome.modelUsd}::numeric
       where workspace_id=${workspaceId} and id=${action.dispatch_run_id}`;
-  // A function that ended after its model had moved on tells it, once.
-  if (tells && (action.status === 'unknown' || ref.late))
+  // A function that ended after its model had moved on tells it, once. So does a step of a
+  // routine's call that stopped: the run that stopped with it may be ending.
+  if (tells && (action.status === 'unknown' || ref.late || ref.held))
     await tellResolved(tx, workspaceId, ref.plan_id, saved);
   return saved;
 }
 
-/** The routine whose call this is, or whose call this step belongs to, and that call. */
+/**
+ * The routine whose call this is, or whose call this step belongs to, and that call. A step
+ * left by a call that ended, as when a member dropped it, belongs to nobody but the model.
+ */
 async function routineOf(
   tx: Tx,
   workspaceId: string,
@@ -667,7 +680,8 @@ async function routineOf(
   if (!callId) return undefined;
   const [call] = await tx<{ name: string; callId: string }[]>`
     select operation as name,id as "callId" from job_actions where workspace_id=${workspaceId}
-      and id=${callId} and request->'operation'->>'role'='routine'`;
+      and id=${callId} and request->'operation'->>'role'='routine'
+      and (id=${id} or status in ('pending','unknown'))`;
   return call && { ...call };
 }
 

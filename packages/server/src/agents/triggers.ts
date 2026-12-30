@@ -39,7 +39,6 @@ import {
   type JobVersion,
   type JobView,
   jobThreadAccount,
-  liveJobStates,
 } from '../job-runtime/types.js';
 import {
   blockTrigger,

@@ -1,11 +1,20 @@
 import { randomUUID } from 'node:crypto';
-import { agentDefinitionSchema, automationListInput } from '@retainer/shared';
+import {
+  agentDefinitionSchema,
+  automationListInput,
+  JOB_RUNNER_FUNCTION_ID,
+  JOB_RUNNER_REGISTRATION_ID,
+} from '@retainer/shared';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { extensionMailboxes } from '../../src/agents/mail.js';
 import { createApiKey } from '../../src/auth/keys.js';
 import { loadConfig } from '../../src/config.js';
 import { inWorkspace } from '../../src/db/tx.js';
-import { agentRunDriver, agentsFrom } from '../../src/extension-control/agents.js';
+import {
+  agentCodeWorkerFrom,
+  agentRunDriver,
+  agentsFrom,
+} from '../../src/extension-control/agents.js';
 import { parseExtensionCatalog } from '../../src/extensions/catalog.js';
 import { Jobs } from '../../src/jobs/service.js';
 import { listAutomations } from '../../src/reads/automations.js';
@@ -32,6 +41,34 @@ const refusal = (promise: Promise<unknown>) =>
     () => 'accepted',
     (error: unknown) => code(error) ?? String(error),
   );
+
+it.each(['lambda', 'launcher'])(
+  'turns off only code where the %s that runs it is not set up',
+  async (RETAINER_EXTENSION_DRIVER) => {
+    const digest = 'a'.repeat(64);
+    const config = loadConfig({
+      DATABASE_URL: db.url,
+      RETAINER_AGENTS: 'true',
+      RETAINER_JOB_ENDING_SECRET: 'job-ending-test-secret-at-least-32-bytes',
+      RETAINER_EXTENSION_DRIVER,
+      RETAINER_EXTENSION_EXECUTABLES: JSON.stringify([
+        {
+          registrationId: JOB_RUNNER_REGISTRATION_ID,
+          functionId: JOB_RUNNER_FUNCTION_ID,
+          releaseDigest: digest,
+          handlerDigest: digest,
+          packageDigest: digest,
+          runtimeVersion: 'node24',
+          driverTarget: 'runner',
+        },
+      ]),
+    });
+    const { tokens } = await testRunTokens();
+    expect(
+      agentCodeWorkerFrom(config, db.owner, db.owner, parseExtensionCatalog('[]').runtime, tokens),
+    ).toBeDefined();
+  },
+);
 
 describe('managing an agent', () => {
   it('starts as a draft, takes assignments once it is on, and names what may be done next', async () => {

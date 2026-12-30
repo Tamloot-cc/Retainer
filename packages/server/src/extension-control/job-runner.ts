@@ -20,6 +20,12 @@ export function jobExecutable(config: Config) {
   return executable;
 }
 
+/** Whether this process is set up to reach the sandbox. */
+export const reachesRunner = (config: Config) =>
+  config.RETAINER_EXTENSION_DRIVER === 'lambda'
+    ? !!config.RETAINER_EXTENSION_LAMBDA_PREFIX
+    : !!(config.RETAINER_EXTENSION_LAUNCHER_ORIGIN && config.RETAINER_LAUNCHER_TOKEN);
+
 /** How this installation reaches the sandbox. */
 export function jobRunnerDriver(config: Config, sql: Sql) {
   if (config.RETAINER_EXTENSION_DRIVER === 'lambda')

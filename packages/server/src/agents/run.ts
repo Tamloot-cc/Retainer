@@ -1,5 +1,5 @@
 import type { Sql } from '../db/client.js';
-import { inWorkspace, jsonValue, type Tx } from '../db/tx.js';
+import { inWorkspace, type Tx } from '../db/tx.js';
 import { AppError } from '../errors.js';
 import {
   readAction,

@@ -56,6 +56,12 @@ type Options = {
   onError(error: unknown): void;
 };
 
+/**
+ * The sandbox ends itself at its deadline. Giving up at that same moment would lose its answer,
+ * and on hosted leave open that it still writes, which holds back a deploy with a migration.
+ */
+const SANDBOX_GRACE_MS = 5000;
+
 /** Another worker or the assignment itself is past this: nothing is left to save. */
 const over = (error: unknown) =>
   error instanceof AppError && ['stale_lease', 'stale_dispatch'].includes(error.code);
@@ -157,7 +163,11 @@ export class AgentCodeWorker {
     if (remaining < 1) return;
     if (!runner) return gaveOut('sandbox_unavailable');
     const done = new AbortController();
-    const signal = AbortSignal.any([stop, done.signal, AbortSignal.timeout(remaining)]);
+    const signal = AbortSignal.any([
+      stop,
+      done.signal,
+      AbortSignal.timeout(remaining + SANDBOX_GRACE_MS),
+    ]);
     let model: Promise<void> | undefined;
     let returned = false;
     try {
@@ -206,7 +216,7 @@ export class AgentCodeWorker {
             this.options.onError(error);
             await gaveOut('model_worker_failed').catch(this.options.onError);
           }
-          done.abort();
+          // The sandbox sees that its call is over, and ends itself.
         });
       const result = await runner.invoke(runner.executable, invocation, signal);
       returned = true;

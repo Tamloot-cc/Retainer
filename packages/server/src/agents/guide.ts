@@ -90,7 +90,7 @@ export const agentsGuide = [
   '- on {kind: "schedule", cron}: five cron fields in the workspace’s time zone, at most every 15 minutes. Add records {objectTypeId, filter, reenter, maxStarts} to start one for each matching record. reenter says whether a record it worked on before may start again: "always", "never" or {afterDays}.',
   '- on {kind: "email"}: a new email to channels.email that is not an answer in a conversation it has. The assignment then owns the conversation. One agent in a workspace can have this trigger.',
   '- do {start: {goal, instructions}} gives the work to the model. do {routine: "<name>"} runs a function of the code, without a model.',
-  '- key "record": if the record has a live assignment, wake it instead of starting another. key "trigger": a schedule without records keeps one standing assignment and wakes it at each tick. The agent ends such a run with wait for wakeup to keep it and its notes, and with finish to end it.',
+  '- key "record": if the record has a live assignment, wake it instead of starting another. key "trigger": a schedule without records keeps one standing assignment and wakes it at each tick. The agent ends such a run with wait for wakeup to keep it and its notes, and with finish to end it. If the schedule calls a routine, it ends with wait for routine instead.',
   'Triggers begin when the agent is turned on, and look only forward: nothing from before starts work. They act for the member who saved the running version. An agent’s own writes never fire its own triggers.',
   'Before you turn it on, count with query_records how many records match, and tell your person whom it will write to and when.',
   '## 2c. Code, for what must happen the same way every time',

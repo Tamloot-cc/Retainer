@@ -646,6 +646,37 @@ describe.concurrent('a call and its steps', () => {
   }, 40_000);
 });
 
+it('lets the sandbox end itself at its deadline', async () => {
+  const w = await codeWorld(db);
+  const id = await w.start((await w.codeAgent(act('return 1;'))).id);
+  const session = required(await w.claim(id));
+  await session.open();
+  const saved = await session.save(call('act', {}));
+  if (saved.ended) throw new Error('the run ended');
+  const { actionId } = required(saved.calls[0]);
+  const carried = w.runtime.carry(session.lease, actionId).catch(() => {});
+  await w.waitFor(async () => expect((await w.callOf(id)).dispatch_state).toBe('submitted'));
+  await w.owner`update job_runs set effects_until=clock_timestamp()+interval '2 seconds'
+      where id=${session.lease.runId}`;
+  let ended: boolean | undefined;
+  const worker = w.make({
+    runner: {
+      ...runnerFor(w.origin),
+      invoke: async (_target, invocation, stop) => {
+        await new Promise((resolve) =>
+          setTimeout(resolve, Date.parse(invocation.deadline) - Date.now() + 500),
+        );
+        ended = stop.aborted;
+        return { status: 'failed', code: 'execution_timeout' };
+      },
+    },
+  });
+  expect(await worker.runFunction(w.workspaceId, signal(), actionId)).toBe(true);
+  expect(ended).toBe(false);
+  await w.expireLease(id);
+  await carried;
+}, 60_000);
+
 describe('model steps', () => {
   const asks = act(`try {
       return await ctx.model('sort', { instructions: 'Sort it.', output: { type: 'string' } });

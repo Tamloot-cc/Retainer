@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import type { AgentTrigger } from '@retainer/shared';
 import { describe, expect, it, vi } from 'vitest';
 import { inWorkspace } from '../../src/db/tx.js';
+import { resolveJobAction } from '../../src/job-runtime/actions.js';
 import { lockPlanRouting } from '../../src/job-runtime/delivery.js';
 import { createRecord, patchRecord } from '../../src/records/service.js';
 import { getSchema } from '../../src/schema/compiled.js';
@@ -76,6 +77,8 @@ async function world(options: Parameters<typeof codeWorld>[1] = {}) {
     (await w.actions(id)).filter((action) => action.kind === 'function');
   return { ...w, trigger, dana, book, runs, lastRun, calls };
 }
+
+type World = Awaited<ReturnType<typeof world>>;
 
 describe.concurrent('a routine', () => {
   it('runs without a model and finishes the assignment', async () => {
@@ -336,8 +339,8 @@ describe.concurrent('a routine', () => {
     if (!waited) await session.answer(finish());
     await w.runs(id);
     expect(await w.calls(id)).toMatchObject([{ status: 'done' }]);
-    // A model ran on it, so the routine does not end it.
-    expect((await w.job(id)).state).not.toBe('done');
+    // The model finished and nothing else will wake it, so it ends after the routine.
+    expect((await w.job(id)).state).toBe('done');
   }, 60_000);
 
   it('is called again for a wake-up it set in a step', async () => {
@@ -392,7 +395,7 @@ describe.concurrent('a routine', () => {
         (turn) => {
           const refused = JSON.stringify(turn.results);
           expect(refused).toContain('wait_without_wake');
-          expect(refused).toContain('Do not finish');
+          expect(refused).toContain('wait for routine');
           return call('wakeup_set', { inMinutes: 61, reason: 'Ask Dana.' });
         },
         // Its own does wake it.
@@ -433,6 +436,157 @@ describe.concurrent('a routine', () => {
       state: 'waiting',
       notes: 'xxx',
     });
+  }, 60_000);
+
+  it('gets its standing assignment back from a model that has nothing to do', async () => {
+    const w = await world();
+    const daily = (cron: string) =>
+      w.trigger({ name: 'daily', on: { kind: 'schedule', cron }, key: 'trigger' });
+    const agent = await w.codeAgent(routine(`return { outcome: 'noted' };`), {
+      triggers: [daily('0 9 * * *')],
+    });
+    w.work();
+    const tick = async () => {
+      await w.owner`update job_triggers set next_tick_at=next_tick_at-interval '1 day',
+        due_at=clock_timestamp()-interval '1 second' where plan_id=${agent.id} and status='enabled'`;
+      await w.triggers.process(w.workspaceId);
+      return w.owner<{ id: string }[]>`select id from jobs where plan_id=${agent.id}
+        order by started_at desc`;
+    };
+    const [standing] = await tick();
+    const { id } = required(standing);
+    await w.runs(id);
+    await w.agents.messageAssignment(w.caller, id, {
+      text: 'She prefers mornings.',
+      idempotencyKey: randomUUID(),
+    });
+    await w.run(id, [call('wait', { for: 'routine', note: 'Noted.' })]);
+    expect(await w.job(id)).toMatchObject({ state: 'waiting' });
+    // Nothing asks the model again. The next tick is the routine's, on the same assignment.
+    expect(await w.claim(id)).toBeUndefined();
+    await w.owner`update job_delivery_receipts set source_id='past/'||source_id
+      where plan_id=${agent.id} and source_kind='schedule'`;
+    expect(await tick()).toHaveLength(1);
+    await w.runs(id);
+    expect(await w.lastRun(id)).toMatchObject({ model_answers: 0, failure_code: null });
+  }, 60_000);
+
+  /** A routine that asks to be called again in an hour, and is done then. */
+  const again = routine(`if (event.wakeup) return { outcome: 'done' };
+    return { wait: { at: new Date(Date.now() + 3_600_000).toISOString(), reason: 'later' } };`);
+  const wake = async (w: World, id: string) => {
+    await w.owner`update job_wakeups set at=clock_timestamp()-interval '1 second' where job_id=${id}`;
+    await w.owner`update jobs set timer_at=clock_timestamp()-interval '1 second' where id=${id}`;
+    await w.engine.tick(w.workspaceId, 50, 'agent');
+  };
+  const say = (w: World, id: string) =>
+    w.agents.messageAssignment(w.caller, id, { text: 'A word.', idempotencyKey: randomUUID() });
+
+  it('ends an assignment that the model left to it', async () => {
+    const w = await world();
+    const agent = await w.codeAgent(again, { triggers: [w.trigger()] });
+    w.work();
+    const id = await w.book(agent.id);
+    await w.runs(id);
+    await say(w, id);
+    await w.run(id, [call('wait', { for: 'routine', note: 'Noted.' })]);
+    await wake(w, id);
+    expect(await w.runs(id)).toMatchObject({ state: 'done' });
+  }, 60_000);
+
+  it('ends an assignment that the model finished while its delivery waited', async () => {
+    const w = await world();
+    const agent = await w.codeAgent(again, { triggers: [w.trigger()] });
+    w.work();
+    const id = await w.book(agent.id);
+    await w.runs(id);
+    await say(w, id);
+    const session = required(await w.claim(id));
+    await session.open();
+    await wake(w, id);
+    await session.answer(finish());
+    expect(await w.job(id)).toMatchObject({ state: 'running' });
+    expect(await w.runs(id)).toMatchObject({ state: 'done' });
+  }, 60_000);
+
+  it('can be waited for while its delivery waits, or its call waits for a step', async () => {
+    const w = await world();
+    const agent = await w.codeAgent(routine(mail('invite')), { triggers: [w.trigger()] });
+    w.work();
+    w.mail.mode = 'lose';
+    const id = await w.book(agent.id);
+    await w.runs(id);
+    await say(w, id);
+    await w.run(id, [call('wait', { for: 'routine', note: 'It waits for the email.' })]);
+    expect(await w.job(id)).toMatchObject({ state: 'waiting' });
+    await say(w, id);
+    const session = required(await w.claim(id));
+    await session.open();
+    const step = required((await w.actions(id)).find((action) => action.effect_class === 'send'));
+    await w.agents.resolveAction(w.caller, id, step.id, { outcome: 'done' });
+    await session.answer(call('wait', { for: 'routine', note: 'It goes on.' }));
+    expect(await w.runs(id)).toMatchObject({ state: 'done' });
+  }, 60_000);
+
+  it('does not fail again when a step of its dropped call is settled', async () => {
+    const w = await world();
+    const agent = await w.codeAgent(routine(mail('invite')), { triggers: [w.trigger()] });
+    w.work();
+    w.mail.mode = 'lose';
+    const id = await w.book(agent.id);
+    await w.runs(id);
+    const [dropped] = await w.calls(id);
+    await w.agents.resolveAction(w.caller, id, required(dropped).id, { outcome: 'dropped' });
+    await w.runs(id);
+    const step = required((await w.actions(id)).find((action) => action.effect_class === 'send'));
+    await w.agents.resolveAction(w.caller, id, step.id, { outcome: 'done' });
+    const { turns } = await w.run(id, [finish()]);
+    expect(turns).toHaveLength(1);
+    expect(await w.lastRun(id)).toMatchObject({ failure_code: null });
+  }, 60_000);
+
+  it('is carried on when its step gets a result while a run that stopped with it ends', async () => {
+    const w = await world();
+    const agent = await w.codeAgent(routine(`${mail('invite')} return { outcome: 'sent' };`), {
+      triggers: [w.trigger()],
+    });
+    w.work();
+    w.mail.mode = 'lose';
+    const id = await w.book(agent.id);
+    const session = required(await w.claim(id));
+    const settle = w.engine.settle.bind(w.engine);
+    // As when this request found another one still sending the step, which now has its result.
+    const spy = vi.spyOn(w.engine, 'settle').mockImplementationOnce(async (lease, report) => {
+      const step = required((await w.actions(id)).find((a) => a.effect_class === 'send'));
+      await w.owner`update job_actions set status='pending',finished_at=null where id=${step.id}`;
+      await inWorkspace(w.sql, w.workspaceId, (tx) =>
+        resolveJobAction(tx, w.workspaceId, step.id, required(step.dispatch_nonce), {
+          status: 'done',
+        }),
+      );
+      return settle(lease, report);
+    });
+    await session.open();
+    spy.mockRestore();
+    await w.runs(id);
+    expect(await w.calls(id)).toMatchObject([{ status: 'done' }]);
+  }, 60_000);
+
+  it('ends when the next tick comes only after the assignment has expired', async () => {
+    const w = await world();
+    const agent = await w.codeAgent(routine(`return { outcome: 'noted' };`), {
+      triggers: [
+        w.trigger({ name: 'yearly', on: { kind: 'schedule', cron: '0 9 1 1 *' }, key: 'trigger' }),
+      ],
+    });
+    w.work();
+    await w.owner`update job_triggers set next_tick_at=clock_timestamp()-interval '1 minute',
+      due_at=clock_timestamp()-interval '1 second' where plan_id=${agent.id}`;
+    await w.triggers.process(w.workspaceId);
+    await w.owner`update job_triggers set next_tick_at=clock_timestamp()+interval '200 days',
+      due_at=clock_timestamp()+interval '200 days' where plan_id=${agent.id}`;
+    const [job] = await w.owner<{ id: string }[]>`select id from jobs where plan_id=${agent.id}`;
+    expect(await w.runs(required(job).id)).toMatchObject({ state: 'done' });
   }, 60_000);
 
   it('leaves no wake-up behind when what it returned cannot be saved', async () => {

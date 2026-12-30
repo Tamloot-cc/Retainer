@@ -323,7 +323,7 @@ finished steps return their saved results.
   no live lease is running. It ends as failed with `dropped`, for good. That is
   the only way to settle a call by hand; evidence goes on its steps. Steps that
   never left are cancelled. Unknown ones stay open items of their own and keep
-  their hold.
+  their hold. Their results are the model's to read, also after a routine's call.
 - **A version change.** A call always runs the code of the version its first
   run started on, however late it is carried on. What it may use is checked
   now: a tool or account the assignment no longer has is refused, also when
@@ -369,8 +369,8 @@ input is:
 
 | The routine                        | The run ends as                                          |
 | ---------------------------------- | -------------------------------------------------------- |
-| Returns nothing, or `{ outcome }`  | `finish`, if only routines have run on this assignment and nothing is left to wake it. Otherwise the assignment goes back to how it was |
-| Returns `{ wait: { at, reason } }` | `wait`. The same routine is called again at that time, as a new call with `wakeup` in its input. The model is not woken, so its own `wait` for `wakeup` needs a wake-up of its own |
+| Returns nothing, or `{ outcome }`  | `finish`, if nothing is left to wake this assignment. Otherwise the assignment goes back to how it was |
+| Returns `{ wait: { at, reason } }` | `wait`. The same routine is called again at that time, as a new call with `wakeup` in its input. The model is not woken |
 | Has an unknown step                | Waiting. Settling the step carries the call on, and its ending applies then |
 | Throws                             | Failed, with `routine_failed` and the message            |
 | Returns anything else, an outcome over 4,000 characters or a `wait` without a reason | Failed, with `routine_failed` and what a routine returns |
@@ -386,6 +386,10 @@ input is:
   attempt carries it on.
 - A reply, a watch or a message on a routine's assignment is the model's. Its
   goal is the trigger's `goal`, or a sentence naming the routine.
+- The model can leave the assignment to a routine that is still due: `wait` for
+  `routine`. It is due by its wake-up, by the schedule the assignment stands
+  for, by a delivery that waits its turn or by a call that waits for a step.
+  `wait` for `wakeup` needs something that wakes the model itself.
 - A routine whose call a member drops ends as failed.
 - A routine that sent an email leaves its assignment open for the answer, which
   the model reads. The assignment ends at its time limit if none comes.
@@ -459,10 +463,11 @@ record or email, and the time it fired.
   and leaves the standing assignment in place.
   `maxStarts` counts starts and wakes.
 - **Schedules without records** start a new assignment at each tick, or wake
-  the standing one with `key: 'trigger'`. If that one ended, the tick starts
-  the next. The next tick counts as something that will wake it: a routine that
-  returns does not end it, and the model may `wait` for `wakeup`. Its open items
-  name the schedule. The model still ends it with `finish`.
+  the standing one with `key: 'trigger'`. If that one ended, or is in its
+  last run, the tick starts the next. The next tick counts as something that will wake it, if
+  it comes before the assignment expires: a routine that returns does not end
+  it, and the model may `wait` for `wakeup`, or for `routine` if the schedule
+  calls one. Its open items name the schedule. The model still ends it with `finish`.
 
 ### 8.3 Email
 

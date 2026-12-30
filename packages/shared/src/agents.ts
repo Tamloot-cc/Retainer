@@ -356,7 +356,7 @@ export const assignmentToolInputs = {
     evidence: z.string().trim().min(1).max(2000),
   }),
   wait: z.strictObject({
-    for: z.enum(['wakeup', 'watch', 'reply', 'answer']),
+    for: z.enum(['wakeup', 'watch', 'reply', 'answer', 'routine']),
     note: z.string().trim().min(1).max(4000),
   }),
   ask: z.strictObject({

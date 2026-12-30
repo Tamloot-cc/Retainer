@@ -67,7 +67,7 @@ import {
   toolList,
   toolOutput,
 } from './tools.js';
-import { comingWakes } from './wakes.js';
+import { comingWakes, routineDue } from './wakes.js';
 
 /** A record in the prompt takes at most this many characters. */
 const RECORD_CHARS = 16_000;
@@ -197,7 +197,7 @@ export class AgentRuntime {
     );
   }
 
-  /** `wait` must name something that exists and will wake the assignment. */
+  /** `wait` must name something that exists and will wake the assignment, or call its routine. */
   private async refuseEnding(lease: JobLease, decision: SavedDecision) {
     const ending = decision.ending as AgentEnding | null;
     if (!ending) return null;
@@ -215,9 +215,11 @@ export class AgentRuntime {
       }
       if (ending.kind !== 'wait') return null;
       const coming = await comingWakes(tx, ws, lease.jobId);
+      const routine = await routineDue(tx, ws, lease.jobId, coming);
       const waits = {
         // One that calls a routine never reaches the model.
-        wakeup: async () => coming.some(({ routine }) => !routine),
+        wakeup: async () => coming.some((wake) => !wake.routine),
+        routine: async () => !!routine,
         watch: async () => (await pendingWatches(tx, ws, lease.jobId)).length > 0,
         reply: async () =>
           (
@@ -233,13 +235,12 @@ export class AgentRuntime {
           ).length > 0,
       };
       if (await waits[ending.for]()) return null;
-      const routine = coming.find((wake) => wake.routine)?.routine;
       return {
         code: 'wait_without_wake',
         ...(routine && {
           details: {
             message: `Nothing would wake you. What is pending only calls the routine ${routine}.`,
-            fix: `Do not finish: that would end the assignment before the routine ${routine} is called. Set a wake-up of your own, for after it, and wait for that.`,
+            fix: 'If you have nothing left to do, wait for routine: the assignment is left to it. If you have, set a wake-up of your own first and wait for that. finish would end the assignment, and the routine would not be called on it again.',
           },
         }),
       };

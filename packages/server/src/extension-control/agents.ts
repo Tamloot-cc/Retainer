@@ -30,6 +30,7 @@ import {
 import {
   jobExecutable,
   jobRunnerDriver,
+  reachesRunner,
   runnerApiOrigin,
   runnerModelOrigin,
 } from './job-runner.js';
@@ -140,7 +141,8 @@ export function agentCodeWorkerFrom(
   if (!agents) return undefined;
   const executable = jobExecutable(config);
   const apiOrigin = runnerApiOrigin(config);
-  const driver = executable && jobRunnerDriver(config, sql);
+  // Without a way to reach the sandbox only code is unavailable. Agents without it go on.
+  const driver = executable && reachesRunner(config) ? jobRunnerDriver(config, sql) : undefined;
   const host = agentToolHost(sql);
   return new AgentCodeWorker({
     discover: (limit, after) => discoverJobWorkspaces(discovery, limit, after),

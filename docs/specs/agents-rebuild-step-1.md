@@ -396,7 +396,7 @@ Every agent has these. They are not listed in the definition.
 | `history_read`     | `{ before?: cursor, kinds?: [...], limit?: number }` | Older events, messages and actions of this assignment |
 | `assignment_message` | `{ assignmentId, text }`, same agent only        | `{ delivered: true }`                    |
 | `action_resolve`   | `{ actionId, outcome: 'done' or 'not_done', evidence }`, for an `unknown` action | `{ resolved: true }`    |
-| `wait`             | `{ for: 'wakeup' or 'watch' or 'reply' or 'answer', note }` | Ends the run                    |
+| `wait`             | `{ for: 'wakeup' or 'watch' or 'reply' or 'answer' or 'routine', note }` | Ends the run         |
 | `ask`              | `{ question, options?, to?: memberId }`            | Ends the run                             |
 | `finish`           | `{ outcome }`                                      | Ends the run                             |
 
@@ -415,7 +415,8 @@ Rules:
   deliver `watch` through `routeJobDelivery` keyed by watch ID. Skip
   the writing assignment's own watches.
 - `wait` is refused with `wait_without_wake` unless what it names exists: a
-  pending wake-up, a pending watch, an owned address, or an open question.
+  pending wake-up, a pending watch, an owned address, an open question, or a
+  routine that is still due (step 2 §7).
 - `finish` cancels pending wake-ups and watches, closes open questions and
   releases the assignment's addresses.
 - An ending is refused with `unread_events` when events arrived after the
