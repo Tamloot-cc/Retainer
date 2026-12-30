@@ -37,7 +37,7 @@ process.on(
           }),
       },
       fail: async () => {},
-      surface: (ws, definition) => codeSurface({ sql, host }, ws, definition),
+      surface: codeSurface({ sql, host }),
       runner: runnerFor(origin),
       concurrency: 2,
       onError: (error) => console.error(error),

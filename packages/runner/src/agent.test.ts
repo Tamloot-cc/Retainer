@@ -25,7 +25,7 @@ const TOOLS: AgentCodeTool[] = [
   },
   { name: 'wakeup_set', effect: 'write', inputSchema: object({ at: text, reason: text }) },
 ];
-const types = agentCodeDeclarations(TOOLS, true);
+const types = agentCodeDeclarations(TOOLS);
 const check = (code: string) => checkAgentCode(code, types, AbortSignal.timeout(20_000));
 
 const LETTER = `

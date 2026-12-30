@@ -700,13 +700,8 @@ export async function settleUnknownAction(
     );
   // A request the worker lost is unknown too, even before its run is fenced. One a live
   // lease is still waiting on is not: its result is on the way.
-  const [inFlight] =
-    action.status === 'pending' && action.dispatch_state === 'submitted'
-      ? await tx`select 1 from job_runs where workspace_id=${workspaceId} and job_id=${jobId}
-          and id=${action.dispatch_run_id} and fence=${action.dispatch_fence}::bigint
-          and state='leased' and lease_until>clock_timestamp()`
-      : [];
-  if (dispatchState(action, !!inFlight) !== 'unknown')
+  const inFlight = await isInFlight(tx, action);
+  if (dispatchState(action, inFlight) !== 'unknown')
     throw new AppError(
       409,
       'action_not_unknown',

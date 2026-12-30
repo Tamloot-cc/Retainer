@@ -54,7 +54,7 @@ import {
 import { liveJobCount, lockJobFocus, sweepQuery, systemActor } from '../jobs/sources.js';
 import { type CompiledSchema, getSchema } from '../schema/compiled.js';
 import { claimedThreadOwner } from '../sources/job-messages.js';
-import type { Mailboxes } from './mail.js';
+import { adapterFor, type Mailboxes } from './mail.js';
 import { activeVersion, createAssignment } from './start.js';
 
 /**
@@ -788,9 +788,7 @@ export class AgentTriggers {
 
   /** The person an email is from, when its import matched exactly one record to the address. */
   private async sender(tx: Tx, workspaceId: string, email: IncomingEmail) {
-    const adapter = Object.values(this.mailboxes).find(
-      (one) => (one.accountProvider ?? one.provider) === email.account.provider,
-    );
+    const adapter = adapterFor(this.mailboxes, email.account);
     const address = email.body && adapter?.sender?.(email.body);
     if (!address) return null;
     const people = await tx<{ id: string }[]>`select distinct record_id as id from event_links

@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { reviewAnswerOptionSchema } from './job-answers.js';
+import { JOB_RUNTIME_LIMITS } from './job-runtime.js';
 import {
   JOB_NAME_MAX,
   JOB_SEND_GAP_HOURS_MAX,
@@ -62,7 +63,6 @@ export type AgentLimits = z.infer<typeof agentLimitsSchema>;
 /** Names of functions, extension tools and triggers, as a model's tool call takes them. */
 export const AGENT_TOOL_NAME = /^[A-Za-z0-9_-]{1,64}$/;
 export type AgentToolEffect = 'read' | 'write' | 'send';
-export const AGENT_CODE_MAX_BYTES = 512 * 1024;
 /** The names `ctx` uses for its values and its model step, so no tool can take them. */
 export const AGENT_CTX_NAMES = ['assignment', 'now', 'timeZone', 'model', 'then'] as const;
 
@@ -172,7 +172,7 @@ const agentDefinitionShape = z.strictObject({
     .string()
     .min(1)
     .refine(
-      (code) => new TextEncoder().encode(code).length <= AGENT_CODE_MAX_BYTES,
+      (code) => new TextEncoder().encode(code).length <= JOB_RUNTIME_LIMITS.sourceBytes,
       'code is at most 512 KiB',
     )
     .optional()
@@ -181,16 +181,19 @@ const agentDefinitionShape = z.strictObject({
   triggers: z.array(agentTriggerSchema).max(20).optional(),
 });
 
+/** Names that extension tools and an agent's own functions cannot have. */
+export const AGENT_RESERVED_NAMES: readonly string[] = [
+  ...AGENT_CATALOG_TOOLS,
+  ...AGENT_ASSIGNMENT_TOOLS,
+  ...AGENT_CTX_NAMES,
+  'assignment_start',
+];
+
 /** What the parts of a definition need of each other (agents-rebuild-step-2 §4). */
 export const agentDefinitionSchema = agentDefinitionShape.superRefine((definition, ctx) => {
   const problem = (path: (string | number)[], message: string) =>
     ctx.addIssue({ code: 'custom', path, message });
-  const taken = new Set<string>([
-    ...AGENT_CATALOG_TOOLS,
-    ...AGENT_ASSIGNMENT_TOOLS,
-    ...AGENT_CTX_NAMES,
-    'assignment_start',
-  ]);
+  const taken = new Set<string>(AGENT_RESERVED_NAMES);
   const accounts = new Map<string, string | undefined>();
   for (const [index, tool] of (definition.extensionTools ?? []).entries()) {
     if (taken.has(tool.name))
@@ -425,16 +428,6 @@ export type AgentTriggerStatus = {
   nextAt: string | null;
   lastFiredAt: string | null;
 };
-export const AGENT_TRIGGER_REASONS = [
-  'filter_mismatch',
-  'invalid_filter',
-  'filter_unchecked',
-  'stop_rule',
-  'plan_capacity',
-  'member_access_lost',
-  'trigger_changed',
-  'record_unavailable',
-] as const;
 export type AgentTriggerActivity = {
   id: string;
   trigger: { id: string; name: string };

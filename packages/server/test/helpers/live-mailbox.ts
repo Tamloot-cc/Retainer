@@ -199,7 +199,7 @@ export async function liveMailbox(db: TestDatabase) {
     checks: new AgentChecks(sql, { mailboxes }),
     tokens,
     fail: (lease, reason, message) => engine.fail(lease, reason, message),
-    surface: (id, definition) => codeSurface({ sql, host: tools }, id, definition),
+    surface: codeSurface({ sql, host: tools }),
     runner: runnerFor(`http://127.0.0.1:${(server.address() as AddressInfo).port}`),
     concurrency: 2,
     onError: (error) => errors.push(error),

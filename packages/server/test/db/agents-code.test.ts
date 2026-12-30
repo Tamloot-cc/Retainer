@@ -1,5 +1,6 @@
 import type { AgentCheckProblem } from '@retainer/shared';
 import { beforeAll, describe, expect, it } from 'vitest';
+import { builtInCodeTools, CTX_TOOLS } from '../../src/agents/code.js';
 import { agentsGuide } from '../../src/agents/guide.js';
 import { inWorkspace, type Tx } from '../../src/db/tx.js';
 import { lockJobThread, lockPlanRouting } from '../../src/job-runtime/delivery.js';
@@ -48,6 +49,14 @@ const titles = async (w: CodeWorld) =>
   ).map(({ label }) => label);
 
 describe.concurrent('the check', () => {
+  it('gives a call the same ctx names its code was checked against', async () => {
+    const w = await codeWorld(db);
+    const described = await builtInCodeTools(w.host, w.workspaceId);
+    expect([...described.map(({ name }) => name), 'model'].toSorted()).toEqual(
+      [...CTX_TOOLS].toSorted(),
+    );
+  });
+
   it('names the line of a type error, and the old version keeps running', async () => {
     const w = await codeWorld(db);
     const agent = await w.agent();
@@ -80,7 +89,7 @@ describe.concurrent('the check', () => {
       const claimed = required(await w.checks.claim(w.workspaceId));
       const { checkAgentCode } = await import('@retainer/runner/agent');
       const { codeSurface } = await import('../../src/agents/surface.js');
-      const { types } = await codeSurface(w, w.workspaceId, claimed.definition);
+      const types = await codeSurface(w).types(w.workspaceId, claimed.definition);
       const found = await checkAgentCode(claimed.code, types, signal());
       await meanwhile();
       return w.checks.finish(claimed, found);

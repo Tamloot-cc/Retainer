@@ -13,7 +13,7 @@ import { AppError } from '../errors.js';
 import { liveJobMember, lockJobMember } from '../job-runtime/authority.js';
 import { lockJobConfiguration, lockPlanRouting } from '../job-runtime/delivery.js';
 import { wakeFailingJobs } from '../job-runtime/state.js';
-import { type AgentValidation, agentValidation, codeDigest, exportProblems } from './code.js';
+import { type AgentValidation, codeDigest, exportProblems, hasPassed } from './code.js';
 import { PLAN_ERA, versionColumns } from './definition.js';
 import type { ExtensionTools } from './extension-tools.js';
 import type { Mailboxes } from './mail.js';
@@ -133,7 +133,7 @@ export async function restoreVersion(
   await versionColumns(tx, ws, ports.mailboxes, version.definition);
   await tx`update job_plan_versions set member_user_id=${by.userId}
     where workspace_id=${ws} and id=${versionId}`;
-  const live = agentValidation(version.validation).status === 'valid';
+  const live = hasPassed(version.validation);
   if (live) await activate(tx, ws, planId, versionId);
   else {
     await setValidation(tx, ws, versionId, { status: 'pending' });
@@ -149,7 +149,6 @@ export type ClaimedCheck = {
   definition: AgentDefinition;
   code: string;
   attempt: number;
-  last: boolean;
 };
 
 /** Checks the code of saved versions, and compiles live code again for a newer runner. */
@@ -186,22 +185,21 @@ export class AgentChecks {
         definition,
         code: definition.code ?? '',
         attempt: row.attempt,
-        last: row.attempt >= MAX_CHECK_ATTEMPTS,
       };
     });
   }
 
   /** The check ended without a word about the code. It is tried again, up to three times. */
-  async unavailable(claimed: ClaimedCheck, message: string, final = claimed.last) {
+  async unavailable(claimed: ClaimedCheck, message: string, final = false) {
     await inWorkspace(this.sql, claimed.workspaceId, async (tx) => {
-      if (final)
+      if (final || claimed.attempt >= MAX_CHECK_ATTEMPTS)
         await this.settle(tx, claimed, {
           status: 'invalid',
           unavailable: true,
           problems: [{ code: 'check_unavailable', message }],
         });
       else
-        await tx`update job_plan_versions set validation=validation-'nextCheckAt'
+        await tx`update job_plan_versions set validation=validation
             || jsonb_build_object('nextCheckAt',clock_timestamp()+interval '5 seconds')
           where workspace_id=${claimed.workspaceId} and id=${claimed.versionId}
             and validation->>'status'='pending'
@@ -224,14 +222,7 @@ export class AgentChecks {
    */
   async finish(claimed: ClaimedCheck, result: AgentCheckResult): Promise<'live' | 'failed' | null> {
     const { workspaceId, planId, versionId, definition } = claimed;
-    const problems: AgentCheckProblem[] = exportProblems(definition, result).map(
-      ({ code, message, line, column }) => ({
-        code,
-        message,
-        ...(line !== undefined && { line }),
-        ...(column !== undefined && { column }),
-      }),
-    );
+    const problems = exportProblems(definition, result);
     const { artifact, manifest } = result;
     if (
       !problems.length &&

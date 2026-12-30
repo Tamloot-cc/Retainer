@@ -149,8 +149,7 @@ export function agentCodeWorkerFrom(
     checks: new AgentChecks(sql, agents),
     tokens,
     fail: (lease, code, message) => agents.engine.fail(lease, code, message),
-    surface: (workspaceId, definition) =>
-      codeSurface({ sql, host, extensions: agents.extensions }, workspaceId, definition),
+    surface: codeSurface({ sql, host, extensions: agents.extensions }),
     ...(executable &&
       driver &&
       apiOrigin && {

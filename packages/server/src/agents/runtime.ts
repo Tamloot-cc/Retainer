@@ -133,7 +133,7 @@ export class AgentRuntime {
   private async definition(tx: Tx, lease: JobLease) {
     const [row] = await tx<
       { definition: unknown; validation: unknown; name: string; accounts: JobAccountBinding[] }[]
-    >`select v.definition,v.validation,v.name,coalesce(j.authority->'accounts','[]'::jsonb) as accounts
+    >`select v.definition,v.validation-'artifact' as validation,v.name,coalesce(j.authority->'accounts','[]'::jsonb) as accounts
       from jobs j join job_plan_versions v on v.workspace_id=j.workspace_id and v.id=j.version_id
       where j.workspace_id=${lease.workspaceId} and j.id=${lease.jobId}`;
     if (!row) throw new AppError(409, 'stale_lease', 'the assignment is gone');
@@ -607,7 +607,7 @@ export class AgentRuntime {
     return serveStep(
       {
         sql: this.options.sql,
-        context: async (tx, _lease, version) => {
+        context: async (tx, definition) => {
           const { accounts } = await tx<{ accounts: JobAccountBinding[] }[]>`
             select coalesce(authority->'accounts','[]'::jsonb) as accounts from jobs
             where workspace_id=${workspaceId} and id=${jobId}`.then(
@@ -616,15 +616,10 @@ export class AgentRuntime {
           return {
             workspaceId,
             jobId,
-            definition: version.definition,
-            mail: this.mail(version.definition, accounts),
+            definition,
+            mail: this.mail(definition, accounts),
             extensions:
-              (await this.options.extensions?.boundTo(
-                tx,
-                workspaceId,
-                version.definition,
-                accounts,
-              )) ?? [],
+              (await this.options.extensions?.boundTo(tx, workspaceId, definition, accounts)) ?? [],
           };
         },
         carryOut: (actionId) => this.run(lease).carryOut(actionId),

@@ -242,12 +242,9 @@ describe('the email trigger of a workspace', () => {
     await w.turnOn(await w.draft('Front desk'));
     const checks = new AgentChecks(w.sql, { mailboxes: w.mailboxes });
     const claimed = required(await checks.claim(w.workspaceId, saved.version.id));
-    const surface = await codeSurface(
-      { sql: w.sql, host: agentToolHost(w.sql, {}) },
-      w.workspaceId,
-      claimed.definition,
-    );
-    const found = await checkAgentCode(claimed.code, surface.types, AbortSignal.timeout(20_000));
+    const surface = codeSurface({ sql: w.sql, host: agentToolHost(w.sql, {}) });
+    const types = await surface.types(w.workspaceId, claimed.definition);
+    const found = await checkAgentCode(claimed.code, types, AbortSignal.timeout(20_000));
     expect(await checks.finish(claimed, found)).toBe('failed');
     const now = await w.agents.get(w.caller, late.id);
     expect(now).toMatchObject({

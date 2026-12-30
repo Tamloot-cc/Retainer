@@ -5476,6 +5476,10 @@ export const jobPlanVersions = pgTable(
   (t) => [
     unique().on(t.workspaceId, t.planId, t.id),
     unique().on(t.workspaceId, t.planId, t.number),
+    /** For the workers' poll: reading `validation` of every version would unpack its code. */
+    index('job_versions_pending_idx')
+      .on(t.workspaceId, t.planId)
+      .where(sql`${t.validation}->>'status'='pending' and ${t.withdrawnAt} is null`),
     tenantFk(
       'job_versions_plan_fk',
       [t.workspaceId, t.planId],

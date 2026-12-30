@@ -33,7 +33,7 @@ import {
 import { jobRules } from '../jobs/rules.js';
 import { matchEmails } from '../records/participant-matches.js';
 import { getSchema } from '../schema/compiled.js';
-import { codeInputValidator, STEP_TOOLS } from './code.js';
+import { codeInputValidator, STEP_TOOLS, schemaOf } from './code.js';
 import { checkToolInput, type ListedTool } from './extension-tools.js';
 import type { MailAdapter } from './mail.js';
 
@@ -76,9 +76,6 @@ const EMAIL_TOOL_DESCRIPTIONS = {
     'Reply in an email thread this assignment owns. `replyTo` is the event ID or the reply reference of the email being answered.',
 };
 
-const jsonSchema = (schema: z.ZodType) =>
-  z.toJSONSchema(schema, { io: 'input' }) as Record<string, unknown>;
-
 /** The model's caller for Retainer's own tools: the agent, acting in its assignment. */
 export type ToolCaller = (assignment?: Caller['assignment']) => Caller;
 
@@ -100,9 +97,7 @@ export async function toolList(
       (name) => ({
         name,
         description: EMAIL_TOOL_DESCRIPTIONS[name],
-        inputSchema: jsonSchema(
-          name === 'email_send' ? emailSendInputSchema : emailReplyInputSchema,
-        ),
+        inputSchema: schemaOf(name === 'email_send' ? emailSendInputSchema : emailReplyInputSchema),
       }),
     ),
     ...(own.extensions ?? [])
@@ -120,7 +115,7 @@ export async function toolList(
     ...AGENT_ASSIGNMENT_TOOLS.map((name) => ({
       name,
       description: ASSIGNMENT_TOOL_DESCRIPTIONS[name],
-      inputSchema: jsonSchema(assignmentToolInputs[name]),
+      inputSchema: schemaOf(assignmentToolInputs[name]),
     })),
   ];
 }

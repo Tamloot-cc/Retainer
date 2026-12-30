@@ -7,13 +7,13 @@ import {
   createJob,
   findLiveRecordJob,
   findReceipt,
+  MAX_CAUSE_DEPTH,
   saveReceipt,
 } from '../job-runtime/delivery.js';
 import { agentAuthority } from '../job-runtime/plan-rules.js';
 import type { JobInput, JobLease, JobVersion, JobView, Json } from '../job-runtime/types.js';
 
 /** A chain of agents' effects stops at this depth (agents-rebuild-step-2 §8.4). */
-const MAX_DEPTH = 8;
 
 type Start = {
   planId: string;
@@ -78,11 +78,11 @@ export async function startFromStep(
   const version = me && (await activeVersion(tx, ws, me.plan_id));
   if (!me || !version) throw new AppError(409, 'agent_not_on', 'This agent is not on.');
   const depth = me.cause_depth + 1;
-  if (depth >= MAX_DEPTH)
+  if (depth >= MAX_CAUSE_DEPTH)
     throw new AppError(
       409,
       'limit_reached',
-      `This assignment is ${me.cause_depth} starts deep and the limit is ${MAX_DEPTH}. Do the work here.`,
+      `This assignment is ${me.cause_depth} starts deep and the limit is ${MAX_CAUSE_DEPTH}. Do the work here.`,
       { limit: 'depth' },
     );
   const about = input.about ?? null;

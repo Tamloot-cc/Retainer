@@ -133,8 +133,8 @@ describe('agents over MCP', () => {
     const checks = new AgentChecks(w.sql, { mailboxes: w.mailboxes });
     const check = async () => {
       const claimed = required(await checks.claim(w.workspaceId));
-      const surface = await codeSurface(w, w.workspaceId, claimed.definition);
-      const found = await checkAgentCode(claimed.code, surface.types, AbortSignal.timeout(20_000));
+      const types = await codeSurface(w).types(w.workspaceId, claimed.definition);
+      const found = await checkAgentCode(claimed.code, types, AbortSignal.timeout(20_000));
       return checks.finish(claimed, found);
     };
 

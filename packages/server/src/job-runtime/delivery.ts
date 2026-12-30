@@ -179,7 +179,7 @@ export async function withdrawJobDelivery(
 }
 
 /** A chain of job effects stops at this depth (jobs.md §9). */
-const MAX_CAUSE_DEPTH = 8;
+export const MAX_CAUSE_DEPTH = 8;
 
 /** Whether a delivery comes from the plan's own effects, or from a chain too deep to follow. */
 export function causeLoops(planId: string, cause?: readonly string[], depth?: number) {
@@ -274,7 +274,7 @@ export async function findLiveRecordJob(
 }
 
 /** Whether agents' triggers see what happens. Off, nothing is captured for them (step 2 §8.6). */
-const agentsOn = () => process.env.RETAINER_AGENTS === 'true';
+export const agentsOn = () => process.env.RETAINER_AGENTS === 'true';
 
 /** What an agent's trigger is told to watch in a record change. A field left out has no value. */
 function entersValue(source: ChangeTrigger['source_spec'], change: RecordTransition) {

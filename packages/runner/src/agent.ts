@@ -8,8 +8,8 @@ import {
   AGENT_CODE_LIMITS,
   AGENT_CODE_PROTOCOL,
   AGENT_FUNCTION_PREFIX,
+  type AgentCheckProblem,
   type AgentCheckResult,
-  type AgentCodeProblem,
   type AgentFunctionInvocation,
   type AgentStepRequest,
   type AgentStepResult,
@@ -215,7 +215,7 @@ export async function checkAgentCode(
     });
     if (problems.length || !compiled.js) return { problems };
     const one = (code: string, message: string): AgentCheckResult => ({
-      problems: [{ code, message } satisfies AgentCodeProblem],
+      problems: [{ code, message } satisfies AgentCheckProblem],
     });
     const bytes = Buffer.byteLength(compiled.js);
     if (bytes > AGENT_CODE_LIMITS.compiledBytes)

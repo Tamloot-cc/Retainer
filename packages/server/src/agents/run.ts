@@ -247,10 +247,7 @@ export class AgentRun {
       if (call?.status === 'pending')
         await this.tx(async (tx) => {
           await admitJob(tx, this.lease);
-          const refused = await refuseReserved(tx, call, refusal.code);
-          if (refusal.details)
-            await tx`update job_actions set result=${tx.json(jsonValue(refusal.details))}
-              where id=${refused.id}`;
+          await refuseReserved(tx, call, refusal.code, refusal.details as Json | undefined);
         });
       return;
     }
@@ -416,12 +413,8 @@ export class AgentRun {
             true,
           );
           if (now.status !== 'pending' || now.dispatch_state !== 'reserved') return now;
-          const ended = await refuseReserved(tx, now, (error as AppError).code);
-          if (ended.status !== 'failed') return ended;
-          const [told] = await tx<JobAction[]>`update job_actions
-            set result=${tx.json({ message: (error as AppError).message })}
-            where id=${ended.id} returning *`;
-          return told ?? ended;
+          const { code, message } = error as AppError;
+          return refuseReserved(tx, now, code, { message });
         });
         if (refused.status !== 'failed') throw error;
         return refused;

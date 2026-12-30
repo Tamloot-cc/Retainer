@@ -1,9 +1,7 @@
 import { createHash } from 'node:crypto';
 import {
-  AGENT_ASSIGNMENT_TOOLS,
-  AGENT_CATALOG_TOOLS,
-  AGENT_CTX_NAMES,
   AGENT_READ_TOOLS,
+  AGENT_RESERVED_NAMES,
   AGENT_WRITE_TOOLS,
   type AgentArtifact,
   type AgentCheckProblem,
@@ -82,16 +80,11 @@ export function checkState(raw: unknown): {
   if (validation.status === 'replaced') return { check: 'replaced', problems: [] };
   return {
     check: validation.unavailable ? 'unavailable' : 'failed',
-    problems: (validation.problems ?? []).map(({ code, message, line, column }) => ({
-      code,
-      message,
-      ...(line !== undefined && { line }),
-      ...(column !== undefined && { column }),
-    })),
+    problems: validation.problems ?? [],
   };
 }
 
-const schemaOf = (schema: z.ZodType) =>
+export const schemaOf = (schema: z.ZodType) =>
   z.toJSONSchema(schema, { io: 'input' }) as Record<string, unknown>;
 
 /** The assignment tools code may call, with what each does to the world outside its run. */
@@ -137,10 +130,21 @@ export async function builtInCodeTools(
   ];
 }
 
+/** The names `ctx` has for every agent, as `builtInCodeTools` describes them. */
+export const CTX_TOOLS: readonly string[] = [
+  ...AGENT_READ_TOOLS,
+  ...AGENT_WRITE_TOOLS,
+  'email_send',
+  'email_reply',
+  ...STEP_TOOLS,
+  'assignment_start',
+  'model',
+];
+
 export const codeTypes = (
   builtIn: readonly AgentCodeTool[],
   extensions: readonly AgentCodeTool[],
-) => agentCodeDeclarations([...builtIn, ...extensions], true);
+) => agentCodeDeclarations([...builtIn, ...extensions]);
 
 /** A code tool's input schema as the validator the server uses. Throws on one it cannot apply. */
 export const codeInputValidator = (schema: Record<string, unknown>) =>
@@ -155,10 +159,7 @@ export function exportProblems(
   if (result.problems.length || !manifest) return result.problems;
   const problems: AgentCheckProblem[] = [];
   const taken = new Set<string>([
-    ...AGENT_CATALOG_TOOLS,
-    ...AGENT_ASSIGNMENT_TOOLS,
-    ...AGENT_CTX_NAMES,
-    'assignment_start',
+    ...AGENT_RESERVED_NAMES,
     ...(definition.extensionTools ?? []).map(({ name }) => name),
   ]);
   for (const { name, inputSchema } of manifest.tools) {

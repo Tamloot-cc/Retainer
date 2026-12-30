@@ -41,10 +41,10 @@ type Options = {
   /** Ends the run whose sandbox failed, so its next attempt carries the call on. */
   fail(lease: JobLease, code: string, message: string): Promise<unknown>;
   /** The types and the `ctx` names of an agent's code, from what its definition lists now. */
-  surface(
-    workspaceId: string,
-    definition: AgentDefinition,
-  ): Promise<{ types: string; tools: string[] }>;
+  surface: {
+    types(workspaceId: string, definition: AgentDefinition): Promise<string>;
+    names(workspaceId: string, definition: AgentDefinition): Promise<string[]>;
+  };
   /** Absent where this installation has no sandbox: then every check says so. */
   runner?: CodeRunner | undefined;
   /** Makes the model requests of a call beside its sandbox. */
@@ -108,7 +108,7 @@ export class AgentCodeWorker {
         true,
       );
     try {
-      const { types } = await this.options.surface(claimed.workspaceId, claimed.definition);
+      const types = await this.options.surface.types(claimed.workspaceId, claimed.definition);
       const result = await this.compile(claimed.code, types, signal);
       if (result) {
         await checks.finish(claimed, result);
@@ -160,11 +160,15 @@ export class AgentCodeWorker {
     const signal = AbortSignal.any([stop, done.signal, AbortSignal.timeout(remaining)]);
     let model: Promise<void> | undefined;
     try {
-      const surface = await this.options.surface(call.workspaceId, taken.definition);
+      const { surface } = this.options;
       let { artifact } = taken;
       if (!artifact) {
         // A release changed the runner's protocol: the live code is compiled again.
-        const result = await this.compile(taken.code, surface.types, signal);
+        const result = await this.compile(
+          taken.code,
+          await surface.types(call.workspaceId, taken.definition),
+          signal,
+        );
         if (!result) return await gaveOut('sandbox_unavailable');
         if (!result.artifact || !result.manifest || result.problems.length)
           return await finish({
@@ -190,7 +194,7 @@ export class AgentCodeWorker {
         artifact,
         call: { kind: role, name: request.operation.operation, input: request.input },
         inputs: request.inputs,
-        tools: surface.tools,
+        tools: await surface.names(call.workspaceId, taken.definition),
       };
       model = this.options
         .model?.({ lease, attempt: taken.attempt, effectsUntil: taken.effectsUntil }, signal)

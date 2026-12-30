@@ -61,12 +61,7 @@ export async function codeWorld(db: TestDatabase, options: Options = {}) {
       checks,
       tokens,
       fail: (lease, code, message) => w.engine.fail(lease, code, message),
-      surface: (workspaceId, definition) =>
-        codeSurface(
-          { sql: w.sql, host: w.host, extensions: w.extensions },
-          workspaceId,
-          definition,
-        ),
+      surface: codeSurface({ sql: w.sql, host: w.host, extensions: w.extensions }),
       runner: runnerFor(origin),
       ...(options.model && {
         model: jobModelWorker({

@@ -3,7 +3,6 @@ import {
   type AgentArtifact,
   type AgentDefinition,
   type AgentFunctionInputs,
-  type AgentManifest,
   type AgentStepRequest,
   type AgentStepResult,
   agentFunctionInputsSchema,
@@ -25,7 +24,7 @@ import {
 import { admitJob, lockJobAdmission } from '../job-runtime/authority.js';
 import { endsRun, modelSpend } from '../job-runtime/decisions.js';
 import type { JobAction, JobActionOutcome, JobLease, Json } from '../job-runtime/types.js';
-import { agentValidation, liveArtifact, manifestOf } from './code.js';
+import { agentValidation, liveArtifact } from './code.js';
 import { unknownStep } from './run.js';
 import { type DecideContext, decideCall, toolFailure } from './tools.js';
 
@@ -270,11 +269,7 @@ const tooManySteps = (): AgentStepResult => ({
 export type StepPorts = {
   sql: Sql;
   /** What the call may use, as it is now. */
-  context(
-    tx: Tx,
-    lease: JobLease,
-    version: { definition: AgentDefinition; manifest: AgentManifest | null },
-  ): Promise<DecideContext>;
+  context(tx: Tx, definition: AgentDefinition): Promise<DecideContext>;
   /** Brings a reserved step as far as it can go in one request. */
   carryOut(actionId: string): Promise<JobAction>;
 };
@@ -307,10 +302,7 @@ export async function serveStep(
       let decided: Awaited<ReturnType<typeof decideCall>> | undefined;
       if (request.tool !== 'model' && !(await existing())) {
         const version = await callVersion(tx, ws, parent.first_run_id);
-        const ctx = await ports.context(tx, call, {
-          definition: version.definition,
-          manifest: manifestOf(version.validation),
-        });
+        const ctx = await ports.context(tx, version.definition);
         // May lock a mail thread, which an email's import holds as it takes the routing lock.
         decided = await decideCall(
           tx,

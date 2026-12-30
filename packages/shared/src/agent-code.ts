@@ -55,8 +55,6 @@ export const agentArtifactSchema = z.strictObject({
 });
 export type AgentArtifact = z.infer<typeof agentArtifactSchema>;
 
-export type AgentCodeProblem = { code: string; message: string; line?: number; column?: number };
-
 const invocation = {
   protocolVersion: z.literal(1),
   releaseDigest: digest,
@@ -280,7 +278,7 @@ declare function refuse(message: string): never;
 `;
 
 /** The global types an agent's code is checked against, and the ones a builder is shown. */
-export function agentCodeDeclarations(tools: readonly AgentCodeTool[], model: boolean): string {
+export function agentCodeDeclarations(tools: readonly AgentCodeTool[]): string {
   const members = tools
     .toSorted((a, b) => (a.name < b.name ? -1 : 1))
     .map((tool) => {
@@ -296,7 +294,7 @@ type Ctx = {
   readonly now: string;
   readonly timeZone: string;
 ${members.join('\n')}
-${model ? '  model<const S extends OutputSchema>(step: string, request: { instructions: string; input?: JsonValue; output: S }): Promise<Input<S>>;' : ''}
+  model<const S extends OutputSchema>(step: string, request: { instructions: string; input?: JsonValue; output: S }): Promise<Input<S>>;
 };
 `;
 }
