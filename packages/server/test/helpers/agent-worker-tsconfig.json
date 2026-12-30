@@ -1,0 +1,14 @@
+{
+  "extends": "../../../../tsconfig.base.json",
+  "compilerOptions": {
+    "paths": {
+      "@retainer/shared": ["../../../shared/src/index.ts"],
+      "@retainer/sdk": ["../../../sdk/src/index.ts"],
+      "@retainer/agent": ["../../../agent/src/index.ts"],
+      "@retainer/agent/*": ["../../../agent/src/*.ts"],
+      "@retainer/extension": ["../../../extension/src/index.ts"],
+      "@retainer/extension/*": ["../../../extension/src/*.ts"],
+      "@retainer/runner/*": ["../../../runner/src/*.ts"]
+    }
+  }
+}
