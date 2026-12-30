@@ -61,6 +61,8 @@ async function latestChange(tx: Tx, workspaceId: string, recordId: string) {
  * `matches` is the condition's answer for the record as it is now, when the
  * watch has one. Without a condition it fires on a change newer than the last
  * one this run was shown, and a record the run never saw starts from its latest.
+ * The run's own writes count as changes: the feed does not say who wrote one, so
+ * a watch set after its own write answers at once rather than miss someone else's.
  */
 export async function setWatch(
   tx: Tx,
@@ -97,7 +99,16 @@ export async function setWatch(
       { seen: string | null }[]
     >`select seen_changes->>${input.recordId} as seen
       from job_runs where workspace_id=${lease.workspaceId} and id=${lease.runId}`;
-    if (change && run?.seen != null && BigInt(change.position) > BigInt(run.seen)) return fired();
+    if (change && run?.seen != null && BigInt(change.position) > BigInt(run.seen)) {
+      // Every field changed since, by anyone: the newest change alone may be the run's own.
+      const [since] = await tx<{ keys: string[] }[]>`
+        select coalesce(jsonb_agg(distinct k.key),'[]'::jsonb) as keys from (
+          select c.field_keys from record_changes c where c.workspace_id=${lease.workspaceId}
+            and c.record_id=${input.recordId} and c.position>${run.seen}::bigint
+          order by c.position desc limit 200) c, jsonb_array_elements_text(c.field_keys) k(key)`;
+      change.fieldKeys = since?.keys ?? change.fieldKeys;
+      return fired();
+    }
   }
   const [made] = await tx<{ id: string }[]>`
     insert into job_watches(workspace_id,job_id,record_id,condition,seen_change_id,reason,action_id)

@@ -350,19 +350,12 @@ export function localTools(ports: LocalToolPorts) {
       input,
     );
     return inWorkspace(sql, lease.workspaceId, async (tx) => {
-      // Its own write never wakes an assignment: a watch it sets next waits for a newer change.
-      // Not when someone else changed the record since the run last saw it: that is still news.
+      // A record this call wrote and the run was never shown counts as seen from before the
+      // write, so a watch set next reports what changed since, another person's change included.
       if (result.ok)
         for (const id of recordsRead(input, result.output))
-          await tx`update job_runs set seen_changes=seen_changes || jsonb_build_object(${id}::text,
-              (select max(c.position)::text from record_changes c
-                where c.workspace_id=${lease.workspaceId} and c.record_id=${id}))
-            where workspace_id=${lease.workspaceId} and id=${lease.runId} and seen_changes ? ${id}
-              and exists (select 1 from record_changes c where c.workspace_id=${lease.workspaceId}
-                and c.record_id=${id})
-              and not exists (select 1 from record_changes c
-                where c.workspace_id=${lease.workspaceId} and c.record_id=${id}
-                  and c.position>(seen_changes->>${id})::bigint and c.position<=${before}::bigint)`;
+          await tx`update job_runs set seen_changes=seen_changes || jsonb_build_object(${id}::text,${before}::text)
+            where workspace_id=${lease.workspaceId} and id=${lease.runId} and not seen_changes ? ${id}`;
       const now = await readAction(tx, lease.workspaceId, lease.jobId, action.id);
       // The write finished the action as it committed. Only what the model sees is left to save.
       if (now.status === 'done')

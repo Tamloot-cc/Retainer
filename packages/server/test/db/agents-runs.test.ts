@@ -1301,13 +1301,17 @@ describe('what a retry, a race or a late change must not break', () => {
       expect(seen.filter((text) => text.includes(notes))).toHaveLength(1);
   });
 
-  it('does not fire a watch on the change the run itself just wrote', async () => {
+  it('answers a watch set after the run’s own write at once, then waits for the next change', async () => {
     const w = await agentWorld(db);
     const person = await dana(w);
     const id = await w.start((await w.agent()).id, { about: person });
     const run = await w.run(id, [
       call('upsert_record', { object: 'person', id: person, values: { jobTitle: 'Patient' } }),
       call('watch_set', { recordId: person, reason: 'Dana changed.' }),
+      (turn) => {
+        expect(result(turn)).toMatchObject({ fired: true });
+        return call('watch_set', { recordId: person, reason: 'Dana changed.' });
+      },
       (turn) => {
         expect(result(turn)).not.toMatchObject({ fired: true });
         return waitFor('watch');
@@ -1318,21 +1322,50 @@ describe('what a retry, a race or a late change must not break', () => {
     expect((await w.inbox(id)).filter((one) => one.kind === 'watch')).toHaveLength(1);
   });
 
-  it('still reports another person’s change after the run’s own write', async () => {
+  it('names another person’s change beside the run’s own write', async () => {
     const w = await agentWorld(db);
     const person = await dana(w);
     const id = await w.start((await w.agent()).id, { about: person });
+    let own: string[] = [];
     const run = await w.run(id, [
-      async () => {
-        // After the run was shown Dana, a member changes her.
-        await updateRecord(w.sql, w.caller, person, { jobTitle: 'Do not contact' });
+      call('upsert_record', { object: 'person', id: person, values: { jobTitle: 'Patient' } }),
+      call('watch_set', { recordId: person, reason: 'Dana changed.' }),
+      async (turn) => {
+        own = (result(turn) as unknown as { change: { fieldKeys: string[] } }).change.fieldKeys;
+        // A member changes another field, then the run writes again.
+        await updateRecord(w.sql, w.caller, person, { name: { first: 'Dana', last: 'Cohen' } });
         return call('upsert_record', {
           object: 'person',
           id: person,
-          values: { name: { first: 'Dana', last: 'Levi-Cohen' } },
+          values: { jobTitle: 'Booked' },
         });
       },
       call('watch_set', { recordId: person, reason: 'Dana changed.' }),
+      (turn) => {
+        const { fired, change } = result(turn) as unknown as {
+          fired: boolean;
+          change: { fieldKeys: string[] };
+        };
+        expect(fired).toBe(true);
+        expect(change.fieldKeys).toEqual(expect.arrayContaining(own));
+        expect(change.fieldKeys.length).toBeGreaterThan(own.length);
+        return finish();
+      },
+    ]);
+    expect(run.ended.state).toBe('done');
+  });
+
+  it('reports a change to a record the run created', async () => {
+    const w = await agentWorld(db);
+    const id = await w.start((await w.agent()).id, { goal: 'Add Noa.' });
+    let made = '';
+    const run = await w.run(id, [
+      call('upsert_record', { object: 'person', values: { name: { first: 'Noa', last: 'Bar' } } }),
+      async (turn) => {
+        made = (result(turn) as unknown as { id: string }).id;
+        await updateRecord(w.sql, w.caller, made, { jobTitle: 'Do not contact' });
+        return call('watch_set', { recordId: made, reason: 'Noa changed.' });
+      },
       (turn) => {
         expect(result(turn)).toMatchObject({ fired: true });
         return finish();

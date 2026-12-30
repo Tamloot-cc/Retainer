@@ -1,6 +1,6 @@
 import { assignmentToolInputs } from '@retainer/shared';
 import { describe, expect, it } from 'vitest';
-import { type ContextParts, renderContext, tokens } from './context.js';
+import { type ContextParts, renderContext, renderEvent, tokens } from './context.js';
 import { modelUsd } from './prices.js';
 
 const at = (day: number) => new Date(Date.UTC(2026, 11, day, 9, 0));
@@ -116,6 +116,24 @@ describe('the context of a run', () => {
     expect(least).toContain(
       'Left out for size: Dana Levi (r-about), Acme (r-linked), Globex (r-other).',
     );
+  });
+});
+
+describe('a watch event', () => {
+  const watch = (payload: Record<string, unknown>) =>
+    renderEvent(
+      {
+        seq: '1',
+        kind: 'watch',
+        payload: { watchId: 'w', recordId: 'r', reason: 'Dana booked.', change: null, ...payload },
+        received_at: new Date('2026-01-01T10:00:00Z'),
+      },
+      'UTC',
+    );
+
+  it('says when its condition could not be checked', () => {
+    expect(watch({ conditionInvalid: true })).toContain('could not be checked');
+    expect(watch({})).not.toContain('could not be checked');
   });
 });
 
