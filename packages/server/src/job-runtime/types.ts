@@ -232,6 +232,7 @@ export type JobDeliverySource = {
     | 'action_retry'
     | 'customer_call'
     | 'whatsapp_failure'
+    | 'whatsapp_message'
     | 'wakeup'
     | 'watch'
     | 'peer'

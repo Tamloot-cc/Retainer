@@ -1,0 +1,129 @@
+import type { Sql } from '../db/client.js';
+import { jsonValue, type Tx } from '../db/tx.js';
+import { requestHash } from '../idempotency.js';
+import {
+  findReceipt,
+  lockPlanRouting,
+  routeJobDelivery,
+  saveReceipt,
+} from '../job-runtime/delivery.js';
+import type { JobInput } from '../job-runtime/types.js';
+import { lockJobFocus } from '../jobs/sources.js';
+import { keepReceived, lockChat, type ReceivedMessage } from '../whatsapp-channel/messages.js';
+import { type Address, addressOwner, lockAddress, takeAddress } from './addresses.js';
+import {
+  beginStart,
+  type Fired,
+  Moved,
+  memberLost,
+  startOrWake,
+  triggerRow,
+  untilStill,
+} from './triggers.js';
+import { type AgentNumber, messageText, personTargets } from './whatsapp.js';
+
+/**
+ * A WhatsApp message to a workspace's number, for its agents
+ * (agents-rebuild-step-3 §5.2). It is saved and routed in one transaction: to
+ * the live assignment that owns the address, else to a new one a trigger
+ * starts, else to nobody. Whoever it woke is told once that has committed.
+ */
+export async function receiveWhatsApp(sql: Sql, message: ReceivedMessage): Promise<void> {
+  const [route] = await sql<{ workspace: string | null }[]>`
+    select retainer_customer_message_workspace(${message.to},${message.sid}) as workspace`;
+  const workspaceId = route?.workspace;
+  if (!workspaceId) return;
+  const done = await untilStill(sql, workspaceId, async (tx) => {
+    await receive(tx, workspaceId, message);
+    return true;
+  });
+  // Twilio sends it again, and nothing of it was kept.
+  if (!done) throw new Error('the owner of a WhatsApp conversation kept changing');
+}
+
+/** The trigger that answers new conversations on a number. Which of several is not specified. */
+async function answeringTrigger(tx: Tx, workspaceId: string, numberId: string) {
+  const [row] = await tx<{ id: string; plan_id: string }[]>`select t.id,t.plan_id
+    from job_triggers t join job_plans p on p.workspace_id=t.workspace_id and p.id=t.plan_id
+    where t.workspace_id=${workspaceId} and t.status='enabled' and t.source_kind='whatsapp'
+      and t.source_spec->>'numberId'=${numberId} and p.kind='agent'
+      and p.status in ('active','paused') and p.active_version_id is not null
+    order by t.enabled_at,t.id limit 1`;
+  return row;
+}
+
+async function receive(tx: Tx, workspaceId: string, message: ReceivedMessage) {
+  const [number] = await tx<AgentNumber[]>`select id,number,whatsapp from customer_numbers
+    where workspace_id=${workspaceId} and number=${message.to} and provider='twilio'
+      and whatsapp and unassigned_at is null`;
+  if (!number) return;
+  // WhatsApp's ID for someone who hides their number: nobody can write back, so it is only kept.
+  const hidden = !message.from.startsWith('+');
+  const address: Address = {
+    channel: 'whatsapp',
+    numberId: number.id,
+    number: number.number,
+    person: message.from,
+  };
+  const expected = hidden ? undefined : await addressOwner(tx, workspaceId, address);
+  const answering =
+    hidden || expected ? undefined : await answeringTrigger(tx, workspaceId, number.id);
+  // Without a trigger there is no agent, and only the locks of the configuration are taken.
+  const version = await beginStart(tx, workspaceId, answering?.plan_id ?? null, []);
+  const chat = await lockChat(tx, workspaceId, {
+    number: number.number,
+    contact: message.from,
+    at: message.at,
+  });
+  if (!(await keepReceived(tx, workspaceId, chat.id, message)) || hidden) return;
+  await lockAddress(tx, workspaceId, address);
+  const owner = await addressOwner(tx, workspaceId, address);
+  if (owner?.jobId !== expected?.jobId) throw new Moved();
+  const { records, targets } = await personTargets(tx, workspaceId, message.from);
+  const said = jsonValue({
+    channel: 'whatsapp',
+    messageId: message.sid,
+    from: message.from,
+    ...(message.profileName && { name: message.profileName }),
+    text: messageText({ text: message.body.trim() || null, attachment: message.attachment }),
+    records,
+    targets,
+  }) as JobInput;
+  if (owner) {
+    const { disposition } = await routeJobDelivery(tx, workspaceId, {
+      planId: owner.planId,
+      sourceKind: 'whatsapp_message',
+      sourceScope: number.id,
+      sourceId: message.sid,
+      kind: 'message',
+      payload: said,
+      jobIds: [owner.jobId],
+    });
+    // It ended since it was read.
+    if (disposition !== 'delivered') throw new Moved();
+    return;
+  }
+  if (!answering || !version) return;
+  // About the person only when exactly one record has the number.
+  const [only, another] = records;
+  const record = await lockJobFocus(tx, workspaceId, (!another && only?.id) || null);
+  await lockPlanRouting(tx, workspaceId, answering.plan_id);
+  const trigger = await triggerRow(tx, workspaceId, answering.id);
+  if (trigger.status !== 'enabled') throw new Moved();
+  const key = {
+    planId: answering.plan_id,
+    sourceKind: 'whatsapp',
+    sourceScope: trigger.id,
+    sourceId: message.sid,
+  };
+  const hash = requestHash({ trigger: trigger.id });
+  if (await findReceipt(tx, workspaceId, key, hash)) return;
+  const fired: Fired = { trigger, version, at: message.at, record, said };
+  const started = (await memberLost(tx, workspaceId, fired))
+    ? 'member_access_lost'
+    : await startOrWake(tx, workspaceId, fired, key, hash, undefined);
+  // Nobody answers. The message stays in the chat, and the trigger's activity says why.
+  if (typeof started === 'string')
+    await saveReceipt(tx, workspaceId, key, hash, 'ignored', null, null, null, started);
+  else await takeAddress(tx, workspaceId, address, started.id);
+}

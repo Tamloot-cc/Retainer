@@ -1,6 +1,8 @@
 import {
   AGENT_READ_TOOLS,
+  AGENT_WHATSAPP_INFO,
   type AgentAssignmentTool,
+  type AgentDefinition,
   type AssignmentStartInput,
   type assignmentToolInputs,
   cutText,
@@ -16,7 +18,7 @@ import { AppError } from '../errors.js';
 import { readAction, resolveJobAction, settleUnknownAction } from '../job-runtime/actions.js';
 import { admitJob, lockJobAdmission } from '../job-runtime/authority.js';
 import { endsRun } from '../job-runtime/decisions.js';
-import { routeJobDelivery } from '../job-runtime/delivery.js';
+import { lockPlanRouting, routeJobDelivery } from '../job-runtime/delivery.js';
 import { lockJob } from '../job-runtime/state.js';
 import type { JobAction, JobActionOutcome, JobLease, Json } from '../job-runtime/types.js';
 import { cancelWakeup, setWakeup } from '../job-runtime/wakeups.js';
@@ -27,6 +29,7 @@ import { readHistory } from './context.js';
 import type { Mailboxes } from './mail.js';
 import { lockAbout, startFromStep } from './start.js';
 import { isAssignmentTool } from './tools.js';
+import { whatsappInfo } from './whatsapp.js';
 
 /** Notes in any script fit the run's report with an ending beside them. */
 const NOTES_MAX_BYTES = 40_000;
@@ -256,32 +259,44 @@ export function localTools(ports: LocalToolPorts) {
           lease,
           action,
           async (tx) => {
-            const [me] = await tx<{ plan_id: string; goal: string | null }[]>`
-              select plan_id,input->>'goal' as goal from jobs where workspace_id=${ws}
-                and id=${lease.jobId}`;
-            const [other] = await tx<{ id: string }[]>`select id from jobs
-              where workspace_id=${ws} and id=${input.assignmentId} and plan_id=${me?.plan_id ?? null}
+            const [me] = await tx<{ agent: string; goal: string | null }[]>`
+              select v.name as agent,j.input->>'goal' as goal from jobs j
+                join job_plan_versions v on v.workspace_id=j.workspace_id and v.id=j.version_id
+              where j.workspace_id=${ws} and j.id=${lease.jobId}`;
+            const [other] = await tx<{ id: string; plan_id: string }[]>`select id,plan_id from jobs
+              where workspace_id=${ws} and id=${input.assignmentId} and plan_kind='agent'
                 and id<>${lease.jobId} and state in ('running','waiting','needs_you')`;
             if (!me || !other)
               throw new AppError(
                 404,
                 'invalid_input',
-                'There is no other live assignment of this agent with this ID.',
+                'There is no other live assignment in this workspace with this ID.',
               );
             const receipt = await routeJobDelivery(tx, ws, {
-              planId: me.plan_id,
+              planId: other.plan_id,
               sourceKind: 'peer',
               sourceScope: lease.jobId,
               sourceId: action.id,
               kind: 'peer',
-              payload: { assignmentId: lease.jobId, goal: me.goal, text: input.text },
+              payload: {
+                assignmentId: lease.jobId,
+                agent: me.agent,
+                goal: me.goal,
+                text: input.text,
+              },
               jobIds: [other.id],
             });
             if (receipt.disposition === 'ignored')
               throw new AppError(409, 'invalid_input', 'That assignment has ended.');
             return { delivered: true };
           },
-          (tx) => lockJobAdmission(tx, lease, { settleChild: true }),
+          // The other agent's routing, and only that one: it comes before this assignment's lock.
+          async (tx) => {
+            await lockJobAdmission(tx, lease);
+            const [other] = await tx<{ plan_id: string }[]>`select plan_id from jobs
+              where workspace_id=${ws} and id=${input.assignmentId}`;
+            if (other) await lockPlanRouting(tx, ws, other.plan_id);
+          },
         );
       }
       case 'action_resolve': {
@@ -328,6 +343,19 @@ export function localTools(ports: LocalToolPorts) {
       },
     );
   }
+
+  const whatsApp = (lease: JobLease, action: JobAction) =>
+    settle(lease, action, async (tx) => {
+      const [version] = await tx<{ definition: AgentDefinition }[]>`select v.definition from jobs j
+        join job_plan_versions v on v.workspace_id=j.workspace_id and v.id=j.version_id
+        where j.workspace_id=${lease.workspaceId} and j.id=${lease.jobId}`;
+      if (!version) throw new AppError(409, 'stale_lease', 'the assignment is gone');
+      const { input } = action.request as { input: unknown };
+      return capped(
+        await whatsappInfo(tx, lease.workspaceId, lease.jobId, version.definition, input),
+        !!action.parent_id,
+      );
+    });
 
   async function retainerTool(lease: JobLease, action: JobAction) {
     const host = ports.host;
@@ -402,5 +430,7 @@ export function localTools(ports: LocalToolPorts) {
       ? assignmentTool(lease, action, action.operation)
       : action.operation === 'assignment_start'
         ? startAssignment(lease, action)
-        : retainerTool(lease, action);
+        : action.operation === AGENT_WHATSAPP_INFO
+          ? whatsApp(lease, action)
+          : retainerTool(lease, action);
 }

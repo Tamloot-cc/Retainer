@@ -1,0 +1,355 @@
+import { type WhatsAppDeliveryStatus, whatsappDeliveryStatus } from '@retainer/shared';
+import { z } from 'zod';
+import type { Sql } from '../db/client.js';
+import { inWorkspace, jsonValue, lockSchemaShared, type Tx } from '../db/tx.js';
+import { AppError } from '../errors.js';
+import { requestHash } from '../idempotency.js';
+import {
+  readAction,
+  refuseReserved,
+  resolveJobAction,
+  submitJobAction,
+} from '../job-runtime/actions.js';
+import { admitJob, lockJobAdmission } from '../job-runtime/authority.js';
+import {
+  lockJobConfiguration,
+  lockPlanRouting,
+  routeJobDelivery,
+} from '../job-runtime/delivery.js';
+import { lockJob } from '../job-runtime/state.js';
+import type { JobAction, JobLease, Json } from '../job-runtime/types.js';
+import { workspaceTemplates } from '../job-runtime/whatsapp.js';
+import { CustomerSendRefused, type CustomerTypingSender } from '../voice-agents/service.js';
+import {
+  providerRejected,
+  twilioDelivery,
+  type WhatsAppProvider,
+  type WhatsAppTextSender,
+} from '../voice-agents/whatsapp-transport.js';
+import {
+  dropEmptyChat,
+  keepSending,
+  keepSendResult,
+  lockChat,
+} from '../whatsapp-channel/messages.js';
+import {
+  addressOwner,
+  lockAddress,
+  ownedBy,
+  releaseAddress,
+  SendRefused,
+  takeAddress,
+} from './addresses.js';
+import type { OutsideService } from './mail.js';
+import {
+  agentNumber,
+  checkWindow,
+  envelopeAddress,
+  freeTextUntil,
+  templateUnavailable,
+  type WhatsAppEnvelope,
+  whatsappEnvelope,
+} from './whatsapp.js';
+
+/**
+ * An agent's WhatsApp message on its way out (agents-rebuild-step-3 §5.5, §7).
+ * One transaction grants it: under the chat's and the address's locks it checks
+ * the window and what the person wrote since, takes the address, and saves the
+ * message as one that may go out. Twilio is asked after that, once. Its answer
+ * or its signed callback, whichever comes first, says what became of it.
+ */
+
+export const agentWhatsAppStatusPath = '/agents/hooks/twilio/whatsapp-status';
+
+/** What reaches Twilio: directly, or through the function that can (§9). */
+export type AgentWhatsAppProvider = {
+  text: WhatsAppTextSender;
+  templates: WhatsAppProvider;
+  typing?: CustomerTypingSender | undefined;
+};
+
+export type SendReceipt = {
+  workspace: string;
+  actionId: string;
+  nonce: string;
+  messageSid: string;
+  from: string;
+  to: string;
+  status: WhatsAppDeliveryStatus;
+  errorCode?: string | undefined;
+};
+
+/** How far a message got, as its action keeps it. */
+const deliverySchema = z.object({
+  status: whatsappDeliveryStatus,
+  reason: z.string().nullable(),
+});
+export const deliveryOf = (action: Pick<JobAction, 'kind' | 'result'>) =>
+  action.kind === 'whatsapp' ? (deliverySchema.safeParse(action.result).data ?? null) : null;
+/** Delivered and failed are alternatives. Read can follow delivered. */
+const RANK = { accepted: 0, sent: 1, delivered: 2, read: 3, failed: 2 } as const;
+
+/** Locks what a message's result changes: the chat, the address, then the assignment. */
+async function lockSend(tx: Tx, workspaceId: string, actionId: string, nonce: string) {
+  await lockSchemaShared(tx, workspaceId);
+  await lockJobConfiguration(tx, workspaceId);
+  const [ref] = await tx<
+    { job_id: string; plan_id: string; resolved_input: unknown }[]
+  >`select a.job_id,j.plan_id,a.resolved_input from job_actions a
+      join jobs j on j.workspace_id=a.workspace_id and j.id=a.job_id
+    where a.workspace_id=${workspaceId} and a.id=${actionId} and a.kind='whatsapp'
+      and a.dispatch_nonce=${nonce} and j.plan_kind='agent'`;
+  if (!ref) return undefined;
+  const envelope = whatsappEnvelope.parse(ref.resolved_input);
+  await lockChat(tx, workspaceId, { number: envelope.from, contact: envelope.to, at: new Date() });
+  const address = envelopeAddress(envelope);
+  await lockAddress(tx, workspaceId, address);
+  await lockPlanRouting(tx, workspaceId, ref.plan_id);
+  if (!(await lockJob(tx, workspaceId, ref.job_id))) return undefined;
+  const action = await readAction(tx, workspaceId, ref.job_id, actionId, true);
+  return { jobId: ref.job_id, planId: ref.plan_id, envelope, address, action };
+}
+
+export class AgentWhatsApp implements OutsideService {
+  constructor(
+    private readonly sql: Sql,
+    private readonly provider: AgentWhatsAppProvider,
+    private readonly publicOrigin: string,
+  ) {}
+
+  dispatch = async (lease: JobLease, action: JobAction): Promise<JobAction> => {
+    const envelope = whatsappEnvelope.parse(action.resolved_input);
+    const ws = lease.workspaceId;
+    let granted: JobAction;
+    try {
+      // Asked before the locks: nothing waits for Twilio while they are held.
+      const approved =
+        envelope.template &&
+        (await this.provider.templates.lookup(envelope.template.sid).catch(() => null));
+      granted = await inWorkspace(this.sql, ws, (tx) =>
+        this.grant(tx, lease, action, envelope, approved),
+      );
+    } catch (error) {
+      if (!(error instanceof SendRefused)) throw error;
+      const { code, message, told } = error;
+      return inWorkspace(this.sql, ws, async (tx) => {
+        await admitJob(tx, lease);
+        const now = await readAction(tx, ws, lease.jobId, action.id, true);
+        if (now.status !== 'pending' || now.dispatch_state !== 'reserved') return now;
+        return refuseReserved(tx, now, code, jsonValue({ message, ...told }) as Json);
+      });
+    }
+    const nonce = granted.dispatch_nonce;
+    if (!granted.dispatchGranted || !nonce) return granted;
+    return this.send(ws, action.id, nonce, envelope);
+  };
+
+  private async grant(
+    tx: Tx,
+    lease: JobLease,
+    action: JobAction,
+    envelope: WhatsAppEnvelope,
+    approved: unknown,
+  ): Promise<JobAction> {
+    const ws = lease.workspaceId;
+    await lockJobAdmission(tx, lease);
+    const number = await agentNumber(tx, ws, envelope.numberId);
+    if (!number?.whatsapp)
+      throw new SendRefused(
+        'channel_unavailable',
+        `WhatsApp is no longer available on ${envelope.from}.`,
+        { numberId: envelope.numberId },
+      );
+    if (envelope.template) {
+      const [stored] = await workspaceTemplates(tx, ws, [envelope.template.id]);
+      if (!stored) throw templateUnavailable('missing');
+      if (!approved) throw templateUnavailable('not approved');
+      if (
+        stored.sid !== envelope.template.sid ||
+        requestHash(approved) !== requestHash(stored.content)
+      )
+        throw templateUnavailable('changed');
+    }
+    const chat = await lockChat(tx, ws, {
+      number: envelope.from,
+      contact: envelope.to,
+      at: new Date(),
+    });
+    const address = envelopeAddress(envelope);
+    await lockAddress(tx, ws, address);
+    const owner = await addressOwner(tx, ws, address);
+    if (owner && owner.jobId !== lease.jobId) {
+      const { message, ...told } = ownedBy(owner);
+      throw new SendRefused('address_owned', message, told);
+    }
+    const granted = await submitJobAction(tx, lease, action.id);
+    if (!granted.dispatchGranted) {
+      if (chat.created) await dropEmptyChat(tx, ws, chat.id);
+      return granted;
+    }
+    // Thrown after the grant, it undoes it: the send is refused in a transaction of its own.
+    // What the person just wrote is told first, since it also opens the window.
+    if (!envelope.template) await checkWindow(tx, ws, freeTextUntil(chat.lastInboundAt));
+    await takeAddress(tx, ws, address, lease.jobId, action.id);
+    const [author] = await tx<{ name: string }[]>`select v.name from jobs j
+      join job_plan_versions v on v.workspace_id=j.workspace_id and v.id=j.version_id
+      where j.workspace_id=${ws} and j.id=${lease.jobId}`;
+    await keepSending(tx, ws, chat.id, {
+      key: action.id,
+      author: { type: 'agent', id: lease.jobId, ...(author && { name: author.name }) },
+      kind: envelope.template ? 'template' : 'text',
+      text: envelope.text,
+      buttons: envelope.template?.buttons ?? [],
+    });
+    return granted;
+  }
+
+  private async send(ws: string, actionId: string, nonce: string, envelope: WhatsAppEnvelope) {
+    const { from, to, text, template } = envelope;
+    const url = new URL(agentWhatsAppStatusPath, this.publicOrigin);
+    url.search = new URLSearchParams({ workspace: ws, action: actionId, nonce }).toString();
+    const statusCallback = url.href;
+    try {
+      const accepted = template
+        ? await this.provider.templates.send({
+            from,
+            to,
+            sid: template.sid,
+            variables: template.variables,
+            statusCallback,
+          })
+        : await this.provider.text({ from, to, body: text, statusCallback });
+      if (providerRejected(accepted))
+        return this.refused(
+          ws,
+          actionId,
+          nonce,
+          accepted.errorCode ? `twilio_${accepted.errorCode}` : 'whatsapp_refused',
+          'WhatsApp refused the message.',
+        );
+      return await this.receive({
+        workspace: ws,
+        actionId,
+        nonce,
+        messageSid: accepted.messageSid,
+        from,
+        to,
+        status: twilioDelivery(accepted.status) ?? 'accepted',
+      });
+    } catch (error) {
+      if (error instanceof CustomerSendRefused)
+        return this.refused(
+          ws,
+          actionId,
+          nonce,
+          error.code ? `twilio_${error.code}` : 'whatsapp_refused',
+          error.message,
+        );
+      if (error instanceof AppError) throw error;
+      // It may have gone out. Only the callback, a member or the agent's own check settles it.
+      return this.settled(ws, actionId, nonce, (tx) =>
+        resolveJobAction(tx, ws, actionId, nonce, {
+          status: 'unknown',
+          errorCode: 'dispatch_unconfirmed',
+        }),
+      );
+    }
+  }
+
+  private settled(
+    ws: string,
+    actionId: string,
+    nonce: string,
+    settle: (tx: Tx, send: NonNullable<Awaited<ReturnType<typeof lockSend>>>) => Promise<JobAction>,
+  ) {
+    return inWorkspace(this.sql, ws, async (tx) => {
+      const send = await lockSend(tx, ws, actionId, nonce);
+      if (!send) throw new AppError(409, 'stale_dispatch', 'this message was sent again since');
+      return settle(tx, send);
+    });
+  }
+
+  /** Twilio said no: nothing went out, and an address taken for it alone is free again. */
+  private refused(ws: string, actionId: string, nonce: string, errorCode: string, message: string) {
+    return this.settled(ws, actionId, nonce, async (tx, { address, jobId }) => {
+      const action = await resolveJobAction(tx, ws, actionId, nonce, {
+        status: 'failed',
+        errorCode,
+        result: { message },
+      });
+      if (action.status !== 'failed') return action;
+      await keepSendResult(tx, ws, actionId, { status: 'failed' });
+      await releaseAddress(tx, ws, address, { jobId, actionId });
+      return action;
+    });
+  }
+
+  /** Twilio's word on a message: its answer, or a callback, which may come first or late. */
+  receive(receipt: SendReceipt): Promise<JobAction> {
+    const { workspace: ws, actionId, nonce, messageSid, status } = receipt;
+    return this.settled(ws, actionId, nonce, async (tx, { envelope, action, jobId, planId }) => {
+      if (envelope.from !== receipt.from || envelope.to !== receipt.to) return action;
+      if (action.provider_message_id && action.provider_message_id !== messageSid) return action;
+      await keepSendResult(tx, ws, actionId, {
+        status: status === 'failed' ? 'failed' : 'sent',
+        providerMessageId: messageSid,
+      });
+      // Settled as not sent, by a member or its own agent: that word stands.
+      if (action.status === 'failed') return action;
+      const prior = deliveryOf(action)?.status;
+      if (prior && (prior === 'failed' || RANK[status] <= RANK[prior])) return action;
+      const reason =
+        status !== 'failed'
+          ? null
+          : receipt.errorCode
+            ? `twilio_${receipt.errorCode}`
+            : 'delivery_failed';
+      const result = { sent: true, messageId: messageSid, status, reason };
+      let saved = action;
+      // One event tells the assignment. A function's step is told to its function.
+      const step = action.status === 'unknown' && !!action.parent_id;
+      if (action.status === 'done')
+        [saved = action] = await tx<JobAction[]>`update job_actions
+          set result=coalesce(result,'{}'::jsonb) || ${tx.json(result)}::jsonb,
+            provider_message_id=${messageSid} where id=${actionId} returning *`;
+      else
+        saved = await resolveJobAction(
+          tx,
+          ws,
+          actionId,
+          nonce,
+          { status: 'done', result, providerMessageId: messageSid },
+          !reason || step,
+        );
+      if (reason && !step)
+        await routeJobDelivery(tx, ws, {
+          planId,
+          sourceKind: 'whatsapp_failure',
+          sourceScope: 'twilio',
+          sourceId: actionId,
+          kind: 'whatsapp_failure',
+          payload: { actionId, to: envelope.to, reason },
+          jobIds: [jobId],
+        });
+      return saved;
+    });
+  }
+
+  /** Shows typing to whoever wrote what this run is answering. */
+  async typing(lease: JobLease) {
+    const show = this.provider.typing;
+    if (!show) return;
+    const rows = await inWorkspace(
+      this.sql,
+      lease.workspaceId,
+      (tx) => tx<{ id: string }[]>`select distinct on (i.payload->>'from')
+          i.payload->>'messageId' as id
+        from job_inbox i join job_runs r on r.workspace_id=i.workspace_id and r.id=i.run_id
+        where i.workspace_id=${lease.workspaceId} and i.job_id=${lease.jobId}
+          and i.run_id=${lease.runId} and r.fence=${lease.fence}::bigint and r.state='leased'
+          and i.payload->>'channel'='whatsapp' and i.payload ? 'messageId'
+        order by i.payload->>'from',i.seq desc`,
+    );
+    await Promise.all(rows.map(({ id }) => show(id, Date.now() + 5_000)));
+  }
+}

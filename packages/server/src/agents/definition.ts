@@ -10,8 +10,10 @@ import { AppError } from '../errors.js';
 import type { JobGrantCeiling, JobLimits, JobVersion } from '../job-runtime/types.js';
 import { recordMatches } from '../jobs/rules.js';
 import { getSchema } from '../schema/compiled.js';
+import { readWorkspaceBindings } from '../schema/workspace-bindings.js';
 import type { ExtensionTools } from './extension-tools.js';
 import type { MailAdapter, Mailbox, Mailboxes } from './mail.js';
+import { agentNumber } from './whatsapp.js';
 
 /** The model an agent runs on unless its definition names one. */
 export const DEFAULT_AGENT_MODEL = 'anthropic/claude-sonnet-5-6';
@@ -40,6 +42,51 @@ export async function definitionMailbox(
   const adapter = mailboxes[email.provider];
   if (!adapter) return undefined;
   return { adapter, mailbox: await adapter.mailbox(tx, workspaceId, email.accountId) };
+}
+
+/** What logs a chat on the timeline: the event type the workspace binds for conversations. */
+export async function conversationType(tx: Tx, workspaceId: string) {
+  const bound = (await readWorkspaceBindings(tx, workspaceId))?.conversation.object;
+  const type = bound ? (await getSchema(tx, workspaceId)).objectsById.get(bound) : undefined;
+  return type?.isEvent && type.state.status === 'active' ? type : undefined;
+}
+
+async function checkWhatsApp(tx: Tx, workspaceId: string, definition: AgentDefinition) {
+  const channel = definition.channels.whatsapp;
+  if (!channel) {
+    if (definition.tools.some((tool) => tool.startsWith('whatsapp_')))
+      throw new AppError(
+        422,
+        'whatsapp_number_required',
+        'The WhatsApp tools need a number. Set channels.whatsapp, or take them out of tools.',
+      );
+    if (
+      definition.code &&
+      /\bctx\s*\.\s*whatsapp_(send|template_send|info)\b/.test(definition.code)
+    )
+      throw new AppError(
+        422,
+        'whatsapp_number_required',
+        'The code uses WhatsApp, which needs a number. Set channels.whatsapp.',
+      );
+    return;
+  }
+  const number = await agentNumber(tx, workspaceId, channel.numberId);
+  if (!number?.whatsapp)
+    throw new AppError(
+      422,
+      'channel_unavailable',
+      number
+        ? `WhatsApp is turned off on ${number.number}. An operator can turn it on.`
+        : 'The workspace has no number with this ID. The agent capabilities list its numbers, and an operator assigns them.',
+      { numberId: channel.numberId },
+    );
+  if (!(await conversationType(tx, workspaceId)))
+    throw new AppError(
+      422,
+      'conversation_type_required',
+      'WhatsApp conversations are logged on the timeline, so the workspace must first bind its conversation event type. Read the guide discover_schema for how.',
+    );
 }
 
 /**
@@ -79,6 +126,7 @@ export async function versionColumns(
       'mailbox_required',
       'The email tools need a mailbox. Set channels.email, or take email_send and email_reply out of tools.',
     );
+  await checkWhatsApp(tx, workspaceId, definition);
   if (definition.stop) {
     // Fails with `invalid_filter` when the filter does not fit the schema.
     const schema = await getSchema(tx, workspaceId);

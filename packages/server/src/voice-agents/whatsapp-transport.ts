@@ -20,6 +20,17 @@ export type WhatsAppProvider = {
   ): Promise<{ messageSid: string; status: string; errorCode?: number }>;
 };
 
+/** A free text with the message ID and the callback a template has, for agents. */
+export const whatsappTextDispatch = z.strictObject({
+  from: z.e164(),
+  to: z.e164(),
+  body: z.string().min(1).max(1600),
+  statusCallback: z.url({ protocol: /^https$/ }),
+});
+export type WhatsAppTextSender = (
+  request: z.infer<typeof whatsappTextDispatch>,
+) => Promise<{ messageSid: string; status: string; errorCode?: number }>;
+
 export function twilioDelivery(status: string): WhatsAppDeliveryStatus | undefined {
   switch (status) {
     case 'accepted':

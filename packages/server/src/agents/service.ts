@@ -11,6 +11,7 @@ import {
   type AgentVersionSaved,
   type AnswerQuestionInput,
   type AssignmentAction,
+  type AssignmentAddress,
   type AssignmentDetail,
   type AssignmentReceipt,
   type AssignmentRun,
@@ -64,8 +65,9 @@ import { wakeAgents } from '../job-runtime/wake.js';
 import { pendingWakeups } from '../job-runtime/wakeups.js';
 import { getSchema } from '../schema/compiled.js';
 import { actForPerson, trustRequired } from '../trust.js';
+import { ownedAddresses } from './addresses.js';
 import { builtInCodeTools, checkState, codeTypes, manifestOf } from './code.js';
-import { definitionMailbox } from './definition.js';
+import { conversationType, definitionMailbox } from './definition.js';
 import type { ExtensionTools } from './extension-tools.js';
 import type { Mailboxes } from './mail.js';
 import { lockAbout } from './start.js';
@@ -78,6 +80,8 @@ import {
   triggerTypes,
 } from './triggers.js';
 import { clearPending, insertVersion, restoreVersion } from './versions.js';
+import { templatesOf, textWindow, workspaceNumbers } from './whatsapp.js';
+import { deliveryOf } from './whatsapp-send.js';
 
 type AgentRow = {
   id: string;
@@ -286,13 +290,15 @@ export class Agents {
     const ws = caller.workspaceId;
     // An app, a key or the CLI lists the accounts of the person it works for.
     const member = caller.userId ?? caller.cli?.userId ?? caller.person?.id ?? null;
-    const { recordTypes, extensionTools } = await this.tx(caller, async (tx) => ({
+    const { recordTypes, extensionTools, ...whatsapp } = await this.tx(caller, async (tx) => ({
       recordTypes: triggerTypes(await getSchema(tx, ws)),
+      ...(await this.whatsapp(tx, ws)),
       extensionTools: (await this.options.extensions?.capabilities(tx, ws, member)) ?? [],
     }));
     return {
       recordTypes,
       extensionTools,
+      ...whatsapp,
       types: codeTypes(
         await builtInCodeTools(this.options.host, ws),
         extensionTools
@@ -304,6 +310,29 @@ export class Agents {
             ...(outputSchema && { outputSchema: outputSchema as JsonSchemaSubset }),
           })),
       ),
+    };
+  }
+
+  private async whatsapp(tx: Tx, workspaceId: string) {
+    const numbers = await workspaceNumbers(tx, workspaceId);
+    const missing = [
+      ...(numbers.some(({ whatsapp }) => whatsapp)
+        ? []
+        : [
+            numbers.length
+              ? 'None of the numbers has WhatsApp on. An operator turns it on.'
+              : 'The workspace has no phone number. An operator assigns one.',
+          ]),
+      ...((await conversationType(tx, workspaceId))
+        ? []
+        : [
+            'No conversation event type is bound, and conversations are logged as one. An Admin binds it: read the guide discover_schema.',
+          ]),
+    ];
+    return {
+      numbers: numbers.map((number) => ({ ...number })),
+      templates: await templatesOf(tx, workspaceId),
+      missing,
     };
   }
 
@@ -879,6 +908,7 @@ export class Agents {
             since: (a.created_at ?? new Date(0)).toISOString(),
           })),
         },
+        addresses: live ? await addressViews(tx, ws, row.id) : [],
         actions: live
           ? [
               'message',
@@ -970,11 +1000,31 @@ export class Agents {
           result: a.status === 'pending' ? null : toolOutput(a),
           createdAt: a.created_at.toISOString(),
           finishedAt: a.finished_at?.toISOString() ?? null,
+          delivery: deliveryOf(a),
         })),
         nextCursor,
       };
     });
   }
+}
+
+/** The addresses an assignment owns, with whether free text can be sent there now. */
+async function addressViews(
+  tx: Tx,
+  workspaceId: string,
+  jobId: string,
+): Promise<AssignmentAddress[]> {
+  const views: AssignmentAddress[] = [];
+  for (const { channel, number, person } of await ownedAddresses(tx, workspaceId, jobId)) {
+    const until = channel === 'whatsapp' ? await textWindow(tx, workspaceId, number, person) : null;
+    views.push({
+      channel,
+      number,
+      person,
+      freeTextUntil: until && until.getTime() > Date.now() ? until.toISOString() : null,
+    });
+  }
+  return views;
 }
 
 type SummaryRow = {

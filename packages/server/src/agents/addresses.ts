@@ -1,0 +1,134 @@
+import { jsonValue, type Tx } from '../db/tx.js';
+import { AppError } from '../errors.js';
+import { lockJobThread } from '../job-runtime/delivery.js';
+import { type JobThreadIdentity, liveJobStates } from '../job-runtime/types.js';
+
+/**
+ * Whose conversation it is (agents-rebuild-step-3 §5.1). An address is a
+ * channel, a number of the workspace and a person's number. One live
+ * assignment owns it, whichever agent it belongs to, for as long as it lives.
+ */
+
+export type AddressChannel = 'whatsapp' | 'phone';
+export type Address = {
+  channel: AddressChannel;
+  numberId: string;
+  /** The workspace's own number, kept with the address. */
+  number: string;
+  /** The person's number. */
+  person: string;
+};
+export type AddressOwner = {
+  jobId: string;
+  planId: string;
+  agent: string;
+  goal: string | null;
+};
+
+const identity = ({ channel, numberId, person }: Address): JobThreadIdentity => ({
+  provider: channel,
+  accountId: numberId,
+  providerThreadId: person,
+});
+
+/** Held until the transaction ends. Taken after the chat's lock and before any job's. */
+export const lockAddress = (tx: Tx, workspaceId: string, address: Address) =>
+  lockJobThread(tx, workspaceId, identity(address));
+
+/**
+ * The live assignment that owns an address. One whose agent no longer has the
+ * channel on this number is not an owner: it could not answer.
+ */
+export async function addressOwner(
+  tx: Tx,
+  workspaceId: string,
+  { channel, numberId, person }: Pick<Address, 'channel' | 'numberId' | 'person'>,
+): Promise<AddressOwner | undefined> {
+  const [row] = await tx<AddressOwner[]>`select j.id as "jobId",j.plan_id as "planId",
+      v.name as agent,j.input->>'goal' as goal
+    from job_threads t join jobs j on j.workspace_id=t.workspace_id and j.id=t.job_id
+      join job_plans p on p.workspace_id=j.workspace_id and p.id=j.plan_id
+      join job_plan_versions v on v.workspace_id=p.workspace_id and v.id=p.active_version_id
+    where t.workspace_id=${workspaceId} and t.provider=${channel} and t.account_id=${numberId}
+      and t.provider_thread_id=${person} and j.state=any(${[...liveJobStates]}::text[])
+      and v.definition#>>array['channels',${channel}::text,'numberId']=${numberId}`;
+  return row;
+}
+
+/** Gives a free address to an assignment. The caller holds the address and saw no other owner. */
+export async function takeAddress(
+  tx: Tx,
+  workspaceId: string,
+  address: Address,
+  jobId: string,
+  /** The send that takes it. None when the person wrote or called first. */
+  actionId: string | null = null,
+) {
+  const { provider, accountId, providerThreadId } = identity(address);
+  const binding = { provider, numberId: address.numberId, number: address.number };
+  await tx`insert into job_threads(workspace_id,provider,account_id,provider_thread_id,job_id,
+      first_action_id,account_binding)
+    values(${workspaceId},${provider},${accountId},${providerThreadId},${jobId},${actionId},
+      ${tx.json(jsonValue(binding))})
+    on conflict (workspace_id,provider,account_id,provider_thread_id) do update
+      set job_id=excluded.job_id,first_action_id=excluded.first_action_id,
+        account_binding=excluded.account_binding
+      where job_threads.job_id<>excluded.job_id`;
+}
+
+/**
+ * A send that was refused for certain gives back the address it took, unless
+ * something else has used it since: the person wrote, or another send went out.
+ */
+export async function releaseAddress(
+  tx: Tx,
+  workspaceId: string,
+  address: Address,
+  { jobId, actionId }: { jobId: string; actionId: string },
+) {
+  const { provider, accountId, providerThreadId } = identity(address);
+  await tx`delete from job_threads t where t.workspace_id=${workspaceId}
+    and t.provider=${provider} and t.account_id=${accountId}
+    and t.provider_thread_id=${providerThreadId} and t.job_id=${jobId}
+    and t.first_action_id=${actionId}
+    and not exists(select 1 from job_inbox i where i.workspace_id=t.workspace_id
+      and i.job_id=t.job_id and i.payload->>'channel'=${address.channel}
+      and i.payload->>'from'=${address.person})
+    and not exists(select 1 from job_actions a where a.workspace_id=t.workspace_id
+      and a.job_id=t.job_id and a.id<>${actionId} and a.effect_class='send'
+      and a.dispatch_state='submitted' and a.status<>'failed'
+      and a.resolved_input->>'numberId'=${address.numberId}
+      and a.resolved_input->>'to'=${address.person})`;
+}
+
+export type OwnedAddress = {
+  channel: AddressChannel;
+  numberId: string;
+  number: string;
+  person: string;
+};
+
+/** The addresses of an assignment, in the order it got them. */
+export const ownedAddresses = (tx: Tx, workspaceId: string, jobId: string) =>
+  tx<OwnedAddress[]>`select provider as channel,account_id as "numberId",
+      account_binding->>'number' as number,provider_thread_id as person
+    from job_threads where workspace_id=${workspaceId} and job_id=${jobId}
+      and provider in ('whatsapp','phone') order by created_at,provider,provider_thread_id`;
+
+/** What a refused send says about the owner, so the agent can pass its message on. */
+export const ownedBy = (owner: AddressOwner) => ({
+  message: `Another assignment is in conversation with this person: ${owner.agent}${owner.goal ? `, “${owner.goal}”` : ''}.`,
+  fix: 'Send it what you want said with assignment_message and its assignment ID. It can answer you the same way.',
+  owner: { assignmentId: owner.jobId, agent: owner.agent, goal: owner.goal },
+});
+
+/** Thrown inside a transaction to undo what it prepared, then told to the model. */
+export class SendRefused extends AppError {
+  constructor(
+    code: string,
+    message: string,
+    readonly told: Record<string, unknown> = {},
+  ) {
+    super(409, code, message, told);
+  }
+}

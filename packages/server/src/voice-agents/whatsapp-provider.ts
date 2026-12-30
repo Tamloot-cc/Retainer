@@ -8,7 +8,7 @@ import {
 import twilio from 'twilio';
 import { z } from 'zod';
 import { refusalOr, twilioAuthorization } from './twilio.js';
-import type { WhatsAppProvider } from './whatsapp-transport.js';
+import type { WhatsAppProvider, WhatsAppTextSender } from './whatsapp-transport.js';
 
 export { type WhatsAppProvider, whatsappDispatch } from './whatsapp-transport.js';
 
@@ -137,6 +137,31 @@ export function renderWhatsAppTemplate(
     .replaceAll(placeholders, (_, key: string) => variables[key] ?? '');
 }
 
+/** What Twilio said as it took a message. */
+const accepted = (message: { sid: string; status: string; errorCode: number }) => ({
+  messageSid: whatsappMessageSid.parse(message.sid),
+  status: message.status,
+  ...(message.errorCode ? { errorCode: message.errorCode } : {}),
+});
+
+export function twilioTexts(accountSid: string, authToken: string): WhatsAppTextSender {
+  const client = twilio(accountSid, authToken, { timeout: 10_000, autoRetry: false });
+  return async ({ from, to, body, statusCallback }) => {
+    try {
+      return accepted(
+        await client.messages.create({
+          from: `whatsapp:${from}`,
+          to: `whatsapp:${to}`,
+          body,
+          statusCallback,
+        }),
+      );
+    } catch (error) {
+      throw refusalOr(error, 'the WhatsApp message');
+    }
+  };
+}
+
 export function twilioTemplates(accountSid: string, authToken: string): WhatsAppProvider {
   const client = twilio(accountSid, authToken, { timeout: 10_000, autoRetry: false });
   async function read(path: string) {
@@ -164,11 +189,7 @@ export function twilioTemplates(accountSid: string, authToken: string): WhatsApp
           statusCallback,
           ...(Object.keys(variables).length ? { contentVariables: JSON.stringify(variables) } : {}),
         });
-        return {
-          messageSid: whatsappMessageSid.parse(message.sid),
-          status: message.status,
-          ...(message.errorCode ? { errorCode: message.errorCode } : {}),
-        };
+        return accepted(message);
       } catch (error) {
         throw refusalOr(error, 'the WhatsApp message');
       }
