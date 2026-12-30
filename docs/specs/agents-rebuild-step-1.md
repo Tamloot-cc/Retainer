@@ -1,6 +1,7 @@
 # Agents, rebuilt: the build contract for step 1
 
-**Status** · Draft, 2026-12-30. It is the contract a coding agent builds
+**Status** · Ready to build, 2026-12-30, after one review round by Claude
+Code (Fable 5.2) and Codex (Astra 6.3). It is the contract a coding agent builds
 step 1 from. The design, and the reasons for it, are in
 [Agents, rebuilt](agents-rebuild.md). Where the two differ, this file wins
 for step 1 and the design is corrected. The
@@ -68,15 +69,23 @@ rest to this contract.
 
 | From the prototype                                  | In step 1                                               |
 | --------------------------------------------------- | ------------------------------------------------------- |
-| `job-runtime/decisions.ts` (107 lines)              | Keep                                                    |
-| Changes to `actions.ts`, `types.ts`, `authority.ts`, `engine.ts` | Keep, and finish what its report lists (§5)  |
+| `job-runtime/decisions.ts` (107 lines)              | Adapt to §5.1, including retries of the save itself                                                    |
+| Changes to `actions.ts`, `types.ts`, `authority.ts`, `engine.ts`, `plan-rules.ts` | Keep, and finish what its report lists (§5) |
+| The two-line moves to `reopenAction` in `jobs/agent-bridge.ts` and `intentKeyOf` in `jobs/gmail-actions.ts` | Keep. They change no behavior |
+| Migrations `0326` and `0327`                        | Do not copy. Generate again from `schema.ts` with `pnpm db:generate` |
 | `jobs/agent-run.ts` (311 lines): the loop, with a scripted model | Rebuild as `agents/run.ts`, the server side of §5.1. The model moves to the agent role |
 | `test/db/agent-crash-recovery.test.ts` and its worker helper | Keep as the base of §11                        |
 | The nullable program columns on `job_plan_versions` | Keep until step 5                                       |
 
 The agent path does not pass through `jobs/agent-bridge.ts`, plan
 compilation, previews, the runner's `main()` or `agent-runtime/job-tasks.ts`.
-Do not edit them. `family-fence.ts` is not applied to agents.
+Do not edit them beyond the prototype's two moves above. `family-fence.ts`
+is not applied to agents.
+
+**Keep the two apart.** `JobEngine.claim` takes any due job of a
+workspace today. Give it a filter on the plan's kind, so the Jobs worker
+never claims an assignment and `worker/agents.ts` never claims a job. Jobs'
+lists, operations and MCP tools leave out plans of kind `agent`.
 
 ## 4. Data model
 
@@ -86,18 +95,27 @@ the new names.
 
 | Concept      | Table today             | Step 1 change                                                    |
 | ------------ | ----------------------- | ---------------------------------------------------------------- |
-| Agent        | `job_plans`             | A new `kind`, `agent`. `status` holds on, paused and off         |
+| Agent        | `job_plans`             | A new `kind`, `agent`. `status` holds draft, on, paused and archived (§4.2)  |
 | Version      | `job_plan_versions`     | `definition` (§4.1) in place of a program. A check allows one or the other, never both |
-| Assignment   | `jobs`                  | `input` holds the goal and added instructions. `notes` holds `{ text }` |
+| Assignment   | `jobs`                  | `focus_record_id` holds `about`. `input` holds the goal and added instructions. `notes` holds `{ text }` |
 | Event        | `job_inbox`             | New kinds (§7)                                                   |
 | Receipt      | `job_delivery_receipts` | None                                                             |
 | Run          | `job_runs`              | `model_answers`, counted across attempts                         |
 | Decision     | `job_decisions`, new    | One row per model answer: `run_id`, `number`, `message`, `ending`, `inbox_seq` |
 | Action       | `job_actions`           | `decision_id` and `position` for a call, `parent_id` and `step` for a step inside a function, `targets`. A new kind, `function` |
 | Wake-up      | `job_wakeups`, new      | `job_id`, `at`, `reason`, `cancelled_at`, `fired_at`             |
-| Watch        | `job_watches`, new      | `job_id`, `record_id`, `condition`, `seen_change_id`, `cancelled_at`, `fired_at` |
+| Watch        | `job_watches`, new      | `job_id`, `record_id`, `condition`, `seen_change_id`, `reason`, `cancelled_at`, `fired_at` |
 | Address      | `job_threads`           | None in step 1                                                   |
 | Question     | `job_questions`         | None                                                             |
+
+**Model spend.** The core does not count it today. Add `model_usd` to
+`job_runs` and add to it in the transaction that saves each decision, from
+the token counts the agent role reports and the model proxy's prices.
+Charge once per saved answer, recovered answers included. When an
+assignment's runs sum past `limits.modelUsd`, the saved calls are finished,
+the next model request is refused with `limit_reached` and the assignment
+expires. An answer lost before it was saved can cost money that is not
+counted.
 
 Rules the schema and the core must hold, each with a test (§11):
 
@@ -109,8 +127,9 @@ Rules the schema and the core must hold, each with a test (§11):
   existing scan and index keep working. A due wake-up is delivered through
   `routeJobDelivery` with its row ID as the source ID, so the receipt
   removes duplicates.
-- Every tool call is an action row, reads included, so the model sees the
-  same transcript after a crash.
+- Every tool call is an action row, reads included. Save the result the
+  model sees. Commit a local write and its action result together so a
+  crash cannot repeat the write.
 
 Assignment states are today's job states: `running`, `waiting`,
 `needs_you`, `done`, `stopped`, `expired`. A live assignment with a failing
@@ -123,16 +142,60 @@ run keeps its state and carries the error in `state_reason`.
 type AgentDefinition = {
   instructions: string;                 // up to 200,000 characters, as playbooks today
   tools: string[];                      // names from the catalog of §6
-  channels: { email?: { accountId: string } };
+  channels: { email?: { accountId: string } };  // a connected Gmail account: its connection ID
   limits: { days: number; runs: number; sends: number; modelUsd: number };
-  stop?: RecordFilter;                  // on the `about` record; ends the assignment
-  sendGapMinutes?: number;              // between proactive sends
+  stop?: { objectTypeId: string; filter: RecordFilter };  // on the `about` record; ends the assignment
+  sendGapHours?: number;                // between proactive sends
   model?: string;                       // default: the workspace agent's model
 };
 ```
 
+`stop` and `sendGapHours` have the shape of `jobPlanRules` today
+(`stopWhen`, `sendGapHours`), because the core checks them from there. The
+gap is in whole hours for the same reason. Gmail is the one email adapter
+in step 1: sends go through `jobs/gmail-actions.ts` and incoming mail
+arrives through `sources/job-gmail.ts`. The agent's name and description
+are not in the definition. They are sent beside it (§9).
+
 `code` and `triggers` join this type in step 2 and `channels.whatsapp` and
 `channels.phone` in step 3. Leave room, add nothing now.
+
+### 4.2 What the core asks of an agent
+
+The core was built for approved plans. It reads the columns below on every
+claim and every write, so an agent must fill them. The prototype's test
+inserts them by hand, because no service creates an agent yet.
+
+| The core reads                                   | For an agent                                                    |
+| ------------------------------------------------ | --------------------------------------------------------------- |
+| `job_plans.kind`, checked `shared` or `one_off`  | Add `agent`. Where the core branches on `shared`, an agent takes that side: a live assignment moves to the active version at its next run, and five assignments failing in a row pause the agent |
+| `job_plans.status`: `draft`, `active`, `paused`, `archived` | Draft, on (`active`), paused, archived. See States below |
+| The version's `name` and `description`           | The agent's name and description                                |
+| The version's `limits`: `maxDays`, `maxRuns`, `maxSends`, `runSeconds` | From `limits`. `runSeconds` is the core's default |
+| The version's `rules`: `stopWhen`, `sendGapHours` | From `stop` and `sendGapHours`                                 |
+| The version's `approved_at` and `approved_by`    | Stamped when the version is saved, with the actor who saved it. The core runs only an approved version, and there is no approval step |
+| The version's `grant_ceiling` and `jobs.authority` | Built by the server, never sent by a caller. See Authority below  |
+| The actor of a write                             | `{ type: 'agent', id: <assignment ID>, name: <the agent's name> }`. The core expects the assignment's ID there, as it does a job's today |
+
+**Authority.** At start the server writes `jobs.authority`. The principal
+and the question recipient are the member who started the assignment, or
+the member whose agent did. Scopes are read and write. `tools` and
+`accounts` hold the Gmail send tool and the definition's account. For a
+plan of kind `agent`, `checkOperation` does not look for a grant per
+object type: the member's scopes and the definition's tool list decide. A
+version change builds the authority again and asks for no member approval
+(`needsMemberApproval` is not applied).
+
+**Whose mailbox.** A definition may name only a Gmail connection of the
+member who saves the version, as a send from a member's mailbox needs that
+member today. An assignment uses the version's mailbox whoever starts it,
+and never the starter's own. The mailbox's owner and compose grant are
+checked again at dispatch.
+
+**States.** A new agent is `draft` until it is first turned on. On is
+`active` and paused is `paused`. There is no reversible "off": archiving
+stops the live assignments and cannot be undone. §9's state operation
+takes `on`, `paused` and `archived`.
 
 ## 5. The run
 
@@ -157,26 +220,41 @@ worker: claim ──► agent role: load ──► model step ──► save ste
    sends the answer to the server. In one transaction the server resolves
    each call's account and targets, stores the decision with the last
    event the model had read, and reserves one action row per tool call.
+   Key the save by run ID and answer number within the run. Retrying a
+   lost response returns the same action IDs without charging twice.
    Limits and the send charge are settled here. A call that cannot be
    reserved keeps its place as failed. The server returns the action IDs.
 5. **Carry out.** For each call, in order, the role asks the server to
    carry it out by action ID. The server checks the lease, the stop rule
    and the channel again, because a saved send may go out in a later run,
    then dispatches through the action log as Jobs does: submit, resolve.
-6. **Between steps** the role asks the server for events that arrived
-   since the load and adds them to the next step's messages.
+6. **Between steps** the server claims new inbox rows for this run under
+   the assignment lock. Return all claimed events after the role's last
+   sequence, in order, including on a retried read. The role adds them to
+   the next step and sends back the last sequence shown to the model.
 7. **Ending.** `wait`, `ask` and `finish` are tools (§6.2), saved with the
-   decision they came in. An ending stands only if every other call in the
-   same answer finished, and only if no event arrived after the one the
-   decision had read. Otherwise the model is asked again. A valid ending
-   stops the loop.
+   decision they came in. Only the latest decision can end the run,
+   and only if every other call in that answer succeeded and no event
+   arrived after the one the decision had read. Otherwise the model is
+   asked again. A valid ending stops the loop.
 8. **Settle.** One transaction: the ending, the handled events, the notes,
    usage, `next_run_at`, and the lease released. If events arrived that no
-   step read, the assignment is due again at once.
+   step read, the assignment is due again at once. This is the core's
+   `settle`. The server builds its report from the ending tool's input:
+   the ending, `{ text }` from the last successful `notes_update` including
+   recovered decisions (or the previous notes), and `note`, `question` or
+   `outcome` as the log line. Map `ask.to` to the question recipient at
+   settlement. Skip Jobs' automatic check-for-answer timer and derive
+   `timer_at` from wake-ups even on `ask`.
 
-A run that reaches its step or time limit without an ending fails with
-`run_no_ending`. The limit on model answers is counted on the run, across
-attempts. Three failed attempts flag the assignment; it stays live.
+A model turn that stops without a tool call, or a run that reaches its
+step or time limit without an ending, fails with `run_no_ending`. Keep
+the prototype's ten answers per run, counted across attempts. Three failed
+attempts flag the assignment. It stays live.
+
+The core's limit of 20 effects per run applies to new write and send calls,
+counted across attempts. Reads, endings and the replay of saved actions use
+none of it. Past it a call returns `limit_reached`.
 
 ### 5.2 Identity of an action
 
@@ -195,18 +273,20 @@ attempts. Three failed attempts flag the assignment; it stays live.
 
 ### 5.3 Recovery
 
-A run continues its own saved decisions, and those of runs that failed
+Before asking the model, a run continues its own saved decisions, and those of runs that failed
 since the assignment last settled (`failedRuns` computes this today). It
 does not ask the model for them again, and it runs on the version those
-decisions were made for.
+decisions were made for. Defer moving to a newer version until the first
+run with no decisions to recover.
 
 | State of a saved call         | What the new worker does                                              |
 | ----------------------------- | --------------------------------------------------------------------- |
 | Finished                      | Uses the saved result                                                 |
 | Reserved, never dispatched    | Carries it out now                                                    |
-| Dispatched, result unknown    | Looks for a receipt, then asks the provider by key where the provider recognizes one. A lookup that finds nothing proves nothing: the action is `unknown` |
+| Dispatched, result unknown    | Use a receipt or provider lookup. Retry only if the provider deduplicates the original key, using that same key. Otherwise a missing result stays `unknown` |
 
-**The hold.** While an action is `unknown`, every send to the same person
+**The hold.** Within the assignment, check again at dispatch. While a send
+is `unknown`, every send to the same person
 is refused with `effect_unresolved`, on any channel, in this run and later
 ones, however the model words it. "The same person" is the record the
 address belongs to, and the address itself when no record owns it. The
@@ -215,8 +295,9 @@ supplies them. The unknown action is listed in the open items of every run.
 
 It is resolved by a receipt arriving later, by a member, or by the agent
 through `action_resolve` after it checked (§6.2). A member can also drop a
-stuck call, and its finished steps stay in the log. Resolving delivers a
-`resolved` event, which wakes the assignment.
+stuck call, and its finished steps stay in the log. Only the transition
+out of `unknown` delivers a `resolved` event, keyed by action ID in the
+same transaction. It wakes a live assignment once.
 
 A worker that dies between the grant and the request leaves `unknown`
 though nothing was sent. That is the safe side, and a person or a receipt
@@ -281,9 +362,13 @@ same validation and permissions apply. Extension tools join in step 2.
 Every write records the actor as the agent, with the assignment and run as
 its source.
 
-A send claims the address for the assignment in the transaction that
-reserves it. A send to an address another live assignment owns is refused
-with `address_owned` and the owner's ID and goal.
+Both email tools take `gmailComposeInputSchema`. Forbid `replyTo` on
+`email_send` and require it on `email_reply` (the email event record ID).
+Check ownership of the reply thread at reservation. Another live owner's
+thread returns `address_owned` with the owner's ID and goal. For new mail
+the address is unknown until Gmail creates the draft. Keep the claim in
+`api/routes/gmail.ts` when saving that draft, before sending. The address
+is the mailbox and thread ID. Two threads to one recipient are distinct.
 
 ### 6.2 The assignment tools
 
@@ -308,7 +393,15 @@ Rules:
 - `watch_set` with no condition fires on any change to the record. It
   compares with the last change the run was shown for that record and
   fires at once if a newer one exists. `watch_set` and that check are one
-  transaction.
+  transaction. The context builder and the read tools save, on the run,
+  the latest change of each record they return. For a record the run was
+  never shown, the watch starts from its latest change.
+  With a condition, fire immediately if the current record matches.
+  An immediate result leaves no pending watch. Serialize registration
+  with record changes. In the record write transaction, alongside
+  `captureJobTransitions`, mark each matching pending watch fired and
+  deliver `watch` through `routeJobDelivery` keyed by watch ID. Skip
+  the writing assignment's own watches.
 - `wait` is refused with `wait_without_wake` unless what it names exists: a
   pending wake-up, a pending watch, an owned address, or an open question.
 - `finish` cancels pending wake-ups and watches, closes open questions and
@@ -323,9 +416,16 @@ Rules:
 A refused call returns `{ error: { code, message, fix } }` to the model and
 the loop goes on. Codes in step 1: `address_owned`, `limit_reached`
 (with which limit), `stopped`, `send_gap` (with the time it opens),
-`account_disconnected`, `intent_conflict`, `effect_unresolved` (a send is
+`intent_conflict`, `effect_unresolved` (a send is
 held by an unresolved one), `wait_without_wake`, `unread_events`,
 `invalid_input`.
+
+The core's own codes are renamed where the tool returns them:
+`job_thread_owned` to `address_owned`, `job_send_limit` to `limit_reached`
+and `stop_rule` to `stopped`. `stale_lease` and `job_authority_lost` are
+not tool errors. They end the run.
+A disconnected bound mailbox fails admission with `job_authority_lost`,
+as it does for Jobs.
 
 ## 7. Events and routing
 
@@ -341,12 +441,16 @@ held by an unresolved one), `wait_without_wake`, `unread_events`,
 | `expiry`   | The assignment's last day                    | None. The agent gets one last run        |
 | `resolved` | An unknown action getting its result         | The action ID and the result             |
 
-Routing an incoming email, in one transaction with its receipt:
+An assignment's inbox rows use the kinds above. Jobs keep their existing kinds.
+
+Routing an incoming email, in one transaction with its receipt. Today
+`sources/job-gmail.ts` does this for jobs and appends a `reply`:
 
 1. A live assignment owns the thread: append a `message` event.
 2. Nobody owns it: step 1 has no incoming trigger, so the message is kept
    as a conversation and no run starts.
 
+An incoming email on a Jobs thread still follows today's Jobs path.
 A repeated delivery is recognized by its receipt and changes nothing. An
 assignment's own sends and writes never wake it.
 
@@ -366,10 +470,16 @@ not read the database. Parts, in order:
 6. The conversation on the owned addresses, oldest first.
 7. The new events, and the current time in the workspace's time zone.
 
+Part 6 reads the synced messages on the owned threads and adds the
+assignment's finished sends that the sync has not written yet, from the
+action log. Messages are de-duplicated by mailbox and provider message ID.
+`history_read` reads the same conversation.
+
 Starting sizes, to tune later: 60,000 tokens for parts 2 to 7, of which the
-conversation may take 30,000. Over the limit, the oldest messages of part 6
-are dropped first, then linked records in part 4, and a line says what was
-dropped and that `history_read` has it. Parts 2, 3 and 7 are never cut.
+conversation may take 30,000. Over the limit, drop the oldest messages of part 6
+first, then linked records in part 4. Say what was dropped and point to
+`history_read` for messages and `get_context` for records when enabled.
+Parts 2, 3 and 7 are never cut.
 Mark part 1 as the cached prefix.
 
 ### 8.1 Default instructions
@@ -387,19 +497,25 @@ the credential and return names beside IDs.
 
 | Operation               | REST                                              |
 | ----------------------- | ------------------------------------------------- |
-| List and read agents    | `GET /agents`, `GET /agents/:id`                  |
-| Create an agent         | `POST /agents`                                    |
-| Save a new version      | `POST /agents/:id/versions` (returns an undo)     |
-| Turn on, pause, turn off | `POST /agents/:id/state`                         |
-| Start an assignment     | `POST /agents/:id/assignments` with `goal`, `instructions?`, `about?`, `key?`, `idempotencyKey` |
-| Message the agent or an assignment | `POST /agents/:id/messages`, `POST /assignments/:id/messages`, each with a `key` |
+| List and read agents    | `GET /agents`, `GET /agents/:id` (with the active definition) |
+| Create an agent         | `POST /agents` with `name`, `description?`, `definition` |
+| Save a new version      | `POST /agents/:id/versions` with `name?`, `description?`, `definition` (returns an undo) |
+| Turn on, pause, archive | `POST /agents/:id/state`                          |
+| Start an assignment     | `POST /agents/:id/assignments` with `goal`, `instructions?`, `about?: recordId`, `key?: 'record'`, `idempotencyKey` |
+| Message the agent or an assignment | `POST /agents/:id/messages`, `POST /assignments/:id/messages`, each with `text` and `idempotencyKey` |
 | Read assignments        | `GET /agents/:id/assignments`, `GET /assignments/:id` |
 | Read runs and actions   | `GET /assignments/:id/runs`, `GET /assignments/:id/actions` |
-| Answer a question       | `POST /assignments/:id/questions/:qid/answer`     |
+| Answer a question       | `POST /assignments/:id/questions/:qid/answer` with `{ text }` or `{ option }` |
 | Resolve or drop an unknown action | `POST /assignments/:id/actions/:aid/resolve` |
 | Stop an assignment      | `POST /assignments/:id/stop`                      |
 
-A message to the agent starts an assignment with the message as its goal.
+The assignment detail includes its notes, open items (§8), question IDs,
+options and recipients, so a caller can answer without reading the database.
+
+`key: 'record'` needs `about` and keeps one live assignment per agent and
+record: a second start returns the live one. Without it every start makes
+a new assignment. A message to the agent starts an assignment with the
+message as its goal.
 States and errors are kinds and codes with the actions allowed next
 ([structured data](automation-structured-data.md)).
 
@@ -412,7 +528,7 @@ and stop; trust given to a member's agent at connect covers the same
 - **Self-hosted.** The worker ticks as it does for jobs: find assignments
   with `next_run_at` due, claim, hand the run to the agent role.
 - **Hosted.** `lambda/agents.ts` is called for one assignment when an
-  event is appended, and by a schedule for due wake-ups. The agent role's
+  event is appended, and by a schedule for wake-ups, expiry, retries and lost leases. The agent role's
   Lambda runs the loop.
 - Pause stops new runs and new dispatches and keeps the inbox. Stop ends
   the assignment at once and aborts a run in progress.
@@ -426,18 +542,20 @@ a scripted model and a fake email provider that records what it accepted.
 | ------------------------------------------- | ----------------------------------------------------------------- |
 | The five crash cases                        | The prototype's 14 tests, kept green: each worker is its own process, killed with `SIGKILL` at a named boundary |
 | The stop rule at dispatch                   | A send saved in one run is not dispatched in a later one after the stop rule matched. The experiment did not cover this |
+| Lost save response | Retry the same answer after commit. Same action IDs, one charge and one model answer counted |
+| Events between steps | An email arrives after claim. Step two sees it, settles and leaves no duplicate run due |
 | A stale ending                              | A decision saved with `finish` is recovered by a run that also holds a new message. The ending is ignored |
 | An ending beside a failed call              | A call in the same answer fails. The ending does not stand and the model is asked again |
-| The hold across channels and wording        | With an `unknown` email to a person, a reworded email and a send to another address of the same record are both refused |
+| The hold across email addresses and wording        | With an `unknown` email to a person, a reworded email and a send to another address of the same record are both refused |
 | One run per assignment                      | Two workers claim the same assignment at once. One wins           |
 | One live assignment per record              | Two starts with `key: 'record'` at once return the same assignment |
 | One owner per address                       | Two assignments send to one thread at once. One gets `address_owned` |
 | No ending over unread input                 | An event is appended between the last step and the ending. The run continues or the assignment is due again |
-| A watch never misses                        | The record changes between the load and `watch_set`. The watch fires at once |
+| A watch never misses                        | The record changes between the load and `watch_set`. The watch fires at once. Race a write with registration and verify one immediate result or one event, never both |
 | A wake-up and a watch on one wait           | Either wakes the run. The other can be cancelled. A left-over wake-up ends in one short run |
 | No duplicate event                          | The same provider delivery twice appends one event                |
 | A stale worker cannot act                   | A worker whose lease expired tries to dispatch and to settle. Both are refused |
-| Limits                                      | Runs, sends, days and spend each stop the assignment with their code |
+| Limits                                      | Runs and days enforce the final run. A send over budget returns `limit_reached` without dispatch. Check model spend separately |
 | Stop and Pause                              | Stop during a run aborts it and nothing more is dispatched. Pause keeps the inbox |
 | Messaging                                   | A message with a repeated key is delivered once. A peer message wakes the other assignment |
 | Continuity                                  | A standing instruction written to notes in run 1 is in the prompt of a run simulated 90 days later, past the conversation limit |
@@ -466,11 +584,16 @@ conversation, the action log and that the wake-up was cancelled.
 
 - Column types, indexes and check constraints, following `jobs` and
   `job_actions`.
-- How the agent role authenticates to the server for a run. Follow the
+- How the worker hands a run to the agent role, and how the role
+  authenticates to the server for it. Follow agent tasks: a route beside
+  `POST /tasks/:id/run` in `packages/agent/src/app.ts`, reached through
+  `RETAINER_AGENT_UPSTREAM` or `RETAINER_AGENT_FUNCTION`, with the
   Assistant's runtime token.
+- What an agent's version writes in the plan-era columns it has no use
+  for (`goal`, `completion_criteria`, `input_schema`).
+- How the sizes of §8 are counted. An estimate from characters is enough.
 - Whether a decision stores the model's answer whole or only its text.
-- Whether a read's result is stored whole on its action row or cut to a
-  size.
+- How much of a read to return. Save exactly that much for replay.
 - The exact wording of the default instructions.
 
 Ask before changing anything in §2, §4's rules, §5.2, §5.3, §5.5 or §6.2.
