@@ -1,0 +1,376 @@
+import { afterEach, describe, expect, it } from 'vitest';
+import { logQuietChats } from '../../src/agents/chat-log.js';
+import { setAgentWake } from '../../src/job-runtime/wake.js';
+import { newPhone, newSid, whatsappWorld } from '../helpers/agent-whatsapp.js';
+import { call, expectError, finish, required, result } from '../helpers/agents.js';
+import { useTestDatabase } from '../helpers/db.js';
+
+/** WhatsApp reaching agents: receiving, addresses and the timeline (agents-rebuild-step-3 §5). */
+const db = useTestDatabase();
+afterEach(() => setAgentWake(undefined));
+
+const text = (to: string, body: string) => call('whatsapp_send', { to, text: body });
+const waits = call('wait', { for: 'reply', note: 'Waiting for their answer.' });
+
+describe('receiving', () => {
+  it('starts an assignment about the sender, which owns the chat and answers in it', async () => {
+    const w = await whatsappWorld(db);
+    const dana = newPhone();
+    const record = await w.person(dana);
+    const agent = await w.agent(w.answering);
+    expect((await w.write(dana, 'Are you open on Friday?')).status).toBe(200);
+    const [job, ...more] = await w.jobs(agent.id);
+    expect(more).toEqual([]);
+    const id = required(job).id;
+    expect(job?.focus_record_id).toBe(record);
+    expect(await w.holder(dana)).toBe(id);
+    // The start carries the message, once.
+    expect((await w.inbox(id)).map((event) => event.kind)).toEqual(['start']);
+
+    await w.write(dana, 'And on Sunday?');
+    const first = await w.run(id, [
+      (turn) => {
+        expect(turn.context?.match(/Are you open on Friday\?/g)).toHaveLength(1);
+        expect(turn.context?.match(/And on Sunday\?/g)).toHaveLength(1);
+        expect(turn.context).toContain('Dana Levi');
+        expect(turn.context).toContain('free text until');
+        return text(dana, 'Yes, both days.');
+      },
+      (turn) => {
+        expect(result(turn)).toMatchObject({ sent: true, status: 'accepted' });
+        return waits;
+      },
+    ]);
+    expect(first.ended.state).toBe('waiting');
+    expect(w.twilio.accepted).toMatchObject([
+      { from: w.line.number, to: dana, body: 'Yes, both days.' },
+    ]);
+    await w.write(dana, 'Thanks!');
+    expect(await w.jobs(agent.id)).toHaveLength(1);
+    const next = await w.run(id, [
+      (turn) => {
+        expect(turn.context).toContain('You wrote to');
+        expect(turn.context?.match(/Thanks!/g)).toHaveLength(1);
+        return finish();
+      },
+    ]);
+    expect(next.ended.state).toBe('done');
+  });
+
+  it('keeps a message it is sent twice once, also when its owner changed', async () => {
+    const w = await whatsappWorld(db);
+    const from = newPhone();
+    const agent = await w.agent(w.answering);
+    const sid = newSid();
+    await Promise.all([w.write(from, 'Hello', { sid }), w.write(from, 'Hello', { sid })]);
+    const [job] = await w.jobs(agent.id);
+    expect(await w.messages(from)).toHaveLength(1);
+    await w.agents.stop(w.caller, required(job).id);
+    expect((await w.write(from, 'Hello', { sid })).status).toBe(200);
+    expect(await w.jobs(agent.id)).toHaveLength(1);
+    // The next message is new work, which takes the chat over.
+    await w.write(from, 'Hello again');
+    const [, next] = await w.jobs(agent.id);
+    expect(await w.holder(from)).toBe(required(next).id);
+  });
+
+  it('refuses a request Twilio did not sign', async () => {
+    const w = await whatsappWorld(db);
+    const from = newPhone();
+    expect((await w.write(from, 'Hello', { token: 'another-token' })).status).toBe(403);
+    expect(await w.messages(from)).toEqual([]);
+  });
+
+  it('answers Twilio after the wake and not after a run', async () => {
+    const w = await whatsappWorld(db);
+    const from = newPhone();
+    const agent = await w.agent(w.answering);
+    const woken: (string | undefined)[] = [];
+    let release = () => {};
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    setAgentWake(async (_workspace, assignment) => {
+      woken.push(assignment);
+      await held;
+    });
+    let answered = false;
+    const response = w.write(from, 'Hello').then((r) => {
+      answered = true;
+      return r;
+    });
+    await expect.poll(() => woken.length).toBe(1);
+    const [job] = await w.jobs(agent.id);
+    expect(woken).toEqual([required(job).id]);
+    expect(answered).toBe(false);
+    release();
+    expect((await response).status).toBe(200);
+    expect(await db.owner`select 1 from job_runs where job_id=${required(job).id}`).toHaveLength(0);
+  });
+
+  it('wakes nothing and keeps nothing when it cannot be committed', async () => {
+    const w = await whatsappWorld(db);
+    const from = newPhone();
+    const agent = await w.agent(w.answering);
+    const woken: unknown[] = [];
+    setAgentWake(async (...what) => void woken.push(what));
+    const name = `refuse_${w.workspaceId.replaceAll('-', '')}`;
+    await db.owner.unsafe(`create function ${name}() returns trigger language plpgsql as $$
+      begin if new.workspace_id='${w.workspaceId}' then raise exception 'no'; end if; return new; end $$;
+      create trigger ${name} before insert on job_threads for each row execute function ${name}()`);
+    try {
+      expect((await w.write(from, 'Hello')).status).toBe(500);
+    } finally {
+      await db.owner.unsafe(`drop trigger ${name} on job_threads; drop function ${name}()`);
+    }
+    expect(woken).toEqual([]);
+    expect(await w.messages(from)).toEqual([]);
+    expect(await w.jobs(agent.id)).toEqual([]);
+  });
+
+  it('shows a file as its kind with its caption', async () => {
+    const w = await whatsappWorld(db);
+    const from = newPhone();
+    const agent = await w.agent(w.answering);
+    await w.write(from, 'My form', { extra: { NumMedia: '1', MediaContentType0: 'image/jpeg' } });
+    const id = required((await w.jobs(agent.id))[0]).id;
+    expect((await w.inbox(id))[0]?.payload).toMatchObject({ text: '[photo] My form' });
+  });
+});
+
+describe('who answers', () => {
+  it('is nobody without an owner or a trigger, and the message is kept', async () => {
+    const w = await whatsappWorld(db);
+    const from = newPhone();
+    const agent = await w.agent(w.channel());
+    expect((await w.write(from, 'Hello')).status).toBe(200);
+    expect(await w.jobs(agent.id)).toEqual([]);
+    expect(await w.holder(from)).toBeUndefined();
+    expect(await w.messages(from)).toMatchObject([{ direction: 'in', text: 'Hello' }]);
+  });
+
+  it('is nobody for a person who hides their number', async () => {
+    const w = await whatsappWorld(db);
+    const agent = await w.agent(w.answering);
+    await w.write('IL.Abc123', 'Hello');
+    expect(await w.jobs(agent.id)).toEqual([]);
+    expect(await w.messages('IL.Abc123')).toHaveLength(1);
+  });
+
+  it('is a paused owner, which reads it when its agent is on again', async () => {
+    const w = await whatsappWorld(db);
+    const from = newPhone();
+    const agent = await w.agent(w.answering);
+    await w.write(from, 'Hello');
+    const id = required((await w.jobs(agent.id))[0]).id;
+    await w.agents.setState(w.caller, agent.id, { state: 'paused' });
+    await w.write(from, 'Are you there?');
+    expect((await w.inbox(id)).map((event) => event.kind)).toEqual(['start', 'message']);
+    expect(await w.claim(id)).toBeUndefined();
+    await w.agents.setState(w.caller, agent.id, { state: 'on' });
+    await w.run(id, [
+      (turn) => {
+        expect(turn.context).toContain('Are you there?');
+        return finish();
+      },
+    ]);
+  });
+
+  it('is the trigger of a paused agent, whose work begins when it is on again', async () => {
+    const w = await whatsappWorld(db);
+    const from = newPhone();
+    const agent = await w.agent(w.answering);
+    await w.agents.setState(w.caller, agent.id, { state: 'paused' });
+    await w.write(from, 'Hello');
+    const id = required((await w.jobs(agent.id))[0]).id;
+    expect(await w.holder(from)).toBe(id);
+    expect(await w.claim(id)).toBeUndefined();
+    await w.agents.setState(w.caller, agent.id, { state: 'on' });
+    expect((await w.run(id, [finish()])).ended.state).toBe('done');
+  });
+
+  it('keeps the reason of a start that is refused', async () => {
+    const w = await whatsappWorld(db);
+    const from = newPhone();
+    const agent = await w.agent(w.answering);
+    await db.owner`update workspace_members set role='viewer'
+      where workspace_id=${w.workspaceId} and user_id=${w.ada.id}`;
+    expect((await w.write(from, 'Hello')).status).toBe(200);
+    await db.owner`update workspace_members set role='admin'
+      where workspace_id=${w.workspaceId} and user_id=${w.ada.id}`;
+    expect(await w.jobs(agent.id)).toEqual([]);
+    expect(await w.messages(from)).toHaveLength(1);
+    const { items } = await w.agents.triggerActivity(w.caller, agent.id);
+    expect(items).toMatchObject([
+      {
+        trigger: { name: 'whatsapp' },
+        from,
+        assignmentId: null,
+        reason: { code: 'member_access_lost' },
+      },
+    ]);
+  });
+
+  it('is no record in particular when two have the number', async () => {
+    const w = await whatsappWorld(db);
+    const from = newPhone();
+    await w.person(from, 'Dana Levi');
+    await w.person(from, 'Avi Levi');
+    const agent = await w.agent(w.answering);
+    await w.write(from, 'Hello');
+    const [job] = await w.jobs(agent.id);
+    expect(job?.focus_record_id).toBeNull();
+    const [start] = await w.inbox(required(job).id);
+    expect(start?.payload.records).toHaveLength(2);
+  });
+});
+
+describe('an address', () => {
+  it('has one owner when two assignments write to a person at once', async () => {
+    const w = await whatsappWorld(db);
+    const to = newPhone();
+    const { id: templateId } = await w.template();
+    const one = await w.agent(w.channel(), 'Reminders');
+    const two = await w.agent(w.channel(), 'Billing');
+    const ids = [
+      await w.start(one.id, { goal: 'Remind them.' }),
+      await w.start(two.id, { goal: 'Collect the payment.' }),
+    ];
+    const send = call('whatsapp_template_send', { to, templateId, variables: { 1: 'Dana' } });
+    const outcomes: { error?: { code: string; owner?: unknown } }[] = [];
+    await Promise.all(
+      ids.map((id) =>
+        w.run(id, [
+          send,
+          (turn) => {
+            outcomes.push(result(turn));
+            return finish();
+          },
+        ]),
+      ),
+    );
+    expect(w.twilio.accepted).toHaveLength(1);
+    const refused = required(outcomes.find((outcome) => outcome.error)).error;
+    expect(refused).toMatchObject({
+      code: 'address_owned',
+      owner: {
+        assignmentId: await w.holder(to),
+        agent: expect.stringMatching(/Reminders|Billing/),
+      },
+    });
+  });
+
+  it('has one owner when the person writes as an assignment writes to them', async () => {
+    const w = await whatsappWorld(db);
+    const to = newPhone();
+    const { id: templateId } = await w.template();
+    const answering = await w.agent(w.answering, 'Front desk');
+    const reminders = await w.agent(w.channel(), 'Reminders');
+    const id = await w.start(reminders.id);
+    const outcomes: unknown[] = [];
+    await Promise.all([
+      w
+        .run(id, [
+          call('whatsapp_template_send', { to, templateId, variables: { 1: 'Dana' } }),
+          (turn) => {
+            outcomes.push(result(turn));
+            return waits;
+          },
+        ])
+        .catch(() => undefined),
+      w.write(to, 'Hello'),
+    ]);
+    const owner = await w.holder(to);
+    const started = await w.jobs(answering.id);
+    // Either the reminder went out first and the message is its answer, or the front desk has it.
+    if (w.twilio.accepted.length) {
+      expect(owner).toBe(id);
+      expect(started).toEqual([]);
+      expect((await w.inbox(id)).map((event) => event.kind)).toContain('message');
+    } else {
+      expect(owner).toBe(required(started[0]).id);
+      expect(outcomes[0]).toMatchObject({ error: { code: 'address_owned' } });
+    }
+  });
+
+  it('is told about between two agents, and a message passes from one to the other', async () => {
+    const w = await whatsappWorld(db);
+    const dana = newPhone();
+    await w.person(dana);
+    const front = await w.agent(w.answering, 'Front desk');
+    await w.write(dana, 'Hello');
+    const owner = required((await w.jobs(front.id))[0]).id;
+    const billing = await w.agent(w.channel(), 'Billing');
+    const id = await w.start(billing.id, { goal: 'Collect the payment.' });
+    await w
+      .run(id, [
+        text(dana, 'Please pay.'),
+        (turn) => {
+          expectError(turn, 'address_owned');
+          expect(result(turn).error).toMatchObject({ owner: { assignmentId: owner } });
+          return call('assignment_message', { assignmentId: owner, text: 'They still owe 200.' });
+        },
+        (turn) => {
+          expect(result(turn)).toEqual({ delivered: true });
+          return waits;
+        },
+      ])
+      .catch((error: Error) => expect(error.message).toMatch(/ended|asked/));
+    await w.run(owner, [
+      (turn) => {
+        expect(turn.context).toContain('They still owe 200.');
+        expect(turn.context).toContain('agent Billing');
+        return finish();
+      },
+    ]);
+  });
+});
+
+describe('the timeline', () => {
+  const quiet = (phone: string) =>
+    db.owner`update whatsapp_number_chats set log_at=clock_timestamp()-interval '1 second'
+      where contact=${phone}`;
+  const events = (workspaceId: string) =>
+    db.owner<{ id: string; body: string; thread_id: string; label: string | null }[]>`
+      select b.event_id as id,b.body,b.thread_id,r.label from event_bodies b
+        join records r on r.id=b.event_id
+      where b.workspace_id=${workspaceId} order by b.occurred_at,b.event_id`;
+
+  it('logs a quiet chat once, also when two workers do it and nobody answered', async () => {
+    const w = await whatsappWorld(db);
+    const from = newPhone();
+    await w.person(from);
+    await w.write(from, 'Hello');
+    await w.write(from, 'Anyone?');
+    expect(await logQuietChats(w.sql, w.workspaceId)).toBe(0);
+    await quiet(from);
+    const logged = await Promise.all([
+      logQuietChats(w.sql, w.workspaceId),
+      logQuietChats(w.sql, w.workspaceId),
+    ]);
+    expect(logged.sort()).toEqual([0, 1]);
+    const [event, ...more] = await events(w.workspaceId);
+    expect(more).toEqual([]);
+    expect(event?.body).toContain('Dana Levi: Hello');
+    expect(event?.body).toContain('Anyone?');
+
+    // What is said later is the next event of the same conversation.
+    await w.write(from, 'Never mind');
+    await quiet(from);
+    await logQuietChats(w.sql, w.workspaceId);
+    const both = await events(w.workspaceId);
+    expect(both).toHaveLength(2);
+    expect(new Set(both.map((entry) => entry.thread_id)).size).toBe(1);
+    expect(both[1]?.body).not.toContain('Anyone?');
+  });
+
+  it('waits for a chat that somebody wrote in again', async () => {
+    const w = await whatsappWorld(db);
+    const from = newPhone();
+    await w.write(from, 'Hello');
+    await quiet(from);
+    await w.write(from, 'One more thing');
+    expect(await logQuietChats(w.sql, w.workspaceId)).toBe(0);
+    expect(await events(w.workspaceId)).toEqual([]);
+  });
+});

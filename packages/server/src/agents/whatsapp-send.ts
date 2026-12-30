@@ -19,6 +19,7 @@ import {
 import { lockJob } from '../job-runtime/state.js';
 import type { JobAction, JobLease, Json } from '../job-runtime/types.js';
 import { workspaceTemplates } from '../job-runtime/whatsapp.js';
+import { jobRules } from '../jobs/rules.js';
 import { CustomerSendRefused, type CustomerTypingSender } from '../voice-agents/service.js';
 import {
   providerRejected,
@@ -182,7 +183,7 @@ export class AgentWhatsApp implements OutsideService {
       const { message, ...told } = ownedBy(owner);
       throw new SendRefused('address_owned', message, told);
     }
-    const granted = await submitJobAction(tx, lease, action.id);
+    const granted = await submitJobAction(tx, lease, action.id, {}, jobRules);
     if (!granted.dispatchGranted) {
       if (chat.created) await dropEmptyChat(tx, ws, chat.id);
       return granted;
