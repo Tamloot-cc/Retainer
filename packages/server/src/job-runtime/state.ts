@@ -2,6 +2,8 @@ import type { Fragment } from 'postgres';
 import { agentHolds } from '../db/agent-work.js';
 import type { Tx } from '../db/tx.js';
 import { AppError } from '../errors.js';
+import { dispatchState } from './dispatch.js';
+import type { JobAction } from './types.js';
 import { type JobRun, type JobState, type JobView, liveJobStates } from './types.js';
 
 export const isLiveJob = (state: JobState) => liveJobStates.some((live) => live === state);
@@ -41,9 +43,17 @@ export async function openRun(tx: Tx, job: JobView) {
 
 /** A submitted operation can still receive evidence using its original nonce. */
 export async function abandonDispatches(tx: Tx, run: JobRun) {
-  await tx`update job_actions set status='unknown',error_code='dispatch_unconfirmed',finished_at=clock_timestamp()
+  const pending = await tx<JobAction[]>`select * from job_actions
     where dispatch_run_id=${run.id} and dispatch_fence=${run.fence}::bigint and status='pending'
-    and dispatch_state='submitted'`;
+    and dispatch_state='submitted' for update`;
+  const local = pending.filter((a) => dispatchState(a, false) === 'retry_local').map((a) => a.id);
+  if (local.length)
+    await tx`update job_actions set dispatch_state='reserved',dispatch_nonce=null,
+    dispatch_run_id=null,dispatch_fence=null,dispatch_at=null where id=any(${local}::uuid[])`;
+  const unknown = pending.filter((a) => dispatchState(a, false) === 'unknown').map((a) => a.id);
+  if (unknown.length)
+    await tx`update job_actions set status='unknown',error_code='dispatch_unconfirmed',finished_at=clock_timestamp()
+    where id=any(${unknown}::uuid[])`;
 }
 
 export async function closeQuestions(tx: Tx, jobId: string) {

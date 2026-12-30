@@ -1,7 +1,12 @@
-import { type AgentDefinition, JOB_RUNTIME_LIMITS, type JobPlanRules } from '@retainer/shared';
+import {
+  type AgentDefinition,
+  agentDefinitionSchema,
+  JOB_RUNTIME_LIMITS,
+  type JobPlanRules,
+} from '@retainer/shared';
 import type { Tx } from '../db/tx.js';
 import { AppError } from '../errors.js';
-import type { JobGrantCeiling, JobLimits } from '../job-runtime/types.js';
+import type { JobGrantCeiling, JobLimits, JobVersion } from '../job-runtime/types.js';
 import { recordMatches } from '../jobs/rules.js';
 import { getSchema } from '../schema/compiled.js';
 import type { MailAdapter, Mailbox, Mailboxes } from './mail.js';
@@ -47,10 +52,9 @@ export async function versionColumns(
   member: { userId: string },
 ): Promise<{ limits: JobLimits; rules: JobPlanRules | null; grant: JobGrantCeiling }> {
   const email = definition.channels.email;
-  let mailbox: Mailbox | undefined;
   if (email) {
     const named = await definitionMailbox(tx, workspaceId, mailboxes, definition);
-    mailbox = named?.mailbox;
+    const mailbox = named?.mailbox;
     if (!named || !mailbox)
       throw new AppError(
         422,
@@ -99,8 +103,24 @@ export async function versionColumns(
     grant: {
       records: [],
       model: false,
-      tools: mailbox?.tools ?? [],
-      triggerMember: { userId: member.userId, accounts: mailbox ? [mailbox.account] : [] },
+      tools: [],
+      triggerMember: { userId: member.userId, accounts: [] },
     },
+  };
+}
+
+/** The member grants a mailbox, not one generation of its connection. */
+export function bindAgentMailbox(mailboxes: Mailboxes) {
+  return async (tx: Tx, ws: string, version: JobVersion) => {
+    const definition = agentDefinitionSchema.parse(version.definition);
+    if (!definition.channels.email) return { accounts: [], tools: [] };
+    const named = await definitionMailbox(tx, ws, mailboxes, definition);
+    if (
+      !named?.mailbox ||
+      (named.adapter.owner === 'member' &&
+        named.mailbox.account.ownerId !== version.grant_ceiling.triggerMember?.userId)
+    )
+      return null;
+    return { accounts: [named.mailbox.account], tools: named.mailbox.tools };
   };
 }

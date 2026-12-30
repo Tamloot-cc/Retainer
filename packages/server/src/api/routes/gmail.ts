@@ -33,6 +33,7 @@ import {
 import { admitJob, lockJobAdmission } from '../../job-runtime/authority.js';
 import { findJobThreadOwner } from '../../job-runtime/delivery.js';
 import { jobGmailEnvelope } from '../../jobs/gmail-actions.js';
+import { jobRules } from '../../jobs/rules.js';
 import { withRead, withWrite } from '../../records/service.js';
 import { getSchema } from '../../schema/compiled.js';
 import {
@@ -675,13 +676,19 @@ export function gmailRuntimeRoutes(app: Hono<AppEnv>, sql: Sql, catalog: Extensi
           await lockJobAdmission(tx, job.lease);
           await admitRun(tx, caller.workspaceId, run, true, 'runtime');
           await claimJobThread(tx, job.lease, job.action.id, threadIdentity(provider_thread_id));
-          return submitJobAction(tx, job.lease, job.action.id, { providerDraftId: draft_id });
+          return submitJobAction(
+            tx,
+            job.lease,
+            job.action.id,
+            { providerDraftId: draft_id },
+            jobRules,
+          );
         });
         if (isRuleRefusal(dispatch))
           throw new AppError(
             409,
             dispatch.error_code ?? 'send_refused',
-            'Nothing was sent: email was turned off for this automation.',
+            'The automation’s stop rule or email setting prevented this send.',
           );
         if (!dispatch.dispatchGranted || !dispatch.dispatch_nonce)
           throw new AppError(

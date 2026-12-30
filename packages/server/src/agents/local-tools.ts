@@ -11,29 +11,18 @@ import type { Sql } from '../db/client.js';
 import { isUuid } from '../db/ids.js';
 import { inWorkspace, type Tx } from '../db/tx.js';
 import { AppError } from '../errors.js';
-import {
-  readAction,
-  resolveJobAction,
-  saveWriteResult,
-  settleUnknownAction,
-} from '../job-runtime/actions.js';
+import { readAction, resolveJobAction, settleUnknownAction } from '../job-runtime/actions.js';
 import { admitJob } from '../job-runtime/authority.js';
+import { endsRun } from '../job-runtime/decisions.js';
 import { lockPlanRouting, routeJobDelivery } from '../job-runtime/delivery.js';
 import { lockJob } from '../job-runtime/state.js';
-import type {
-  JobAccountBinding,
-  JobAction,
-  JobActionOutcome,
-  JobLease,
-  Json,
-} from '../job-runtime/types.js';
+import type { JobAction, JobActionOutcome, JobLease, Json } from '../job-runtime/types.js';
 import { cancelWakeup, setWakeup } from '../job-runtime/wakeups.js';
 import { cancelWatch, feedPosition, markSeen, setWatch } from '../job-runtime/watches.js';
 import { recordMatchesFilter } from '../records/filter-match.js';
 import { getSchema } from '../schema/compiled.js';
 import { readHistory } from './context.js';
-import type { MailAdapter } from './mail.js';
-import { endsRun } from './run.js';
+import type { Mailboxes } from './mail.js';
 import { isAssignmentTool } from './tools.js';
 
 /** Notes in any script fit the run's report with an ending beside them. */
@@ -88,11 +77,7 @@ export type LocalToolPorts = {
   host?: RetainerToolHost | undefined;
   /** The agent's caller for one call: its assignment is set for a write. */
   caller(lease: JobLease, assignment?: Caller['assignment']): Promise<Caller>;
-  /** The mailbox of the assignment, for the messages `history_read` returns. */
-  mail(
-    tx: Tx,
-    lease: JobLease,
-  ): Promise<{ adapter: MailAdapter; account: JobAccountBinding } | undefined>;
+  mailboxes: Mailboxes;
 };
 
 type Input<T extends AgentAssignmentTool> = z.infer<(typeof assignmentToolInputs)[T]>;
@@ -231,7 +216,7 @@ export function localTools(ports: LocalToolPorts) {
             await readHistory(tx, {
               job,
               timeZone: workspace?.zone ?? 'UTC',
-              mail: await ports.mail(tx, lease),
+              mailboxes: ports.mailboxes,
               before: input.before,
               kinds: input.kinds,
               limit: input.limit,
@@ -340,31 +325,14 @@ export function localTools(ports: LocalToolPorts) {
         { ids: recordsRead(input, result.output), position },
       );
     }
-    // The feed before the write: a change up to here was not this call's.
-    const before = await inWorkspace(sql, lease.workspaceId, (tx) =>
-      feedPosition(tx, lease.workspaceId),
-    );
     const result = await host.call(
-      await ports.caller(lease, { lease, actionId: action.id, nonce }),
+      await ports.caller(lease, { lease, actionId: action.id, nonce, result: capped }),
       action.operation,
       input,
     );
     return inWorkspace(sql, lease.workspaceId, async (tx) => {
-      // A record this call wrote and the run was never shown counts as seen from before the
-      // write, so a watch set next reports what changed since, another person's change included.
-      if (result.ok)
-        for (const id of recordsRead(input, result.output))
-          await tx`update job_runs set seen_changes=seen_changes || jsonb_build_object(${id}::text,${before}::text)
-            where workspace_id=${lease.workspaceId} and id=${lease.runId} and not seen_changes ? ${id}`;
       const now = await readAction(tx, lease.workspaceId, lease.jobId, action.id);
-      // The write finished the action as it committed. Only what the model sees is left to save.
-      if (now.status === 'done')
-        return saveWriteResult(
-          tx,
-          lease,
-          action.id,
-          capped(result.ok ? result.output : { written: true, error: result.error }),
-        );
+      if (now.status === 'done') return now;
       await admitJob(tx, lease);
       return resolveJobAction(
         tx,

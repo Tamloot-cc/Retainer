@@ -1,0 +1,1 @@
+ALTER TABLE "gmail_deliveries" ADD COLUMN "senders" text[];

@@ -4,6 +4,7 @@ import { executeGmail } from '@retainer/runner/gmail';
 import { GMAIL, gmailManifest } from '@retainer/runner/gmail-contract';
 import { generateKeyPair } from 'jose';
 import { afterEach, expect, it, vi } from 'vitest';
+import { extensionMailboxes } from '../../src/agents/mail.js';
 import { RUNTIME_ROLE } from '../../src/db/client.js';
 import { inWorkspace } from '../../src/db/tx.js';
 import { ExtensionQueue } from '../../src/extension-runtime/queue.js';
@@ -276,6 +277,17 @@ it('drafts and sends from a member mailbox that allowed it, once per tool call',
     select owner_id from extension_connections where id=${connectionId}`;
   const runtime = db.connect({ role: RUNTIME_ROLE });
   const toolQueue = new ExtensionQueue(runtime, catalog.runtime);
+  const gmail = extensionMailboxes(runtime, catalog.runtime, toolQueue).gmail;
+  if (!gmail) throw new Error('missing Gmail adapter');
+  await inWorkspace(runtime, workspace.id, async (tx) => {
+    const mailbox = await gmail.mailbox(tx, workspace.id, connectionId);
+    if (!mailbox) throw new Error('mailbox unavailable');
+    const resolved = await gmail.resolve(tx, workspace.id, mailbox.account, {
+      tool: 'email_reply',
+      input: { replyTo: inbound.id, text: 'Thanks' },
+    });
+    expect(resolved.recipients).toEqual(['dana@example.test']);
+  });
   const call = (functionId: string, input: Record<string, unknown>) =>
     inWorkspace(runtime, workspace.id, (tx) =>
       toolQueue.enqueueTool(tx, workspace.id, {

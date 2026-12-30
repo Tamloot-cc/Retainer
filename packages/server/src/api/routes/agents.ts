@@ -130,7 +130,7 @@ export function agentRunRoutes(
   const lease = (c: Context) => {
     const token = bearerToken(c.req.header('authorization'));
     if (!token) throw new AppError(401, 'unauthorized', 'send the run credential');
-    return tokens.verifyJob(token);
+    return tokens.verifyJob(token, 'agent');
   };
   app.post(`${AGENT_RUN_PREFIX}load`, async (c) => c.json(await runtime.load(await lease(c))));
   app.post(`${AGENT_RUN_PREFIX}steps`, async (c) => {

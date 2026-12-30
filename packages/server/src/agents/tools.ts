@@ -18,6 +18,7 @@ import type { Caller } from '../caller.js';
 import type { Tx } from '../db/tx.js';
 import { AppError } from '../errors.js';
 import type { DecidedCall } from '../job-runtime/decisions.js';
+import { endsRun } from '../job-runtime/decisions.js';
 import { findJobThreadOwner, lockJobThread } from '../job-runtime/delivery.js';
 import type {
   JobAccountBinding,
@@ -231,8 +232,7 @@ export async function decideCall(
       ...(mail.thread && { thread: mail.thread }),
     };
   } catch (error) {
-    if (!(error instanceof AppError) || error.status >= 500 || error.code === 'stale_lease')
-      throw error;
+    if (!(error instanceof AppError) || endsRun(error)) throw error;
     return bad(error.message, error.details as Record<string, unknown> | undefined);
   }
 }

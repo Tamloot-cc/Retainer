@@ -80,12 +80,14 @@ export type MailMessage = {
 
 export type Mailbox = {
   account: JobAccountBinding;
-  /** The provider's send tools, as the version's grant pins them. */
+  /** Current send tools, resolved again at claim. */
   tools: JobGrantCeiling['tools'];
   label: string | null;
 };
 
 export type MailAdapter = {
+  /** Provider name used by the extension when it differs from the definition. */
+  accountProvider?: string;
   provider: AgentMailProvider;
   /** A member's mailbox can be named only by that member. A workspace mailbox by any Editor. */
   owner: 'member' | 'workspace';
@@ -112,6 +114,11 @@ export type MailAdapter = {
   service: OutsideService;
 };
 export type Mailboxes = Partial<Record<AgentMailProvider, MailAdapter>>;
+
+export const adapterFor = (mailboxes: Mailboxes, account: JobAccountBinding) =>
+  Object.values(mailboxes).find(
+    (adapter) => (adapter.accountProvider ?? adapter.provider) === account.provider,
+  );
 
 const invalid = (message: string, details?: Record<string, unknown>) =>
   new AppError(422, 'invalid_input', message, details);
@@ -250,10 +257,12 @@ export function extensionMailboxes(
           request.input.replyTo,
         );
         if (!to.length) {
-          const senders = await tx<{ handle: string }[]>`select handle from event_links
-            where workspace_id=${workspaceId} and event_id=${request.input.replyTo}
-              and link='participant' and role='from' and handle like '%@%' order by position`;
-          to = senders.map(({ handle }) => normalizeEmail(handle));
+          const [delivery] = await tx<
+            { senders: string[] | null }[]
+          >`select senders from gmail_deliveries
+            where workspace_id=${workspaceId} and connection_id=${account.connectionId}
+              and message_id=${request.input.replyTo} order by provider_message_id limit 1`;
+          to = delivery?.senders ?? [];
         }
         if (!to.length)
           throw invalid('Pass `to`: the sender of this email is not recorded on its event.');
@@ -299,6 +308,7 @@ export function extensionMailboxes(
 
   const resendInbox: MailAdapter = {
     provider: 'resend_inbox',
+    accountProvider: 'resend-inbox',
     owner: 'workspace',
     lookup: false,
     // Resend recognizes a repeated idempotency key for 24 hours, and the inbox extension

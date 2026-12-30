@@ -210,16 +210,13 @@ describe('managing an agent', () => {
     expect(await refusal(w.agents.restoreVersion(w.callerOf(w.eve), made.id, withMail))).toBe(
       'mailbox_not_yours',
     );
-    // The grant saved with that version is stale, as after Gmail was connected again.
-    await w.owner`update job_plan_versions set grant_ceiling=jsonb_set(grant_ceiling,
-      '{triggerMember,accounts,0,generation}','0') where id=${withMail}`;
     expect(await w.agents.restoreVersion(w.caller, made.id, withMail)).toMatchObject({
       mailbox: { provider: 'gmail' },
     });
     const [grant] = await w.owner<{ generation: number }[]>`
       select (grant_ceiling#>>'{triggerMember,accounts,0,generation}')::int as generation
       from job_plan_versions where id=${withMail}`;
-    expect(grant?.generation).toBe(1);
+    expect(grant?.generation).toBeNull();
   });
 });
 
@@ -616,4 +613,15 @@ describe('RETAINER_AGENTS', () => {
       ],
     ]);
   });
+});
+
+it('accepts a lease token only for its own runtime', async () => {
+  const { tokens } = await testRunTokens();
+  const lease = { workspaceId: randomUUID(), jobId: randomUUID(), runId: randomUUID(), fence: '1' };
+  const until = new Date(Date.now() + 30000);
+  const assignment = await tokens.issueJob(lease, until, 'agent');
+  const plan = await tokens.issueJob(lease, until);
+  expect(await tokens.verifyJob(assignment, 'agent')).toEqual(lease);
+  expect(await refusal(tokens.verifyJob(assignment))).toBe('unauthorized');
+  expect(await refusal(tokens.verifyJob(plan, 'agent'))).toBe('unauthorized');
 });

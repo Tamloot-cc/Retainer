@@ -6,6 +6,7 @@ import type {
   AgentRunSettlement,
 } from '@retainer/shared';
 import { expect } from 'vitest';
+import { bindAgentMailbox } from '../../src/agents/definition.js';
 import type {
   MailAdapter,
   Mailbox,
@@ -312,7 +313,10 @@ export async function agentWorld(
     [provider]: mail.adapter([...new Set([SEND[provider], REPLY[provider]])].map(tool)),
   };
 
-  const engine = new JobEngine(sql, 'agents-test-ending-secret-0123456789', { rules: jobRules });
+  const engine = new JobEngine(sql, 'agents-test-ending-secret-0123456789', {
+    bindMailbox: bindAgentMailbox(mailboxes),
+    rules: jobRules,
+  });
   const agents = new Agents(sql, mailboxes);
   const host = agentToolHost(sql, {});
   const runtime = new AgentRuntime({ sql, engine, mailboxes, host });

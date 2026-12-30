@@ -42,11 +42,17 @@ export async function markSeen(
     where workspace_id=${lease.workspaceId} and id=${lease.runId}`;
 }
 
-async function latestChange(tx: Tx, workspaceId: string, recordId: string) {
+async function latestChange(
+  tx: Tx,
+  workspaceId: string,
+  recordId: string,
+  skipWriter: string | null,
+) {
   const [row] = await tx<
     { position: string; operation: string; field_keys: string[]; created_at: Date }[]
   >`select c.position::text as position,c.operation,c.field_keys,c.created_at from record_changes c
     where c.workspace_id=${workspaceId} and c.record_id=${recordId}
+    and (${skipWriter}::uuid is null or c.writer_job_id is distinct from ${skipWriter}::uuid)
     order by c.position desc limit 1`;
   return row;
 }
@@ -61,8 +67,7 @@ async function latestChange(tx: Tx, workspaceId: string, recordId: string) {
  * `matches` is the condition's answer for the record as it is now, when the
  * watch has one. Without a condition it fires on a change newer than the last
  * one this run was shown, and a record the run never saw starts from its latest.
- * The run's own writes count as changes: the feed does not say who wrote one, so
- * a watch set after its own write answers at once rather than miss someone else's.
+ * Ignore own writes only for change watches. Conditions see the current record.
  */
 export async function setWatch(
   tx: Tx,
@@ -78,7 +83,12 @@ export async function setWatch(
   const [prior] = await tx<{ id: string }[]>`select id from job_watches
     where workspace_id=${lease.workspaceId} and action_id=${input.actionId}`;
   if (prior) return prior;
-  const latest = await latestChange(tx, lease.workspaceId, input.recordId);
+  const latest = await latestChange(
+    tx,
+    lease.workspaceId,
+    input.recordId,
+    input.condition === null ? lease.jobId : null,
+  );
   const change = latest
     ? {
         position: latest.position,
@@ -97,15 +107,17 @@ export async function setWatch(
   } else {
     const [run] = await tx<
       { seen: string | null }[]
-    >`select seen_changes->>${input.recordId} as seen
+    >`select coalesce(seen_changes->>${input.recordId},
+        (select min(position)::text from record_changes where workspace_id=${lease.workspaceId}
+          and record_id=${input.recordId} and writer_run_id=${lease.runId})) as seen
       from job_runs where workspace_id=${lease.workspaceId} and id=${lease.runId}`;
     if (change && run?.seen != null && BigInt(change.position) > BigInt(run.seen)) {
-      // Every field changed since, by anyone: the newest change alone may be the run's own.
+      // Show only changes from other writers.
       const [since] = await tx<{ keys: string[] }[]>`
         select coalesce(jsonb_agg(distinct k.key),'[]'::jsonb) as keys from (
           select c.field_keys from record_changes c where c.workspace_id=${lease.workspaceId}
             and c.record_id=${input.recordId} and c.position>${run.seen}::bigint
-          order by c.position desc limit 200) c, jsonb_array_elements_text(c.field_keys) k(key)`;
+          and c.writer_job_id is distinct from ${lease.jobId}::uuid) c, jsonb_array_elements_text(c.field_keys) k(key)`;
       change.fieldKeys = since?.keys ?? change.fieldKeys;
       return fired();
     }
@@ -132,23 +144,15 @@ export function pendingWatches(tx: Tx, workspaceId: string, jobId: string) {
       and cancelled_at is null and fired_at is null order by created_at,id`;
 }
 
-/**
- * Whether a watch's condition holds for its record now. The filter compiler
- * lives above this layer and imports the record writer, so the record service
- * registers it as it loads. A process that changes records without it cannot
- * check a condition: the watch then fires and says so (`conditionInvalid`),
- * never silently as a match.
- */
-export type WatchMatcher = (tx: Tx, workspaceId: string, watch: JobWatch) => Promise<boolean>;
-let conditionMatches: WatchMatcher = async () => {
-  throw new Error('no watch matcher is registered');
-};
-export function registerWatchMatcher(matcher: WatchMatcher) {
-  conditionMatches = matcher;
-}
+type WatchMatcher = (tx: Tx, workspaceId: string, watch: JobWatch) => Promise<boolean>;
 
 /** A change a write transaction publishes to the feed, as a watch sees it. */
-export type PublishedChange = { recordId: string; operation: string; fieldKeys: readonly string[] };
+export type PublishedChange = {
+  mergedInto: string | null;
+  recordId: string;
+  operation: string;
+  fieldKeys: readonly string[];
+};
 
 /**
  * Fires the pending watches on records a write transaction changed, inside
@@ -162,8 +166,18 @@ export async function fireRecordWatches(
   workspaceId: string,
   changes: readonly PublishedChange[],
   writerJobId: string | null,
+  conditionMatches: WatchMatcher,
 ) {
   if (!changes.length) return;
+  // A merge changes the address of the watch. Keep waiting on the survivor.
+  const moved = new Set<string>();
+  for (const change of changes) {
+    if (change.operation !== 'merge' || !change.mergedInto) continue;
+    const rows = await tx<{ id: string }[]>`update job_watches set record_id=${change.mergedInto}
+      where workspace_id=${workspaceId} and record_id=${change.recordId}
+        and fired_at is null and cancelled_at is null returning id`;
+    for (const row of rows) moved.add(row.id);
+  }
   const watches = await tx<
     JobWatch[]
   >`select w.id,w.job_id,j.plan_id,w.record_id,w.condition,w.reason
@@ -174,7 +188,7 @@ export async function fireRecordWatches(
     order by j.plan_id,w.job_id,w.id`;
   for (const watch of watches) {
     const change = changes.find((c) => c.recordId === watch.record_id);
-    if (!change) continue;
+    if (!change || moved.has(watch.id)) continue;
     // A condition that can no longer be checked, as when its field was retired, must not
     // fail the write. The watch fires and says so: the assignment looks for itself.
     const condition = { invalid: false };

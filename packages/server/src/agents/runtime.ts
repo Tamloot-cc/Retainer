@@ -24,7 +24,6 @@ import { closeJob, lockJob } from '../job-runtime/state.js';
 import type {
   ClaimedJobRun,
   JobAccountBinding,
-  JobAction,
   JobDelivery,
   JobLease,
   JobSettlement,
@@ -42,7 +41,7 @@ import {
 } from './context.js';
 import { DEFAULT_AGENT_MODEL } from './definition.js';
 import { localTools } from './local-tools.js';
-import type { MailAdapter, Mailboxes } from './mail.js';
+import { adapterFor, type MailAdapter, type Mailboxes } from './mail.js';
 import { modelUsd } from './prices.js';
 import { AgentRun, type EndingRefusal, RUN_ANSWERS, type RunPorts } from './run.js';
 import { type Decided, decideCall, isEndingTool, toolList, toolOutput } from './tools.js';
@@ -87,7 +86,7 @@ export class AgentRuntime {
       sql: options.sql,
       host: options.host,
       caller: (lease, assignment) => this.caller(lease, assignment),
-      mail: async (tx, lease) => (await this.definition(tx, lease)).mail,
+      mailboxes: options.mailboxes,
     });
   }
 
@@ -102,20 +101,27 @@ export class AgentRuntime {
       from jobs j join job_plan_versions v on v.workspace_id=j.workspace_id and v.id=j.version_id
       where j.workspace_id=${lease.workspaceId} and j.id=${lease.jobId}`;
     if (!row) throw new AppError(409, 'stale_lease', 'the assignment is gone');
-    const definition = agentDefinitionSchema.parse(row.definition);
+    return this.pinned(row.definition, row.name, row.accounts);
+  }
+  private pinned(raw: unknown, name: string, accounts: JobAccountBinding[]) {
+    const definition = agentDefinitionSchema.parse(raw);
     const email = definition.channels.email;
     const adapter = email && this.options.mailboxes[email.provider];
-    const account = row.accounts[0];
+    const account = accounts[0];
     return {
       definition,
-      name: row.name,
+      name,
       mail: adapter && account ? ({ adapter, account } satisfies Mail) : undefined,
     };
   }
 
   /** The agent, acting in its assignment. A write carries the action it completes. */
-  private async caller(lease: JobLease, assignment?: Caller['assignment']): Promise<Caller> {
-    const { name } = await this.tx(lease, (tx) => this.definition(tx, lease));
+  private async caller(
+    lease: JobLease,
+    assignment?: Caller['assignment'],
+    knownName?: string,
+  ): Promise<Caller> {
+    const name = knownName ?? (await this.tx(lease, (tx) => this.definition(tx, lease))).name;
     return {
       workspaceId: lease.workspaceId,
       actor: { type: 'agent', id: lease.jobId, name },
@@ -124,24 +130,22 @@ export class AgentRuntime {
     };
   }
 
-  private run(lease: JobLease, mail?: Mail): AgentRun {
+  private run(lease: JobLease): AgentRun {
     const { sql, engine } = this.options;
     return new AgentRun(
       {
         sql,
         engine,
-        service: (action) => (action.kind === 'tool' ? mail?.adapter.service : undefined),
+        service: (action) =>
+          action.kind === 'tool' && action.account_binding
+            ? adapterFor(this.options.mailboxes, action.account_binding)?.service
+            : undefined,
         local: this.local,
         refuseEnding: (held, decision) => this.refuseEnding(held, decision),
         report: (held, decision) => this.report(held, decision),
       },
       { lease },
     );
-  }
-
-  private async open(lease: JobLease) {
-    const { mail } = await this.tx(lease, (tx) => this.definition(tx, lease));
-    return this.run(lease, mail);
   }
 
   /** `wait` must name something that exists and will wake the assignment. */
@@ -246,8 +250,14 @@ export class AgentRuntime {
 
   private async loaded(lease: JobLease): Promise<Loaded> {
     const claimed = await this.options.engine.context(lease);
-    const { definition, name, mail } = await this.tx(lease, (tx) => this.definition(tx, lease));
-    return { claimed, definition, name, mail };
+    return {
+      claimed,
+      ...this.pinned(
+        claimed.version.definition,
+        claimed.version.name,
+        claimed.job.authority.accounts,
+      ),
+    };
   }
 
   private async events(lease: JobLease, deliveries: readonly JobDelivery[], timeZone: string) {
@@ -261,16 +271,17 @@ export class AgentRuntime {
    */
   async load(lease: JobLease): Promise<AgentRunLoad> {
     const { claimed, definition, name, mail } = await this.loaded(lease);
-    const run = this.run(lease, mail);
+    const run = this.run(lease);
     try {
       await run.recover();
-      const settled = await run.end();
+      const finished = await run.finishDecided();
+      const settled = await run.end(finished);
       if (settled) return { ended: view(settled) };
       const stop = await this.beforeModel(run, definition);
       if (stop) return { ended: stop };
 
       const { host } = this.options;
-      const caller = await this.caller(lease);
+      const caller = await this.caller(lease, undefined, name);
       const tools = await toolList(host, caller, definition, !!mail);
       const deliveries = await run.events();
       // Taken before the records are read: a later change is newer than what the model saw.
@@ -278,7 +289,11 @@ export class AgentRuntime {
       const job = claimed.job;
       const gathered = await this.tx(lease, async (tx) => {
         const current = (await lockJob(tx, lease.workspaceId, lease.jobId)) ?? job;
-        return gatherContext(tx, { job: current, timeZone: claimed.timeZone, mail });
+        return gatherContext(tx, {
+          job: current,
+          timeZone: claimed.timeZone,
+          mailboxes: this.options.mailboxes,
+        });
       });
       const records: { id: string; title: string; text: string }[] = [];
       const shown: string[] = [];
@@ -298,7 +313,8 @@ export class AgentRuntime {
           });
           shown.push(id);
         }
-      const decisions = await run.decisions();
+      // Only a refused ending can have changed the decisions since recovery.
+      const decisions = finished.at(-1)?.ending ? await run.decisions() : finished;
       const [next] = await this.tx(lease, async (tx) => {
         await admitJob(tx, lease);
         await markSeen(tx, lease, shown, position);
@@ -340,7 +356,7 @@ export class AgentRuntime {
    */
   async save(lease: JobLease, raw: AgentRunStep): Promise<AgentRunSaved> {
     const step = agentRunStepSchema.parse(raw);
-    const run = await this.open(lease);
+    const run = this.run(lease);
     try {
       if (step.number > RUN_ANSWERS) throw noEnding();
       const decided: Decided[] = [];
@@ -418,7 +434,7 @@ export class AgentRuntime {
 
   /** Carries out one saved call. An ending settles the run, or is refused and the loop goes on. */
   async carry(lease: JobLease, actionId: string): Promise<AgentRunResult> {
-    const run = await this.open(lease);
+    const run = this.run(lease);
     const read = () =>
       this.tx(lease, (tx) => readAction(tx, lease.workspaceId, lease.jobId, actionId));
     try {
@@ -439,8 +455,8 @@ export class AgentRuntime {
    * text for the next step. A retried read returns the same events.
    */
   async next(lease: JobLease, after: string): Promise<AgentRunNext> {
-    const { claimed, definition, mail } = await this.loaded(lease);
-    const run = this.run(lease, mail);
+    const { claimed, definition } = await this.loaded(lease);
+    const run = this.run(lease);
     try {
       const settled = await run.end();
       if (settled) return { ended: view(settled) };

@@ -1,0 +1,32 @@
+import type { JobAction, JobLease } from './types.js';
+
+/** A local grant without its result rolled back. Only an outside request can
+ * be lost. The caller either owns the current lease or checks it in Postgres. */
+export function dispatchState(
+  action: Pick<
+    JobAction,
+    | 'kind'
+    | 'status'
+    | 'dispatch_state'
+    | 'dispatch_run_id'
+    | 'dispatch_fence'
+    | 'decision_id'
+    | 'parent_id'
+  >,
+  live: boolean | JobLease,
+) {
+  if (action.status === 'done' || action.status === 'failed') return 'finished';
+  if (action.dispatch_state === 'reserved') return 'ready';
+  const active =
+    typeof live === 'boolean'
+      ? live
+      : action.dispatch_run_id === live.runId &&
+        String(action.dispatch_fence) === String(live.fence);
+  if (action.status === 'pending' && active) return 'in_flight';
+  if (
+    action.kind === 'agent_tool' ||
+    (action.kind === 'record_write' && (action.decision_id || action.parent_id))
+  )
+    return 'retry_local';
+  return 'unknown';
+}

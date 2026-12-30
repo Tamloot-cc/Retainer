@@ -7,7 +7,7 @@ import {
   type RunBinding,
   seesMemberEmails,
 } from '../caller.js';
-import type { ChangeCollector } from '../changes/collect.js';
+import type { RecordChanges } from '../changes/types.js';
 import type { CliDecision } from '../db/cli.js';
 import { isUuid } from '../db/ids.js';
 import type { StaffBinding } from '../db/platform-admin.js';
@@ -45,7 +45,7 @@ export type WriteContext = {
   /** Server-only managed-import context; never read from an ordinary record payload. */
   sourceItemId?: string;
   managedTaskRemovalIds?: readonly string[];
-  changes?: ChangeCollector;
+  changes?: RecordChanges;
   schema: CompiledSchema;
   /** Agent assertions below this confidence wait for review (rule 2.3). */
   confidenceThreshold: number;

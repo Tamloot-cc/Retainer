@@ -111,7 +111,8 @@ const jobLease = z.strictObject({
   runId: z.uuid(),
   fence: z.string().regex(/^[1-9][0-9]{0,18}$/),
 });
-const jobAudience = 'retainer:job-run';
+const jobAudience = (kind: 'agent' | 'plan') =>
+  kind === 'agent' ? 'retainer:assignment-run' : 'retainer:job-run';
 const jobPrefix = 'rt_job_';
 const jobTokenType = 'retainer-job-run+jwt';
 export type JobTokenLease = z.infer<typeof jobLease>;
@@ -308,7 +309,7 @@ export class RunTokens {
   }
 
   /** A workspace job credential, valid only for the runtime's lease-checked routes. */
-  async issueJob(lease: JobTokenLease, until: Date) {
+  async issueJob(lease: JobTokenLease, until: Date, kind: 'agent' | 'plan' = 'plan') {
     const key = this.options.signingKey;
     if (!key) throw new Error('run signing key is unavailable');
     const expiry = Math.floor(until.getTime() / 1000);
@@ -322,7 +323,7 @@ export class RunTokens {
     const token = await new SignJWT({ job: jobLease.parse(lease) })
       .setProtectedHeader({ alg: 'EdDSA', typ: jobTokenType, kid: this.options.keyId })
       .setIssuer(this.options.issuer)
-      .setAudience(jobAudience)
+      .setAudience(jobAudience(kind))
       .setIssuedAt(now)
       .setExpirationTime(expiry)
       .setJti(randomUUID())
@@ -330,7 +331,7 @@ export class RunTokens {
     return jobPrefix + token;
   }
 
-  async verifyJob(token: string): Promise<JobTokenLease> {
+  async verifyJob(token: string, kind: 'agent' | 'plan' = 'plan'): Promise<JobTokenLease> {
     try {
       if (!token.startsWith(jobPrefix)) throw new Error('wrong credential type');
       const { payload, protectedHeader } = await jwtVerify(
@@ -339,7 +340,7 @@ export class RunTokens {
         {
           algorithms: ['EdDSA'],
           issuer: this.options.issuer,
-          audience: jobAudience,
+          audience: jobAudience(kind),
           maxTokenAge: JOB_RUNTIME_LIMITS.maxRunSeconds,
           requiredClaims: ['iat', 'exp', 'jti'],
         },
