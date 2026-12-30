@@ -111,7 +111,7 @@ try {
   await compose('up', '-d', '--no-build', '--wait', '--wait-timeout', '180');
   await until(async () => (await fetch(`${origin}/health`)).ok);
   await until(async () => (await fetch(`${voiceOrigin}/health`)).ok);
-  const { key, voice, text, number, agentNumber } = JSON.parse(
+  const { key, voice, text, number, agentNumber, agentId } = JSON.parse(
     (await compose('exec', '-T', 'retainer', 'node', 'customer-smoke.mjs'))
       .trim()
       .split('\n')
@@ -237,47 +237,23 @@ try {
   await talk({ id: callId, ...call }, `MZ${'d'.repeat(32)}`);
 
   // An agent answers a call the same way, and its voice uses a tool (agents-rebuild-step-3 §6).
-  async function api(path, body) {
+  async function api(path) {
     const response = await fetch(`${origin}/v1${path}`, {
-      method: body ? 'POST' : 'GET',
-      headers: { authorization: `Bearer ${key}`, 'content-type': 'application/json' },
-      ...(body && { body: JSON.stringify(body) }),
+      headers: { authorization: `Bearer ${key}` },
     });
     assert(response.ok, `${path}: ${await response.clone().text()}`);
     return response.json();
   }
-  const line = (await api('/agents/capabilities')).numbers.find(
-    (candidate) => candidate.number === agentNumber,
-  );
-  assert(line);
-  const agent = await api('/agents', {
-    name: 'Front desk',
-    definition: {
-      instructions: 'Finish what callers asked for.',
-      tools: ['upsert_record'],
-      channels: {
-        phone: {
-          numberId: line.id,
-          instructions: 'Take messages.',
-          greeting: 'Welcome to the front desk.',
-          language: 'en',
-          tools: ['upsert_record'],
-        },
-      },
-      triggers: [{ name: 'calls', on: { kind: 'phone' }, do: { start: { goal: 'Help them.' } } }],
-      limits: { days: 1, runs: 5, sends: 5, modelUsd: 1 },
-    },
-  });
-  await api(`/agents/${agent.id}/state`, { state: 'on' });
   const agentCall = await ring('/agents/hooks/twilio/call', agentNumber, `CA${'e'.repeat(32)}`);
   await talk(agentCall, `MZ${'f'.repeat(32)}`, true);
-  const [assignment] = (await api(`/agents/${agent.id}/assignments`)).items;
+  const [assignment] = (await api(`/agents/${agentId}/assignments`)).items;
   assert(assignment);
   const ended = await until(async () => {
     const { items } = await api(`/assignments/${assignment.id}/runs`);
     return items.find(({ call }) => call?.id === agentCall.id && call.outcome)?.call;
   });
   assert.equal(ended.outcome, 'answered');
+  assert.equal((await api(`/events/${ended.eventId}`)).event.externalId, agentCall.id);
   const { items: did } = await api(`/assignments/${assignment.id}/actions`);
   assert.equal(did.find(({ tool }) => tool === 'upsert_record')?.status, 'done');
 
@@ -288,11 +264,11 @@ try {
       body: JSON.stringify({ filter: { channel: 'voice_agent' } }),
     });
     const page = await response.json();
-    return page.records?.length === 4 ? page.records : undefined;
+    return page.records?.length === 3 ? page.records : undefined;
   });
   assert.deepEqual(
     events.map(({ event }) => event.externalId).sort(),
-    [text.id, voice.id, callId, agentCall.id].sort(),
+    [text.id, voice.id, callId].sort(),
   );
   console.log('Voice agent phone, browser and text, and an agent’s call: Compose test passed.');
 } finally {

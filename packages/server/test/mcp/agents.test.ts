@@ -100,6 +100,9 @@ describe('agents over MCP', () => {
         'address_owned',
         'visit_reminder',
         'assignment_message',
+        'phone_call',
+        'call_brief_update',
+        'dispatch_unconfirmed',
       ],
       // Kinds of triggers, and what blocks one.
       ...['record_change', 'member_access_lost'],
