@@ -548,3 +548,102 @@ describe('a call during a run', () => {
     expect(w.twilio.requests).toBe(1);
   });
 });
+
+describe('what members and their agents read of calls', () => {
+  it('has the standing brief, the live call, the calls of runs and actions, and the number', async () => {
+    const w = await phoneWorld(db);
+    const { id, to } = await w.dialed();
+    const speaker = await w.pickUp().claim();
+    const during = await w.agents.getAssignment(w.caller, id);
+    expect(during.liveCall).toMatchObject({
+      id: speaker.id,
+      direction: 'outbound',
+      person: to,
+      state: 'open',
+      outcome: null,
+    });
+    expect(during.addresses).toMatchObject([{ channel: 'phone', person: to }]);
+    const { eventId } = await speaker.finish();
+    await w.run(id, [call('call_brief_update', { text: 'They want Tuesday.' }), waits]);
+    const after = await w.agents.getAssignment(w.caller, id);
+    expect(after).toMatchObject({ liveCall: null, callBrief: 'They want Tuesday.' });
+    const { items: runs } = await w.agents.runs(w.caller, id);
+    expect(runs.map(({ kind }) => kind)).toEqual(['run', 'call', 'run']);
+    expect(runs[1]?.call).toMatchObject({ id: speaker.id, outcome: 'answered', eventId });
+    const { items: actions } = await w.agents.actions(w.caller, id);
+    expect(actions.find(({ tool }) => tool === 'phone_call')?.call).toMatchObject({
+      id: speaker.id,
+      outcome: 'answered',
+    });
+    expect((await w.agents.capabilities(w.caller)).voices).toEqual(['marin', 'cedar']);
+  });
+
+  it('has who called in the activity of the trigger', async () => {
+    const w = await phoneWorld(db);
+    const agent = await w.agent(w.answers());
+    const from = newPhone();
+    await w.ring(from);
+    const { items } = await w.agents.triggerActivity(w.caller, agent.id);
+    expect(items).toMatchObject([{ from }]);
+    expect((await w.agents.get(w.caller, agent.id)).triggers).toMatchObject([{ name: 'calls' }]);
+  });
+
+  it('lets the agent read the earlier part of a long call', async () => {
+    const w = await phoneWorld(db);
+    const { id } = await w.dialed();
+    const speaker = await w.pickUp().claim();
+    const line = (n: number) => ({
+      role: 'customer' as const,
+      text: `line ${n} ${'x'.repeat(990)}`,
+      at: new Date().toISOString(),
+    });
+    await speaker.finish({ transcript: Array.from({ length: 70 }, (_, n) => line(n)) });
+    let read = '';
+    await w.run(id, [
+      (turn) => {
+        expect(turn.context).toContain('line 69 ');
+        expect(turn.context).not.toContain('line 5 ');
+        expect(turn.context).toContain(`callId ${speaker.id} and before "30000"`);
+        return call('history_read', { callId: speaker.id, before: '30000' });
+      },
+      (turn) => {
+        const { transcript, before } = result(turn) as { transcript: string; before: string };
+        read = transcript;
+        expect(before).toBe('60000');
+        return call('history_read', { callId: speaker.id, before });
+      },
+      (turn) => {
+        expect(result(turn).before).toBeNull();
+        expect(`${result(turn).transcript}${read}`).toContain('line 0 ');
+        expect(`${result(turn).transcript}${read}`).toHaveLength(
+          70 * 'They: '.length +
+            69 +
+            Array.from({ length: 70 }, (_, n) => line(n).text).join('').length -
+            30_000,
+        );
+        return call('history_read', { callId: randomUUID() });
+      },
+      (turn) => {
+        expectError(turn, 'call_not_found');
+        return finish();
+      },
+    ]);
+  });
+
+  it('logs the call without an event for the timeline when that fails, and still tells of it', async () => {
+    const w = await phoneWorld(db);
+    const { id } = await w.dialed();
+    const speaker = await w.pickUp().claim();
+    await w.owner.unsafe(`create or replace function refuse_events() returns trigger language plpgsql
+      as $$ begin raise exception 'no'; end $$`);
+    await w.owner.unsafe(
+      'create trigger refuse_events before insert on records for each row execute function refuse_events()',
+    );
+    try {
+      expect(await speaker.finish()).toEqual({ outcome: 'answered', eventId: null });
+    } finally {
+      await w.owner.unsafe('drop trigger refuse_events on records');
+    }
+    expect(await w.callEvents(id)).toMatchObject([{ outcome: 'answered', eventId: null }]);
+  });
+});
