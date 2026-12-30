@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { logQuietChats } from '../../src/agents/chat-log.js';
+import { inWorkspace } from '../../src/db/tx.js';
+import { routeJobDelivery } from '../../src/job-runtime/delivery.js';
 import { setCustomerNumberWhatsApp } from '../../src/operator/customer-numbers.js';
 import { changeWhatsAppTemplate } from '../../src/operator/whatsapp-templates.js';
 import { patchRecord } from '../../src/records/service.js';
@@ -298,6 +300,67 @@ describe('a message that corrects the last one', () => {
     ]);
     expect(w.twilio.accepted).toHaveLength(1);
     expect(w.errors).toEqual([]);
+  }, 60_000);
+});
+
+describe('a routine that waited its turn', () => {
+  /** An assignment whose model is running when something for its routine arrives. */
+  async function waiting() {
+    const w = await whatsappWorld(db, (options) => codeWorld(db, options));
+    const from = newPhone();
+    const agent = await w.codeAgent(
+      `export const routines = {
+        async confirm(_event: RoutineEvent, ctx: Ctx) {
+          await ctx.whatsapp_send('send', { to: '${from}', text: 'Your visit is confirmed.' });
+        },
+      };`,
+      w.answering,
+    );
+    w.work();
+    await w.write(from, 'Hello');
+    const id = required((await w.jobs(agent.id))[0]).id;
+    await db.owner`update job_inbox set received_at=received_at-interval '1 minute' where job_id=${id}`;
+    await w.skipPause(id);
+    const session = required(await w.claim(id));
+    await session.open();
+    await inWorkspace(w.sql, w.workspaceId, (tx) =>
+      routeJobDelivery(tx, w.workspaceId, {
+        planId: agent.id,
+        sourceKind: 'record_event',
+        sourceScope: id,
+        sourceId: 'one',
+        kind: 'event',
+        payload: {
+          routine: 'confirm',
+          trigger: { name: 'booked' },
+          at: new Date().toISOString(),
+        },
+        jobIds: [id],
+      }),
+    );
+    const routine = async () => required(await required(await w.claim(id)).open());
+    const sent = () => w.twilio.accepted.map(({ body }) => body);
+    return { ...w, from, session, routine, sent };
+  }
+
+  it('sends after the model read and answered a later message', async () => {
+    const w = await waiting();
+    await w.write(w.from, 'Is it still on?');
+    // The message is told with the results of this step.
+    await w.session.answer(call('query_records', { object: 'person' }));
+    expect(w.session.turns.at(-1)?.events).toContain('Is it still on?');
+    await w.session.answer(text(w.from, 'Yes it is.'));
+    expect(await w.session.answer(waits)).toBeDefined();
+    await w.routine();
+    expect(w.sent()).toEqual(['Yes it is.', 'Your visit is confirmed.']);
+  }, 60_000);
+
+  it('does not send over a message nobody read', async () => {
+    const w = await waiting();
+    expect(await w.session.answer(waits)).toBeDefined();
+    await w.write(w.from, 'Is it still on?');
+    await w.routine();
+    expect(w.sent()).toEqual([]);
   }, 60_000);
 });
 

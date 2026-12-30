@@ -211,6 +211,7 @@ export async function whatsappWorld<W extends Base = Base>(
   return {
     ...w,
     run,
+    skipPause,
     twilio,
     whatsapp,
     line,
