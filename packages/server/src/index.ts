@@ -33,6 +33,7 @@ import {
   jobExecutable,
 } from './extension-control/job-execution.js';
 import { jobRuntimeFrom } from './extension-control/job-runtime.js';
+import { setAgentWake } from './job-runtime/wake.js';
 import { log, setLogLevel } from './log.js';
 import { bootstrap, firstBootBanner } from './operator/bootstrap.js';
 import { rebuildLinkedInIdentifiers } from './records/rebuild-linkedin.js';
@@ -373,6 +374,8 @@ if ((role === 'worker' || role === 'all') && extensionWorkerSql && extensions.to
     extensions.catalog.runtime,
     extensions.tokens,
   );
+  // What this process commits is taken up at once. The worker's poll finds the rest.
+  if (agents) setAgentWake(async () => agents.signal());
   for (const worker of [agents, code]) {
     if (!worker) continue;
     const stop = new AbortController();

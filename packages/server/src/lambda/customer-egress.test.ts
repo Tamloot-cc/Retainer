@@ -234,3 +234,29 @@ it('looks up and sends only the specified template using the customer egress acc
   await expect(egress?.templates.lookup('https://example.net')).rejects.toThrow();
   expect(lookup).toHaveBeenCalledOnce();
 });
+
+it('sends a text with its callback and returns its message ID, a refusal and a lost answer apart', async () => {
+  vi.stubEnv('RETAINER_TWILIO_ACCOUNT_SID', 'ACtest');
+  vi.stubEnv('RETAINER_TWILIO_AUTH_TOKEN', 'token-of-sixteen-chars');
+  const accepted = { messageSid: `SM${'e'.repeat(32)}`, status: 'queued' };
+  const send = vi.fn(async () => accepted);
+  const texts = vi.fn(() => send);
+  const egress = hostedCustomerEgress(
+    'retainer-customer-egress',
+    through(createCustomerEgressHandler({ texts })),
+  );
+  const request = {
+    ...message,
+    statusCallback: 'https://retainer.example.test/agents/hooks/twilio/whatsapp-status?action=1',
+  };
+  await expect(egress?.text(request)).resolves.toEqual(accepted);
+  expect(texts).toHaveBeenCalledWith('ACtest', 'token-of-sixteen-chars');
+  expect(send).toHaveBeenCalledExactlyOnceWith(request);
+
+  send.mockRejectedValueOnce(new CustomerSendRefused('Outside the window.', false, 63016));
+  await expect(egress?.text(request)).rejects.toBeInstanceOf(CustomerSendRefused);
+  send.mockRejectedValueOnce(new Error('socket hang up'));
+  const lost = await egress?.text(request).catch((error: unknown) => error);
+  expect(lost).toBeInstanceOf(Error);
+  expect(lost).not.toBeInstanceOf(CustomerSendRefused);
+});

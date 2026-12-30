@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import {
   AGENT_READ_TOOLS,
   AGENT_RESERVED_NAMES,
+  AGENT_WHATSAPP_INFO,
   AGENT_WRITE_TOOLS,
   type AgentArtifact,
   type AgentCheckProblem,
@@ -17,6 +18,9 @@ import {
   assignmentToolInputs,
   emailReplyInputSchema,
   emailSendInputSchema,
+  whatsappInfoInputSchema,
+  whatsappSendInputSchema,
+  whatsappTemplateSendInputSchema,
 } from '@retainer/shared';
 import { z } from 'zod';
 import type { RetainerToolHost } from '../agent-sessions/tools.js';
@@ -122,6 +126,13 @@ export async function builtInCodeTools(
     })),
     { name: 'email_send', effect: 'send', inputSchema: schemaOf(emailSendInputSchema) },
     { name: 'email_reply', effect: 'send', inputSchema: schemaOf(emailReplyInputSchema) },
+    { name: 'whatsapp_send', effect: 'send', inputSchema: schemaOf(whatsappSendInputSchema) },
+    {
+      name: 'whatsapp_template_send',
+      effect: 'send',
+      inputSchema: schemaOf(whatsappTemplateSendInputSchema),
+    },
+    { name: AGENT_WHATSAPP_INFO, effect: 'read', inputSchema: schemaOf(whatsappInfoInputSchema) },
     ...STEP_TOOLS.map((name) => ({
       name,
       effect: name === 'history_read' ? ('read' as const) : ('write' as const),
@@ -141,6 +152,9 @@ export const CTX_TOOLS: readonly string[] = [
   ...AGENT_WRITE_TOOLS,
   'email_send',
   'email_reply',
+  'whatsapp_send',
+  'whatsapp_template_send',
+  AGENT_WHATSAPP_INFO,
   ...STEP_TOOLS,
   'assignment_start',
   'model',

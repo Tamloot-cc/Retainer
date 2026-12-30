@@ -4,6 +4,9 @@ import {
   AGENT_EMAIL_TOOLS,
   AGENT_ENDING_TOOLS,
   AGENT_READ_TOOLS,
+  AGENT_WHATSAPP_INFO,
+  AGENT_WHATSAPP_TEXT_MAX,
+  AGENT_WHATSAPP_TOOLS,
   AGENT_WRITE_TOOLS,
   type AgentAssignmentTool,
   type AgentDefinition,
@@ -15,6 +18,9 @@ import {
   cutText,
   emailReplyInputSchema,
   emailSendInputSchema,
+  whatsappInfoInputSchema,
+  whatsappSendInputSchema,
+  whatsappTemplateSendInputSchema,
 } from '@retainer/shared';
 import { z } from 'zod';
 import type { RetainerToolHost } from '../agent-sessions/tools.js';
@@ -34,9 +40,11 @@ import {
 import { jobRules } from '../jobs/rules.js';
 import { matchEmails } from '../records/participant-matches.js';
 import { getSchema } from '../schema/compiled.js';
+import { SendRefused } from './addresses.js';
 import { codeInputValidator, STEP_TOOLS, schemaOf } from './code.js';
 import { checkToolInput, type ListedTool } from './extension-tools.js';
 import type { MailAdapter } from './mail.js';
+import { decideWhatsApp } from './whatsapp.js';
 
 /**
  * The tools of an agent (agents-rebuild-step-1 §6): what the model is offered,
@@ -61,10 +69,10 @@ const ASSIGNMENT_TOOL_DESCRIPTIONS: Record<AgentAssignmentTool, string> = {
   history_read:
     'Read older events, messages and actions of this assignment, newest first. Pass `before` from the previous page to go further back.',
   assignment_message:
-    'Send a short message to another live assignment of this same agent. It wakes that assignment.',
+    'Send a short message to another live assignment in this workspace, of this agent or another, by its ID. It wakes that assignment, which can answer you the same way.',
   action_resolve:
     'Settle one of your own actions whose result is unknown, after you checked: `done` if it arrived, `not_done` if it did not. Say what you checked in `evidence`.',
-  wait: 'End this run and wait. `for` names what will wake you, which must exist: a pending wake-up or a schedule that comes to this assignment again (wakeup), a pending watch, a thread you own (reply) or an open question (answer). When you have nothing to do and a routine is still due, wait for `routine`: it leaves the assignment to the routine, which does not wake you. `note` is the log line.',
+  wait: 'End this run and wait. `for` names what will wake you, which must exist: a pending wake-up or a schedule that comes to this assignment again (wakeup), a pending watch, a conversation you own by email or WhatsApp (reply) or an open question (answer). When you have nothing to do and a routine is still due, wait for `routine`: it leaves the assignment to the routine, which does not wake you. `note` is the log line.',
   ask: 'End this run and ask a member a question. They get it with your options, and their answer wakes you.',
   finish:
     'End this run and the assignment. `outcome` says what came of it. Pending wake-ups and watches are cancelled.',
@@ -75,6 +83,18 @@ const EMAIL_TOOL_DESCRIPTIONS = {
     'Send a new email from this agent’s mailbox. It starts a new thread, which this assignment then owns: replies to it wake you as `message` events.',
   email_reply:
     'Reply in an email thread this assignment owns. `replyTo` is the event ID or the reply reference of the email being answered.',
+};
+
+const WHATSAPP_TOOLS = {
+  whatsapp_send: {
+    description: `Send a WhatsApp text of up to ${AGENT_WHATSAPP_TEXT_MAX} characters from this agent’s number. Allowed only while the person’s free text window is open: the context and whatsapp_info say until when. The conversation is then yours, and what they write wakes you as \`message\` events.`,
+    inputSchema: whatsappSendInputSchema,
+  },
+  whatsapp_template_send: {
+    description:
+      'Send an approved WhatsApp template from this agent’s number, at any time. Pass a value for every variable. What they write back wakes you as `message` events.',
+    inputSchema: whatsappTemplateSendInputSchema,
+  },
 };
 
 /** The model's caller for Retainer's own tools: the agent, acting in its assignment. */
@@ -101,6 +121,23 @@ export async function toolList(
         inputSchema: schemaOf(name === 'email_send' ? emailSendInputSchema : emailReplyInputSchema),
       }),
     ),
+    ...AGENT_WHATSAPP_TOOLS.filter(
+      (name) => definition.channels.whatsapp && definition.tools.includes(name),
+    ).map((name) => ({
+      name,
+      description: WHATSAPP_TOOLS[name].description,
+      inputSchema: schemaOf(WHATSAPP_TOOLS[name].inputSchema),
+    })),
+    ...(definition.channels.whatsapp
+      ? [
+          {
+            name: AGENT_WHATSAPP_INFO,
+            description:
+              'The WhatsApp templates of the workspace in full, with their variables. With `to` also whether free text can be sent to that number now, and which assignment owns the chat.',
+            inputSchema: schemaOf(whatsappInfoInputSchema),
+          },
+        ]
+      : []),
     ...(own.extensions ?? [])
       .filter(({ codeOnly }) => !codeOnly)
       .map(({ name, tool }) => ({
@@ -266,6 +303,18 @@ export async function decideCall(
       'account_unavailable',
       `The extension that provides ${tool} is turned off or not installed in this workspace.`,
     );
+  if (tool === AGENT_WHATSAPP_INFO) {
+    if (!ctx.definition.channels.whatsapp) return bad('This agent has no WhatsApp number.');
+    const parsed = whatsappInfoInputSchema.safeParse(input ?? {});
+    if (!parsed.success) return bad(z.prettifyError(parsed.error));
+    return {
+      call: {
+        operation: { kind: 'agent_tool', operation: tool, effect: 'read' },
+        input: parsed.data as Json,
+        call,
+      },
+    };
+  }
   if (ctx.code ? !includes(AGENT_CATALOG_TOOLS, tool) : !includes(ctx.definition.tools, tool))
     return bad(ctx.code ? `ctx has no ${tool}.` : `This agent has no tool named ${tool}.`);
   if (includes(AGENT_READ_TOOLS, tool) || includes(AGENT_WRITE_TOOLS, tool))
@@ -280,6 +329,23 @@ export async function decideCall(
         call,
       },
     };
+  if (includes(AGENT_WHATSAPP_TOOLS, tool))
+    try {
+      const send = await decideWhatsApp(
+        tx,
+        ctx.workspaceId,
+        ctx.jobId,
+        ctx.definition,
+        tool,
+        input ?? {},
+      );
+      return {
+        call: { operation: { kind: 'whatsapp', operation: tool }, ...send, rules: jobRules, call },
+      };
+    } catch (error) {
+      if (!(error instanceof SendRefused)) throw error;
+      return refused(tool, id, input, error.code, error.message, error.told);
+    }
   if (!ctx.mail) return bad('This agent has no mailbox.');
   const parsed =
     tool === 'email_send'
@@ -336,8 +402,8 @@ const RENAMED: Record<string, string> = {
 };
 const MESSAGES: Record<string, [message: string, fix: string]> = {
   address_owned: [
-    'Another assignment owns this thread.',
-    'Message that assignment with assignment_message, or start a new thread with email_send.',
+    'Another assignment owns this conversation.',
+    'Message that assignment with assignment_message. By email you can also start a new thread with email_send.',
   ],
   limit_reached: [
     'A limit of this assignment or of this run is reached.',
@@ -376,7 +442,23 @@ const MESSAGES: Record<string, [message: string, fix: string]> = {
     'Read the results, then end the run again when you are done.',
   ],
   invalid_input: ['The input is not valid.', 'Correct the input and call the tool again.'],
-  channel_off: ['Email is turned off for this assignment.', 'End the run and ask a member.'],
+  channel_off: ['This channel is turned off for this assignment.', 'End the run and ask a member.'],
+  channel_unavailable: [
+    'The number this agent writes from cannot be used now.',
+    'Do not try another number. Go on by another channel you have, or ask a member: an operator assigns numbers.',
+  ],
+  whatsapp_window_closed: [
+    'Free text cannot be sent to this person now.',
+    'Send one of the templates with whatsapp_template_send, or reach them another way. Their next message opens free text again.',
+  ],
+  whatsapp_invalid_variables: [
+    'The variables do not fit the template.',
+    'Pass exactly the variables the template takes, each with a value.',
+  ],
+  whatsapp_template_unavailable: [
+    'The template cannot be sent.',
+    'Choose another one from whatsapp_info, or ask a member to register it again.',
+  ],
   account_unavailable: [
     'The account this tool uses is not connected.',
     'Go on without it, or ask the member who owns it to reconnect it in Retainer.',

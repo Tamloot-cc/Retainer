@@ -163,6 +163,7 @@ export function agentRunRoutes(
     if (!after.success) throw new AppError(400, 'invalid_cursor', 'invalid event cursor');
     return c.json(await runtime.next(held, after.data));
   });
+  app.post(`${AGENT_RUN_PREFIX}typing`, async (c) => c.json(await runtime.typing(await lease(c))));
   app.post(`${AGENT_RUN_PREFIX}fail`, async (c) => {
     const held = await lease(c);
     const { code, message } = await readBody(c, agentRunFailSchema, 4096);

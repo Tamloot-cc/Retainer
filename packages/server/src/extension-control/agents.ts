@@ -1,5 +1,6 @@
 import { invokeEvent, type LambdaEventInvoke, wakeFunction } from '../agent-sessions/dispatch.js';
 import type { RetainerToolHost } from '../agent-sessions/tools.js';
+import { logQuietChats } from '../agents/chat-log.js';
 import { bindAgentAccounts } from '../agents/definition.js';
 import { ExtensionTools } from '../agents/extension-tools.js';
 import { FunctionQueue } from '../agents/functions.js';
@@ -10,7 +11,8 @@ import { Agents } from '../agents/service.js';
 import { codeSurface } from '../agents/surface.js';
 import { AgentTriggers } from '../agents/triggers.js';
 import { AgentChecks } from '../agents/versions.js';
-import type { Config } from '../config.js';
+import { AgentWhatsApp, type AgentWhatsAppProvider } from '../agents/whatsapp-send.js';
+import { accountsMode, accountsOrigin, type Config } from '../config.js';
 import type { Sql } from '../db/client.js';
 import type { RuntimeCatalog } from '../extension-runtime/availability.js';
 import { ExtensionQueue } from '../extension-runtime/queue.js';
@@ -20,6 +22,8 @@ import { jobModelWorker } from '../jobs/model-actions.js';
 import { jobRules } from '../jobs/rules.js';
 import { log } from '../log.js';
 import { agentToolHost } from '../mcp/agent-tools.js';
+import { twilioTyping } from '../voice-agents/twilio.js';
+import { twilioTemplates, twilioTexts } from '../voice-agents/whatsapp-provider.js';
 import { AgentCodeWorker } from '../worker/agent-code.js';
 import {
   type AgentRunDriver,
@@ -27,6 +31,7 @@ import {
   HttpAgentRunDriver,
   LambdaAgentRunDriver,
 } from '../worker/agents.js';
+import { registerAgentWake } from './agent-wake.js';
 import {
   jobExecutable,
   jobRunnerDriver,
@@ -34,6 +39,17 @@ import {
   runnerApiOrigin,
   runnerModelOrigin,
 } from './job-runner.js';
+
+function directTwilio(config: Config): AgentWhatsAppProvider | undefined {
+  const { RETAINER_TWILIO_ACCOUNT_SID: account, RETAINER_TWILIO_AUTH_TOKEN: token } = config;
+  return account && token
+    ? {
+        text: twilioTexts(account, token),
+        templates: twilioTemplates(account, token),
+        typing: twilioTyping(account, token),
+      }
+    : undefined;
+}
 
 /**
  * Agents of the rebuild, behind `RETAINER_AGENTS` (agents-rebuild-step-1).
@@ -45,6 +61,8 @@ export function agentsFrom(
   catalog: RuntimeCatalog,
   wakeTools?: () => Promise<void>,
   invoke: LambdaEventInvoke = invokeEvent,
+  /** Hosted, what reaches Twilio for a function that cannot. */
+  provider: AgentWhatsAppProvider | undefined = directTwilio(config),
 ) {
   const secret = config.RETAINER_JOB_ENDING_SECRET;
   if (!config.RETAINER_AGENTS || !secret) return undefined;
@@ -57,22 +75,26 @@ export function agentsFrom(
     rules: jobRules,
   });
 
+  registerAgentWake(config, invoke);
   const target = config.RETAINER_AGENTS_FUNCTION;
-  // Hosted, what a person or a run just left waiting is taken up at once. A wake that is
-  // lost costs time only: the function's schedule finds the work.
   const send = target
     ? (what: string, event: Record<string, string>) => wakeFunction(what, target, event, invoke)
     : undefined;
+  const origin = accountsMode(config) ? accountsOrigin(config) : config.RETAINER_PUBLIC_ORIGIN;
+  // Twilio reports on a message only to an https address.
+  const whatsapp =
+    provider && origin && new URL(origin).protocol === 'https:'
+      ? new AgentWhatsApp(sql, provider, origin)
+      : undefined;
   return {
     engine,
+    whatsapp,
     mailboxes,
     extensions,
     service: new Agents(sql, mailboxes, {
       extensions,
       host: agentToolHost(sql),
       ...(send && {
-        wake: (workspaceId, assignmentId) =>
-          send('an assignment', { task: 'run-assignment', workspaceId, assignmentId }),
         wakeCheck: (workspaceId, versionId) =>
           send('a check', { task: 'check-version', workspaceId, versionId }),
       }),
@@ -85,6 +107,7 @@ export function agentsFrom(
         mailboxes,
         extensions,
         host,
+        whatsapp,
         ...(send && {
           wakeFunction: (workspaceId, actionId) =>
             send('a function', { task: 'run-function', workspaceId, actionId }),
@@ -120,6 +143,7 @@ export function agentWorkerFrom(
     discover: (limit, after) => discoverJobWorkspaces(discovery, limit, after),
     engine: agents.engine,
     triggers: new AgentTriggers(sql, agents.mailboxes),
+    logChats: (workspaceId) => logQuietChats(sql, workspaceId),
     tokens,
     driver,
     onError: (error) => log.error('Starting an agent run failed.', error),

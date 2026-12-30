@@ -20,6 +20,7 @@ import type {
 import { AgentRuntime } from '../../src/agents/runtime.js';
 import { Agents } from '../../src/agents/service.js';
 import { AgentTriggers } from '../../src/agents/triggers.js';
+import type { AgentWhatsApp } from '../../src/agents/whatsapp-send.js';
 import type { Caller } from '../../src/caller.js';
 import { RUNTIME_ROLE, type Sql } from '../../src/db/client.js';
 import { inWorkspace } from '../../src/db/tx.js';
@@ -265,7 +266,10 @@ export async function agentWorld(
   db: TestDatabase,
   provider: AgentMailProvider = 'resend_inbox',
   can?: { lookup: boolean; repeatKey: boolean },
-  options: { extensions?: (sql: Sql) => ExtensionTools } = {},
+  options: {
+    extensions?: (sql: Sql) => ExtensionTools;
+    whatsapp?: (sql: Sql) => AgentWhatsApp;
+  } = {},
 ) {
   const owner = db.owner;
   const { workspaceId } = await workspaceWithMembers(owner, { name: 'Agents' });
@@ -317,7 +321,14 @@ export async function agentWorld(
   });
   const host = agentToolHost(sql, {});
   const agents = new Agents(sql, mailboxes, { host, ...(extensions && { extensions }) });
-  const runtime = new AgentRuntime({ sql, engine, mailboxes, host, extensions });
+  const runtime = new AgentRuntime({
+    sql,
+    engine,
+    mailboxes,
+    host,
+    extensions,
+    whatsapp: options.whatsapp?.(sql),
+  });
   const triggers = new AgentTriggers(sql, mailboxes);
   const accountId = jobThreadAccount(mail.account);
 

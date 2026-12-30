@@ -35,6 +35,7 @@ import type {
   Json,
 } from '../job-runtime/types.js';
 import { feedPosition, markSeen, pendingWatches } from '../job-runtime/watches.js';
+import { isAddress, ownedAddresses } from './addresses.js';
 import { manifestOf } from './code.js';
 import {
   eventBodies,
@@ -68,6 +69,7 @@ import {
   toolOutput,
 } from './tools.js';
 import { comingWakes, routineDue } from './wakes.js';
+import type { AgentWhatsApp } from './whatsapp-send.js';
 
 /** A record in the prompt takes at most this many characters. */
 const RECORD_CHARS = 16_000;
@@ -78,6 +80,8 @@ export type AgentRuntimeOptions = {
   mailboxes: Mailboxes;
   /** Installed extension tools, for agents that list them. */
   extensions?: ExtensionTools | undefined;
+  /** Sends an agent's WhatsApp messages. Absent where Twilio is not set up. */
+  whatsapp?: AgentWhatsApp | undefined;
   /** Tells a worker that a function call waits for it. */
   wakeFunction?: RunPorts['wakeFunction'] | undefined;
   /** Retainer's own tools. Without it an agent has only its assignment tools and its mail. */
@@ -184,10 +188,12 @@ export class AgentRuntime {
         sql,
         engine,
         service: (action) =>
-          action.kind === 'tool' && action.account_binding
-            ? (adapterFor(this.options.mailboxes, action.account_binding)?.service ??
-              this.options.extensions?.service)
-            : undefined,
+          action.kind === 'whatsapp'
+            ? this.options.whatsapp
+            : action.kind === 'tool' && action.account_binding
+              ? (adapterFor(this.options.mailboxes, action.account_binding)?.service ??
+                this.options.extensions?.service)
+              : undefined,
         ...(this.options.wakeFunction && { wakeFunction: this.options.wakeFunction }),
         local: this.local,
         refuseEnding: (held, decision) => this.refuseEnding(held, decision),
@@ -222,10 +228,12 @@ export class AgentRuntime {
         routine: async () => !!routine,
         watch: async () => (await pendingWatches(tx, ws, lease.jobId)).length > 0,
         reply: async () =>
+          (await ownedAddresses(tx, ws, lease.jobId)).length > 0 ||
           (
-            await tx`select 1 from job_threads where workspace_id=${ws} and job_id=${lease.jobId}
+            await tx`select 1 from job_threads t where t.workspace_id=${ws}
+                and t.job_id=${lease.jobId} and not ${isAddress(tx)}
               union all select 1 from job_actions where workspace_id=${ws} and job_id=${lease.jobId}
-                and effect_class='send' and status='done'
+                and effect_class='send' and status='done' and kind<>'whatsapp'
                 and (provider_thread_id is not null or provider_message_id is not null) limit 1`
           ).length > 0,
         answer: async () =>
@@ -370,6 +378,7 @@ export class AgentRuntime {
           job: current,
           timeZone: claimed.timeZone,
           mailboxes: this.options.mailboxes,
+          events: deliveries,
         });
       });
       const records: { id: string; title: string; text: string }[] = [];
@@ -421,6 +430,10 @@ export class AgentRuntime {
         seq: deliveries.at(-1)?.seq ?? '0',
         nextNumber: next?.number ?? 1,
         deadline: until.toISOString(),
+        ...(this.options.whatsapp &&
+          deliveries.some(({ payload }) => payload.channel === 'whatsapp') && {
+            typing: true as const,
+          }),
       };
     } catch (error) {
       if (error instanceof Pending) return { pending: true };
@@ -644,6 +657,12 @@ export class AgentRuntime {
       if (error instanceof Pending) return { status: 'pending' as const };
       throw error;
     });
+  }
+
+  /** Shows typing to the person whose message this run is answering. Best effort. */
+  async typing(lease: JobLease) {
+    await this.options.whatsapp?.typing(lease).catch(() => {});
+    return { ok: true as const };
   }
 
   /** Whether a running function may go on. Refused once its lease or its call is over. */

@@ -47,7 +47,7 @@ import { findLiveRecord } from '../records/read.js';
 import { type CompiledSchema, getSchema } from '../schema/compiled.js';
 import { lockPhoneBudget } from '../voice-agent-runtime/phone-lock.js';
 import { confirmedContacts, whatsappRefusal } from './capabilities.js';
-import { activeField, definitionObject } from './definition.js';
+import { definitionObject } from './definition.js';
 import { callableNumbers } from './scope.js';
 import {
   availableWhatsAppLines,
@@ -57,7 +57,7 @@ import {
 } from './service.js';
 import { sendWithCopy } from './whatsapp-copy.js';
 import { renderWhatsAppTemplate, type WhatsAppProvider } from './whatsapp-provider.js';
-import { twilioDelivery } from './whatsapp-transport.js';
+import { deliveryAdvances, deliveryFailure, twilioDelivery } from './whatsapp-transport.js';
 
 export const whatsappStatusPath = '/voice-agents/hooks/twilio/whatsapp-status';
 const whatsappOperation = ({ capability }: Pick<JobEffect, 'capability'>) =>
@@ -92,7 +92,6 @@ const resultSchema = z.object({
   eventId: z.uuid().nullable(),
   reason: z.string().nullable(),
 });
-const deliveryRank = { accepted: 0, sent: 1, delivered: 2, read: 3, failed: 2 } as const;
 
 type Receipt = {
   workspace: string;
@@ -372,15 +371,8 @@ export class OutboundWhatsApp {
       const prior = resultSchema.safeParse(action.result).data;
       const current = prior?.status;
       const eventId = prior?.eventId ?? null;
-      // Delivered and failed are terminal alternatives. Read can advance delivered.
-      if (current && (current === 'failed' || deliveryRank[status] <= deliveryRank[current]))
-        return !eventId;
-      const reason =
-        status === 'failed'
-          ? receipt.errorCode
-            ? `twilio_${receipt.errorCode}`
-            : 'delivery_failed'
-          : null;
+      if (!deliveryAdvances(current, status)) return !eventId;
+      const reason = deliveryFailure(receipt);
       const result = { status, eventId, reason };
       if (action.status !== 'done') {
         await resolveJobAction(tx, workspace, actionId, nonce, {

@@ -14,6 +14,12 @@ import { AppError, forbidden, invalid, notFound } from '../errors.js';
 import { admitCaller } from '../extension-runtime/admission.js';
 import { recheckBrowserWrite } from '../memory/profiles.js';
 import { normalizePhone } from '../records/derive.js';
+import {
+  filterRecord,
+  matchPeople,
+  type People,
+  requirePhoneObject,
+} from '../records/phone-matches.js';
 import { type CompiledSchema, getSchema } from '../schema/compiled.js';
 import { decideAs, trustConnection, trustRequired } from '../trust.js';
 import {
@@ -24,7 +30,6 @@ import {
   listMessages,
   type StoredChat,
 } from '../whatsapp-channel/chats.js';
-import { filterRecord, matchPeople, type People, requirePhoneObject } from './people.js';
 
 /**
  * The WhatsApp page (docs/specs/whatsapp-page-v0.md §4–§7): who may read the

@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from 'node:async_hooks';
 import type { TransactionSql } from 'postgres';
 import { AppError } from '../errors.js';
 import { log } from '../log.js';
@@ -12,6 +13,18 @@ type CommitStage = {
   committed?: Committed[];
 };
 const publications = new WeakMap<Tx, CommitStage>();
+const pending = new AsyncLocalStorage<Map<string, Committed>>();
+
+/**
+ * Runs `fn` once the surrounding workspace transaction commits, however often
+ * it was asked for under this key, also from inside a savepoint. It never runs
+ * if the transaction rolls back, or where the caller owns the commit and does
+ * not collect what follows it.
+ */
+export function onceCommitted(key: string, fn: Committed) {
+  pending.getStore()?.set(key, fn);
+}
+
 /** One terminal publication stage, after all workspace work and before COMMIT. No network I/O. */
 export function publishAtCommit(tx: Tx, publish: () => Promise<void>) {
   const stage = publications.get(tx);
@@ -111,11 +124,16 @@ export async function inWorkspaceTransaction<T>(
   if (publications.has(tx)) throw new Error('workspace transaction is already scoped');
   const stage: CommitStage = committed ? { committed } : {};
   publications.set(tx, stage);
+  const once = new Map<string, Committed>();
   try {
     await setScope(tx, workspaceId, userId);
-    const result = await fn(tx);
-    await stage.publish?.();
-    await stage.validate?.();
+    const result = await pending.run(once, async () => {
+      const value = await fn(tx);
+      await stage.publish?.();
+      await stage.validate?.();
+      return value;
+    });
+    committed?.push(...once.values());
     return result;
   } finally {
     publications.delete(tx);

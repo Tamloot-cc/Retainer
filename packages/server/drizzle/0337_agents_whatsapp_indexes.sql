@@ -1,0 +1,2 @@
+CREATE INDEX "record_identifiers_phone_end_idx" ON "record_identifiers" USING btree ("workspace_id",right("value", 7)) WHERE "record_identifiers"."kind" = 'phone';--> statement-breakpoint
+CREATE INDEX "whatsapp_number_messages_awaits_log_idx" ON "whatsapp_number_messages" USING btree ("workspace_id","chat_id","sent_at","id") WHERE "whatsapp_number_messages"."awaits_log";

@@ -475,6 +475,27 @@ async function unresolvedPeer(
   return peer;
 }
 
+/**
+ * Whether a person this send reaches wrote after what its decision had read
+ * (agents-rebuild-step-3 §5.4), by the inbox and not by which run has it. A step
+ * of a function goes by the decision that called the function.
+ */
+async function newerMessage(tx: Tx, action: JobAction) {
+  if (!action.targets.length) return false;
+  const [row] = await tx`select 1 from job_actions a
+      left join job_actions call on call.workspace_id=a.workspace_id and call.id=a.parent_id
+      join job_decisions d on d.workspace_id=a.workspace_id
+        and d.id=coalesce(a.decision_id,call.decision_id)
+      join job_inbox i on i.workspace_id=a.workspace_id and i.job_id=a.job_id
+        and i.kind='message' and i.seq>d.inbox_seq
+    where a.id=${action.id} and (i.payload->'targets' ?| a.targets
+      or exists(select 1 from event_links l where l.workspace_id=i.workspace_id
+        and l.event_id=(i.payload->>'eventId')::uuid and l.link='participant'
+        and ('email:' || l.handle=any(a.targets) or 'record:' || l.record_id=any(a.targets))))
+    limit 1`;
+  return !!row;
+}
+
 export async function chargeSend(tx: Tx, jobId: string, ceiling: number) {
   const [charged] =
     await tx`update jobs set send_count=send_count+1 where id=${jobId} and send_count<${ceiling} returning id`;
@@ -543,6 +564,8 @@ export async function submitJobAction(
       ? await ruleRefusal(tx, lease, action, rules, { checkGap: false })
       : await channelRefusal(tx, lease, action);
     if (off) return { ...(await refuseReservedSend(tx, action, off)), dispatchGranted: false };
+    if (await newerMessage(tx, action))
+      return { ...(await refuseReserved(tx, action, 'unread_events')), dispatchGranted: false };
     const [conflict] =
       await tx`select 1 from job_actions where workspace_id=${lease.workspaceId} and job_id=${lease.jobId}
       and error_code='provider_thread_mismatch' limit 1`;

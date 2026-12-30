@@ -2332,6 +2332,41 @@
       "when": 1798640105836,
       "tag": "0332_agents_pending_checks",
       "breakpoints": true
+    },
+    {
+      "idx": 333,
+      "version": "7",
+      "when": 1798665586467,
+      "tag": "0333_agents_whatsapp",
+      "breakpoints": true
+    },
+    {
+      "idx": 334,
+      "version": "7",
+      "when": 1798665589776,
+      "tag": "0334_agents_whatsapp_due",
+      "breakpoints": true
+    },
+    {
+      "idx": 335,
+      "version": "7",
+      "when": 1798668308979,
+      "tag": "0335_whatsapp_received_again",
+      "breakpoints": true
+    },
+    {
+      "idx": 336,
+      "version": "7",
+      "when": 1798668314251,
+      "tag": "0336_whatsapp_message_workspace",
+      "breakpoints": true
+    },
+    {
+      "idx": 337,
+      "version": "7",
+      "when": 1798668693300,
+      "tag": "0337_agents_whatsapp_indexes",
+      "breakpoints": true
     }
   ]
 }

@@ -1136,6 +1136,10 @@ export const recordIdentifiers = pgTable(
       .on(t.workspaceId, t.fieldId, t.value)
       .where(sql`${t.isClaim}`),
     index('record_identifiers_lookup_idx').on(t.workspaceId, t.kind, t.value),
+    // The end of a phone number, which finds it however it was written.
+    index('record_identifiers_phone_end_idx')
+      .on(t.workspaceId, sql`right(${t.value}, 7)`)
+      .where(sql`${t.kind} = 'phone'`),
     index('record_identifiers_record_idx').on(t.recordId, t.fieldId),
   ],
 );
@@ -5128,12 +5132,15 @@ export const whatsappNumberChats = pgTable(
     lastInboundAt: timestamptz('last_inbound_at'),
     /** Messages past the hourly limit, counted and not kept. Approximate. */
     unsavedMessages: integer('unsaved_messages').notNull().default(0),
+    /** When messages of agents are next due on the timeline. Null when all are logged. */
+    logAt: timestamptz('log_at'),
     createdAt: createdAt(),
   },
   (t) => [
     unique('whatsapp_number_chats_ws_id_uq').on(t.workspaceId, t.id),
     unique('whatsapp_number_chats_contact_uq').on(t.workspaceId, t.number, t.contact),
     index('whatsapp_number_chats_recent_idx').on(t.workspaceId, t.lastMessageAt, t.id),
+    index('whatsapp_number_chats_log_idx').on(t.logAt).where(sql`${t.logAt} is not null`),
     tenantPolicy('whatsapp_number_chats_workspace', t.workspaceId),
   ],
 ).enableRLS();
@@ -5160,11 +5167,20 @@ export const whatsappNumberMessages = pgTable(
     status: text('status'),
     providerMessageId: text('provider_message_id'),
     sentAt: timestamptz('sent_at').notNull(),
+    /** An agent's channel saved it and the timeline does not have it yet. */
+    awaitsLog: boolean('awaits_log').notNull().default(false),
     createdAt: createdAt(),
   },
   (t) => [
     unique('whatsapp_number_messages_key_uq').on(t.workspaceId, t.key),
     index('whatsapp_number_messages_chat_idx').on(t.workspaceId, t.chatId, t.sentAt, t.id),
+    index('whatsapp_number_messages_awaits_log_idx')
+      .on(t.workspaceId, t.chatId, t.sentAt, t.id)
+      .where(sql`${t.awaitsLog}`),
+    // Which workspace has a message that the provider delivers again.
+    index('whatsapp_number_messages_received_idx')
+      .on(t.providerMessageId)
+      .where(sql`${t.direction} = 'in'`),
     tenantFk(
       'whatsapp_number_messages_chat_fk',
       [t.workspaceId, t.chatId],
@@ -5820,8 +5836,8 @@ export const jobTriggers = pgTable(
     check(
       'job_trigger_mode',
       sql`(${t.action} is not null and ${t.mode}='start' and ${t.keyMode} in ('record','occurrence')
-      and ${t.sourceKind} in ('record_change','schedule','email')
-      and (${t.sourceKind}<>'email' or ${t.keyMode}='occurrence'))
+      and ${t.sourceKind} in ('record_change','schedule','email','whatsapp','phone')
+      and (${t.sourceKind} not in ('email','whatsapp','phone') or ${t.keyMode}='occurrence'))
     or ${t.action} is null and ((${t.mode}='wake' and ${t.sourceKind}='record_event' and ${t.keyMode} is null)
     or (${t.mode}='start' and ${t.keyMode} is not null and
     ((${t.sourceKind}='schedule' and ${t.keyMode}=case when ${t.sourceSpec} ? 'records' then 'record' else 'occurrence' end)

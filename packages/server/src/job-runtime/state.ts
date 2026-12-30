@@ -226,6 +226,65 @@ export async function unclaimedDelivery(tx: Tx, job: Pick<JobView, 'id' | 'works
   return late && late.routines !== null ? { routines: late.routines } : undefined;
 }
 
+/** How long a chat waits after its latest message, and at most after its first unread one. */
+const CHAT_PAUSE_SECONDS = 4;
+export const CHAT_PAUSE_MAX_SECONDS = 15;
+
+/** A message of a chat, by itself or in the `start` it caused. */
+const chatMessage = (tx: Tx) => tx`i.payload->>'channel'='whatsapp'`;
+
+/**
+ * When the unread events of an assignment are due (agents-rebuild-step-3 §5.3).
+ * People send several short messages, so a chat waits 4 seconds after the
+ * latest and at most 15 after the first. Anything else is due at once, but does
+ * not cut a pause short. A routine's turn, when its event is the oldest, is not
+ * delayed. Null when nothing is unread. Never stored: always read from the inbox.
+ */
+const unreadDue = (tx: Tx, job: Fragment) => tx`(select case
+    when count(*)=0 then null
+    when (array_agg(i.payload ? 'routine' order by i.seq))[1]
+      or count(*) filter (where ${chatMessage(tx)})=0 then clock_timestamp()
+    else least(max(i.received_at) filter (where ${chatMessage(tx)})+${CHAT_PAUSE_SECONDS}*interval '1 second',
+      min(i.received_at) filter (where ${chatMessage(tx)})+${CHAT_PAUSE_MAX_SECONDS}*interval '1 second') end
+  from job_inbox i where i.workspace_id=${job}.workspace_id and i.job_id=${job}.id
+    and i.handled_at is null and i.run_id is null)`;
+
+/**
+ * Sets when an assignment next runs from what it has not read, and keeps the
+ * deadline of a retry. The caller holds the job. Whether a run holds it now is
+ * returned: that run's end sets the time again.
+ */
+export async function scheduleUnread(
+  tx: Tx,
+  { workspace_id, id }: Pick<JobView, 'workspace_id' | 'id'>,
+) {
+  const [row] = await tx<{ held: boolean }[]>`update jobs j set
+      next_run_at=greatest(j.retry_after,${unreadDue(tx, tx`j`)})
+    where j.workspace_id=${workspace_id} and j.id=${id}
+    returning exists(select 1 from job_runs r where r.job_id=j.id and r.state='leased'
+      and r.lease_until>clock_timestamp()) as held`;
+  return !!row?.held;
+}
+
+/**
+ * How long an assignment still waits for its person to finish writing, in
+ * milliseconds, or null when a chat's pause is not what it waits for. The run of
+ * a routine that is tried again waits for nobody.
+ */
+export async function chatPause(tx: Tx, workspaceId: string, jobId: string) {
+  const [row] = await tx<{ ms: number | null }[]>`select
+      ceil(extract(epoch from due.at-clock_timestamp())*1000)::int as ms
+    from jobs j cross join lateral (select ${unreadDue(tx, tx`j`)} as at) due
+    where j.workspace_id=${workspaceId} and j.id=${jobId}
+      and j.state=any(${[...liveJobStates]}::text[])
+      and due.at>clock_timestamp() and (j.retry_after is null or j.retry_after<=due.at)
+      and not exists (select 1 from job_runs r where r.job_id=j.id
+        and (r.state='leased' and r.lease_until>clock_timestamp()
+          or r.state in ('leased','retry_due') and exists (select 1 from job_inbox held
+            where held.run_id=r.id and held.payload ? 'routine')))`;
+  return row?.ms ?? null;
+}
+
 /** Hands a run's deliveries back, in their order, for the next run to claim. */
 export async function returnDeliveries(tx: Tx, run: Pick<JobRun, 'id'>) {
   await tx`update job_inbox set run_id=null where run_id=${run.id} and handled_at is null`;

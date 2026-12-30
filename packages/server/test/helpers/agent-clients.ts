@@ -12,8 +12,11 @@ import { connect, fetchClientMetadata } from './oauth.js';
  * connects to it: an MCP app and the CLI. `off` serves the same workspace as a
  * server without RETAINER_AGENTS.
  */
-export async function agentClients(db: TestDatabase, options: { off?: boolean } = {}) {
-  const w: AgentWorld = await agentWorld(db);
+export async function agentClients(
+  db: TestDatabase,
+  options: { off?: boolean; world?: AgentWorld } = {},
+) {
+  const w: AgentWorld = options.world ?? (await agentWorld(db));
   const app = startAccountsApp(db, {
     mail: true,
     fetchClientMetadata,

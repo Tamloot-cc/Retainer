@@ -86,18 +86,36 @@ async function inputOf(
   };
 }
 
+/**
+ * How far the assignment had read when the routine was called: up to the first
+ * message no run has handled. A model's run may have read past the routine's own
+ * delivery while that waited its turn.
+ */
+async function readUpTo(tx: Tx, { workspaceId, jobId }: JobLease) {
+  const [row] = await tx<{ seq: string }[]>`select coalesce(
+      (select min(i.seq)-1 from job_inbox i where i.workspace_id=j.workspace_id and i.job_id=j.id
+        and i.kind='message' and i.handled_at is null),
+      j.next_inbox_seq)::text as seq
+    from jobs j where j.workspace_id=${workspaceId} and j.id=${jobId}`;
+  if (!row) throw new Error('the assignment of a routine is gone');
+  return row.seq;
+}
+
 /** Saves the server's decision to call the routine. Whichever run holds the delivery finds it. */
 async function callOf(run: AgentRun, delivery: JobDelivery, manifest: AgentManifest | null) {
   const { lease } = run;
   const found = await run.tx(async (tx) => {
     await admitJob(tx, lease);
     const saved = await findCall(tx, lease, delivery);
-    return saved ? { saved } : { asked: await inputOf(tx, lease, delivery) };
+    return saved
+      ? { saved }
+      : { asked: await inputOf(tx, lease, delivery), read: await readUpTo(tx, lease) };
   });
   if (found.saved) return found.saved;
-  const { name, input } = found.asked;
+  const { asked, read } = found;
+  const { name, input } = asked;
   const decision = await run.save(
-    { number: 1, hash: requestHash({ delivery: delivery.id }), inboxSeq: delivery.seq, own: true },
+    { number: 1, hash: requestHash({ delivery: delivery.id }), inboxSeq: read, own: true },
     async () => ({
       calls: [
         {

@@ -354,6 +354,14 @@ and nobody can read them. Reading is all it offers. The records a chat belongs
 to are matched by phone number on each read and never stored. The chats are not
 events, so search, timelines and context packs leave them out.
 
+An agent's assignment owns a chat while it lives
+([spec](docs/specs/agents-rebuild-step-3.md) §5): its row in `job_threads` has
+the provider `whatsapp`, the number and the person's phone, and one live
+assignment at most. Agents answer from these messages, so whatever saves,
+routes or sends one locks the chat, then the address, then the job. Once a chat
+has been quiet, what an agent's number received or sent becomes one event on the
+person's timeline.
+
 #### Events
 
 An object type has a class. `entity` is the default: people, companies,

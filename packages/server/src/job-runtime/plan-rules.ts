@@ -28,7 +28,8 @@ export function promptingDelivery(kind: string, payload: Record<string, unknown>
   // A conversation is like the person writing. A call nobody answered is like a timer.
   if (kind === 'call') return payload.outcome === 'answered';
   if (kind !== 'start') return false;
-  if (payload.eventId !== undefined) return true;
+  // An email's start names its event, and a chat's its channel.
+  if (payload.eventId !== undefined || payload.channel !== undefined) return true;
   return payload.triggerId === undefined && payload.startedByJob === undefined;
 }
 

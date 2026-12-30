@@ -4,7 +4,7 @@ import { AppError } from '../errors.js';
 import { requestHash } from '../idempotency.js';
 import { promptingDelivery } from './plan-rules.js';
 import { startTimePassed } from './start-time.js';
-import { closeJob, fenceJobRun, isLiveJob } from './state.js';
+import { closeJob, fenceJobRun, isLiveJob, scheduleUnread } from './state.js';
 import {
   type DeliveryKind,
   type DeliveryReceipt,
@@ -20,6 +20,7 @@ import {
   type RuntimePlanKind,
   type TriggerSource,
 } from './types.js';
+import { wakeAgents } from './wake.js';
 
 type ReceiptIdentity = {
   planId: string;
@@ -144,6 +145,9 @@ export async function appendJobInbox(
   await tx`insert into job_inbox(workspace_id,plan_id,job_id,receipt_id,seq,kind,payload,cause,cause_depth)
     values(${workspaceId},${job.plan_id},${job.id},${accepted.id},${sequence.seq}::bigint,${kind},
       ${tx.json(jsonValue({ ...payload, ...(kind === 'start' ? { receiptId: accepted.id } : {}) }))},${tx.json([...cause])},${causeDepth})`;
+  if (job.plan_kind !== 'agent') return;
+  // A run that holds the assignment wakes it when it ends.
+  if (!(await scheduleUnread(tx, job))) wakeAgents(workspaceId, job.id);
 }
 
 export const deliveryRead = () =>
@@ -306,6 +310,7 @@ export async function captureIncomingEmail(
       and t.source_spec->>'accountId'=${email.installationId} and t.enabled_at<=${email.receivedAt}
       and p.kind='agent' and p.status in ('active','paused') and p.active_version_id is not null
     returning id`;
+  if (row) wakeAgents(workspaceId);
   return !!row;
 }
 
@@ -431,6 +436,7 @@ export async function captureJobTransitions(
         values(${workspaceId},${trigger.plan_id},${trigger.version_id},${trigger.id},
           ${[trigger.id, ...others.map(({ id }) => id)]}::uuid[],${change.recordId},${trigger.key_mode},
           ${tx.json([...change.cause])},${change.causeDepth})`;
+      if (trigger.agent) wakeAgents(workspaceId);
     }
   }
 }

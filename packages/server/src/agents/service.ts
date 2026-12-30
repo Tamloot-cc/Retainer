@@ -11,6 +11,7 @@ import {
   type AgentVersionSaved,
   type AnswerQuestionInput,
   type AssignmentAction,
+  type AssignmentAddress,
   type AssignmentDetail,
   type AssignmentReceipt,
   type AssignmentRun,
@@ -60,11 +61,13 @@ import { setPlanPause } from '../job-runtime/pause.js';
 import { agentAuthority } from '../job-runtime/plan-rules.js';
 import { closeJob, isLiveJob, lockJob, runsUsed } from '../job-runtime/state.js';
 import type { JobAction, JobVersion, JobView } from '../job-runtime/types.js';
+import { wakeAgents } from '../job-runtime/wake.js';
 import { pendingWakeups } from '../job-runtime/wakeups.js';
 import { getSchema } from '../schema/compiled.js';
 import { actForPerson, trustRequired } from '../trust.js';
+import { ownedAddresses } from './addresses.js';
 import { builtInCodeTools, checkState, codeTypes, manifestOf } from './code.js';
-import { definitionMailbox } from './definition.js';
+import { checkWhatsApp, conversationType, definitionMailbox } from './definition.js';
 import type { ExtensionTools } from './extension-tools.js';
 import type { Mailboxes } from './mail.js';
 import { lockAbout } from './start.js';
@@ -77,6 +80,8 @@ import {
   triggerTypes,
 } from './triggers.js';
 import { clearPending, insertVersion, restoreVersion } from './versions.js';
+import { openWindow, templatesOf, workspaceNumbers } from './whatsapp.js';
+import { deliveryOf, keepSettledSend, lockUnknownSend } from './whatsapp-send.js';
 
 type AgentRow = {
   id: string;
@@ -121,8 +126,6 @@ const ended = () =>
   refuse(409, 'assignment_ended', 'This assignment has ended. Start a new one to go on.');
 
 export type AgentsOptions = {
-  /** Called after a commit left an assignment due, so a hosted run starts at once. */
-  wake?: (workspaceId: string, assignmentId: string) => Promise<void>;
   /** Called after a save left a version to check. */
   wakeCheck?: (workspaceId: string, versionId: string) => Promise<void>;
   extensions?: ExtensionTools;
@@ -145,15 +148,11 @@ const agentRows = (tx: Tx) => tx`select p.id,p.status,p.paused_reason,p.active_v
  * the tables. Nothing here asks for an approval.
  */
 export class Agents {
-  private readonly wake: (workspaceId: string, assignmentId: string) => Promise<void>;
-
   constructor(
     private readonly sql: Sql,
     private readonly mailboxes: Mailboxes,
     private readonly options: AgentsOptions = {},
-  ) {
-    this.wake = options.wake ?? (async () => {});
-  }
+  ) {}
 
   private get ports() {
     return { mailboxes: this.mailboxes, extensions: this.options.extensions };
@@ -291,13 +290,15 @@ export class Agents {
     const ws = caller.workspaceId;
     // An app, a key or the CLI lists the accounts of the person it works for.
     const member = caller.userId ?? caller.cli?.userId ?? caller.person?.id ?? null;
-    const { recordTypes, extensionTools } = await this.tx(caller, async (tx) => ({
+    const { recordTypes, extensionTools, ...whatsapp } = await this.tx(caller, async (tx) => ({
       recordTypes: triggerTypes(await getSchema(tx, ws)),
+      ...(await this.whatsapp(tx, ws)),
       extensionTools: (await this.options.extensions?.capabilities(tx, ws, member)) ?? [],
     }));
     return {
       recordTypes,
       extensionTools,
+      ...whatsapp,
       types: codeTypes(
         await builtInCodeTools(this.options.host, ws),
         extensionTools
@@ -309,6 +310,29 @@ export class Agents {
             ...(outputSchema && { outputSchema: outputSchema as JsonSchemaSubset }),
           })),
       ),
+    };
+  }
+
+  private async whatsapp(tx: Tx, workspaceId: string) {
+    const numbers = await workspaceNumbers(tx, workspaceId);
+    const missing = [
+      ...(numbers.some(({ whatsapp }) => whatsapp)
+        ? []
+        : [
+            numbers.length
+              ? 'None of the numbers has WhatsApp on. An operator turns it on.'
+              : 'The workspace has no phone number. An operator assigns one.',
+          ]),
+      ...((await conversationType(tx, workspaceId))
+        ? []
+        : [
+            'No conversation event type is bound, and conversations are logged as one. An Admin binds it: read the guide discover_schema.',
+          ]),
+    ];
+    return {
+      numbers: numbers.map((number) => ({ ...number })),
+      templates: await templatesOf(tx, workspaceId),
+      missing,
     };
   }
 
@@ -504,11 +528,17 @@ export class Agents {
               { versionId: row.pending_id, check, problems },
             );
       } else if (row.status === 'draft') {
+        if (row.definition) await checkWhatsApp(tx, ws, row.definition);
         await tx`update job_plans set status='active',updated_at=clock_timestamp()
           where workspace_id=${ws} and id=${row.id}`;
         // Its triggers start from now: nothing from before starts work.
         if (row.definition) await syncTriggers(tx, ws, row.id, row.definition, caller.actor);
-      } else await setPlanPause(tx, ws, row, 'active');
+      } else {
+        if (row.definition) await checkWhatsApp(tx, ws, row.definition);
+        await setPlanPause(tx, ws, row, 'active');
+        // What arrived while it was paused is due now.
+        wakeAgents(ws);
+      }
       return this.detail(tx, ws, await this.row(tx, ws, id));
     });
   }
@@ -527,7 +557,7 @@ export class Agents {
         'key "record" needs about: the record to keep one assignment for.',
       );
     const ws = caller.workspaceId;
-    const receipt = await this.tx(caller, async (tx): Promise<AssignmentReceipt> => {
+    return this.tx(caller, async (tx): Promise<AssignmentReceipt> => {
       const member = await this.member(tx, caller, 'start an assignment');
       await lockJobConfiguration(tx, ws);
       const found = !input.about || (await lockAbout(tx, ws, input.about));
@@ -590,8 +620,6 @@ export class Agents {
       });
       return { assignment: await this.assignmentSummary(tx, ws, job.id), created: true };
     });
-    if (receipt.created) await this.wake(ws, receipt.assignment.id);
-    return receipt;
   }
 
   /** A message to the agent starts an assignment with the message as its goal. */
@@ -615,7 +643,7 @@ export class Agents {
   async messageAssignment(caller: Caller, id: string, raw: AgentMessageInput) {
     const { text, idempotencyKey } = agentMessageSchema.parse(raw);
     const ws = caller.workspaceId;
-    const result = await this.tx(caller, async (tx) => {
+    return this.tx(caller, async (tx) => {
       const member = await this.member(tx, caller, 'message an assignment');
       await lockJobConfiguration(tx, ws);
       const job = await this.assignment(tx, ws, id);
@@ -634,14 +662,12 @@ export class Agents {
       if (receipt.disposition === 'ignored') throw ended();
       return { delivered: true, assignment: await this.assignmentSummary(tx, ws, job.id) };
     });
-    await this.wake(ws, id);
-    return result;
   }
 
   async answer(caller: Caller, id: string, questionId: string, raw: AnswerQuestionInput) {
     const answer = answerQuestionSchema.parse(raw);
     const ws = caller.workspaceId;
-    const result = await this.tx(caller, async (tx) => {
+    return this.tx(caller, async (tx) => {
       const member = await this.member(tx, caller, 'answer a question');
       await lockJobConfiguration(tx, ws);
       const job = await this.assignment(tx, ws, id, true);
@@ -702,8 +728,6 @@ export class Agents {
       await routeJobDelivery(tx, ws, { ...key, kind: 'answer', payload, jobIds: [job.id] });
       return { answered: true };
     });
-    await this.wake(ws, id);
-    return result;
   }
 
   /**
@@ -713,9 +737,10 @@ export class Agents {
   async resolveAction(caller: Caller, id: string, actionId: string, raw: ResolveActionInput) {
     const input = resolveActionSchema.parse(raw);
     const ws = caller.workspaceId;
-    const result = await this.tx(caller, async (tx) => {
+    return this.tx(caller, async (tx) => {
       const member = await this.member(tx, caller, 'settle an action');
       await lockJobConfiguration(tx, ws);
+      await lockUnknownSend(tx, ws, uuid.parse(id), uuid.parse(actionId));
       const job = await this.assignment(tx, ws, id, true);
       const evidence = {
         by: who(caller, member),
@@ -735,6 +760,7 @@ export class Agents {
             'action_not_droppable',
             'This call is running now. Try again when its run has ended, or stop the assignment.',
           );
+        wakeAgents(ws, job.id);
         const dropped = await dropFunctionCall(tx, ws, job.plan_id, action);
         return { actionId: dropped.id, status: dropped.status };
       }
@@ -745,6 +771,7 @@ export class Agents {
             'action_not_droppable',
             'Only a call that was never sent can be dropped. Settle a sent one as done or not_done.',
           );
+        wakeAgents(ws, job.id);
         const dropped = await refuseReserved(tx, action, 'dropped');
         return { actionId: dropped.id, status: dropped.status };
       }
@@ -757,10 +784,9 @@ export class Agents {
           ? { status: 'done', evidence }
           : { status: 'failed', errorCode: 'not_done', evidence },
       );
+      await keepSettledSend(tx, ws, settled);
       return { actionId: settled.id, status: settled.status };
     });
-    await this.wake(ws, id);
-    return result;
   }
 
   /** Ends the assignment at once. A run in progress loses its lease and dispatches nothing more. */
@@ -886,6 +912,7 @@ export class Agents {
             since: (a.created_at ?? new Date(0)).toISOString(),
           })),
         },
+        addresses: live ? await addressViews(tx, ws, row.id) : [],
         actions: live
           ? [
               'message',
@@ -977,11 +1004,31 @@ export class Agents {
           result: a.status === 'pending' ? null : toolOutput(a),
           createdAt: a.created_at.toISOString(),
           finishedAt: a.finished_at?.toISOString() ?? null,
+          delivery: deliveryOf(a),
         })),
         nextCursor,
       };
     });
   }
+}
+
+/** The addresses an assignment owns, with whether free text can be sent there now. */
+async function addressViews(
+  tx: Tx,
+  workspaceId: string,
+  jobId: string,
+): Promise<AssignmentAddress[]> {
+  const views: AssignmentAddress[] = [];
+  for (const { channel, number, person } of await ownedAddresses(tx, workspaceId, jobId)) {
+    const until = channel === 'whatsapp' ? await openWindow(tx, workspaceId, number, person) : null;
+    views.push({
+      channel,
+      number,
+      person,
+      freeTextUntil: until?.toISOString() ?? null,
+    });
+  }
+  return views;
 }
 
 type SummaryRow = {

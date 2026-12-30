@@ -15,6 +15,7 @@ import {
 import { ANTHROPIC_PROVIDER_OPTIONS, MODEL_MAX_RETRIES, systemMessages } from './agent.js';
 import { MAX_REQUEST_MS } from './api-client.js';
 import { errorFields, logEvent } from './logger.js';
+import { whileTyping } from './typing.js';
 
 /**
  * The server's side of one run (agents-rebuild-step-1 §5.1). Every call is
@@ -27,6 +28,8 @@ export type AssignmentApi = {
   carry(actionId: string): Promise<AgentRunResult>;
   next(after: string): Promise<AgentRunNext>;
   fail(code: string, message?: string): Promise<AgentRunSettlement>;
+  /** Shows typing to the person who wrote. Asked for only when `load.typing` says so. */
+  typing?(): Promise<unknown>;
 };
 
 /** The server refused the run's credential: another worker has the assignment, or it ended. */
@@ -88,6 +91,7 @@ export function assignmentApi(options: {
     carry: (actionId) =>
       call('POST', `actions/${encodeURIComponent(actionId)}`, undefined, CARRY_MS),
     next: (after) => call('GET', `events?after=${encodeURIComponent(after)}`),
+    typing: () => call('POST', 'typing'),
     fail: (code, message) => call('POST', 'fail', { code, ...(message && { message }) }),
   };
 }
@@ -284,7 +288,7 @@ export async function runAssignment(options: {
   };
 
   let failure: unknown;
-  try {
+  const loop = async () => {
     const output = await agent.stream(load.context, {
       // The server counts the answers and ends the run past its limit.
       maxSteps: 1000,
@@ -306,6 +310,10 @@ export async function runAssignment(options: {
       payload?: { error?: unknown };
     }>)
       if (chunk.type === 'error') failure ??= chunk.payload?.error;
+  };
+  try {
+    const typing = load.typing && api.typing;
+    await (typing ? whileTyping(async () => void (await typing()), loop) : loop());
   } catch (error) {
     failure ??= error;
   }

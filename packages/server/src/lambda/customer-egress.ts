@@ -22,9 +22,14 @@ import {
 } from '../voice-agents/twilio.js';
 import {
   twilioTemplates,
+  twilioTexts,
   type WhatsAppProvider,
   whatsappDispatch,
 } from '../voice-agents/whatsapp-provider.js';
+import {
+  type WhatsAppTextSender,
+  whatsappTextDispatch,
+} from '../voice-agents/whatsapp-transport.js';
 import { invokeLambda, type LambdaInvoke } from '../worker/lambda-driver.js';
 
 /**
@@ -52,6 +57,7 @@ const eventSchema = z.strictObject({
     }),
     z.strictObject({ kind: z.literal('whatsapp_typing'), message: whatsappMessageSid }),
     whatsappDispatch.extend({ kind: z.literal('whatsapp_template_send') }),
+    whatsappTextDispatch.extend({ kind: z.literal('whatsapp_text_send') }),
     z.strictObject({ kind: z.literal('whatsapp_template_lookup'), sid: whatsappTemplateSid }),
     z.strictObject({
       kind: z.literal('turnstile'),
@@ -112,6 +118,7 @@ export function createCustomerEgressHandler(
     media?: (accountSid: string, authToken: string) => CustomerMediaLink;
     typing?: (accountSid: string, authToken: string) => CustomerTypingSender;
     templates?: (accountSid: string, authToken: string) => WhatsAppProvider;
+    texts?: (accountSid: string, authToken: string) => WhatsAppTextSender;
   } = {},
 ) {
   const sender = deps.sender ?? twilioWhatsAppSender;
@@ -120,6 +127,7 @@ export function createCustomerEgressHandler(
   const media = deps.media ?? twilioMediaLink;
   const typing = deps.typing ?? twilioTyping;
   const templates = deps.templates ?? twilioTemplates;
+  const texts = deps.texts ?? twilioTexts;
   return async (event: unknown): Promise<Result> => {
     const { request, deadlineAt } = eventSchema.parse(event);
     if (deadlineAt - Date.now() <= 0) throw new Error('Customer egress deadline elapsed');
@@ -145,6 +153,13 @@ export function createCustomerEgressHandler(
           result: 'whatsapp_template',
           content: await templates(accountSid, authToken).lookup(request.sid),
         };
+      if (request.kind === 'whatsapp_text_send') {
+        const { kind: _, ...message } = request;
+        return {
+          result: 'whatsapp_submitted',
+          ...(await texts(accountSid, authToken)(message)),
+        };
+      }
       if (request.kind === 'whatsapp_template_send') {
         const { kind: _, ...message } = request;
         return {
@@ -241,6 +256,16 @@ export function hostedCustomerEgress(functionName?: string, invoke: LambdaInvoke
       await call(functionName, invoke, { kind: 'end_call', callSid });
     },
   };
+  const submit = async (request: Parameters<typeof call>[2]) => {
+    const result = await call(functionName, invoke, request);
+    if (result.result === 'refused')
+      throw new CustomerSendRefused(result.reason, result.retry, result.code);
+    if (result.result !== 'whatsapp_submitted')
+      throw new Error('Unexpected customer egress result');
+    const { result: _, ...accepted } = result;
+    return accepted;
+  };
+  const text: WhatsAppTextSender = (request) => submit({ kind: 'whatsapp_text_send', ...request });
   const templates: WhatsAppProvider = {
     async lookup(sid) {
       const result = await call(functionName, invoke, { kind: 'whatsapp_template_lookup', sid });
@@ -248,18 +273,7 @@ export function hostedCustomerEgress(functionName?: string, invoke: LambdaInvoke
         throw new Error('No approved WhatsApp template returned');
       return result.content;
     },
-    async send(request) {
-      const result = await call(functionName, invoke, {
-        kind: 'whatsapp_template_send',
-        ...request,
-      });
-      if (result.result === 'refused')
-        throw new CustomerSendRefused(result.reason, result.retry, result.code);
-      if (result.result !== 'whatsapp_submitted')
-        throw new Error('Unexpected customer egress result');
-      const { result: _, ...accepted } = result;
-      return accepted;
-    },
+    send: (request) => submit({ kind: 'whatsapp_template_send', ...request }),
   };
-  return { send, mediaLink, typing, verify, dialer, templates };
+  return { send, text, mediaLink, typing, verify, dialer, templates };
 }

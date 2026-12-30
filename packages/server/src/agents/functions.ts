@@ -245,7 +245,7 @@ export function stepResult(action: JobAction): AgentStepResult {
   if (action.status === 'failed') return { status: 'failed', ...toolFailure(action) };
   const result = (action.request as { settled?: true }).settled
     ? { settled: true }
-    : action.tool === 'email_send' || action.tool === 'email_reply'
+    : action.tool === 'email_send' || action.tool === 'email_reply' || action.kind === 'whatsapp'
       ? {
           sent: true,
           ...(action.provider_message_id && { messageId: action.provider_message_id }),

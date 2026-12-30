@@ -39,6 +39,7 @@ function fakeServer(
     ended?: AgentRunSettlement;
     onSave?: (step: AgentRunStep) => AgentRunSaved | undefined;
     onCarry?: (tool: string) => AgentRunResult | undefined;
+    typing?: true;
   } = {},
 ) {
   const log: string[] = [];
@@ -53,6 +54,7 @@ function fakeServer(
     seq: String(seq),
     nextNumber: 1,
     deadline: new Date(Date.now() + 60_000).toISOString(),
+    ...(options.typing && { typing: true }),
   };
   const api: AssignmentApi = {
     async load() {
@@ -132,6 +134,19 @@ describe('one run of an assignment', () => {
     expect(waits).toEqual({ load: -1, carry: -2, next: -1 });
     expect(log.filter((line) => line === 'carry get_record')).toHaveLength(1);
     expect(JSON.stringify(anthropic.requests[1])).toContain('get_record');
+  });
+
+  it('shows typing only to a person in a chat, and goes on when that fails', async () => {
+    for (const asked of [true, false]) {
+      const { api } = fakeServer(asked ? { typing: true } : {});
+      const typing = vi.fn(async () => {
+        throw new Error('Twilio is away');
+      });
+      api.typing = typing;
+      anthropic.enqueue(answer(use('t1', 'finish')));
+      expect(await runAssignment({ api })).toEqual(DONE);
+      expect(typing).toHaveBeenCalledTimes(asked ? 1 : 0);
+    }
   });
 
   it('saves each answer before its calls, carries them in order, and stops on the ending', async () => {

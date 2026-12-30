@@ -970,7 +970,7 @@ describe('messaging', () => {
     expect(woken.ended.state).toBe('done');
   });
 
-  it('wakes another assignment of the same agent with a peer message', async () => {
+  it('wakes another live assignment with a peer message, also of another agent', async () => {
     const w = await agentWorld(db);
     const agent = await w.agent();
     const other = await w.agent({}, 'Another agent');
@@ -984,11 +984,10 @@ describe('messaging', () => {
       call('assignment_message', { assignmentId: b, text: 'The room is booked for 10:00.' }),
       (turn) => {
         expect(result(turn)).toEqual({ delivered: true });
-        // Only its own agent's assignments can be messaged.
         return call('assignment_message', { assignmentId: foreign, text: 'Hello.' });
       },
       (turn) => {
-        expectError(turn, 'invalid_input');
+        expect(result(turn)).toEqual({ delivered: true });
         return call('assignment_message', { assignmentId: a, text: 'To myself.' });
       },
       (turn) => {
@@ -997,11 +996,15 @@ describe('messaging', () => {
       },
     ]);
     expect(sent.ended.state).toBe('done');
-    expect((await w.inbox(foreign)).map((event) => event.kind)).toEqual(['start']);
+    expect((await w.inbox(foreign)).map((event) => event.kind)).toEqual(['start', 'peer']);
+    expect((await w.inbox(foreign))[1]?.payload).toMatchObject({
+      assignmentId: a,
+      agent: 'Follow-up',
+    });
 
     const woken = await w.run(b, [
       (turn) => {
-        expect(turn.context).toContain('A message from another assignment of yours');
+        expect(turn.context).toContain('A message from another assignment');
         expect(turn.context).toContain('Book the room.');
         expect(turn.context).toContain('The room is booked for 10:00.');
         return finish('Guests invited.');

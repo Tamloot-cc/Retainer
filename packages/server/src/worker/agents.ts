@@ -4,6 +4,7 @@ import { invokeEvent, type LambdaEventInvoke } from '../agent-sessions/dispatch.
 import { AppError } from '../errors.js';
 import type { RunTokens } from '../extension-runtime/tokens.js';
 import type { JobEngine } from '../job-runtime/engine.js';
+import { wakeNow, withoutWakes } from '../job-runtime/wake.js';
 
 /**
  * Hands a claimed run to the agent role (agents-rebuild-step-1 §10, §13), as
@@ -57,9 +58,11 @@ const ROLE_DOWN_PAUSE_MS = 15_000;
 type Options = {
   /** Workspaces with due work, after the given one. */
   discover(limit: number, after: string | null): Promise<string[]>;
-  engine: Pick<JobEngine, 'claim' | 'tick' | 'fail'>;
+  engine: Pick<JobEngine, 'claim' | 'tick' | 'fail' | 'pause'>;
   /** Starts what the agents' triggers caught. */
   triggers?: { process(workspaceId: string): Promise<number> };
+  /** Logs the chats that went quiet on the timeline. */
+  logChats?: (workspaceId: string) => Promise<unknown>;
   tokens: Pick<RunTokens, 'issueJob'>;
   driver: AgentRunDriver;
   onError(error: unknown): void;
@@ -69,6 +72,7 @@ type Options = {
 export class AgentWorker {
   private after: string | null = null;
   private pausedUntil = 0;
+  private woken = new AbortController();
 
   constructor(private readonly options: Options) {}
 
@@ -101,6 +105,24 @@ export class AgentWorker {
     return started;
   }
 
+  /**
+   * Starts an assignment that was woken, once its person has finished writing
+   * (agents-rebuild-step-3 §5.3). It sleeps with no connection, transaction or
+   * lease, and reads the time again after: a newer message moves it. With too
+   * little time left it hands the wait to another worker.
+   */
+  async take(workspaceId: string, assignmentId: string, deadline = Number.POSITIVE_INFINITY) {
+    for (;;) {
+      const ms = await this.options.engine.pause(workspaceId, assignmentId);
+      if (ms === null) return this.start(workspaceId, assignmentId, deadline);
+      if (Date.now() + ms >= deadline) {
+        await wakeNow(workspaceId, assignmentId);
+        return 0;
+      }
+      await delay(Math.max(ms, 1));
+    }
+  }
+
   /** One pass: wake-ups, expiry and retries come due in `tick`, then the due runs start. */
   async pass(deadline = Date.now() + 10_000) {
     let started = 0;
@@ -109,12 +131,7 @@ export class AgentWorker {
     for (const workspaceId of workspaces) {
       if (Date.now() >= deadline) break;
       try {
-        await this.options.engine.tick(workspaceId, 50, 'agent');
-        // A trigger that cannot start its work leaves the runs that are due to go on.
-        await this.options.triggers?.process(workspaceId).catch(this.options.onError);
-        // Triggers and wake-ups come due while the agent role is away. Its runs wait for it.
-        if (Date.now() < this.pausedUntil) continue;
-        started += await this.start(workspaceId, undefined, deadline);
+        started += await this.passOver(workspaceId, deadline);
       } catch (error) {
         this.options.onError(error);
       }
@@ -122,13 +139,38 @@ export class AgentWorker {
     return started;
   }
 
+  /** The pass over one workspace, also for what was just caught there and has no assignment yet. */
+  async passOver(workspaceId: string, deadline = Number.POSITIVE_INFINITY) {
+    const { engine, triggers, logChats, onError } = this.options;
+    // What these leave due is started right below.
+    await withoutWakes(async () => {
+      await engine.tick(workspaceId, 50, 'agent');
+      // A trigger that cannot start its work leaves the runs that are due to go on.
+      await triggers?.process(workspaceId).catch(onError);
+      await logChats?.(workspaceId).catch(onError);
+    });
+    // Triggers and wake-ups come due while the agent role is away. Its runs wait for it.
+    if (Date.now() < this.pausedUntil) return 0;
+    return this.start(workspaceId, undefined, deadline);
+  }
+
+  /** Ends the idle time of `run`, in the process that also delivers events. */
+  signal() {
+    this.woken.abort();
+  }
+
   async run({ signal, idleMs = 1_000 }: { signal: AbortSignal; idleMs?: number }) {
     while (!signal.aborted) {
+      // Before the pass: a signal during it means one more.
+      this.woken = new AbortController();
       const started = await this.pass().catch((error: unknown) => {
         this.options.onError(error);
         return 0;
       });
-      if (!started) await delay(idleMs, undefined, { signal }).catch(() => {});
+      if (!started)
+        await delay(idleMs, undefined, {
+          signal: AbortSignal.any([signal, this.woken.signal]),
+        }).catch(() => {});
     }
   }
 }

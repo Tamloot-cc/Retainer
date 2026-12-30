@@ -1,6 +1,7 @@
 import { handle, type LambdaContext, type LambdaEvent } from '@hono/aws-lambda';
 import { agentApiConfig, loadConfig, rateLimitPerMinute } from '../config.js';
 import { createApiSql } from '../db/client.js';
+import { registerAgentWake } from '../extension-control/agent-wake.js';
 import { createExtensionControlApp } from '../extension-control/app.js';
 import { extensionServices } from '../extension-control/configuration.js';
 import { jobRuntimeFrom } from '../extension-control/job-runtime.js';
@@ -15,6 +16,8 @@ import { withHttpWriter } from './writer-admission.js';
 async function createHandler() {
   const config = loadConfig();
   setLogLevel(config.LOG_LEVEL);
+  // An email it imports reaches an assignment at once.
+  registerAgentWake(config);
   const sql = createApiSql(config, { max: config.RETAINER_DB_POOL_MAX });
   const services = await extensionServices(config, { broker: true, ingressSql: sql });
   const app = createExtensionControlApp({

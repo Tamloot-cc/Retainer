@@ -8,6 +8,7 @@ import {
   jobRecordFilter,
   jobReenter,
 } from './jobs-api.js';
+import type { WhatsAppDeliveryStatus, WhatsAppTemplate } from './whatsapp-templates.js';
 
 /**
  * Agents of the rebuild (docs/specs/agents-rebuild-step-1.md): an agent is
@@ -20,13 +21,24 @@ export const AGENT_NOTES_MAX = 20_000;
 export const AGENT_TEXT_MAX = 8000;
 
 /** Tools a definition can list. Every agent also has the assignment tools below. */
-export const AGENT_READ_TOOLS = ['search', 'query_records', 'get_context', 'get_timeline'] as const;
+export const AGENT_READ_TOOLS = [
+  'search',
+  'query_records',
+  'get_context',
+  'get_timeline',
+  'get_event_content',
+] as const;
 export const AGENT_WRITE_TOOLS = ['upsert_record', 'remember', 'log_event'] as const;
 export const AGENT_EMAIL_TOOLS = ['email_send', 'email_reply'] as const;
+export const AGENT_WHATSAPP_TOOLS = ['whatsapp_send', 'whatsapp_template_send'] as const;
+export type AgentWhatsAppTool = (typeof AGENT_WHATSAPP_TOOLS)[number];
+/** What an agent with a WhatsApp number can look up, whether or not its tools list it. */
+export const AGENT_WHATSAPP_INFO = 'whatsapp_info';
 export const AGENT_CATALOG_TOOLS = [
   ...AGENT_READ_TOOLS,
   ...AGENT_WRITE_TOOLS,
   ...AGENT_EMAIL_TOOLS,
+  ...AGENT_WHATSAPP_TOOLS,
 ] as const;
 export type AgentCatalogTool = (typeof AGENT_CATALOG_TOOLS)[number];
 
@@ -118,6 +130,7 @@ export const agentTriggerSourceSchema = z.discriminatedUnion('kind', [
       .describe('Start once for each matching record.'),
   }),
   z.strictObject({ kind: z.literal('email') }),
+  z.strictObject({ kind: z.literal('whatsapp') }),
 ]);
 export type AgentTriggerSource = z.infer<typeof agentTriggerSourceSchema>;
 
@@ -160,6 +173,16 @@ const agentDefinitionShape = z.strictObject({
           ),
       })
       .optional(),
+    whatsapp: z
+      .strictObject({
+        numberId: z
+          .uuid()
+          .toLowerCase()
+          .describe(
+            'A number of the workspace with WhatsApp on, from the agent capabilities. An operator assigns numbers.',
+          ),
+      })
+      .optional(),
   }),
   limits: agentLimitsSchema,
   stop: z
@@ -186,6 +209,7 @@ export const AGENT_RESERVED_NAMES: readonly string[] = [
   ...AGENT_CATALOG_TOOLS,
   ...AGENT_ASSIGNMENT_TOOLS,
   ...AGENT_CTX_NAMES,
+  AGENT_WHATSAPP_INFO,
   'assignment_start',
 ];
 
@@ -222,6 +246,13 @@ export const agentDefinitionSchema = agentDefinitionShape.superRefine((definitio
       email = true;
       if (!definition.channels.email)
         problem(at('on'), 'an email trigger needs a mailbox: set channels.email');
+    }
+    if (trigger.on.kind === 'whatsapp') {
+      if (!definition.channels.whatsapp)
+        problem(at('on'), 'a WhatsApp trigger needs a number: set channels.whatsapp');
+      if (!('start' in trigger.do))
+        problem(at('do'), 'a WhatsApp trigger starts an assignment: use start, not a routine');
+      if (trigger.key) problem(at('key'), 'a WhatsApp trigger takes no key');
     }
     if (trigger.on.kind === 'record_change') {
       if (trigger.on.fieldKey && trigger.on.operation === 'create')
@@ -326,6 +357,29 @@ export const emailReplyInputSchema = z.strictObject({
   text: z.string().min(1).max(50_000),
 });
 export type EmailReplyInput = z.infer<typeof emailReplyInputSchema>;
+
+/** The most characters one WhatsApp text may have: Twilio's limit. */
+export const AGENT_WHATSAPP_TEXT_MAX = 1600;
+const e164 = z.e164('use the full international number, such as +14155550100');
+
+export const whatsappSendInputSchema = z.strictObject({
+  to: e164.describe('The person’s number in international form, such as +14155550100.'),
+  text: z.string().trim().min(1).max(AGENT_WHATSAPP_TEXT_MAX),
+});
+
+export const whatsappTemplateSendInputSchema = z.strictObject({
+  to: e164.describe('The person’s number in international form, such as +14155550100.'),
+  templateId: z.uuid().describe('A template’s ID, from the context or whatsapp_info.'),
+  variables: z
+    .record(z.string(), z.string())
+    .describe('A value for every variable of the template, by its key. {} when it has none.'),
+});
+
+export const whatsappInfoInputSchema = z.strictObject({
+  to: e164
+    .optional()
+    .describe('Also tell whether free text can be sent to this number, and who owns the chat.'),
+});
 
 export const AGENT_HISTORY_KINDS = ['event', 'message', 'action'] as const;
 
@@ -434,6 +488,8 @@ export type AgentTriggerActivity = {
   at: string;
   record: { id: string; label: string | null } | null;
   email: { eventId: string; label: string | null } | null;
+  /** The person's number, for a start by a WhatsApp message. */
+  from: string | null;
   /** `looked`: a schedule went over its records, and `records` counts what it did. */
   result: 'waiting' | 'started' | 'woke' | 'ignored' | 'looked';
   assignmentId: string | null;
@@ -469,6 +525,12 @@ export type AgentCapabilities = {
     /** Why it cannot be used now, or null. */
     unavailable: string | null;
   }[];
+  /** The workspace's numbers. `channels.whatsapp` takes one with WhatsApp on. */
+  numbers: { id: string; number: string; whatsapp: boolean }[];
+  /** What `whatsapp_template_send` can send, from any of the numbers. */
+  templates: WhatsAppTemplate[];
+  /** What the workspace still needs before an agent can use WhatsApp, and who can add it. */
+  missing: string[];
   /** The global types code is checked against, with every tool listed here. */
   types: string;
 };
@@ -511,11 +573,22 @@ export type AssignmentOpenItems = {
   watches: { id: string; record: { id: string; label: string | null }; reason: string }[];
   unknownActions: { id: string; tool: string; summary: string; since: string }[];
 };
+export type AssignmentAddress = {
+  channel: 'whatsapp' | 'phone';
+  /** The workspace's number. */
+  number: string;
+  /** The person's number. */
+  person: string;
+  /** Until when free text can be sent. Null when only a template can, and for a phone. */
+  freeTextUntil: string | null;
+};
 export type AssignmentDetail = AssignmentSummary & {
   instructions: string | null;
   notes: string;
   limits: AgentLimits & { runsUsed: number; sendsUsed: number; modelUsdUsed: number };
   openItems: AssignmentOpenItems;
+  /** The people whose messages reach this assignment, for as long as it is live. */
+  addresses: AssignmentAddress[];
   actions: ('message' | 'stop' | 'answer' | 'resolve_action')[];
 };
 export type AssignmentRun = {
@@ -542,6 +615,8 @@ export type AssignmentAction = {
   error: string | null;
   input: unknown;
   result: unknown;
+  /** How far a WhatsApp message got, and why it failed. Null for anything else. */
+  delivery: { status: WhatsAppDeliveryStatus; reason: string | null } | null;
   createdAt: string;
   finishedAt: string | null;
 };
@@ -610,6 +685,8 @@ export type AgentRunLoad =
       nextNumber: number;
       /** When the run must have ended. */
       deadline: string;
+      /** The run answers a WhatsApp message, so typing is shown meanwhile. */
+      typing?: true;
     };
 export type AgentRunSaved =
   | { ended: AgentRunSettlement }
