@@ -201,15 +201,15 @@ export async function reserveJobAction(
     : effect === 'send' && (await askedOnTheLine(tx, lease, intent))
       ? 'call_in_progress'
       : effect === 'send'
-      ? ((await channelRefusal(tx, lease, {
-          kind: operation.kind,
-          operation: operation.operation,
-          account_binding: admission.account,
-        })) ??
-        (await sendRefusal(tx, lease, request.rules)) ??
-        (await request.refuse?.()) ??
-        null)
-      : null;
+        ? ((await channelRefusal(tx, lease, {
+            kind: operation.kind,
+            operation: operation.operation,
+            account_binding: admission.account,
+          })) ??
+          (await sendRefusal(tx, lease, request.rules)) ??
+          (await request.refuse?.()) ??
+          null)
+        : null;
   const refusal = reason instanceof Date ? 'send_gap' : reason;
   const result = reason instanceof Date ? tx.json({ opensAt: reason.toISOString() }) : null;
   if (!refusal && effect === 'send') await chargeSend(tx, lease.jobId, version.max_sends);

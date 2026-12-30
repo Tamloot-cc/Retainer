@@ -8,6 +8,7 @@ import {
   jobRecordFilter,
   jobReenter,
 } from './jobs-api.js';
+import type { CustomerOutcome } from './voice-agents.js';
 import type { WhatsAppDeliveryStatus, WhatsAppTemplate } from './whatsapp-templates.js';
 
 /**
@@ -42,7 +43,9 @@ export const AGENT_CATALOG_TOOLS = [
 ] as const;
 export type AgentCatalogTool = (typeof AGENT_CATALOG_TOOLS)[number];
 
-export const AGENT_ENDING_TOOLS = ['wait', 'ask', 'finish'] as const;
+/** Places a call. It ends the run, which goes on once the call is over. */
+export const AGENT_PHONE_CALL = 'phone_call';
+export const AGENT_ENDING_TOOLS = ['wait', 'ask', 'finish', AGENT_PHONE_CALL] as const;
 export type AgentEndingTool = (typeof AGENT_ENDING_TOOLS)[number];
 export const AGENT_ASSIGNMENT_TOOLS = [
   'notes_update',
@@ -53,9 +56,15 @@ export const AGENT_ASSIGNMENT_TOOLS = [
   'history_read',
   'assignment_message',
   'action_resolve',
+  'call_brief_update',
   ...AGENT_ENDING_TOOLS,
 ] as const;
 export type AgentAssignmentTool = (typeof AGENT_ASSIGNMENT_TOOLS)[number];
+/** The assignment tools only an agent with a phone number has. */
+export const AGENT_PHONE_TOOLS: readonly AgentAssignmentTool[] = [
+  'call_brief_update',
+  AGENT_PHONE_CALL,
+];
 
 export const AGENT_MAIL_PROVIDERS = ['resend_inbox'] as const;
 export type AgentMailProvider = (typeof AGENT_MAIL_PROVIDERS)[number];
@@ -131,6 +140,7 @@ export const agentTriggerSourceSchema = z.discriminatedUnion('kind', [
   }),
   z.strictObject({ kind: z.literal('email') }),
   z.strictObject({ kind: z.literal('whatsapp') }),
+  z.strictObject({ kind: z.literal('phone') }),
 ]);
 export type AgentTriggerSource = z.infer<typeof agentTriggerSourceSchema>;
 
@@ -155,6 +165,52 @@ export const agentTriggerSchema = z.strictObject({
     ),
 });
 export type AgentTrigger = z.infer<typeof agentTriggerSchema>;
+
+/** What a call brings the speaker, from `phone_call` and `call_brief_update`. */
+export const AGENT_CALL_BRIEF_MAX = 4000;
+
+export const agentPhoneSchema = z.strictObject({
+  numberId: z
+    .uuid()
+    .toLowerCase()
+    .describe(
+      'A number of the workspace, from the agent capabilities. An operator assigns numbers.',
+    ),
+  instructions: z
+    .string()
+    .trim()
+    .min(1)
+    .max(12_000)
+    .describe(
+      'How to speak on a call, and what to do with a stranger. The speaker does not see the agent’s own instructions.',
+    ),
+  greeting: z.string().trim().min(1).max(1000).describe('The first words of an incoming call.'),
+  language: z.string().trim().min(1).max(100),
+  voice: z
+    .string()
+    .trim()
+    .min(1)
+    .max(100)
+    .optional()
+    .describe('One of the voices of the agent capabilities. Default: the installation’s.'),
+  tools: z
+    .array(z.string().regex(AGENT_TOOL_NAME))
+    .max(30)
+    .refine((tools) => new Set(tools).size === tools.length, 'list each tool once')
+    .optional()
+    .describe(
+      'What the speaker can use during a call: built-in reads and writes, extension tools, and functions of the code. Default none.',
+    ),
+  maxSeconds: z.int().min(1).max(600).optional().describe('Default 600.'),
+  silenceSeconds: z
+    .int()
+    .min(1)
+    .max(60)
+    .optional()
+    .describe('Hangs up after this much silence. Default 60.'),
+  record: z.boolean().optional().describe('Keep a recording. Default true.'),
+});
+export type AgentPhone = z.infer<typeof agentPhoneSchema>;
 
 const agentDefinitionShape = z.strictObject({
   instructions: z.string().trim().min(1).max(AGENT_INSTRUCTIONS_MAX),
@@ -183,6 +239,7 @@ const agentDefinitionShape = z.strictObject({
           ),
       })
       .optional(),
+    phone: agentPhoneSchema.optional(),
   }),
   limits: agentLimitsSchema,
   stop: z
@@ -253,6 +310,13 @@ export const agentDefinitionSchema = agentDefinitionShape.superRefine((definitio
       if (!('start' in trigger.do))
         problem(at('do'), 'a WhatsApp trigger starts an assignment: use start, not a routine');
       if (trigger.key) problem(at('key'), 'a WhatsApp trigger takes no key');
+    }
+    if (trigger.on.kind === 'phone') {
+      if (!definition.channels.phone)
+        problem(at('on'), 'a phone trigger needs a number: set channels.phone');
+      if (!('start' in trigger.do))
+        problem(at('do'), 'a phone trigger starts an assignment: use start, not a routine');
+      if (trigger.key) problem(at('key'), 'a phone trigger takes no key');
     }
     if (trigger.on.kind === 'record_change') {
       if (trigger.on.fieldKey && trigger.on.operation === 'create')
@@ -409,8 +473,15 @@ export const assignmentToolInputs = {
     outcome: z.enum(['done', 'not_done']),
     evidence: z.string().trim().min(1).max(2000),
   }),
+  call_brief_update: z.strictObject({
+    text: z
+      .string()
+      .trim()
+      .max(AGENT_CALL_BRIEF_MAX)
+      .describe('The whole brief: where things stand, for whoever answers if they call.'),
+  }),
   wait: z.strictObject({
-    for: z.enum(['wakeup', 'watch', 'reply', 'answer', 'routine']),
+    for: z.enum(['wakeup', 'watch', 'reply', 'answer', 'routine', 'call']),
     note: z.string().trim().min(1).max(4000),
   }),
   ask: z.strictObject({
@@ -419,12 +490,28 @@ export const assignmentToolInputs = {
     to: z.uuid().optional().describe('A workspace member. Default: who started the assignment.'),
   }),
   finish: z.strictObject({ outcome: z.string().trim().min(1).max(4000) }),
+  phone_call: z.strictObject({
+    to: e164.describe('The person’s number in international form, such as +14155550100.'),
+    brief: z
+      .string()
+      .trim()
+      .min(1)
+      .max(AGENT_CALL_BRIEF_MAX)
+      .describe('Whom to ask for, what the call is for, and all the speaker needs to know.'),
+    opening: z
+      .string()
+      .trim()
+      .min(1)
+      .max(1000)
+      .describe('The first words, once the person has answered.'),
+  }),
 } as const satisfies Record<AgentAssignmentTool, z.ZodType>;
 
 export type AgentEnding =
   | ({ kind: 'wait' } & z.infer<(typeof assignmentToolInputs)['wait']>)
   | ({ kind: 'ask' } & z.infer<(typeof assignmentToolInputs)['ask']>)
-  | ({ kind: 'finish' } & z.infer<(typeof assignmentToolInputs)['finish']>);
+  | ({ kind: 'finish' } & z.infer<(typeof assignmentToolInputs)['finish']>)
+  | ({ kind: 'phone_call' } & z.infer<(typeof assignmentToolInputs)['phone_call']>);
 
 /** What a refused tool call returns to the model (§6.3). The loop goes on. */
 export type AgentToolError = { code: string; message: string; fix: string };
@@ -488,7 +575,7 @@ export type AgentTriggerActivity = {
   at: string;
   record: { id: string; label: string | null } | null;
   email: { eventId: string; label: string | null } | null;
-  /** The person's number, for a start by a WhatsApp message. */
+  /** The person's number, for a start by a WhatsApp message or a call. Null when it is hidden. */
   from: string | null;
   /** `looked`: a schedule went over its records, and `records` counts what it did. */
   result: 'waiting' | 'started' | 'woke' | 'ignored' | 'looked';
@@ -525,11 +612,13 @@ export type AgentCapabilities = {
     /** Why it cannot be used now, or null. */
     unavailable: string | null;
   }[];
-  /** The workspace's numbers. `channels.whatsapp` takes one with WhatsApp on. */
+  /** The workspace's numbers. `channels.phone` takes any, `channels.whatsapp` one with WhatsApp on. */
   numbers: { id: string; number: string; whatsapp: boolean }[];
+  /** What `channels.phone.voice` takes. */
+  voices: string[];
   /** What `whatsapp_template_send` can send, from any of the numbers. */
   templates: WhatsAppTemplate[];
-  /** What the workspace still needs before an agent can use WhatsApp, and who can add it. */
+  /** What the workspace still needs before an agent can use WhatsApp or the phone, and who can add it. */
   missing: string[];
   /** The global types code is checked against, with every tool listed here. */
   types: string;
@@ -582,6 +671,16 @@ export type AssignmentAddress = {
   /** Until when free text can be sent. Null when only a template can, and for a phone. */
   freeTextUntil: string | null;
 };
+/** A phone call of an assignment. The number of the other side is null when it is hidden. */
+export type AssignmentCall = {
+  id: string;
+  direction: 'inbound' | 'outbound';
+  person: string | null;
+  /** Null while it is ringing or open. */
+  outcome: CustomerOutcome | null;
+  /** The timeline event, once it is logged. */
+  eventId: string | null;
+};
 export type AssignmentDetail = AssignmentSummary & {
   instructions: string | null;
   notes: string;
@@ -589,10 +688,17 @@ export type AssignmentDetail = AssignmentSummary & {
   openItems: AssignmentOpenItems;
   /** The people whose messages reach this assignment, for as long as it is live. */
   addresses: AssignmentAddress[];
+  /** What the speaker is told if the person calls. */
+  callBrief: string | null;
+  /** The call that is ringing or open now. No run starts before it is over. */
+  liveCall: (AssignmentCall & { state: 'ringing' | 'open'; since: string }) | null;
   actions: ('message' | 'stop' | 'answer' | 'resolve_action')[];
 };
 export type AssignmentRun = {
   id: string;
+  /** A `call` is numbered on its own. Its tools are listed as actions with this run's ID. */
+  kind: 'run' | 'call';
+  call: AssignmentCall | null;
   number: number;
   state: string;
   attempt: number;
@@ -617,6 +723,8 @@ export type AssignmentAction = {
   result: unknown;
   /** How far a WhatsApp message got, and why it failed. Null for anything else. */
   delivery: { status: WhatsAppDeliveryStatus; reason: string | null } | null;
+  /** The call a `phone_call` placed. */
+  call: AssignmentCall | null;
   createdAt: string;
   finishedAt: string | null;
 };

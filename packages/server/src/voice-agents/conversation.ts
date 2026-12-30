@@ -22,6 +22,7 @@ import { logCustomerEvent } from '../memory/customer-event.js';
 import { lockPerson } from '../memory/profiles.js';
 import { getSchema } from '../schema/compiled.js';
 import { stableJson } from '../stable-json.js';
+import { cutoffs, phoneBudgetLeft } from '../voice-agent-runtime/budget.js';
 import {
   customerUnauthorized,
   mintAdmission,
@@ -42,10 +43,8 @@ import {
   callRecordingLogsEvent,
   conversationVersion,
   customerActor,
-  cutoffs,
   isLineText,
   lockConversation,
-  phoneBudgetLeft,
   recordUsage,
   voiceModel,
 } from './row.js';
@@ -64,7 +63,6 @@ export {
   callRecordingLogsEvent,
   conversationVersion,
   customerActor,
-  cutoffs,
   lockConversation,
   type Slot,
 } from './row.js';
