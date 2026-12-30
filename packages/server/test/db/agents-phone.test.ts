@@ -1,9 +1,33 @@
 import { randomUUID } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
+import { recordingOptions } from '../../src/api/app.js';
+import { inWorkspace } from '../../src/db/tx.js';
+import { storeLateTranscript } from '../../src/recordings/log.js';
+import type { RecordingRow } from '../../src/recordings/types.js';
+import { RecordingMaintenance } from '../../src/worker/recordings.js';
 import { callTo, phoneWorld } from '../helpers/agent-calls.js';
 import { newCallSid, newPhone } from '../helpers/agent-whatsapp.js';
 import { call, expectError, finish, required, result } from '../helpers/agents.js';
 import { useTestDatabase } from '../helpers/db.js';
+import { sha256, startByteService } from '../helpers/recordings.js';
+
+/** 24 kHz stereo, as the voice runtime keeps a call. */
+function wavHeader(length: number) {
+  const header = Buffer.alloc(44);
+  header.write('RIFF');
+  header.writeUInt32LE(length + 36, 4);
+  header.write('WAVEfmt ', 8);
+  header.writeUInt32LE(16, 16);
+  header.writeUInt16LE(1, 20);
+  header.writeUInt16LE(2, 22);
+  header.writeUInt32LE(24_000, 24);
+  header.writeUInt32LE(96_000, 28);
+  header.writeUInt16LE(4, 32);
+  header.writeUInt16LE(16, 34);
+  header.write('data', 36);
+  header.writeUInt32LE(length, 40);
+  return header;
+}
 
 /** An agent's phone calls, out and in (agents-rebuild-step-3 §6.1 to §6.3, §6.5). */
 const db = useTestDatabase();
@@ -443,6 +467,25 @@ describe('a call that comes in', () => {
   });
 });
 
+describe('the gap between messages', () => {
+  it('does not hold back a call back or a message to somebody who just called', async () => {
+    const w = await phoneWorld(db);
+    const definition = w.answers();
+    const agent = await w.agent({ ...definition, sendGapHours: 48 });
+    const from = newPhone();
+    await w.person(from);
+    await (await required(await w.ring(from)).claim()).finish();
+    const id = required((await w.jobs(agent.id))[0]).id;
+    await w.run(id, [callTo(from)]);
+    expect(w.twilio.placed).toHaveLength(1);
+    await (await w.pickUp().claim()).finish();
+    // They spoke, but this time the agent called them: it waits before the next one.
+    await (await required(await w.ring(from)).claim()).finish();
+    await w.run(id, [callTo(from)]);
+    expect(w.twilio.placed).toHaveLength(2);
+  });
+});
+
 describe('a call during a run', () => {
   /** An assignment in the middle of a run as its person calls. */
   async function during(changes: Parameters<World['agent']>[0] = {}) {
@@ -546,6 +589,70 @@ describe('a call during a run', () => {
       },
     ]);
     expect(w.twilio.requests).toBe(1);
+  });
+});
+
+describe('the recording of a call', () => {
+  it('joins the event of the call, for as long as the agent records', async () => {
+    const bytes = await startByteService();
+    try {
+      const w = await phoneWorld(db, undefined, {
+        fileStorage: bytes.storage,
+        recordings: recordingOptions(),
+      });
+      await w.owner`insert into recording_settings (workspace_id,enabled) values (${w.workspaceId},true)
+        on conflict (workspace_id) do update set enabled=true`;
+      const agent = await w.agent(w.answers());
+      const speaker = await required(await w.ring(newPhone())).claim();
+      expect(speaker.session.recording).toBe(true);
+      const audio = Buffer.concat([wavHeader(19_200), Buffer.alloc(19_200)]);
+      const part = { index: 0, bytes: audio.length, sha256: sha256(audio) };
+      const kept = await speaker.post('recording/parts', part);
+      expect(kept.status, await kept.clone().text()).toBe(200);
+      const { url, headers } = (await kept.json()) as {
+        url: string;
+        headers: Record<string, string>;
+      };
+      const put = await fetch(url, { method: 'PUT', headers, body: Uint8Array.from(audio) });
+      expect(put.ok).toBe(true);
+      const sealed = await speaker.post('recording/seal', { parts: [part], durationMs: 200 });
+      expect(sealed.status, await sealed.clone().text()).toBe(200);
+      const { eventId } = await speaker.finish();
+      expect(eventId).toEqual(expect.any(String));
+      const maintenance = new RecordingMaintenance(
+        w.sql,
+        db.connect({ role: 'retainer_executor', max: 1 }),
+        bytes.storage,
+        {
+          transcriber: {
+            deleteOrphaned: async () => ({ deleted: 0, failed: 0 }),
+            deleteDue: async () => ({ deleted: 0, failed: 0 }),
+            step: async (workspace, row) => {
+              await inWorkspace(w.sql, workspace, async (tx) => {
+                const [updated] = await tx<RecordingRow[]>`update recordings set transcript='ready',
+                    turns='[{"speaker":"speaker_0","startMs":0,"text":"Hello"}]',
+                    due_at=now(),lease_until=null where id=${row.id} returning *`;
+                if (updated?.status === 'done')
+                  await storeLateTranscript(tx, workspace, updated, true);
+              });
+            },
+          },
+        },
+      );
+      expect((await maintenance.tick()).errors).toBe(0);
+      const [recording] = await w.owner`select source,status,event_id from recordings
+        where id=${speaker.id}`;
+      expect(recording).toMatchObject({ source: 'call', status: 'done', event_id: eventId });
+      // A call the agent does not record has no address to send audio to.
+      await w.agents.saveVersion(w.caller, agent.id, {
+        definition: w.definition(w.answers({ record: false })),
+      });
+      const silent = await required(await w.ring(newPhone())).claim();
+      expect(silent.session.recording).toBeFalsy();
+      expect((await silent.post('recording/parts', part)).status).toBe(401);
+    } finally {
+      await bytes.close();
+    }
   });
 });
 

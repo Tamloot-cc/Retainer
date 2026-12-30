@@ -3,6 +3,7 @@ import type { AgentDefinition } from '@retainer/shared';
 import twilioSdk from 'twilio';
 import { AgentCalls } from '../../src/agents/calls.js';
 import { AgentWhatsApp, type AgentWhatsAppProvider } from '../../src/agents/whatsapp-send.js';
+import type { AppDeps } from '../../src/api/app.js';
 import { createRecord } from '../../src/records/service.js';
 import { type CustomerDialer, CustomerSendRefused } from '../../src/voice-agents/service.js';
 import { agentWorld, required } from './agents.js';
@@ -105,6 +106,8 @@ export async function whatsappWorld<W extends Base = Base>(
   db: TestDatabase,
   make: (options: Options) => Promise<W> = (options) =>
     agentWorld(db, 'resend_inbox', undefined, options) as Promise<W>,
+  /** What else the server has, such as a store for recordings. */
+  deps: Omit<AppDeps, 'sql'> = {},
 ) {
   const twilio = new FakeTwilio();
   let whatsapp!: AgentWhatsApp;
@@ -141,6 +144,7 @@ export async function whatsappWorld<W extends Base = Base>(
   }
   const line = await addNumber();
   const { app } = startTestApp(db, {
+    ...deps,
     publicOrigin: ORIGIN,
     voiceAgents: { twilio: TWILIO, speechAvailable: true },
     agents: { service: w.agents, whatsapp, calls: w.calls, runtime: () => w.runtime },

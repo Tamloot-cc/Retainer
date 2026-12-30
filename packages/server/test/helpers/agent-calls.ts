@@ -51,6 +51,9 @@ export class Speaker {
     if (response.status !== 200) throw new Error(`action: ${await response.text()}`);
     return (await response.json()) as CustomerActionResult;
   }
+  post(path: string, body: unknown) {
+    return this.request(`${RUNTIME}/${this.id}/${path}`, this.token, body);
+  }
   tryFinish(finish: Partial<CustomerFinish> = {}) {
     return this.request(`${RUNTIME}/${this.id}/finish`, this.token, {
       outcome: 'answered',
@@ -73,8 +76,9 @@ export class Speaker {
 export async function phoneWorld<W extends World = World>(
   db: TestDatabase,
   make?: Parameters<typeof whatsappWorld<W>>[1],
+  deps?: Parameters<typeof whatsappWorld<W>>[2],
 ) {
-  const w = await whatsappWorld<W>(db, make);
+  const w = await whatsappWorld<W>(db, make, deps);
   const { owner, workspaceId, twilio, line } = w;
   const request = async (path: string, token: string, body: unknown) =>
     w.app.request(path, {
