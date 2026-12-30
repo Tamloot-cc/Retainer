@@ -6,6 +6,7 @@ import { requestHash } from '../idempotency.js';
 import { readAction } from '../job-runtime/actions.js';
 import { admitJob } from '../job-runtime/authority.js';
 import { unknownActions } from '../job-runtime/decisions.js';
+import { isOnCall } from '../job-runtime/state.js';
 import type {
   JobAction,
   JobDelivery,
@@ -145,10 +146,12 @@ async function callOf(run: AgentRun, delivery: JobDelivery, manifest: AgentManif
  * may have settled an answer saved by one that failed.
  */
 async function over(tx: Tx, { workspaceId, jobId }: JobLease, outcome: string) {
+  // The run that reads what was said on the phone decides.
+  if (await isOnCall(tx, jobId)) return;
   const [model] = await tx<{ finished: boolean; at: string; outcome: string | null }[]>`
     select reported_ending->>'kind'='finish' as finished,finished_at::text as at,
       reported_ending->>'outcome' as outcome from job_runs r
-    where workspace_id=${workspaceId} and job_id=${jobId} and state='settled'
+    where workspace_id=${workspaceId} and job_id=${jobId} and kind='run' and state='settled'
       and not exists(select 1 from job_inbox i where i.workspace_id=r.workspace_id
         and i.run_id=r.id and i.payload ? 'routine')
     order by number desc limit 1`;
@@ -264,6 +267,12 @@ export async function runRoutine(
     try {
       return await settle((tx) => ending(tx, lease, done));
     } catch (error) {
+      // The phone rang since: the assignment goes on until that call is over.
+      if (error instanceof AppError && error.code === 'call_in_progress')
+        return settle(async () => ({
+          ending: { kind: 'wait' },
+          log: `The routine ${call.operation} finished during a call.`,
+        }));
       if (!(error instanceof AppError) || error.status !== 422) throw error;
       return engine.failHandled(lease, 'routine_failed', `${call.operation}: ${error.message}`);
     }

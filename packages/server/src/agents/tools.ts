@@ -3,6 +3,8 @@ import {
   AGENT_CATALOG_TOOLS,
   AGENT_EMAIL_TOOLS,
   AGENT_ENDING_TOOLS,
+  AGENT_PHONE_CALL,
+  AGENT_PHONE_TOOLS,
   AGENT_READ_TOOLS,
   AGENT_WHATSAPP_INFO,
   AGENT_WHATSAPP_TEXT_MAX,
@@ -44,6 +46,7 @@ import { SendRefused } from './addresses.js';
 import { codeInputValidator, STEP_TOOLS, schemaOf } from './code.js';
 import { checkToolInput, type ListedTool } from './extension-tools.js';
 import type { MailAdapter } from './mail.js';
+import { decidePhoneCall } from './phone.js';
 import { decideWhatsApp } from './whatsapp.js';
 
 /**
@@ -67,12 +70,16 @@ const ASSIGNMENT_TOOL_DESCRIPTIONS: Record<AgentAssignmentTool, string> = {
     'Wake this assignment when a record changes. With a `condition` (a filter on the record’s fields) it fires once the record matches. If that already happened you get `{ fired: true }` now and no watch is left.',
   watch_cancel: 'Cancel a pending watch by its ID.',
   history_read:
-    'Read older events, messages and actions of this assignment, newest first. Pass `before` from the previous page to go further back.',
+    'Read older events, messages and actions of this assignment, newest first. Pass `before` from the previous page to go further back. With `callId` it reads what was said on that call instead, from its end backwards.',
   assignment_message:
     'Send a short message to another live assignment in this workspace, of this agent or another, by its ID. It wakes that assignment, which can answer you the same way.',
   action_resolve:
     'Settle one of your own actions whose result is unknown, after you checked: `done` if it arrived, `not_done` if it did not. Say what you checked in `evidence`.',
-  wait: 'End this run and wait. `for` names what will wake you, which must exist: a pending wake-up or a schedule that comes to this assignment again (wakeup), a pending watch, a conversation you own by email or WhatsApp (reply) or an open question (answer). When you have nothing to do and a routine is still due, wait for `routine`: it leaves the assignment to the routine, which does not wake you. `note` is the log line.',
+  call_brief_update:
+    'Replace the text you are given when this person calls you. Say where things stand and what to do if they call, in up to 4,000 characters. Update it before you end a run in which something changed.',
+  phone_call:
+    'End this run and call a person from this agent’s number. Your voice on the line knows only `brief` and your phone instructions, so put in the brief who they are, why you call, what to find out and what you may agree to. `opening` is the first thing it says. The call’s result, with its transcript, wakes you.',
+  wait: 'End this run and wait. `for` names what will wake you, which must exist: a pending wake-up or a schedule that comes to this assignment again (wakeup), a pending watch, a conversation you own by email or WhatsApp (reply), an open question (answer) or a phone call that is going on (call). When you have nothing to do and a routine is still due, wait for `routine`: it leaves the assignment to the routine, which does not wake you. `note` is the log line.',
   ask: 'End this run and ask a member a question. They get it with your options, and their answer wakes you.',
   finish:
     'End this run and the assignment. `outcome` says what came of it. Pending wake-ups and watches are cancelled.',
@@ -150,7 +157,9 @@ export async function toolList(
       description,
       inputSchema: inputSchema as Record<string, unknown>,
     })),
-    ...AGENT_ASSIGNMENT_TOOLS.map((name) => ({
+    ...AGENT_ASSIGNMENT_TOOLS.filter(
+      (name) => definition.channels.phone || !includes(AGENT_PHONE_TOOLS, name),
+    ).map((name) => ({
       name,
       description: ASSIGNMENT_TOOL_DESCRIPTIONS[name],
       inputSchema: schemaOf(assignmentToolInputs[name]),
@@ -232,8 +241,26 @@ export async function decideCall(
   }
   if (isAssignmentTool(tool)) {
     if (ctx.code && !includes(STEP_TOOLS, tool)) return bad(`ctx has no ${tool}.`);
+    if (includes(AGENT_PHONE_TOOLS, tool) && !ctx.definition.channels.phone)
+      return bad('This agent has no phone number.');
     const parsed = assignmentToolInputs[tool].safeParse(input ?? {});
     if (!parsed.success) return bad(z.prettifyError(parsed.error));
+    if (tool === AGENT_PHONE_CALL)
+      try {
+        const placed = await decidePhoneCall(
+          tx,
+          ctx.workspaceId,
+          ctx.jobId,
+          ctx.definition,
+          assignmentToolInputs[AGENT_PHONE_CALL].parse(parsed.data),
+        );
+        return {
+          call: { operation: { kind: 'call', operation: tool }, ...placed, rules: jobRules, call },
+        };
+      } catch (error) {
+        if (!(error instanceof SendRefused)) throw error;
+        return refused(tool, id, input, error.code, error.message, error.told);
+      }
     return {
       call: {
         operation: {
@@ -443,8 +470,29 @@ const MESSAGES: Record<string, [message: string, fix: string]> = {
   ],
   invalid_input: ['The input is not valid.', 'Correct the input and call the tool again.'],
   channel_off: ['This channel is turned off for this assignment.', 'End the run and ask a member.'],
+  call_in_progress: [
+    'A phone call with this person is going on.',
+    'End the run with wait and `for: "call"`. The call’s result wakes you, and nothing is lost: do then what is still needed.',
+  ],
+  call_prompt_too_long: [
+    'The brief is too long to speak from.',
+    'Call phone_call again with a shorter brief and opening.',
+  ],
+  calls_busy: [
+    'No more calls can be placed now: every line is taken, or today’s call minutes are used.',
+    'Set a wake-up to try again later, or reach them another way.',
+  ],
+  call_refused: [
+    'The call could not be placed.',
+    'Check the number. Do not call it again unchanged; reach them another way or ask a member.',
+  ],
+  call_ended: [
+    'The call ended before this was carried out.',
+    'It did not happen. Do it now if it is still needed.',
+  ],
+  agent_paused: ['The agent was paused.', 'Nothing more can be done now.'],
   channel_unavailable: [
-    'The number this agent writes from cannot be used now.',
+    'The number this agent uses cannot be used now.',
     'Do not try another number. Go on by another channel you have, or ask a member: an operator assigns numbers.',
   ],
   whatsapp_window_closed: [

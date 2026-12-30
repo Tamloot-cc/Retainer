@@ -1,5 +1,6 @@
 import {
   AGENT_CODE_LIMITS,
+  AGENT_PHONE_CALL,
   type AgentDefinition,
   type AgentEnding,
   type AgentManifest,
@@ -13,6 +14,7 @@ import {
   type AgentStepResult,
   agentDefinitionSchema,
   agentRunStepSchema,
+  type CustomerTool,
   cutText,
 } from '@retainer/shared';
 import type { RetainerToolHost } from '../agent-sessions/tools.js';
@@ -25,7 +27,7 @@ import { claimJobThread, readAction, reserveJobAction } from '../job-runtime/act
 import { admitJob, liveJobMember } from '../job-runtime/authority.js';
 import { modelSpend, type SavedDecision } from '../job-runtime/decisions.js';
 import type { JobEngine } from '../job-runtime/engine.js';
-import { closeJob, lockJob } from '../job-runtime/state.js';
+import { closeJob, isOnCall, lockJob } from '../job-runtime/state.js';
 import type {
   ClaimedJobRun,
   JobAccountBinding,
@@ -36,6 +38,8 @@ import type {
 } from '../job-runtime/types.js';
 import { feedPosition, markSeen, pendingWatches } from '../job-runtime/watches.js';
 import { isAddress, ownedAddresses } from './addresses.js';
+import { liveCallNote } from './call-view.js';
+import type { AgentCalls } from './calls.js';
 import { manifestOf } from './code.js';
 import {
   eventBodies,
@@ -48,6 +52,7 @@ import {
 import { DEFAULT_AGENT_MODEL } from './definition.js';
 import type { ExtensionTools } from './extension-tools.js';
 import { checkCall, type FunctionCall, serveStep, timeOutContext } from './functions.js';
+import { askOnTheLine, type LineRequest, type LineTools, onTheLine, spokenTools } from './line.js';
 import { localTools } from './local-tools.js';
 import { adapterFor, type MailAdapter, type Mailboxes } from './mail.js';
 import { modelUsd } from './prices.js';
@@ -82,6 +87,10 @@ export type AgentRuntimeOptions = {
   extensions?: ExtensionTools | undefined;
   /** Sends an agent's WhatsApp messages. Absent where Twilio is not set up. */
   whatsapp?: AgentWhatsApp | undefined;
+  /** Places an agent's phone calls. Absent where Twilio or the voice runtime is not set up. */
+  calls?: Pick<AgentCalls, 'dispatch'> | undefined;
+  /** How long a speaker waits for a tool, in milliseconds. Set by tests. */
+  lineWait?: number | undefined;
   /** Tells a worker that a function call waits for it. */
   wakeFunction?: RunPorts['wakeFunction'] | undefined;
   /** Retainer's own tools. Without it an agent has only its assignment tools and its mail. */
@@ -134,12 +143,16 @@ export class AgentRuntime {
     return inWorkspace(this.options.sql, lease.workspaceId, fn);
   }
 
-  /** The definition of the version the assignment is pinned to, with its mailbox. */
+  /** The definition of the version the assignment, or its call, is pinned to, with its mailbox. */
   private async definition(tx: Tx, lease: JobLease) {
     const [row] = await tx<
       { definition: unknown; validation: unknown; name: string; accounts: JobAccountBinding[] }[]
-    >`select v.definition,v.validation-'artifact' as validation,v.name,coalesce(j.authority->'accounts','[]'::jsonb) as accounts
-      from jobs j join job_plan_versions v on v.workspace_id=j.workspace_id and v.id=j.version_id
+    >`select v.definition,v.validation-'artifact' as validation,v.name,
+        coalesce(coalesce(line.authority,j.authority)->'accounts','[]'::jsonb) as accounts
+      from jobs j left join job_runs line on line.workspace_id=j.workspace_id
+          and line.id=${lease.runId} and line.kind='call'
+        join job_plan_versions v on v.workspace_id=j.workspace_id
+          and v.id=coalesce(line.version_id,j.version_id)
       where j.workspace_id=${lease.workspaceId} and j.id=${lease.jobId}`;
     if (!row) throw new AppError(409, 'stale_lease', 'the assignment is gone');
     return this.pinned(row, row.accounts);
@@ -190,10 +203,12 @@ export class AgentRuntime {
         service: (action) =>
           action.kind === 'whatsapp'
             ? this.options.whatsapp
-            : action.kind === 'tool' && action.account_binding
-              ? (adapterFor(this.options.mailboxes, action.account_binding)?.service ??
-                this.options.extensions?.service)
-              : undefined,
+            : action.kind === 'call'
+              ? this.options.calls
+              : action.kind === 'tool' && action.account_binding
+                ? (adapterFor(this.options.mailboxes, action.account_binding)?.service ??
+                  this.options.extensions?.service)
+                : undefined,
         ...(this.options.wakeFunction && { wakeFunction: this.options.wakeFunction }),
         local: this.local,
         refuseEnding: (held, decision) => this.refuseEnding(held, decision),
@@ -209,6 +224,15 @@ export class AgentRuntime {
     if (!ending) return null;
     const ws = lease.workspaceId;
     return this.tx(lease, async (tx): Promise<EndingRefusal | null> => {
+      const waitsForCall = ending.kind === 'wait' && ending.for === 'call';
+      // While the phone rings or somebody talks, only that wait ends a run (step 3 §6.3).
+      if (await isOnCall(tx, lease.jobId))
+        return waitsForCall ? null : { code: 'call_in_progress' };
+      if (waitsForCall)
+        return {
+          code: 'wait_without_wake',
+          details: { message: 'No call is going on, so nothing would wake you.' },
+        };
       if (ending.kind === 'ask' && ending.to) {
         const member = await liveJobMember(tx, ws, ending.to);
         // A Viewer cannot answer, and nobody else may answer for them.
@@ -222,7 +246,7 @@ export class AgentRuntime {
       if (ending.kind !== 'wait') return null;
       const coming = await comingWakes(tx, ws, lease.jobId);
       const routine = await routineDue(tx, ws, lease.jobId, coming);
-      const waits = {
+      const waits: Record<Exclude<typeof ending.for, 'call'>, () => Promise<boolean>> = {
         // One that calls a routine never reaches the model.
         wakeup: async () => coming.some((wake) => !wake.routine),
         routine: async () => !!routine,
@@ -233,7 +257,7 @@ export class AgentRuntime {
             await tx`select 1 from job_threads t where t.workspace_id=${ws}
                 and t.job_id=${lease.jobId} and not ${isAddress(tx)}
               union all select 1 from job_actions where workspace_id=${ws} and job_id=${lease.jobId}
-                and effect_class='send' and status='done' and kind<>'whatsapp'
+                and effect_class='send' and status='done' and kind not in ('whatsapp','call')
                 and (provider_thread_id is not null or provider_message_id is not null) limit 1`
           ).length > 0,
         answer: async () =>
@@ -242,7 +266,7 @@ export class AgentRuntime {
               and closed_at is null limit 1`
           ).length > 0,
       };
-      if (await waits[ending.for]()) return null;
+      if (ending.for !== 'call' && (await waits[ending.for]())) return null;
       return {
         code: 'wait_without_wake',
         ...(routine && {
@@ -255,18 +279,27 @@ export class AgentRuntime {
     });
   }
 
-  /** The settlement report, from the ending tool's input and the notes as they stand. */
-  private async report(lease: JobLease, decision: SavedDecision) {
-    const ending = decision.ending as unknown as AgentEnding;
+  private async notes(lease: JobLease) {
     const [job] = await this.tx(
       lease,
       (tx) => tx<{ notes: Record<string, Json> }[]>`
       select notes from jobs where workspace_id=${lease.workspaceId} and id=${lease.jobId}`,
     );
-    const notes = job?.notes ?? {};
-    if (ending.kind === 'wait')
+    return job?.notes ?? {};
+  }
+
+  /** The settlement report, from the ending tool's input and the notes as they stand. */
+  private async report(lease: JobLease, decision: SavedDecision) {
+    const ending = decision.ending as unknown as AgentEnding;
+    const notes = await this.notes(lease);
+    if (ending.kind === 'wait' || ending.kind === 'phone_call')
       return {
-        report: { ending: { kind: 'wait' as const }, notes, log: ending.note, changed: true },
+        report: {
+          ending: { kind: 'wait' as const },
+          notes,
+          log: ending.kind === 'wait' ? ending.note : `Called ${ending.to}.`,
+          changed: true,
+        },
       };
     if (ending.kind === 'finish')
       return {
@@ -314,9 +347,23 @@ export class AgentRuntime {
       return this.tx(lease, async (tx) => {
         await admitJob(tx, lease);
         const job = await lockJob(tx, lease.workspaceId, lease.jobId);
-        if (job) await closeJob(tx, job, 'expired', 'limit_reached');
+        // It ends after the call it is on: the run that reads the call finds the same.
+        if (!job || (await isOnCall(tx, lease.jobId))) return undefined;
+        await closeJob(tx, job, 'expired', 'limit_reached');
         return { ended: { state: 'expired' as const, retrying: false } };
-      });
+      }).then(
+        async (ended) =>
+          ended ?? {
+            ended: view(
+              await this.options.engine.settle(lease, {
+                ending: { kind: 'wait' },
+                notes: await this.notes(lease),
+                log: 'The model budget is used up. Waiting for the call to end.',
+                changed: false,
+              }),
+            ),
+          },
+      );
     if (state.answers >= RUN_ANSWERS) return { ended: view(await run.fail(noEnding())) };
     return { answersLeft: RUN_ANSWERS - state.answers };
   }
@@ -335,12 +382,25 @@ export class AgentRuntime {
     deliveries: readonly JobDelivery[],
     timeZone: string,
     answersLeft: number,
+    opening = false,
   ) {
-    const bodies = deliveries.length
-      ? await this.tx(lease, (tx) => eventBodies(tx, lease.workspaceId, deliveries))
-      : undefined;
+    const { bodies, live } = await this.tx(lease, async (tx) => {
+      // The model may have been answering as the phone rang, so the answer before counts too.
+      const [seen] = opening
+        ? []
+        : await tx<{ at: Date }[]>`select created_at as at from job_decisions
+            where workspace_id=${lease.workspaceId} and run_id=${lease.runId}
+            order by number desc offset 1 limit 1`;
+      return {
+        bodies: deliveries.length
+          ? await eventBodies(tx, lease.workspaceId, deliveries)
+          : undefined,
+        live: await liveCallNote(tx, lease.workspaceId, lease.jobId, seen?.at ?? null),
+      };
+    });
     return [
       ...deliveries.map((delivery) => renderEvent(delivery, timeZone, bodies)),
+      ...live,
       ...answersWarning(answersLeft),
     ];
   }
@@ -417,7 +477,7 @@ export class AgentRuntime {
         conversation: gathered.conversation,
         ...(said && { said }),
         steps: decisions.map(renderStep),
-        events: await this.events(lease, deliveries, claimed.timeZone, budget.answersLeft),
+        events: await this.events(lease, deliveries, claimed.timeZone, budget.answersLeft, true),
         now: claimed.now,
         timeZone: claimed.timeZone,
       });
@@ -481,14 +541,16 @@ export class AgentRuntime {
               call,
             );
             if (isEndingTool(call.tool) && !next.call.refused) {
-              if (ending)
+              if (ending || (call.tool === AGENT_PHONE_CALL && step.calls.length > 1))
                 next = {
                   call: {
                     ...next.call,
                     refused: {
                       code: 'invalid_input',
                       result: {
-                        message: 'An answer ends the run once. Call one of wait, ask or finish.',
+                        message: ending
+                          ? 'An answer ends the run once. Call one of wait, ask, finish or phone_call.'
+                          : 'phone_call must be alone in its answer. Do the rest first, then call.',
                       },
                     },
                   },
@@ -627,6 +689,39 @@ export class AgentRuntime {
     };
   }
 
+  /** One request of the agent's voice during a phone call (step 3 §6.4). */
+  onTheLine(lease: JobLease, request: LineRequest) {
+    return askOnTheLine(
+      {
+        run: this.run(lease),
+        tools: (tx) => this.lineTools(tx, lease),
+        ...(this.options.lineWait !== undefined && { wait: this.options.lineWait }),
+      },
+      request,
+    );
+  }
+
+  private async lineTools(tx: Tx, lease: JobLease): Promise<LineTools> {
+    const { definition, manifest } = await this.definition(tx, lease);
+    return { definition, manifest, extensions: await this.listed(tx, lease, definition) };
+  }
+
+  /** What the agent's voice is offered on a call. */
+  async speakerTools(lease: JobLease): Promise<CustomerTool[]> {
+    const { name, tools } = await this.tx(lease, async (tx) => ({
+      name: (await this.definition(tx, lease)).name,
+      tools: await this.lineTools(tx, lease),
+    }));
+    const allowed = tools.definition.channels.phone?.tools ?? [];
+    if (!allowed.length) return [];
+    const { definition, manifest, extensions } = onTheLine(tools);
+    const caller = await this.caller(lease, undefined, name);
+    return spokenTools(
+      await toolList(this.options.host, caller, definition, false, { manifest, extensions }),
+      allowed,
+    );
+  }
+
   /** One step of a running function, asked for by its sandbox (§6.2). */
   step(call: FunctionCall, request: AgentStepRequest): Promise<AgentStepResult> {
     const { runId, workspaceId, jobId, fence } = call;
@@ -636,8 +731,10 @@ export class AgentRuntime {
         sql: this.options.sql,
         context: async (tx, definition) => {
           const { accounts } = await tx<{ accounts: JobAccountBinding[] }[]>`
-            select coalesce(authority->'accounts','[]'::jsonb) as accounts from jobs
-            where workspace_id=${workspaceId} and id=${jobId}`.then(
+            select coalesce(coalesce(line.authority,j.authority)->'accounts','[]'::jsonb) as accounts
+            from jobs j left join job_runs line on line.workspace_id=j.workspace_id
+              and line.id=${runId} and line.kind='call'
+            where j.workspace_id=${workspaceId} and j.id=${jobId}`.then(
             ([row]) => row ?? { accounts: [] },
           );
           return {

@@ -1,23 +1,18 @@
 import { type WhatsAppDeliveryStatus, whatsappDeliveryStatus } from '@retainer/shared';
 import { z } from 'zod';
 import type { Sql } from '../db/client.js';
-import { inWorkspace, jsonValue, lockSchemaShared, type Tx } from '../db/tx.js';
+import { inWorkspace, lockSchemaShared, type Tx } from '../db/tx.js';
 import { AppError } from '../errors.js';
 import { requestHash } from '../idempotency.js';
-import {
-  readAction,
-  refuseReserved,
-  resolveJobAction,
-  submitJobAction,
-} from '../job-runtime/actions.js';
-import { admitJob, lockJobAdmission } from '../job-runtime/authority.js';
+import { readAction, resolveJobAction, submitJobAction } from '../job-runtime/actions.js';
+import { lockJobAdmission } from '../job-runtime/authority.js';
 import {
   lockJobConfiguration,
   lockPlanRouting,
   routeJobDelivery,
 } from '../job-runtime/delivery.js';
 import { lockJob } from '../job-runtime/state.js';
-import type { JobAction, JobLease, Json } from '../job-runtime/types.js';
+import type { JobAction, JobLease } from '../job-runtime/types.js';
 import { lockWorkspaceTemplates, workspaceTemplates } from '../job-runtime/whatsapp.js';
 import { jobRules } from '../jobs/rules.js';
 import { CustomerSendRefused, type CustomerTypingSender } from '../voice-agents/service.js';
@@ -35,8 +30,16 @@ import {
   keepSendResult,
   lockChat,
 } from '../whatsapp-channel/messages.js';
-import { lockAddress, refuseOwned, releaseAddress, SendRefused, takeAddress } from './addresses.js';
+import {
+  lockAddress,
+  refuseOwned,
+  refuseSend,
+  releaseAddress,
+  SendRefused,
+  takeAddress,
+} from './addresses.js';
 import type { OutsideService } from './mail.js';
+import { callAddress, phoneEnvelope } from './phone.js';
 import {
   agentNumber,
   checkWindow,
@@ -119,16 +122,25 @@ async function lockSend(tx: Tx, workspaceId: string, actionId: string, nonce: st
  * their own word: a member, or the assignment itself.
  */
 export async function lockUnknownSend(tx: Tx, ws: string, jobId: string, actionId: string) {
-  const [send] = await tx<{ resolved_input: unknown }[]>`select resolved_input from job_actions
-    where workspace_id=${ws} and job_id=${jobId} and id=${actionId} and kind='whatsapp'`;
+  const [send] = await tx<{ kind: string; resolved_input: unknown }[]>`
+    select kind,resolved_input from job_actions
+    where workspace_id=${ws} and job_id=${jobId} and id=${actionId}
+      and kind in ('whatsapp','call')`;
+  if (send?.kind === 'call')
+    return lockAddress(tx, ws, callAddress(phoneEnvelope.parse(send.resolved_input)));
   const envelope = whatsappEnvelope.safeParse(send?.resolved_input).data;
   if (envelope) await lockConversation(tx, ws, envelope);
 }
 
 /** That word reaches the chat, and frees an address taken for a message that never went out. */
 export async function keepSettledSend(tx: Tx, ws: string, action: JobAction) {
-  if (action.kind !== 'whatsapp') return;
   const failed = action.status === 'failed';
+  if (action.kind === 'call' && failed)
+    await releaseAddress(tx, ws, callAddress(phoneEnvelope.parse(action.resolved_input)), {
+      jobId: action.job_id,
+      actionId: action.id,
+    });
+  if (action.kind !== 'whatsapp') return;
   await keepSendResult(tx, ws, action.id, { status: failed ? 'failed' : 'sent' });
   if (failed)
     await releaseAddress(tx, ws, envelopeAddress(whatsappEnvelope.parse(action.resolved_input)), {
@@ -158,13 +170,7 @@ export class AgentWhatsApp implements OutsideService {
       );
     } catch (error) {
       if (!(error instanceof SendRefused)) throw error;
-      const { code, message, told } = error;
-      return inWorkspace(this.sql, ws, async (tx) => {
-        await admitJob(tx, lease);
-        const now = await readAction(tx, ws, lease.jobId, action.id, true);
-        if (now.status !== 'pending' || now.dispatch_state !== 'reserved') return now;
-        return refuseReserved(tx, now, code, jsonValue({ message, ...told }) as Json);
-      });
+      return refuseSend(this.sql, lease, action.id, error);
     }
     const nonce = granted.dispatch_nonce;
     if (!granted.dispatchGranted || !nonce) return granted;

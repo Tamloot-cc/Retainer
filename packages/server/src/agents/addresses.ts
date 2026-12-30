@@ -1,7 +1,16 @@
-import { jsonValue, type Tx } from '../db/tx.js';
+import type { Sql } from '../db/client.js';
+import { inWorkspace, jsonValue, type Tx } from '../db/tx.js';
 import { AppError } from '../errors.js';
+import { readAction, refuseReserved } from '../job-runtime/actions.js';
+import { admitJob } from '../job-runtime/authority.js';
 import { lockJobThread } from '../job-runtime/delivery.js';
-import { type JobThreadIdentity, liveJobStates } from '../job-runtime/types.js';
+import {
+  type JobAction,
+  type JobLease,
+  type JobThreadIdentity,
+  type Json,
+  liveJobStates,
+} from '../job-runtime/types.js';
 
 /**
  * Whose conversation it is (agents-rebuild-step-3 §5.1). An address is a
@@ -35,9 +44,15 @@ const identity = ({ channel, numberId, person }: Address): JobThreadIdentity => 
   providerThreadId: person,
 });
 
-/** Held until the transaction ends. Taken after the chat's lock and before any job's. */
-export const lockAddress = (tx: Tx, workspaceId: string, address: Address) =>
-  lockJobThread(tx, workspaceId, identity(address));
+/**
+ * Held until the transaction ends. Taken after the chat's lock and before any
+ * job's. Whoever takes one address of a person may take the other one with it,
+ * so both are locked, always in the same order.
+ */
+export async function lockAddress(tx: Tx, workspaceId: string, address: Address) {
+  for (const channel of ADDRESS_CHANNELS)
+    await lockJobThread(tx, workspaceId, identity({ ...address, channel }));
+}
 
 /**
  * What makes the assignment `j` of the address `t` its owner: it lives, and the
@@ -65,14 +80,12 @@ export async function addressOwner(
   return row;
 }
 
-/** Gives a free address to an assignment. The caller holds the address and saw no other owner. */
-export async function takeAddress(
+async function takeOne(
   tx: Tx,
   workspaceId: string,
   address: Address,
   jobId: string,
-  /** The send that takes it. None when the person wrote or called first. */
-  actionId: string | null = null,
+  actionId: string | null,
 ) {
   const { provider, accountId, providerThreadId } = identity(address);
   const binding = { provider, numberId: address.numberId, number: address.number };
@@ -87,10 +100,47 @@ export async function takeAddress(
 }
 
 /**
- * A send that was refused for certain gives back the address it took, unless
- * something else has used it since: the person wrote, or another send went out.
+ * Gives a free address to an assignment, and with it the person's other one on
+ * the same number where its agent can use it and nobody has it: a call back
+ * then reaches whoever wrote. The caller holds the address and saw no other owner.
+ */
+export async function takeAddress(
+  tx: Tx,
+  workspaceId: string,
+  address: Address,
+  jobId: string,
+  /** The send that takes it. None when the person wrote or called first. */
+  actionId: string | null = null,
+) {
+  await takeOne(tx, workspaceId, address, jobId, actionId);
+  for (const channel of ADDRESS_CHANNELS) {
+    if (channel === address.channel) continue;
+    const [usable] = await tx`select 1 from jobs j
+      join job_plans p on p.workspace_id=j.workspace_id and p.id=j.plan_id
+      join job_plan_versions v on v.workspace_id=p.workspace_id and v.id=p.active_version_id
+      where j.workspace_id=${workspaceId} and j.id=${jobId}
+        and v.definition#>>array['channels',${channel}::text,'numberId']=${address.numberId}`;
+    const other = { ...address, channel };
+    if (usable && !(await addressOwner(tx, workspaceId, other)))
+      await takeOne(tx, workspaceId, other, jobId, actionId);
+  }
+}
+
+/**
+ * A send that was refused for certain gives back the addresses it took, unless
+ * something else has used them since: the person wrote, or another send went out.
  */
 export async function releaseAddress(
+  tx: Tx,
+  workspaceId: string,
+  address: Address,
+  by: { jobId: string; actionId: string },
+) {
+  for (const channel of ADDRESS_CHANNELS)
+    await releaseOne(tx, workspaceId, { ...address, channel }, by);
+}
+
+async function releaseOne(
   tx: Tx,
   workspaceId: string,
   address: Address,
@@ -132,6 +182,20 @@ export class SendRefused extends AppError {
     super(409, code, message, told);
   }
 }
+
+/** Keeps why a send was not granted, unless another request has settled or sent it meanwhile. */
+export const refuseSend = (
+  sql: Sql,
+  lease: JobLease,
+  actionId: string,
+  { code, message, told }: SendRefused,
+): Promise<JobAction> =>
+  inWorkspace(sql, lease.workspaceId, async (tx) => {
+    await admitJob(tx, lease);
+    const now = await readAction(tx, lease.workspaceId, lease.jobId, actionId, true);
+    if (now.status !== 'pending' || now.dispatch_state !== 'reserved') return now;
+    return refuseReserved(tx, now, code, jsonValue({ message, ...told }) as Json);
+  });
 
 /** Refuses a send to a person whom another assignment is talking to, and says how to reach that one. */
 export async function refuseOwned(tx: Tx, workspaceId: string, address: Address, jobId: string) {

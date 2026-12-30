@@ -65,8 +65,8 @@ import { scheduleIds, standingAssignment } from './wakes.js';
 
 /** A trigger's source as its row keeps it. An email's names the inbox. */
 type StoredSource =
-  | Exclude<AgentTriggerSource, { kind: 'email' | 'whatsapp' }>
-  | { kind: 'whatsapp'; numberId: string }
+  | Exclude<AgentTriggerSource, { kind: 'email' | 'whatsapp' | 'phone' }>
+  | { kind: 'whatsapp' | 'phone'; numberId: string }
   | { kind: 'email'; provider: string; accountId: string };
 type TriggerAction = Pick<AgentTrigger, 'do' | 'key'>;
 type TriggerRow = {
@@ -152,10 +152,11 @@ export async function checkTriggers(
 }
 
 const storedSource = (trigger: AgentTrigger, definition: AgentDefinition): StoredSource => {
-  if (trigger.on.kind === 'whatsapp') {
-    const channel = definition.channels.whatsapp;
-    if (!channel) throw invalid(trigger.name, 'a WhatsApp trigger needs a number');
-    return { kind: 'whatsapp', numberId: channel.numberId };
+  if (trigger.on.kind === 'whatsapp' || trigger.on.kind === 'phone') {
+    const { kind } = trigger.on;
+    const channel = definition.channels[kind];
+    if (!channel) throw invalid(trigger.name, `a ${kind} trigger needs a number`);
+    return { kind, numberId: channel.numberId };
   }
   if (trigger.on.kind !== 'email') return trigger.on;
   const email = definition.channels.email;
@@ -300,7 +301,7 @@ export async function triggerStatuses(
         (select max(started_at) from job_sweeps s
           where s.workspace_id=t.workspace_id and s.plan_id=t.plan_id and s.trigger_id=t.id),
         (select max(accepted_at) from job_delivery_receipts d where d.workspace_id=t.workspace_id
-          and d.plan_id=t.plan_id and d.source_kind in ('schedule','whatsapp')
+          and d.plan_id=t.plan_id and d.source_kind in ('schedule','whatsapp','phone')
           and d.source_scope=t.id::text)
       ) as last
     from job_triggers t where t.workspace_id=${workspaceId} and t.plan_id=${planId}
@@ -368,13 +369,15 @@ export async function triggerActivity(
       where o.workspace_id=${workspaceId} and o.plan_id=${planId}
       union all
       select d.id,d.source_scope::uuid,d.accepted_at,j.focus_record_id,null,d.disposition,
-        d.ignored_reason,d.result_job_id,null,c.contact
+        d.ignored_reason,d.result_job_id,null,coalesce(c.contact,call.caller_number)
       from job_delivery_receipts d left join jobs j on j.workspace_id=d.workspace_id
         and j.id=d.result_job_id
         left join whatsapp_number_messages m on d.source_kind='whatsapp'
           and m.workspace_id=d.workspace_id and m.key=d.source_id
         left join whatsapp_number_chats c on c.workspace_id=m.workspace_id and c.id=m.chat_id
-      where d.workspace_id=${workspaceId} and d.plan_id=${planId} and d.source_kind in ('schedule','whatsapp')
+        left join customer_conversations call on d.source_kind='phone'
+          and call.workspace_id=d.workspace_id and call.provider_call_sid=d.source_id
+      where d.workspace_id=${workspaceId} and d.plan_id=${planId}         and d.source_kind in ('schedule','whatsapp','phone')
       union all
       select s.id,s.trigger_id,s.started_at,null,null,null,null,null,
         jsonb_build_object('matched',s.matched,'started',s.started,'skippedLive',s.skipped_live,

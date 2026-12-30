@@ -1,5 +1,9 @@
 import {
+  AGENT_ASSIGNMENT_TOOLS,
+  AGENT_CATALOG_TOOLS,
   AGENT_CODE_LIMITS,
+  AGENT_READ_TOOLS,
+  AGENT_WRITE_TOOLS,
   type AgentDefinition,
   agentDefinitionSchema,
   JOB_RUNTIME_LIMITS,
@@ -13,6 +17,7 @@ import { getSchema } from '../schema/compiled.js';
 import { readWorkspaceBindings } from '../schema/workspace-bindings.js';
 import type { ExtensionTools } from './extension-tools.js';
 import type { MailAdapter, Mailbox, Mailboxes } from './mail.js';
+import { leavesRoomForBrief } from './speaker.js';
 import { agentNumber } from './whatsapp.js';
 
 /** The model an agent runs on unless its definition names one. */
@@ -27,6 +32,13 @@ export const PLAN_ERA = {
   completionCriteria: 'The agent ends the assignment with finish.',
   inputSchema: {},
 } as const;
+
+export type VersionPorts = {
+  mailboxes: Mailboxes;
+  extensions?: ExtensionTools | undefined;
+  /** The voices agents can speak with. Absent where the installation has no voice runtime. */
+  voices?: readonly string[] | undefined;
+};
 
 const NOWHERE = '00000000-0000-0000-0000-000000000000';
 
@@ -90,6 +102,65 @@ export async function checkWhatsApp(tx: Tx, workspaceId: string, definition: Age
     );
 }
 
+const phoneRefused = (code: string, message: string, details?: Record<string, unknown>) =>
+  new AppError(422, code, message, details);
+
+/** Whether what a definition says of the phone can be used now. Also asked as an agent is turned on. */
+export async function checkPhone(
+  tx: Tx,
+  workspaceId: string,
+  definition: AgentDefinition,
+  { voices, extensions }: Pick<VersionPorts, 'voices' | 'extensions'>,
+) {
+  const phone = definition.channels.phone;
+  if (!phone) return;
+  const { numberId, voice, tools = [] } = phone;
+  if (!voices)
+    throw phoneRefused(
+      'channel_unavailable',
+      'This installation has no voice runtime, so its agents cannot take or place calls. An operator sets it up. Take channels.phone out until then.',
+    );
+  if (!(await agentNumber(tx, workspaceId, numberId)))
+    throw phoneRefused(
+      'channel_unavailable',
+      'The workspace has no number with this ID. The agent capabilities list its numbers, and an operator assigns them.',
+      { numberId },
+    );
+  if (voice && !voices.includes(voice))
+    throw phoneRefused('voice_unavailable', `There is no voice named ${voice}.`, { voices });
+  if (!(await conversationType(tx, workspaceId)))
+    throw phoneRefused(
+      'conversation_type_required',
+      'Calls are logged on the timeline, so the workspace must first bind its conversation event type. Read the guide discover_schema for how.',
+    );
+  const builtIn: readonly string[] = [...AGENT_READ_TOOLS, ...AGENT_WRITE_TOOLS];
+  const known: readonly string[] = [...AGENT_CATALOG_TOOLS, ...AGENT_ASSIGNMENT_TOOLS];
+  const listed = (await extensions?.listed(tx, workspaceId, definition)) ?? [];
+  for (const name of tools) {
+    if (builtIn.includes(name)) continue;
+    const extension = definition.extensionTools?.find((tool) => tool.name === name);
+    const problem = known.includes(name)
+      ? 'sends, calls or manages the assignment, which a run does after the call'
+      : extension?.codeOnly
+        ? 'is only for the agent’s code'
+        : listed.find((tool) => tool.name === name)?.tool.effect === 'send'
+          ? 'sends something, which a run does after the call'
+          : // What the code exports is checked with the code.
+            extension || definition.code
+            ? undefined
+            : 'is no tool of this agent';
+    if (problem)
+      throw phoneRefused('invalid_input', `channels.phone.tools: ${name} ${problem}.`, {
+        tool: name,
+      });
+  }
+  if (!(await leavesRoomForBrief(phone)))
+    throw phoneRefused(
+      'call_prompt_too_long',
+      'channels.phone.instructions leave no room for what a call is about. Shorten them.',
+    );
+}
+
 /**
  * What the core reads from an agent's version (§4.2), built from its
  * definition. The grant is the server's: a caller never sends one.
@@ -97,7 +168,7 @@ export async function checkWhatsApp(tx: Tx, workspaceId: string, definition: Age
 export async function versionColumns(
   tx: Tx,
   workspaceId: string,
-  mailboxes: Mailboxes,
+  ports: VersionPorts,
   definition: AgentDefinition,
 ): Promise<{ limits: JobLimits; rules: JobPlanRules | null; grant: JobGrantCeiling }> {
   if (
@@ -112,7 +183,7 @@ export async function versionColumns(
     );
   const email = definition.channels.email;
   if (email) {
-    const named = await definitionMailbox(tx, workspaceId, mailboxes, definition);
+    const named = await definitionMailbox(tx, workspaceId, ports.mailboxes, definition);
     const mailbox = named?.mailbox;
     if (!named || !mailbox)
       throw new AppError(
@@ -128,6 +199,7 @@ export async function versionColumns(
       'The email tools need a mailbox. Set channels.email, or take email_send and email_reply out of tools.',
     );
   await checkWhatsApp(tx, workspaceId, definition);
+  await checkPhone(tx, workspaceId, definition, ports);
   if (definition.stop) {
     // Fails with `invalid_filter` when the filter does not fit the schema.
     const schema = await getSchema(tx, workspaceId);

@@ -25,7 +25,7 @@ import { cancelWakeup, setWakeup } from '../job-runtime/wakeups.js';
 import { cancelWatch, feedPosition, markSeen, setWatch } from '../job-runtime/watches.js';
 import { recordMatchesFilter } from '../records/filter-match.js';
 import { getSchema } from '../schema/compiled.js';
-import { readHistory } from './context.js';
+import { readCall, readHistory } from './context.js';
 import type { Mailboxes } from './mail.js';
 import { lockAbout, startFromStep } from './start.js';
 import { isAssignmentTool } from './tools.js';
@@ -165,6 +165,14 @@ export function localTools(ports: LocalToolPorts) {
           return { saved: true };
         });
       }
+      case 'call_brief_update': {
+        const { text } = raw as Input<'call_brief_update'>;
+        return settle(lease, action, async (tx) => {
+          await tx`update jobs set call_brief=${text} where workspace_id=${ws}
+            and id=${lease.jobId}`;
+          return { saved: true };
+        });
+      }
       case 'wakeup_set': {
         const input = raw as Input<'wakeup_set'>;
         return settle(lease, action, async (tx) => {
@@ -241,6 +249,11 @@ export function localTools(ports: LocalToolPorts) {
           if (!job) throw new AppError(409, 'stale_lease', 'the assignment is gone');
           const [workspace] = await tx<{ zone: string | null }[]>`
             select settings->>'timeZone' as zone from workspaces where id=${ws}`;
+          if (input.callId)
+            return capped(
+              await readCall(tx, ws, lease.jobId, input.callId, input.before),
+              !!action.parent_id,
+            );
           return capped(
             await readHistory(tx, {
               job,

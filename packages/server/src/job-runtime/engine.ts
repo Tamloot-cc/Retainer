@@ -156,7 +156,7 @@ async function wakeWaiting(tx: Tx, job: JobView) {
   if (due.some((other) => other.id !== id)) wakeAgents(workspaceId);
 }
 
-type EngineOptions = {
+export type EngineOptions = {
   bindMailbox?: (
     tx: Tx,
     workspaceId: string,

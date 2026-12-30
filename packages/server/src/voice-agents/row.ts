@@ -141,7 +141,9 @@ export async function replyLimitReached(
 /** One conversation's model usage for one job, as an `ai_usage` row. */
 export async function recordUsage(
   tx: Tx,
-  row: ConversationRow,
+  row: Pick<ConversationRow, 'id' | 'workspace_id' | 'turns' | 'model'> & {
+    channel?: CustomerChannel;
+  },
   usage: NonNullable<CustomerFinish['usage']> | undefined,
   input: { partial: boolean; replies?: number; seconds?: number },
 ) {
@@ -161,7 +163,7 @@ export async function recordUsage(
           ...(usage.webSearches && {
             server_tool_use: { web_search_requests: usage.webSearches },
           }),
-          channel: row.channel,
+          channel: row.channel ?? 'voice',
           ...(input.seconds === undefined
             ? { replies: input.replies ?? 0 }
             : { seconds: input.seconds }),

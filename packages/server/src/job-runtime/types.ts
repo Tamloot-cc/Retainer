@@ -1,5 +1,6 @@
 import {
   type Actor,
+  type AGENT_PHONE_CALL,
   type AgentWhatsAppTool,
   type JOB_CALL_OPERATION,
   type JOB_PAGE_LINK_OPERATION,
@@ -161,7 +162,7 @@ type JobOperationKind =
   | { kind: 'model' | 'agent_call'; operation: string }
   | { kind: 'calendar_read'; operation: 'calendar.get' }
   | { kind: 'whatsapp'; operation: typeof JOB_WHATSAPP_OPERATION | AgentWhatsAppTool }
-  | { kind: 'call'; operation: typeof JOB_CALL_OPERATION }
+  | { kind: 'call'; operation: typeof JOB_CALL_OPERATION | typeof AGENT_PHONE_CALL }
   | { kind: 'page_link'; operation: typeof JOB_PAGE_LINK_OPERATION; page: string }
   | { kind: 'tool'; operation: string }
   /** An agent's code: a tool its model calls, a routine, or the text it adds to the prompt. */
@@ -281,6 +282,8 @@ export type JobView = {
   final_due_at: Date | null;
   final_run_id: string | null;
   notes: JobInput;
+  /** What an agent's voice is told when the assignment's person calls. */
+  call_brief: string | null;
   timer_generation: string;
   timer_at: Date | null;
   timer_reason: string | null;

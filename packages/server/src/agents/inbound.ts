@@ -37,10 +37,15 @@ export async function receiveWhatsApp(sql: Sql, message: ReceivedMessage): Promi
 }
 
 /** The trigger that answers new conversations on a number. Which of several is not specified. */
-async function answeringTrigger(tx: Tx, workspaceId: string, numberId: string) {
+export async function answeringTrigger(
+  tx: Tx,
+  workspaceId: string,
+  channel: Address['channel'],
+  numberId: string,
+) {
   const [row] = await tx<{ id: string; plan_id: string }[]>`select t.id,t.plan_id
     from job_triggers t join job_plans p on p.workspace_id=t.workspace_id and p.id=t.plan_id
-    where t.workspace_id=${workspaceId} and t.status='enabled' and t.source_kind='whatsapp'
+    where t.workspace_id=${workspaceId} and t.status='enabled' and t.source_kind=${channel}
       and t.source_spec->>'numberId'=${numberId} and p.kind='agent'
       and p.status in ('active','paused') and p.active_version_id is not null
     order by t.enabled_at,t.id limit 1`;
@@ -66,7 +71,7 @@ async function receive(tx: Tx, workspaceId: string, message: ReceivedMessage) {
   };
   const expected = hidden ? undefined : await addressOwner(tx, workspaceId, address);
   const answering =
-    hidden || expected ? undefined : await answeringTrigger(tx, workspaceId, number.id);
+    hidden || expected ? undefined : await answeringTrigger(tx, workspaceId, 'whatsapp', number.id);
   // Without a trigger there is no agent, and only the locks of the configuration are taken.
   const version = await beginStart(tx, workspaceId, answering?.plan_id ?? null, []);
   // The configuration is locked now, and an operator changes a number only under that lock.

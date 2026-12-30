@@ -48,7 +48,11 @@ export async function openRun(tx: Tx, job: JobView) {
 export const onCall = (tx: Tx, jobId: string | Fragment) => tx`exists(select 1 from job_runs line
   where line.job_id=${jobId} and line.kind='call' and line.state='leased')`;
 
-/** The same for one job, which the caller holds. */
+/** Whether a call that is still on carries an action out. No run takes it over (§6.4). */
+export const heldByCall = (tx: Tx, action: Fragment) => tx`exists(select 1 from job_runs line
+  where line.id=${action}.dispatch_run_id and line.kind='call' and line.state='leased')`;
+
+/** `onCall` for one job, which the caller holds. */
 export async function isOnCall(tx: Tx, jobId: string) {
   const [row] = await tx<{ live: boolean }[]>`select ${onCall(tx, jobId)} as live`;
   return !!row?.live;

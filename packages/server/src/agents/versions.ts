@@ -15,7 +15,7 @@ import { liveJobMember, lockJobMember } from '../job-runtime/authority.js';
 import { lockJobConfiguration, lockPlanRouting } from '../job-runtime/delivery.js';
 import { wakeFailingJobs } from '../job-runtime/state.js';
 import { type AgentValidation, codeDigest, exportProblems, hasPassed } from './code.js';
-import { PLAN_ERA, versionColumns } from './definition.js';
+import { PLAN_ERA, type VersionPorts, versionColumns } from './definition.js';
 import type { ExtensionTools } from './extension-tools.js';
 import type { Mailboxes } from './mail.js';
 import { checkEmailTrigger, checkTriggers, syncTriggers } from './triggers.js';
@@ -29,10 +29,6 @@ import { checkEmailTrigger, checkTriggers, syncTriggers } from './triggers.js';
 /** After this many sandbox failures a check ends as `unavailable`. */
 const MAX_CHECK_ATTEMPTS = 3;
 
-export type VersionPorts = {
-  mailboxes: Mailboxes;
-  extensions?: ExtensionTools | undefined;
-};
 type Saved = { id: string; number: number; live: boolean };
 
 const setValidation = (tx: Tx, workspaceId: string, id: string, validation: AgentValidation) =>
@@ -82,7 +78,7 @@ export async function insertVersion(
       and v.id=p.active_version_id
     where p.workspace_id=${ws} and p.id=${planId}`;
   await ports.extensions?.check(tx, ws, by.userId, definition, live?.definition ?? null);
-  const columns = await versionColumns(tx, ws, ports.mailboxes, definition);
+  const columns = await versionColumns(tx, ws, ports, definition);
   // Said now, and not only once the code passed its check.
   if (live && live.status !== 'draft') await checkEmailTrigger(tx, ws, planId, definition);
   // The core runs only an approved version. Going live is the approval: there is no step for it.
@@ -131,7 +127,7 @@ export async function restoreVersion(
   if (!version?.definition) return;
   // What it needs may be gone since it was saved.
   await ports.extensions?.check(tx, ws, by.userId, version.definition, version.live);
-  await versionColumns(tx, ws, ports.mailboxes, version.definition);
+  await versionColumns(tx, ws, ports, version.definition);
   await tx`update job_plan_versions set member_user_id=${by.userId}
     where workspace_id=${ws} and id=${versionId}`;
   const live = hasPassed(version.validation);
@@ -258,7 +254,7 @@ export class AgentChecks {
             'member_access_lost',
             'The member who saved this version can no longer change agents here. Another Editor or Admin can save it again.',
           );
-        await versionColumns(tx, workspaceId, this.ports.mailboxes, definition);
+        await versionColumns(tx, workspaceId, this.ports, definition);
         await activate(tx, workspaceId, planId, versionId);
         return 'live';
       });

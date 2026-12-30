@@ -5035,9 +5035,7 @@ export const customerConversations = pgTable(
       'customer_conversations_lease',
       sql`${t.runId} is null or num_nonnulls(${t.jobId}, ${t.planId}, ${t.planVersionId}) = 3`,
     ),
-    uniqueIndex('customer_conversations_run_uq')
-      .on(t.runId)
-      .where(sql`${t.runId} is not null`),
+    uniqueIndex('customer_conversations_run_uq').on(t.runId).where(sql`${t.runId} is not null`),
     tenantPolicy('customer_conversations_workspace', t.workspaceId),
   ],
 ).enableRLS();

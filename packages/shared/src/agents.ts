@@ -466,6 +466,8 @@ export const assignmentToolInputs = {
     before: z.string().min(1).max(200).optional(),
     kinds: z.array(z.enum(AGENT_HISTORY_KINDS)).min(1).max(3).optional(),
     limit: z.int().min(1).max(100).optional(),
+    /** Reads what was said on this call instead. */
+    callId: z.uuid().optional(),
   }),
   assignment_message: z.strictObject({ assignmentId: z.uuid(), text }),
   action_resolve: z.strictObject({
