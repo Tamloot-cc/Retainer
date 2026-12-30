@@ -119,32 +119,46 @@ describe('managing an agent', () => {
     );
   });
 
-  it('gives a corrected version to an assignment whose run failed with nothing left to carry out', async () => {
-    const w = await agentWorld(db);
-    const agent = await w.agent();
-    const id = await w.start(agent.id, { goal: 'Take notes.' });
-    // The model's request fails after one answer whose call was carried out.
-    const session = required(await w.claim(id));
-    await session.open();
-    await session.answer(call('notes_update', { notes: 'First.' }));
-    await w.engine.fail(session.lease, 'model_failed');
-    // The run uses up its attempts and ends as failed.
-    for (;;) {
-      const [open] = await w.owner`select 1 from job_runs where job_id=${id} and state='retry_due'`;
-      if (!open) break;
-      await w.owner`update jobs set next_run_at=clock_timestamp(),retry_after=null where id=${id}`;
-      await w.engine.fail(required(await w.claim(id)).lease, 'model_failed');
-    }
-    await w.agents.saveVersion(w.caller, agent.id, {
-      definition: { ...w.definition(), instructions: 'Finish at once.' },
-    });
-    await w.owner`update jobs set next_run_at=clock_timestamp(),retry_after=null where id=${id}`;
-    required(await w.claim(id));
-    const [now] = await w.owner<{ instructions: string }[]>`
-      select v.definition->>'instructions' as instructions from jobs j
-      join job_plan_versions v on v.id=j.version_id where j.id=${id}`;
-    expect(now?.instructions).toBe('Finish at once.');
-  });
+  it.each(['save', 'restore'])(
+    'wakes a failed assignment on %s and counts only its new run',
+    async (change) => {
+      const w = await agentWorld(db);
+      const agent = await w.agent();
+      const id = await w.start(agent.id, { goal: 'Take notes.' });
+      if (change === 'restore')
+        await w.agents.saveVersion(w.caller, agent.id, {
+          definition: { ...w.definition(), instructions: 'Try again.' },
+        });
+      // The model's request fails after one answer whose call was carried out.
+      const session = required(await w.claim(id));
+      await session.open();
+      await session.answer(call('notes_update', { notes: 'First.' }));
+      await w.engine.fail(session.lease, 'model_failed');
+      // The run uses up its attempts and ends as failed.
+      for (;;) {
+        const [open] =
+          await w.owner`select 1 from job_runs where job_id=${id} and state='retry_due'`;
+        if (!open) break;
+        await w.owner`update jobs set next_run_at=clock_timestamp(),retry_after=null where id=${id}`;
+        await w.engine.fail(required(await w.claim(id)).lease, 'model_failed');
+      }
+      expect((await w.agents.getAssignment(w.caller, id)).limits.runsUsed).toBe(0);
+      if (change === 'restore')
+        await w.agents.restoreVersion(w.caller, agent.id, required(agent.versionId));
+      else
+        await w.agents.saveVersion(w.caller, agent.id, {
+          definition: { ...w.definition(), instructions: 'Finish at once.' },
+        });
+      const next = required(await w.claim(id));
+      await next.open();
+      if (next.load.ended) throw new Error('Expected the corrected version to run');
+      expect(next.load.system).toContain(
+        change === 'restore' ? 'You follow up with patients of the clinic.' : 'Finish at once.',
+      );
+      expect(JSON.stringify(next.load.context)).toContain('Used so far: 1 of');
+      expect((await w.agents.getAssignment(w.caller, id)).limits.runsUsed).toBe(1);
+    },
+  );
 
   it('stops the live assignments of an archived agent, and takes no more', async () => {
     const w = await agentWorld(db);

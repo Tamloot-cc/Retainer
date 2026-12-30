@@ -320,6 +320,7 @@ export const agentRunStepSchema = z.strictObject({
       outputTokens: z.number().nonnegative().optional(),
       cacheReadTokens: z.number().nonnegative().optional(),
       cacheWriteTokens: z.number().nonnegative().optional(),
+      cacheWrite1hTokens: z.number().nonnegative().optional(),
     })
     .optional(),
 });

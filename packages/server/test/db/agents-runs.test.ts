@@ -1673,7 +1673,7 @@ it('refuses a changed owner and a revoked Gmail send permission at claim', async
     const w = await agentWorld(db, 'gmail');
     const id = await w.start((await w.agent()).id, { about: await dana(w) });
     if (change === 'owner') {
-      await w.owner`update extension_connections set owner_id=${w.eve.id} where id=${w.mail.account.connectionId}`;
+      await w.owner`update extension_connections set owner=${w.owner.json({ type: 'user', id: w.eve.id })},owner_id=${w.eve.id} where id=${w.mail.account.connectionId}`;
       w.mail.account = { ...w.mail.account, ownerId: w.eve.id };
     } else
       await w.owner`update extension_connections set settings='{"gmailCompose":false}' where id=${w.mail.account.connectionId}`;

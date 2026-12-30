@@ -104,7 +104,13 @@ const use = (id: string, name: string, input: unknown = {}) => ({
 const answer = (...blocks: ReturnType<typeof use>[]) => ({
   blocks,
   stopReason: 'tool_use',
-  usage: { input_tokens: 120, output_tokens: 30, cache_read_input_tokens: 400 },
+  usage: {
+    input_tokens: 120,
+    output_tokens: 30,
+    cache_read_input_tokens: 400,
+    cache_creation_input_tokens: 30,
+    cache_creation: { ephemeral_5m_input_tokens: 10, ephemeral_1h_input_tokens: 20 },
+  },
 });
 const lastUserText = (index: number) =>
   JSON.stringify(
@@ -140,7 +146,14 @@ describe('one run of an assignment', () => {
         { id: 't2', tool: 'email_send', input: { body: 'Hi' } },
       ],
       // Plain input apart from what the cache served.
-      usage: { model: 'anthropic/claude-sonnet-5-6', outputTokens: 30, cacheReadTokens: 400 },
+      usage: {
+        model: 'anthropic/claude-sonnet-5-6',
+        inputTokens: 120,
+        outputTokens: 30,
+        cacheReadTokens: 400,
+        cacheWriteTokens: 30,
+        cacheWrite1hTokens: 20,
+      },
     });
 
     // The prompt: the cached system part, the context, and the server's results for the calls.

@@ -3,6 +3,7 @@ import { isUuid } from '../db/ids.js';
 import type { Tx } from '../db/tx.js';
 import type { SavedDecision } from '../job-runtime/decisions.js';
 import { unknownActions } from '../job-runtime/decisions.js';
+import { runsUsed } from '../job-runtime/state.js';
 import type { JobAccountBinding, JobAction, JobDelivery, JobView } from '../job-runtime/types.js';
 import { jobThreadAccount } from '../job-runtime/types.js';
 import { pendingWakeups } from '../job-runtime/wakeups.js';
@@ -252,7 +253,7 @@ export async function gatherContext(
   const [last] = await tx<{ ending: { kind: string } | null; log: string | null; at: Date }[]>`
     select reported_ending as ending,log_line as log,finished_at as at from job_runs
     where workspace_id=${ws} and job_id=${job.id} and state='settled' order by number desc limit 1`;
-  const [used] = await tx<{ runs: number; usd: string }[]>`select count(*)::int as runs,
+  const [used] = await tx<{ runs: number; usd: string }[]>`select ${runsUsed(tx, job.id)} as runs,
     coalesce(sum(model_usd),0)::text as usd from job_runs where workspace_id=${ws} and job_id=${job.id}`;
   const questions = await tx<QuestionRow[]>`select q.id,q.question,q.options,q.answer,q.created_at,
       q.closed_at,u.name as recipient
