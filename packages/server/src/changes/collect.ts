@@ -373,7 +373,23 @@ export class ChangeCollector {
     }
     if (this.captureJobs) await captureJobTransitions(tx, this.workspace, jobChanges);
     // Watches of assignments, fired while this transaction still holds the records.
-    if (this.captureJobs) await fireRecordWatches(tx, this.workspace, jobChanges, this.writerJobId);
+    if (this.captureJobs)
+      await fireRecordWatches(
+        tx,
+        this.workspace,
+        changes.flatMap((change) =>
+          change.record_id
+            ? [
+                {
+                  recordId: change.record_id,
+                  operation: change.operation,
+                  fieldKeys: change.field_keys,
+                },
+              ]
+            : [],
+        ),
+        this.writerJobId,
+      );
     if (!changes.length) return;
     const candidates = [...new Set(changes.flatMap((change) => change.related_record_ids))];
     const authorized = candidates.length

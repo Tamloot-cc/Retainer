@@ -3,7 +3,7 @@ import type { Caller } from '../../src/caller.js';
 import type { Sql } from '../../src/db/client.js';
 import { inWorkspace } from '../../src/db/tx.js';
 import { AppError } from '../../src/errors.js';
-import { createRecord, patchRecord } from '../../src/records/service.js';
+import { createRecord, deleteRecord, patchRecord } from '../../src/records/service.js';
 import { getSchema } from '../../src/schema/compiled.js';
 import {
   type AgentWorld,
@@ -1031,4 +1031,145 @@ describe('continuity', () => {
     ]);
     expect(later.ended.state).toBe('done');
   }, 120_000);
+});
+
+describe('what a retry, a race or a late change must not break', () => {
+  it('writes once when the same call is carried out twice at once', async () => {
+    const w = await agentWorld(db);
+    const id = await w.start((await w.agent()).id, { goal: 'Add Noa.' });
+    const session = required(await w.claim(id));
+    await session.open();
+    const saved = await session.save(
+      call('upsert_record', {
+        object: 'person',
+        values: { name: { first: 'Noa', last: 'Twice' } },
+      }),
+    );
+    const actionId = required('calls' in saved ? saved.calls[0] : undefined).actionId;
+    const carried = await Promise.allSettled([
+      w.runtime.carry(session.lease, actionId),
+      w.runtime.carry(session.lease, actionId),
+    ]);
+    expect(carried.map((one) => one.status)).toEqual(['fulfilled', 'fulfilled']);
+    const people = await w.owner`select id from records where workspace_id=${w.workspaceId}
+      and label='Noa Twice' and deleted_at is null`;
+    expect(people).toHaveLength(1);
+    // Asked again, the call answers with what was saved.
+    const again = await w.runtime.carry(session.lease, actionId);
+    expect(JSON.stringify(again.output)).toContain(required(people[0]).id);
+  });
+
+  it('lets only the member a question was put to answer it', async () => {
+    const w = await agentWorld(db);
+    const id = await w.start((await w.agent()).id, { goal: 'Ask.' });
+    await w.run(id, [call('ask', { question: 'Go ahead?' })]);
+    const detail = await w.agents.getAssignment(w.caller, id);
+    const question = required(detail.openItems.questions[0]).id;
+    await expect(
+      w.agents.answer(w.callerOf(w.eve), id, question, { text: 'Yes.' }).catch(code),
+    ).resolves.toBe('forbidden');
+    expect(await w.agents.answer(w.caller, id, question, { text: 'Yes.' })).toMatchObject({
+      answered: true,
+    });
+  });
+
+  it('waits for a reply to a send the provider answered with a message and no thread', async () => {
+    const w = await agentWorld(db, 'resend_inbox');
+    w.mail.messageOnly = true;
+    const id = await w.start((await w.agent()).id, { about: await dana(w) });
+    const first = await w.run(id, [send('How did it go?'), waitFor('reply')]);
+    expect(first.ended.state).toBe('waiting');
+  });
+
+  it('holds a send to an address that gained a record while one to it is unknown', async () => {
+    const w = await agentWorld(db);
+    const id = await w.start((await w.agent()).id, { goal: 'Write to Noa.' });
+    w.mail.mode = 'lose';
+    const run = await w.run(id, [
+      send('Hello', 'noa@example.test'),
+      async (turn) => {
+        expectError(turn, 'effect_unresolved');
+        w.mail.mode = 'accept';
+        await createRecord(w.sql, w.caller, 'person', {
+          name: { first: 'Noa', last: 'New' },
+          emails: 'noa@example.test',
+        });
+        return send('Hello again', 'noa@example.test');
+      },
+      (turn) => {
+        expectError(turn, 'effect_unresolved');
+        return call('ask', { question: 'Did my email to Noa arrive?' });
+      },
+    ]);
+    expect(run.ended.state).toBe('needs_you');
+    expect(w.mail.requests).toHaveLength(1);
+  });
+
+  it('does not settle a send that a live run is still waiting on', async () => {
+    const w = await agentWorld(db);
+    const id = await w.start((await w.agent()).id, { about: await dana(w) });
+    const session = required(await w.claim(id));
+    await session.open();
+    const saved = await session.save(send('How did it go?'));
+    const actionId = required('calls' in saved ? saved.calls[0] : undefined).actionId;
+    let entered = () => {};
+    const waiting = new Promise<void>((resolve) => {
+      entered = resolve;
+    });
+    let release = () => {};
+    w.mail.gate = () => {
+      entered();
+      return new Promise<void>((resolve) => {
+        release = resolve;
+      });
+    };
+    const carrying = w.runtime.carry(session.lease, actionId);
+    await waiting;
+    await expect(
+      w.agents.resolveAction(w.caller, id, actionId, { outcome: 'not_done' }).catch(code),
+    ).resolves.toBe('action_not_unknown');
+    w.mail.gate = undefined;
+    release();
+    expect((await carrying).output).toMatchObject({ sent: true });
+    expect((await w.job(id)).send_count).toBe(1);
+  });
+
+  it('fires a watch when its record is deleted', async () => {
+    const w = await agentWorld(db);
+    const other = await dana(w);
+    const id = await w.start((await w.agent()).id, { goal: 'Watch Dana.' });
+    await w.run(id, [
+      call('watch_set', { recordId: other, reason: 'Dana changed.' }),
+      waitFor('watch'),
+    ]);
+    await deleteRecord(w.sql, w.caller, other);
+    const [event] = (await w.inbox(id)).filter((one) => one.kind === 'watch');
+    expect(event?.payload).toMatchObject({ recordId: other, change: { operation: 'delete' } });
+  });
+
+  it('lets a write through when a watch condition can no longer be checked', async () => {
+    const w = await agentWorld(db);
+    const person = await dana(w);
+    const schema = await inWorkspace(w.sql, w.workspaceId, (tx) => getSchema(tx, w.workspaceId));
+    const key = required(
+      required(schema.objectsByName.get('person')).fieldsByName.get('jobTitle'),
+    ).key;
+    const id = await w.start((await w.agent()).id, { goal: 'Watch Dana.' });
+    await w.run(id, [
+      call('watch_set', {
+        recordId: person,
+        condition: { [key]: { eq: 'Booked' } },
+        reason: 'Dana booked.',
+      }),
+      waitFor('watch'),
+    ]);
+    // As after the field it names was retired.
+    await w.owner`update job_watches set condition='{"gone_field":{"eq":"Booked"}}'::jsonb
+      where job_id=${id}`;
+    await updateRecord(w.sql, w.caller, person, { jobTitle: 'Thinking' });
+    const [event] = (await w.inbox(id)).filter((one) => one.kind === 'watch');
+    expect(event?.payload).toMatchObject({ recordId: person, conditionInvalid: true });
+    const [saved] = await w.owner`select data from records where id=${person}`;
+    expect(JSON.stringify(saved?.data)).toContain('Thinking');
+  });
 });

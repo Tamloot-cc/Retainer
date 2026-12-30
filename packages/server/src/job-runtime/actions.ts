@@ -621,10 +621,17 @@ export async function settleUnknownAction(
   if (tell) await lockPlanRouting(tx, workspaceId, job.plan_id);
   await lockJob(tx, workspaceId, jobId);
   const action = await readAction(tx, workspaceId, jobId, actionId, true);
-  // A request the worker lost is unknown too, even before its run is fenced.
+  // A request the worker lost is unknown too, even before its run is fenced. One a live
+  // lease is still waiting on is not: its result is on the way.
+  const [inFlight] =
+    action.status === 'pending' && action.dispatch_state === 'submitted'
+      ? await tx`select 1 from job_runs where workspace_id=${workspaceId} and job_id=${jobId}
+          and id=${action.dispatch_run_id} and fence=${action.dispatch_fence}::bigint
+          and state='leased' and lease_until>clock_timestamp()`
+      : [];
   const unknown =
     action.status === 'unknown' ||
-    (action.status === 'pending' && action.dispatch_state === 'submitted');
+    (action.status === 'pending' && action.dispatch_state === 'submitted' && !inFlight);
   if (!unknown)
     throw new AppError(
       409,
@@ -632,6 +639,9 @@ export async function settleUnknownAction(
       'only an action with an unknown result can be resolved',
       {
         status: action.status,
+        ...(inFlight && {
+          hint: 'It is still being carried out. Try again when its run has ended.',
+        }),
       },
     );
   const [saved] = await tx<JobAction[]>`update job_actions set status=${outcome.status},
@@ -651,7 +661,7 @@ export async function settleUnknownAction(
  * worker that dies after the commit can never repeat the write. What the model
  * is shown is saved after, by `saveWriteResult`.
  */
-export async function completeLocalWrite(tx: Tx, lease: JobLease, actionId: string) {
+export async function completeLocalWrite(tx: Tx, lease: JobLease, actionId: string, nonce: string) {
   // The write may fire a watch of another assignment of this agent as it commits.
   // That takes the agent's routing lock, which comes before any job's.
   const [job] = await tx<{ plan_id: string }[]>`select plan_id from jobs
@@ -662,7 +672,7 @@ export async function completeLocalWrite(tx: Tx, lease: JobLease, actionId: stri
   const [action] = await tx<{ status: string }[]>`select status from job_actions
     where workspace_id=${lease.workspaceId} and job_id=${lease.jobId} and id=${actionId}
       and dispatch_state='submitted' and dispatch_run_id=${lease.runId}
-      and dispatch_fence=${lease.fence}::bigint for update`;
+      and dispatch_fence=${lease.fence}::bigint and dispatch_nonce=${nonce} for update`;
   if (!action || action.status === 'failed' || action.status === 'unknown') throw staleLease();
   if (action.status === 'pending')
     await tx`update job_actions set status='done',result='{"written":true}'::jsonb,
@@ -673,7 +683,8 @@ export async function completeLocalWrite(tx: Tx, lease: JobLease, actionId: stri
 export async function saveWriteResult(tx: Tx, lease: JobLease, actionId: string, result: Json) {
   const [saved] = await tx<JobAction[]>`update job_actions set result=${tx.json(jsonValue(result))}
     where workspace_id=${lease.workspaceId} and job_id=${lease.jobId} and id=${actionId}
-      and status='done' and dispatch_run_id=${lease.runId} returning *`;
+      and status='done' and dispatch_run_id=${lease.runId}
+      and dispatch_fence=${lease.fence}::bigint returning *`;
   if (!saved) throw notFound('job action');
   return saved;
 }

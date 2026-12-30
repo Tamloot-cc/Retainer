@@ -43,7 +43,8 @@ export async function setWakeup(
   if (!job) throw new Error('missing job for a wake-up');
   if (
     !Number.isFinite(input.at.getTime()) ||
-    input.at.getTime() < job.now.getTime() + 60_000 ||
+    // A few seconds of slack: `inMinutes: 1` was added to an earlier reading of the clock.
+    input.at.getTime() < job.now.getTime() + 55_000 ||
     input.at > job.expires_at
   )
     throw new AppError(

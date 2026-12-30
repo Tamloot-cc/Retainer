@@ -133,14 +133,15 @@ const refused = (
   },
 });
 
-/** Whom a mail reaches: the record that owns each address, or the address itself. */
+/** Whom a mail reaches: each address, and the records that own it. */
 export async function mailTargets(tx: Tx, workspaceId: string, recipients: readonly string[]) {
   const matches = await matchEmails(tx, workspaceId, await getSchema(tx, workspaceId), recipients);
   return [
     ...new Set(
       recipients.flatMap((address) => {
+        // The address stays a target beside its records: it may gain or lose a record later.
         const records = matches.get(address)?.live ?? [];
-        return records.length ? records.map((id) => `record:${id}`) : [`email:${address}`];
+        return [`email:${address}`, ...records.map((id) => `record:${id}`)];
       }),
     ),
   ].sort();

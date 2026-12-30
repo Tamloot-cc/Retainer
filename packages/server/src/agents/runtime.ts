@@ -181,7 +181,8 @@ export class AgentRuntime {
           (
             await tx`select 1 from job_threads where workspace_id=${ws} and job_id=${lease.jobId}
               union all select 1 from job_actions where workspace_id=${ws} and job_id=${lease.jobId}
-                and effect_class='send' and status='done' and provider_thread_id is not null limit 1`
+                and effect_class='send' and status='done'
+                and (provider_thread_id is not null or provider_message_id is not null) limit 1`
           ).length > 0,
         answer: async () =>
           (
@@ -472,6 +473,13 @@ export class AgentRuntime {
 
   /** Ends a run the role could not finish, such as one whose model request failed. */
   async fail(lease: JobLease, code: string, message?: string): Promise<AgentRunSettlement> {
+    // These routes are an assignment's: the lease of a plan's run cannot be failed here.
+    const [agent] = await this.tx(
+      lease,
+      (tx) => tx`select 1 from jobs where workspace_id=${lease.workspaceId} and id=${lease.jobId}
+        and plan_kind='agent'`,
+    );
+    if (!agent) throw new AppError(409, 'stale_lease', 'the assignment is gone');
     return view(await this.options.engine.fail(lease, code, message));
   }
 }

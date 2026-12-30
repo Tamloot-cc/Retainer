@@ -41,6 +41,8 @@ export type Caller = {
   assignment?: {
     lease: { workspaceId: string; jobId: string; runId: string; fence: string };
     actionId: string;
+    /** The grant this request holds. A newer grant of the same action refuses it. */
+    nonce: string;
   };
   /** Browser authority, or the internal reference carried by a staff chat turn. */
   staff?: StaffBinding;

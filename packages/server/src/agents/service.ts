@@ -486,10 +486,18 @@ export class Agents {
       await lockJobConfiguration(tx, ws);
       const job = await this.assignment(tx, ws, id, true);
       const [question] = await tx<
-        { id: string; options: string[] | null; closed_at: Date | null }[]
-      >`select id,options,closed_at from job_questions where workspace_id=${ws} and job_id=${job.id}
-        and id=${uuid.parse(questionId)} for update`;
+        {
+          id: string;
+          options: string[] | null;
+          closed_at: Date | null;
+          recipient_user_id: string | null;
+        }[]
+      >`select id,options,closed_at,recipient_user_id from job_questions
+        where workspace_id=${ws} and job_id=${job.id} and id=${uuid.parse(questionId)} for update`;
       if (!question) throw notFound('question');
+      // A question is answered by the member it was put to, as in Jobs.
+      if (question.recipient_user_id && question.recipient_user_id !== member.userId)
+        throw forbidden('This question was put to another member.');
       const payload = {
         questionId,
         answer: 'text' in answer ? answer.text : answer.option,

@@ -348,7 +348,7 @@ export function localTools(ports: LocalToolPorts) {
       );
     }
     const result = await host.call(
-      await ports.caller(lease, { lease, actionId: action.id }),
+      await ports.caller(lease, { lease, actionId: action.id, nonce }),
       action.operation,
       input,
     );

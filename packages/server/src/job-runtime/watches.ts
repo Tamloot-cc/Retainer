@@ -1,6 +1,7 @@
 import { jsonValue, type Tx } from '../db/tx.js';
-import { routeJobDelivery } from './delivery.js';
-import type { JobLease, Json, RecordTransition } from './types.js';
+import { lockPlanRouting, routeJobDelivery } from './delivery.js';
+import { lockJob } from './state.js';
+import type { JobLease, Json } from './types.js';
 
 export type JobWatch = {
   id: string;
@@ -133,16 +134,20 @@ export function registerWatchMatcher(matcher: WatchMatcher) {
 export const watchMatches: WatchMatcher = (tx, workspaceId, watch) =>
   conditionMatches(tx, workspaceId, watch);
 
+/** A change a write transaction publishes to the feed, as a watch sees it. */
+export type PublishedChange = { recordId: string; operation: string; fieldKeys: readonly string[] };
+
 /**
  * Fires the pending watches on records a write transaction changed, inside
- * that transaction and while it still holds the records. The writer's own
- * assignment is skipped: its writes never wake it. A watch's condition is
- * evaluated against the record as this transaction leaves it.
+ * that transaction and while it still holds the records. It sees every change
+ * the feed records, a delete or a merge included. The writer's own assignment
+ * is skipped: its writes never wake it. A watch's condition is evaluated
+ * against the record as this transaction leaves it.
  */
 export async function fireRecordWatches(
   tx: Tx,
   workspaceId: string,
-  changes: readonly RecordTransition[],
+  changes: readonly PublishedChange[],
   writerJobId: string | null,
 ) {
   if (!changes.length) return;
@@ -153,15 +158,28 @@ export async function fireRecordWatches(
     where w.workspace_id=${workspaceId} and w.record_id=any(${changes.map((c) => c.recordId)}::uuid[])
       and w.cancelled_at is null and w.fired_at is null and j.ended_at is null
       and (${writerJobId}::uuid is null or w.job_id<>${writerJobId}::uuid)
-    order by w.id for update of w`;
+    order by j.plan_id,w.job_id,w.id`;
   for (const watch of watches) {
     const change = changes.find((c) => c.recordId === watch.record_id);
     if (!change) continue;
-    if (watch.condition !== null && !(await watchMatches(tx, workspaceId, watch))) continue;
-    await tx`update job_watches set fired_at=clock_timestamp() where id=${watch.id}`;
-    const fieldKeys = [...new Set([...Object.keys(change.before), ...Object.keys(change.after)])]
-      .filter((key) => JSON.stringify(change.before[key]) !== JSON.stringify(change.after[key]))
-      .sort();
+    // A condition that can no longer be checked, as when its field was retired, must not
+    // fail the write. The watch fires and says so: the assignment looks for itself.
+    const condition = { invalid: false };
+    if (watch.condition !== null) {
+      const matched = await tx
+        .savepoint((sp) => watchMatches(sp as unknown as Tx, workspaceId, watch))
+        .catch(() => {
+          condition.invalid = true;
+          return true;
+        });
+      if (!matched) continue;
+    }
+    // The locks a stop or a cancellation takes, in their order, before the watch is claimed.
+    await lockPlanRouting(tx, workspaceId, watch.plan_id);
+    await lockJob(tx, workspaceId, watch.job_id);
+    const [claimed] = await tx`update job_watches set fired_at=clock_timestamp()
+      where id=${watch.id} and fired_at is null and cancelled_at is null returning id`;
+    if (!claimed) continue;
     await routeJobDelivery(tx, workspaceId, {
       planId: watch.plan_id,
       sourceKind: 'watch',
@@ -172,7 +190,8 @@ export async function fireRecordWatches(
         watchId: watch.id,
         recordId: watch.record_id,
         reason: watch.reason,
-        change: { operation: change.operation, fieldKeys },
+        change: { operation: change.operation, fieldKeys: [...change.fieldKeys] },
+        ...(condition.invalid && { conditionInvalid: true }),
       },
       jobIds: [watch.job_id],
       // The delivery is not an effect of the writer's plan on itself: another assignment asked for it.

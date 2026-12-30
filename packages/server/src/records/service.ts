@@ -172,7 +172,8 @@ export async function withWrite<T>(
               notice,
             );
           }
-          if (assignment) await completeLocalWrite(tx, assignment.lease, assignment.actionId);
+          if (assignment)
+            await completeLocalWrite(tx, assignment.lease, assignment.actionId, assignment.nonce);
           return result;
         },
         person?.id,

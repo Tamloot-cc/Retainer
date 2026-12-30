@@ -241,12 +241,28 @@ export class AgentRun {
     const local = this.ports.local;
     if (!local)
       throw new AppError(409, 'job_runtime_unavailable', `${action.operation} has no runtime`);
-    const granted = await this.tx(async (tx) => {
-      if (action.dispatch_state === 'submitted') await reopenAction(tx, this.lease, action.id);
-      return submitJobAction(tx, this.lease, action.id);
-    });
-    if (!granted.dispatchGranted) return granted;
-    return local(this.lease, granted);
+    for (let waited = 0; ; waited += 500) {
+      const granted = await this.tx(async (tx) => {
+        // Under the job's lock: a retried request finds what the first one saved.
+        await admitJob(tx, this.lease);
+        const now = await readAction(tx, this.lease.workspaceId, this.lease.jobId, action.id, true);
+        if (now.status !== 'pending') return now;
+        if (now.dispatch_state !== 'submitted') return submitJobAction(tx, this.lease, action.id);
+        // Another request of this same lease is carrying it out: wait for what it saves.
+        if (now.dispatch_run_id === this.lease.runId && now.dispatch_fence === this.lease.fence)
+          return undefined;
+        await reopenAction(tx, this.lease, action.id);
+        return submitJobAction(tx, this.lease, action.id);
+      });
+      if (granted) return granted.dispatchGranted ? local(this.lease, granted) : granted;
+      if (waited >= 100_000)
+        throw new AppError(
+          409,
+          'action_in_progress',
+          `${action.operation} is still being carried out`,
+        );
+      await new Promise((resolve) => setTimeout(resolve, 500));
+    }
   }
 
   private async write(action: JobAction) {

@@ -84,6 +84,8 @@ export class FakeMail {
   mode: 'accept' | 'lose' | 'reject' | 'crash' = 'accept';
   /** Held before each request reaches the provider. */
   gate: (() => Promise<void>) | undefined;
+  /** A send is answered with its message and no thread, as the Resend inbox answers. */
+  messageOnly = false;
   /** Runs as a worker in `crash` mode dies. */
   crashed: (() => Promise<unknown>) | undefined;
   incoming: Incoming[] = [];
@@ -108,7 +110,8 @@ export class FakeMail {
       status: 'done',
       result: { sent: true, messageId: sent.messageId },
       providerMessageId: sent.messageId,
-      providerThreadId: sent.threadId,
+      // The Resend inbox's queue names only the message of a new send.
+      ...(!this.messageOnly && { providerThreadId: sent.threadId }),
     };
   }
 
