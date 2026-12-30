@@ -217,7 +217,7 @@ export function extensionMailboxes(
           label: string | null;
         }[]
       >`select c.id,c.installation_id,c.owner_id,c.generation,
-          c.settings->>'gmailAddress' as label
+          coalesce(c.settings->>'email',c.settings->>'address') as label
         from extension_connections c join extension_installations i
           on i.workspace_id=c.workspace_id and i.id=c.installation_id
         where c.workspace_id=${workspaceId} and c.id=${accountId} and c.state='active'
