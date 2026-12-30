@@ -277,9 +277,20 @@ export class AgentRuntime {
     };
   }
 
-  private async events(lease: JobLease, deliveries: readonly JobDelivery[], timeZone: string) {
-    const bodies = await this.tx(lease, (tx) => eventBodies(tx, lease.workspaceId, deliveries));
-    return deliveries.map((delivery) => renderEvent(delivery, timeZone, bodies));
+  /** New events as the model reads them, and the run's limit once it is near. */
+  private async events(
+    lease: JobLease,
+    deliveries: readonly JobDelivery[],
+    timeZone: string,
+    answersLeft: number,
+  ) {
+    const bodies = deliveries.length
+      ? await this.tx(lease, (tx) => eventBodies(tx, lease.workspaceId, deliveries))
+      : undefined;
+    return [
+      ...deliveries.map((delivery) => renderEvent(delivery, timeZone, bodies)),
+      ...answersWarning(answersLeft),
+    ];
   }
 
   /**
@@ -347,10 +358,7 @@ export class AgentRuntime {
         records,
         conversation: gathered.conversation,
         steps: decisions.map(renderStep),
-        events: [
-          ...(await this.events(lease, deliveries, claimed.timeZone)),
-          ...answersWarning(budget.answersLeft),
-        ],
+        events: await this.events(lease, deliveries, claimed.timeZone, budget.answersLeft),
         now: claimed.now,
         timeZone: claimed.timeZone,
       });
@@ -483,10 +491,7 @@ export class AgentRuntime {
       const budget = await this.beforeModel(run, definition);
       if (budget.ended) return { ended: budget.ended };
       const deliveries = await run.events(after);
-      const events = [
-        ...(await this.events(lease, deliveries, claimed.timeZone)),
-        ...answersWarning(budget.answersLeft),
-      ];
+      const events = await this.events(lease, deliveries, claimed.timeZone, budget.answersLeft);
       return {
         events: events.length ? events.join('\n\n') : null,
         seq: deliveries.at(-1)?.seq ?? after,
