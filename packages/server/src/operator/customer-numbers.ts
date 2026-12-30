@@ -145,12 +145,18 @@ export async function setCustomerNumberWhatsApp(sql: Sql, raw: string, whatsapp:
   const number = phoneNumber(raw);
   return sql.begin(async (transaction) => {
     const tx = transaction as unknown as Tx;
+    const [assignment] = await tx<{ workspace_id: string }[]>`select workspace_id
+      from customer_numbers where number=${number} and provider='twilio' and unassigned_at is null`;
+    if (!assignment) throw notFound('assigned customer number');
+    // What sends from the number or receives on it holds this lock, shared.
+    await lockJobConfiguration(tx, assignment.workspace_id, true);
     await lockPhoneIngress(tx);
     const [row] = await tx<
       { whatsapp: boolean }[]
     >`update customer_numbers set whatsapp = ${whatsapp},
       whatsapp_changed_by = ${tx.json(OPERATOR)}
-      where number = ${number} and provider = 'twilio' and unassigned_at is null returning whatsapp`;
+      where number = ${number} and provider = 'twilio' and unassigned_at is null
+        and workspace_id = ${assignment.workspace_id} returning whatsapp`;
     if (!row) throw notFound('assigned customer number');
     return { number, whatsapp: row.whatsapp };
   });

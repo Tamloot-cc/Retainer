@@ -30,6 +30,7 @@ import type { Mailboxes } from './mail.js';
 import { lockAbout, startFromStep } from './start.js';
 import { isAssignmentTool } from './tools.js';
 import { whatsappInfo } from './whatsapp.js';
+import { keepSettledSend, lockUnknownSend } from './whatsapp-send.js';
 
 /** Notes in any script fit the run's report with an ending beside them. */
 const NOTES_MAX_BYTES = 40_000;
@@ -290,12 +291,14 @@ export function localTools(ports: LocalToolPorts) {
               throw new AppError(409, 'invalid_input', 'That assignment has ended.');
             return { delivered: true };
           },
-          // The other agent's routing, and only that one: it comes before this assignment's lock.
+          // Both agents' routing, in one order whoever writes to whom: it comes before the
+          // lock of either assignment.
           async (tx) => {
             await lockJobAdmission(tx, lease);
-            const [other] = await tx<{ plan_id: string }[]>`select plan_id from jobs
-              where workspace_id=${ws} and id=${input.assignmentId}`;
-            if (other) await lockPlanRouting(tx, ws, other.plan_id);
+            const plans = await tx<{ plan_id: string }[]>`select distinct plan_id from jobs
+              where workspace_id=${ws} and id in (${lease.jobId},${input.assignmentId})
+              order by plan_id`;
+            for (const { plan_id } of plans) await lockPlanRouting(tx, ws, plan_id);
           },
         );
       }
@@ -317,12 +320,15 @@ export function localTools(ports: LocalToolPorts) {
                 },
             false,
           );
+          await keepSettledSend(tx, ws, settled);
           return { resolved: true, actionId: settled.id, status: settled.status };
         };
         // A routine's step is told to its call, which takes the agent's routing.
-        return settle(lease, action, resolve, (tx) =>
-          lockJobAdmission(tx, lease, { settleChild: true }),
-        );
+        return settle(lease, action, resolve, async (tx) => {
+          await lockJobAdmission(tx, lease);
+          await lockUnknownSend(tx, ws, lease.jobId, input.actionId);
+          await lockJobAdmission(tx, lease, { settleChild: true });
+        });
       }
       default:
         // An ending is settled by the run, never carried out as a tool.

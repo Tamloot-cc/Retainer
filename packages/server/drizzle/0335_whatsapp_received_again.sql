@@ -1,0 +1,1 @@
+CREATE INDEX "whatsapp_number_messages_received_idx" ON "whatsapp_number_messages" USING btree ("provider_message_id") WHERE "whatsapp_number_messages"."direction" = 'in';

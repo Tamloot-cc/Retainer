@@ -1,4 +1,6 @@
 import { describe, expect, it } from 'vitest';
+import { setCustomerNumberWhatsApp } from '../../src/operator/customer-numbers.js';
+import { changeWhatsAppTemplate } from '../../src/operator/whatsapp-templates.js';
 import { patchRecord } from '../../src/records/service.js';
 import { codeWorld } from '../helpers/agent-code.js';
 import { type FakeText, newPhone, whatsappWorld } from '../helpers/agent-whatsapp.js';
@@ -475,3 +477,153 @@ describe('typing', () => {
     expect(w.twilio.typed).toEqual([start?.payload.messageId]);
   });
 });
+
+describe('a grant and an operator', () => {
+  /** Holds the chat, so the grant has read what it may send and waits. */
+  async function held(
+    change: (w: Awaited<ReturnType<typeof whatsappWorld>>, sid: string) => Promise<unknown>,
+  ) {
+    const w = await whatsappWorld(db);
+    const to = newPhone();
+    const { id: templateId, sid } = await w.template();
+    const id = await w.start((await w.agent(w.channel())).id);
+    await db.owner`insert into whatsapp_number_chats(workspace_id,number,contact,last_message_at)
+      values(${w.workspaceId},${w.line.number},${to},now())`;
+    const session = required(await w.claim(id));
+    await session.open();
+    const saved = await session.save(
+      call('whatsapp_template_send', { to, templateId, variables: { 1: 'Dana' } }),
+    );
+    if (saved.ended) throw new Error('the answer was not saved');
+    const actionId = required(saved.calls[0]).actionId;
+    const order: string[] = [];
+    let carried: Promise<unknown> | undefined;
+    let changed: Promise<unknown> | undefined;
+    const waiting = (count: number) =>
+      expect
+        .poll(
+          async () =>
+            (
+              await db.owner`select 1 from pg_stat_activity
+                where datname=current_database() and wait_event_type='Lock'`
+            ).length,
+        )
+        .toBe(count);
+    w.twilio.before = async () => order.push('sent');
+    await db.owner.begin(async (tx) => {
+      await tx`select 1 from whatsapp_number_chats where contact=${to} for update`;
+      carried = w.runtime.carry(session.lease, actionId);
+      await waiting(1);
+      changed = change(w, sid).then(() => order.push('changed'));
+      await waiting(2);
+    });
+    await Promise.all([carried, changed]);
+    return { w, order };
+  }
+
+  it('finish one after the other when WhatsApp is turned off', async () => {
+    const { w } = await held((w) => setCustomerNumberWhatsApp(db.owner, w.line.number, false));
+    // The change waited for a grant that was already under way.
+    expect(w.twilio.accepted).toHaveLength(1);
+  });
+
+  it('finish one after the other when the template is removed', async () => {
+    const { w } = await held((w, sid) =>
+      changeWhatsAppTemplate(db.owner, w.workspaceId, { remove: sid }),
+    );
+    expect(w.twilio.accepted).toHaveLength(1);
+  });
+});
+
+describe('an unknown send that somebody settles', () => {
+  async function lost() {
+    const w = await whatsappWorld(db);
+    const to = newPhone();
+    const { id: templateId } = await w.template();
+    const agent = await w.agent(w.channel());
+    const id = await w.start(agent.id);
+    w.twilio.mode = 'lose';
+    await w.run(id, [
+      call('whatsapp_template_send', { to, templateId, variables: { 1: 'Dana' } }),
+      call('wakeup_set', { inMinutes: 60, reason: 'Look again.' }),
+      call('wait', { for: 'wakeup', note: 'Waiting.' }),
+    ]);
+    const [action] = await db.owner<{ id: string }[]>`select id from job_actions
+      where job_id=${id} and kind='whatsapp'`;
+    expect(await w.messages(to)).toMatchObject([{ status: 'uncertain' }]);
+    return { w, to, id, agent, actionId: required(action).id };
+  }
+
+  it('as never sent: the chat says so and the address is free', async () => {
+    const { w, to, id, actionId } = await lost();
+    await w.agents.resolveAction(w.caller, id, actionId, { outcome: 'not_done' });
+    expect(await w.messages(to)).toMatchObject([{ status: 'failed' }]);
+    expect(await w.holder(to)).toBeUndefined();
+  });
+
+  it('as sent: the chat says so, at the time it was sent', async () => {
+    const { w, to, id, actionId } = await lost();
+    const sentAt = () =>
+      db.owner`select sent_at from whatsapp_number_messages where key=${actionId}`;
+    const before = await sentAt();
+    await w.agents.resolveAction(w.caller, id, actionId, { outcome: 'done' });
+    expect(await w.messages(to)).toMatchObject([{ status: 'sent' }]);
+    expect(await sentAt()).toEqual(before);
+    expect(await w.holder(to)).toBe(id);
+  });
+
+  it('by the assignment itself', async () => {
+    const { w, to, id, actionId } = await lost();
+    await w.agents.messageAssignment(w.caller, id, { text: 'It never came.', idempotencyKey: 'a' });
+    await w.run(id, [
+      call('action_resolve', { actionId, outcome: 'not_done', evidence: 'A member said so.' }),
+      finish(),
+    ]);
+    expect(await w.messages(to)).toMatchObject([{ status: 'failed' }]);
+    expect(await w.holder(to)).toBeUndefined();
+  });
+
+  it('while the person writes', async () => {
+    const { w, to, id, actionId } = await lost();
+    await Promise.all([
+      w.agents.resolveAction(w.caller, id, actionId, { outcome: 'not_done' }),
+      w.write(to, 'What was that?'),
+    ]);
+    const received = (await w.inbox(id)).filter(({ kind }) => kind === 'message');
+    // Whichever came first: the message is the assignment's exactly when the address still was.
+    expect(received).toHaveLength((await w.holder(to)) ? 1 : 0);
+    expect(await w.messages(to)).toHaveLength(2);
+  });
+});
+
+it('tells the assignment when the lost message of a function was not delivered', async () => {
+  const w = await whatsappWorld(db, (options) => codeWorld(db, options));
+  const from = newPhone();
+  const agent = await w.codeAgent(
+    `export const tools = {
+      answer: tool({
+        description: 'Answer the person.',
+        input: { type: 'object', properties: {}, additionalProperties: false },
+        async run(_input, ctx) {
+          await ctx.whatsapp_send('send', { to: '${from}', text: 'Friday it is.' });
+          return { answered: true };
+        },
+      }),
+    };`,
+    w.answering,
+  );
+  w.work();
+  await w.write(from, 'Friday?');
+  const id = required((await w.jobs(agent.id))[0]).id;
+  w.twilio.mode = 'lose';
+  await w.run(id, [
+    call('answer', {}),
+    call('wakeup_set', { inMinutes: 60, reason: 'Look again.' }),
+    call('wait', { for: 'wakeup', note: 'Waiting.' }),
+  ]);
+  const [sent] = w.twilio.accepted as [FakeText];
+  await w.report(sent, 'undelivered', '63016');
+  await w.report(sent, 'failed', '63016');
+  const failures = (await w.inbox(id)).filter(({ kind }) => kind === 'whatsapp_failure');
+  expect(failures).toMatchObject([{ payload: { to: from, reason: 'twilio_63016' } }]);
+}, 60_000);

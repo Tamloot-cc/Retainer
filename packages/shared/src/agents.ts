@@ -171,6 +171,7 @@ const agentDefinitionShape = z.strictObject({
       .strictObject({
         numberId: z
           .uuid()
+          .toLowerCase()
           .describe(
             'A number of the workspace with WhatsApp on, from the agent capabilities. An operator assigns numbers.',
           ),

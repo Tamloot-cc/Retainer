@@ -36,6 +36,13 @@ export const lockAddress = (tx: Tx, workspaceId: string, address: Address) =>
   lockJobThread(tx, workspaceId, identity(address));
 
 /**
+ * What makes the assignment `j` of the address `t` its owner: it lives, and the
+ * version of its agent that runs now has the channel on this number.
+ */
+const owns = (tx: Tx) => tx`j.state=any(${[...liveJobStates]}::text[])
+  and v.definition#>>array['channels',t.provider,'numberId']=t.account_id::text`;
+
+/**
  * The live assignment that owns an address. One whose agent no longer has the
  * channel on this number is not an owner: it could not answer.
  */
@@ -50,8 +57,7 @@ export async function addressOwner(
       join job_plans p on p.workspace_id=j.workspace_id and p.id=j.plan_id
       join job_plan_versions v on v.workspace_id=p.workspace_id and v.id=p.active_version_id
     where t.workspace_id=${workspaceId} and t.provider=${channel} and t.account_id=${numberId}
-      and t.provider_thread_id=${person} and j.state=any(${[...liveJobStates]}::text[])
-      and v.definition#>>array['channels',${channel}::text,'numberId']=${numberId}`;
+      and t.provider_thread_id=${person} and ${owns(tx)}`;
   return row;
 }
 
@@ -108,12 +114,16 @@ export type OwnedAddress = {
   person: string;
 };
 
-/** The addresses of an assignment, in the order it got them. */
+/** The addresses an assignment owns, in the order it got them. A message on one wakes it. */
 export const ownedAddresses = (tx: Tx, workspaceId: string, jobId: string) =>
-  tx<OwnedAddress[]>`select provider as channel,account_id as "numberId",
-      account_binding->>'number' as number,provider_thread_id as person
-    from job_threads where workspace_id=${workspaceId} and job_id=${jobId}
-      and provider in ('whatsapp','phone') order by created_at,provider,provider_thread_id`;
+  tx<OwnedAddress[]>`select t.provider as channel,t.account_id as "numberId",
+      t.account_binding->>'number' as number,t.provider_thread_id as person
+    from job_threads t join jobs j on j.workspace_id=t.workspace_id and j.id=t.job_id
+      join job_plans p on p.workspace_id=j.workspace_id and p.id=j.plan_id
+      join job_plan_versions v on v.workspace_id=p.workspace_id and v.id=p.active_version_id
+    where t.workspace_id=${workspaceId} and t.job_id=${jobId}
+      and t.provider in ('whatsapp','phone') and ${owns(tx)}
+    order by t.created_at,t.provider,t.provider_thread_id`;
 
 /** What a refused send says about the owner, so the agent can pass its message on. */
 export const ownedBy = (owner: AddressOwner) => ({

@@ -114,7 +114,27 @@ describe('the pause', () => {
     expect(woken).toEqual([[w.workspaceId, id]]);
   });
 
-  it('applies to a message that came during a run, once that run settled', async () => {
+  it('applies to a message that came after the last look of a run that then failed', async () => {
+    const w = await world();
+    const id = await w.wrote(20);
+    await db.owner`update jobs set next_run_at=clock_timestamp() where id=${id}`;
+    const session = required(await w.claim(id));
+    await session.open();
+    const woken: unknown[] = [];
+    setAgentWake(async (...what) => void woken.push(what));
+    await w.write(w.from, 'Thanks');
+    // The run has the assignment, so nothing else takes it up yet.
+    expect(await w.claim(id)).toBeUndefined();
+    woken.length = 0;
+    await w.engine.fail(session.lease, 'run_no_ending');
+    const [message] = await db.owner<{ run_id: string | null }[]>`select run_id from job_inbox
+      where job_id=${id} order by seq desc limit 1`;
+    expect(message?.run_id).toBeNull();
+    expect(woken).toContainEqual([w.workspaceId, id]);
+    expectNear(await w.engine.pause(w.workspaceId, id), 4);
+  });
+
+  it('applies to a message that came once a run settled', async () => {
     const w = await world();
     const id = await w.wrote(20);
     await db.owner`update jobs set next_run_at=clock_timestamp() where id=${id}`;

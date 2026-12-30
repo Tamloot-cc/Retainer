@@ -67,7 +67,7 @@ import { getSchema } from '../schema/compiled.js';
 import { actForPerson, trustRequired } from '../trust.js';
 import { ownedAddresses } from './addresses.js';
 import { builtInCodeTools, checkState, codeTypes, manifestOf } from './code.js';
-import { conversationType, definitionMailbox } from './definition.js';
+import { checkWhatsApp, conversationType, definitionMailbox } from './definition.js';
 import type { ExtensionTools } from './extension-tools.js';
 import type { Mailboxes } from './mail.js';
 import { lockAbout } from './start.js';
@@ -81,7 +81,7 @@ import {
 } from './triggers.js';
 import { clearPending, insertVersion, restoreVersion } from './versions.js';
 import { templatesOf, textWindow, workspaceNumbers } from './whatsapp.js';
-import { deliveryOf } from './whatsapp-send.js';
+import { deliveryOf, keepSettledSend, lockUnknownSend } from './whatsapp-send.js';
 
 type AgentRow = {
   id: string;
@@ -528,11 +528,13 @@ export class Agents {
               { versionId: row.pending_id, check, problems },
             );
       } else if (row.status === 'draft') {
+        if (row.definition) await checkWhatsApp(tx, ws, row.definition);
         await tx`update job_plans set status='active',updated_at=clock_timestamp()
           where workspace_id=${ws} and id=${row.id}`;
         // Its triggers start from now: nothing from before starts work.
         if (row.definition) await syncTriggers(tx, ws, row.id, row.definition, caller.actor);
       } else {
+        if (row.definition) await checkWhatsApp(tx, ws, row.definition);
         await setPlanPause(tx, ws, row, 'active');
         // What arrived while it was paused is due now.
         wakeAgents(ws);
@@ -738,6 +740,7 @@ export class Agents {
     return this.tx(caller, async (tx) => {
       const member = await this.member(tx, caller, 'settle an action');
       await lockJobConfiguration(tx, ws);
+      await lockUnknownSend(tx, ws, uuid.parse(id), uuid.parse(actionId));
       const job = await this.assignment(tx, ws, id, true);
       const evidence = {
         by: who(caller, member),
@@ -781,6 +784,7 @@ export class Agents {
           ? { status: 'done', evidence }
           : { status: 'failed', errorCode: 'not_done', evidence },
       );
+      await keepSettledSend(tx, ws, settled);
       return { actionId: settled.id, status: settled.status };
     });
   }

@@ -18,7 +18,7 @@ import {
 } from '../job-runtime/delivery.js';
 import { lockJob } from '../job-runtime/state.js';
 import type { JobAction, JobLease, Json } from '../job-runtime/types.js';
-import { workspaceTemplates } from '../job-runtime/whatsapp.js';
+import { lockWorkspaceTemplates, workspaceTemplates } from '../job-runtime/whatsapp.js';
 import { jobRules } from '../jobs/rules.js';
 import { CustomerSendRefused, type CustomerTypingSender } from '../voice-agents/service.js';
 import {
@@ -111,6 +111,31 @@ async function lockSend(tx: Tx, workspaceId: string, actionId: string, nonce: st
   return { jobId: ref.job_id, planId: ref.plan_id, envelope, address, action };
 }
 
+/**
+ * Taken before the routing and the job of whoever settles an unknown action by
+ * their own word: a member, or the assignment itself.
+ */
+export async function lockUnknownSend(tx: Tx, ws: string, jobId: string, actionId: string) {
+  const [send] = await tx<{ resolved_input: unknown }[]>`select resolved_input from job_actions
+    where workspace_id=${ws} and job_id=${jobId} and id=${actionId} and kind='whatsapp'`;
+  const envelope = whatsappEnvelope.safeParse(send?.resolved_input).data;
+  if (!envelope) return;
+  await lockChat(tx, ws, { number: envelope.from, contact: envelope.to, at: new Date() });
+  await lockAddress(tx, ws, envelopeAddress(envelope));
+}
+
+/** That word reaches the chat, and frees an address taken for a message that never went out. */
+export async function keepSettledSend(tx: Tx, ws: string, action: JobAction) {
+  if (action.kind !== 'whatsapp') return;
+  const failed = action.status === 'failed';
+  await keepSendResult(tx, ws, action.id, { status: failed ? 'failed' : 'sent' });
+  if (failed)
+    await releaseAddress(tx, ws, envelopeAddress(whatsappEnvelope.parse(action.resolved_input)), {
+      jobId: action.job_id,
+      actionId: action.id,
+    });
+}
+
 export class AgentWhatsApp implements OutsideService {
   constructor(
     private readonly sql: Sql,
@@ -162,6 +187,8 @@ export class AgentWhatsApp implements OutsideService {
         { numberId: envelope.numberId },
       );
     if (envelope.template) {
+      // An operator changes the templates only under this lock.
+      await lockWorkspaceTemplates(tx, ws);
       const [stored] = await workspaceTemplates(tx, ws, [envelope.template.id]);
       if (!stored) throw templateUnavailable('missing');
       if (!approved) throw templateUnavailable('not approved');
@@ -307,8 +334,6 @@ export class AgentWhatsApp implements OutsideService {
             : 'delivery_failed';
       const result = { sent: true, messageId: messageSid, status, reason };
       let saved = action;
-      // One event tells the assignment. A function's step is told to its function.
-      const step = action.status === 'unknown' && !!action.parent_id;
       if (action.status === 'done')
         [saved = action] = await tx<JobAction[]>`update job_actions
           set result=coalesce(result,'{}'::jsonb) || ${tx.json(result)}::jsonb,
@@ -320,9 +345,10 @@ export class AgentWhatsApp implements OutsideService {
           actionId,
           nonce,
           { status: 'done', result, providerMessageId: messageSid },
-          !reason || step,
+          // One event tells the assignment. A function goes on with its step's result as well.
+          !reason || !!action.parent_id,
         );
-      if (reason && !step)
+      if (reason)
         await routeJobDelivery(tx, ws, {
           planId,
           sourceKind: 'whatsapp_failure',

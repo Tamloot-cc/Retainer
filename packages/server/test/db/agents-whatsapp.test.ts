@@ -3,6 +3,7 @@ import type { AgentDefinition } from '@retainer/shared';
 import { afterEach, describe, expect, it } from 'vitest';
 import { logQuietChats } from '../../src/agents/chat-log.js';
 import { setAgentWake } from '../../src/job-runtime/wake.js';
+import { setCustomerNumberWhatsApp } from '../../src/operator/customer-numbers.js';
 import { newPhone, newSid, whatsappWorld } from '../helpers/agent-whatsapp.js';
 import { call, expectError, finish, required, result } from '../helpers/agents.js';
 import { useTestDatabase } from '../helpers/db.js';
@@ -450,3 +451,136 @@ describe('what a definition can name', () => {
     ]);
   });
 });
+
+describe('a number that moves', () => {
+  it('leaves a message that comes again with the workspace that has it', async () => {
+    const [a, b] = [await whatsappWorld(db), await whatsappWorld(db)];
+    const other = await b.agent(b.channel(), 'Other');
+    const from = newPhone();
+    const sid = newSid();
+    expect((await a.write(from, 'My results?', { sid })).status).toBe(200);
+    await db.owner`update customer_numbers set unassigned_at=now(),unassigned_by=assigned_by
+      where id=${a.line.id}`;
+    const [moved] = await db.owner<{ id: string }[]>`insert into customer_numbers
+        (workspace_id,number,provider,provider_id,assigned_by,whatsapp)
+      select ${b.workspaceId},number,provider,provider_id,assigned_by,true
+        from customer_numbers where id=${a.line.id} returning id`;
+    await b.agents.saveVersion(b.caller, other.id, {
+      definition: b.definition({
+        ...b.answering,
+        channels: { whatsapp: { numberId: required(moved).id } },
+      }),
+    });
+    expect((await a.write(from, 'My results?', { sid })).status).toBe(200);
+    expect(await b.messages(from)).toEqual([]);
+    expect(await b.jobs(other.id)).toEqual([]);
+    // A new one is the new workspace's.
+    await a.write(from, 'Hello');
+    expect(await b.messages(from)).toMatchObject([{ text: 'Hello' }]);
+    expect(await b.jobs(other.id)).toHaveLength(1);
+  });
+
+  it('is found by its ID however that is written', async () => {
+    const w = await whatsappWorld(db);
+    const upper = { whatsapp: { numberId: w.line.id.toUpperCase() } };
+    const agent = await w.agent({ ...w.answering, channels: upper });
+    const from = newPhone();
+    await w.write(from, 'Hi');
+    const [job] = await w.jobs(agent.id);
+    expect(await w.holder(from)).toBe(required(job).id);
+    const { id: templateId } = await w.template();
+    const second = await w.start(agent.id);
+    await w.run(second, [
+      call('whatsapp_template_send', { to: from, templateId, variables: { 1: 'Dana' } }),
+      (turn) => {
+        expectError(turn, 'address_owned');
+        return finish();
+      },
+    ]);
+  });
+
+  it('is checked again when an agent is turned on or goes on after a pause', async () => {
+    const w = await whatsappWorld(db);
+    const turn = (whatsapp: boolean) =>
+      setCustomerNumberWhatsApp(db.owner, w.line.number, whatsapp);
+    const draft = await w.agents.create(w.caller, {
+      name: 'Draft',
+      definition: w.definition(w.answering),
+    });
+    const on = await w.agent(w.channel(), 'On');
+    await w.agents.setState(w.caller, on.id, { state: 'paused' });
+    await turn(false);
+    for (const [id, state] of [
+      [draft.id, 'draft'],
+      [on.id, 'paused'],
+    ] as const) {
+      await expect(w.agents.setState(w.caller, id, { state: 'on' })).rejects.toMatchObject({
+        code: 'channel_unavailable',
+      });
+      expect((await w.agents.get(w.caller, id)).state).toBe(state);
+    }
+    await turn(true);
+    expect((await w.agents.setState(w.caller, on.id, { state: 'on' })).state).toBe('on');
+  });
+
+  it('is no longer an address of an assignment whose agent left it', async () => {
+    const w = await whatsappWorld(db);
+    const agent = await w.agent(w.answering);
+    await w.write(newPhone(), 'Hi');
+    const id = required((await w.jobs(agent.id))[0]).id;
+    expect((await w.agents.getAssignment(w.caller, id)).addresses).toHaveLength(1);
+    const next = await w.addNumber();
+    await w.agents.saveVersion(w.caller, agent.id, {
+      definition: w.definition(w.channel(next.id)),
+    });
+    expect((await w.agents.getAssignment(w.caller, id)).addresses).toEqual([]);
+    await w.run(id, [
+      call('wait', { for: 'reply', note: 'Waiting.' }),
+      (turn) => {
+        expectError(turn, 'wait_without_wake');
+        return finish();
+      },
+    ]);
+  });
+});
+
+it('passes messages between two agents that write to each other at once', async () => {
+  const w = await whatsappWorld(db);
+  const ids = [
+    await w.start((await w.agent({}, 'One')).id),
+    await w.start((await w.agent({}, 'Two')).id),
+  ] as [string, string];
+  for (let round = 0; round < 5; round++) {
+    const sends = await Promise.all(
+      ids.map(async (id, index) => {
+        await w.agents.messageAssignment(w.caller, id, {
+          text: 'Go on.',
+          idempotencyKey: `round-${round}`,
+        });
+        const session = required(await w.claim(id));
+        await session.open();
+        const saved = await session.save({
+          calls: [
+            {
+              tool: 'assignment_message',
+              input: { assignmentId: required(ids[1 - index]), text: `Round ${round}` },
+            },
+          ],
+        });
+        if (saved.ended) throw new Error('the answer was not saved');
+        return { session, actionId: required(saved.calls[0]).actionId };
+      }),
+    );
+    const results = await Promise.all(
+      sends.map(({ session, actionId }) => w.runtime.carry(session.lease, actionId)),
+    );
+    expect(results.map(({ output }) => output)).toEqual([{ delivered: true }, { delivered: true }]);
+    for (const { session } of sends) await w.engine.fail(session.lease, 'run_no_ending');
+    await db.owner`update job_runs set state='failed' where job_id=any(${ids}::uuid[])
+      and state in ('leased','retry_due')`;
+    await db.owner`update jobs set retry_after=null,failing_since=null,next_run_at=clock_timestamp()
+      where id=any(${ids}::uuid[])`;
+  }
+  for (const id of ids)
+    expect((await w.inbox(id)).filter(({ kind }) => kind === 'peer')).toHaveLength(5);
+}, 60_000);

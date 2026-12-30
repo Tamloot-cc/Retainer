@@ -51,7 +51,8 @@ export async function conversationType(tx: Tx, workspaceId: string) {
   return type?.isEvent && type.state.status === 'active' ? type : undefined;
 }
 
-async function checkWhatsApp(tx: Tx, workspaceId: string, definition: AgentDefinition) {
+/** Whether what a definition says of WhatsApp can be used now. Also asked as an agent is turned on. */
+export async function checkWhatsApp(tx: Tx, workspaceId: string, definition: AgentDefinition) {
   const channel = definition.channels.whatsapp;
   if (!channel) {
     if (definition.tools.some((tool) => tool.startsWith('whatsapp_')))

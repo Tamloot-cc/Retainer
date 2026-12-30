@@ -35,6 +35,7 @@ import type {
   Json,
 } from '../job-runtime/types.js';
 import { feedPosition, markSeen, pendingWatches } from '../job-runtime/watches.js';
+import { ownedAddresses } from './addresses.js';
 import { manifestOf } from './code.js';
 import {
   eventBodies,
@@ -227,10 +228,12 @@ export class AgentRuntime {
         routine: async () => !!routine,
         watch: async () => (await pendingWatches(tx, ws, lease.jobId)).length > 0,
         reply: async () =>
+          (await ownedAddresses(tx, ws, lease.jobId)).length > 0 ||
           (
             await tx`select 1 from job_threads where workspace_id=${ws} and job_id=${lease.jobId}
+                and provider not in ('whatsapp','phone')
               union all select 1 from job_actions where workspace_id=${ws} and job_id=${lease.jobId}
-                and effect_class='send' and status='done'
+                and effect_class='send' and status='done' and kind<>'whatsapp'
                 and (provider_thread_id is not null or provider_message_id is not null) limit 1`
           ).length > 0,
         answer: async () =>

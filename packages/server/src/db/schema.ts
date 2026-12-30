@@ -5170,6 +5170,10 @@ export const whatsappNumberMessages = pgTable(
   (t) => [
     unique('whatsapp_number_messages_key_uq').on(t.workspaceId, t.key),
     index('whatsapp_number_messages_chat_idx').on(t.workspaceId, t.chatId, t.sentAt, t.id),
+    // Which workspace has a message that the provider delivers again.
+    index('whatsapp_number_messages_received_idx')
+      .on(t.providerMessageId)
+      .where(sql`${t.direction} = 'in'`),
     tenantFk(
       'whatsapp_number_messages_chat_fk',
       [t.workspaceId, t.chatId],

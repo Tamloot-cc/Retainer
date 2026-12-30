@@ -53,9 +53,13 @@ async function answeringTrigger(tx: Tx, workspaceId: string, numberId: string) {
 }
 
 async function receive(tx: Tx, workspaceId: string, message: ReceivedMessage) {
-  const [number] = await tx<AgentNumber[]>`select id,number,whatsapp from customer_numbers
-    where workspace_id=${workspaceId} and number=${message.to} and provider='twilio'
-      and whatsapp and unassigned_at is null`;
+  const receiving = async () =>
+    (
+      await tx<AgentNumber[]>`select id,number,whatsapp from customer_numbers
+        where workspace_id=${workspaceId} and number=${message.to} and provider='twilio'
+          and whatsapp and unassigned_at is null`
+    )[0];
+  const number = await receiving();
   if (!number) return;
   // WhatsApp's ID for someone who hides their number: nobody can write back, so it is only kept.
   const hidden = !message.from.startsWith('+');
@@ -70,6 +74,8 @@ async function receive(tx: Tx, workspaceId: string, message: ReceivedMessage) {
     hidden || expected ? undefined : await answeringTrigger(tx, workspaceId, number.id);
   // Without a trigger there is no agent, and only the locks of the configuration are taken.
   const version = await beginStart(tx, workspaceId, answering?.plan_id ?? null, []);
+  // The configuration is locked now, and an operator changes a number only under that lock.
+  if ((await receiving())?.id !== number.id) throw new Moved();
   const chat = await lockChat(tx, workspaceId, {
     number: number.number,
     contact: message.from,

@@ -181,7 +181,7 @@ export async function keepSending(
 
 /**
  * What came of an agent's message. Its time becomes the moment we saw the
- * provider accept it. A later failure to deliver marks a sent one failed, and
+ * provider accept it, and stays as it was when somebody only says it arrived. A later failure to deliver marks a sent one failed, and
  * nothing makes a failed one sent.
  */
 export async function keepSendResult(
@@ -191,7 +191,8 @@ export async function keepSendResult(
   result: { status: 'sent' | 'failed'; providerMessageId?: string | undefined },
 ) {
   await tx`update whatsapp_number_messages set
-      sent_at = case when status = 'uncertain' and ${result.status === 'sent'}
+      sent_at = case when status = 'uncertain'
+          and ${result.status === 'sent' && !!result.providerMessageId}
         then clock_timestamp() else sent_at end,
       status = ${result.status},
       provider_message_id = coalesce(${result.providerMessageId ?? null}, provider_message_id)
