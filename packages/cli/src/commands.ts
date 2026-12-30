@@ -687,7 +687,7 @@ export const commandGroups = [
       [
         'agents',
         '[--cursor <cursor>]',
-        'Workspace · read. Agents work on assignments by themselves over email. Only on servers where they are turned on; how to build one: retainer guide agents',
+        'Workspace · read. Agents work on assignments by themselves over email and WhatsApp. Only on servers where they are turned on; how to build one: retainer guide agents',
         'agents',
       ],
       [

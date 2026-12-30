@@ -59,7 +59,13 @@ export class FakeTwilio {
         return content as never;
       },
       send: ({ from, to, sid, variables, statusCallback }) =>
-        this.take({ from, to, body: null, template: { sid, variables }, statusCallback }),
+        this.take({
+          from,
+          to,
+          body: null,
+          template: { sid, variables },
+          statusCallback: required(statusCallback),
+        }),
     },
     typing: async (message) => void this.typed.push(message),
   };

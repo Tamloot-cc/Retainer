@@ -326,6 +326,43 @@ describe('an address', () => {
   });
 });
 
+describe('a parent of two children', () => {
+  it('is written to by the assignment of one, and hears the other through it', async () => {
+    const w = await whatsappWorld(db);
+    const parent = newPhone();
+    const { id: templateId } = await w.template();
+    const [noa, avi] = [await w.person(parent, 'Noa Levi'), await w.person(parent, 'Avi Levi')];
+    const agent = await w.agent(w.channel(), 'Reminders');
+    const first = await w.start(agent.id, { about: noa, goal: 'Remind about Noa.' });
+    const second = await w.start(agent.id, { about: avi, goal: 'Remind about Avi.' });
+    const send = call('whatsapp_template_send', {
+      to: parent,
+      templateId,
+      variables: { 1: 'Dana' },
+    });
+    await w.run(first, [send, waits]);
+    await w.run(second, [
+      send,
+      (turn) => {
+        expectError(turn, 'address_owned');
+        return call('assignment_message', { assignmentId: first, text: 'Avi is due too.' });
+      },
+      finish(),
+    ]);
+    await w.run(first, [
+      (turn) => {
+        expect(turn.context).toContain('Avi is due too.');
+        return waits;
+      },
+    ]);
+    // Free once the first is over.
+    await w.agents.stop(w.caller, first);
+    const third = await w.start(agent.id, { about: avi });
+    await w.run(third, [send, waits]);
+    expect(await w.holder(parent)).toBe(third);
+  });
+});
+
 describe('the timeline', () => {
   const quiet = (phone: string) =>
     db.owner`update whatsapp_number_chats set log_at=clock_timestamp()-interval '1 second'

@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { patchRecord } from '../../src/records/service.js';
 import { codeWorld } from '../helpers/agent-code.js';
 import { type FakeText, newPhone, whatsappWorld } from '../helpers/agent-whatsapp.js';
 import { call, expectError, finish, required, result } from '../helpers/agents.js';
@@ -385,6 +386,59 @@ describe('the result', () => {
     await w.write(w.from, 'Got it');
     await w.run(w.id, [text(w.from, 'Great.'), finish()]);
     expect(w.twilio.accepted).toHaveLength(2);
+  });
+
+  it('holds an email to the same person while it is unknown', async () => {
+    const w = await whatsappWorld(db);
+    const to = newPhone();
+    const email = 'dana@example.com';
+    const dana = await w.person(to);
+    await patchRecord(w.sql, w.caller, dana, { values: { emails: email } });
+    const { id: templateId } = await w.template();
+    const both = w.channel();
+    const agent = await w.agent({
+      tools: [...required(both.tools), 'email_send'],
+      channels: { ...both.channels, ...w.definition().channels },
+    });
+    const id = await w.start(agent.id);
+    w.twilio.mode = 'lose';
+    const mail = call('email_send', { to: [email], subject: 'Your visit', text: 'Hello.' });
+    await w.run(id, [
+      call('whatsapp_template_send', { to, templateId, variables: { 1: 'Dana' } }),
+      mail,
+      (turn) => {
+        expectError(turn, 'effect_unresolved');
+        return waits;
+      },
+    ]);
+    expect(w.mail.requests).toEqual([]);
+    // The report settles it, which wakes the assignment, and the email may go.
+    await w.report(w.twilio.accepted[0] as FakeText, 'delivered');
+    await w.run(id, [mail, finish()]);
+    expect(w.mail.requests).toHaveLength(1);
+  });
+
+  it('is unknown for a template whose worker died, too', async () => {
+    const w = await whatsappWorld(db);
+    const to = newPhone();
+    const { id: templateId } = await w.template();
+    const id = await w.start((await w.agent(w.channel())).id);
+    w.twilio.before = never;
+    const session = required(await w.claim(id));
+    await session.open();
+    const saved = await session.save(
+      call('whatsapp_template_send', { to, templateId, variables: { 1: 'Dana' } }),
+    );
+    if (saved.ended) throw new Error('the answer was not saved');
+    void w.runtime.carry(session.lease, required(saved.calls[0]).actionId).catch(() => {});
+    await expect.poll(() => w.twilio.accepted.length).toBe(1);
+    await db.owner`update job_runs set lease_until=clock_timestamp()-interval '1 second',
+      effects_until=clock_timestamp()-interval '1 second' where job_id=${id}`;
+    const next = required(await w.claim(id));
+    await next.open();
+    expect(next.turns[0]?.context).toContain('UNKNOWN result');
+    expect(w.twilio.accepted).toHaveLength(1);
+    expect(await w.holder(to)).toBe(id);
   });
 
   for (const [when, sent] of [

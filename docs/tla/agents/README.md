@@ -11,6 +11,7 @@ there. Line numbers are of the commit that added this file, under
 | --- | --- |
 | `AgentWakes.tla` | Does a live assignment always have something to wake it, and does each ending mean what it says? |
 | `AgentCalls.tla` | Does a call survive lost leases, late results and a member's settling, with each send made once? |
+| `AgentChats.tla` | Does a WhatsApp chat have one owner, does a run wait until the person finished writing, and is no answer older than their last message? ([step 3](../../specs/agents-rebuild-step-3.md) §5) |
 
 Run one with `scripts/tlc.sh docs/tla/agents/AgentWakes.tla`, and a mutant with
 `-config MutTickOnLastRun.cfg` after it.
@@ -115,10 +116,17 @@ Each takes out one rule, and TLC then fails on the property named.
 | `MutFinishKeepsCalls` | fix 9 | `NoCallOutlivesFinish` |
 | `MutSendAgain` | an unknown send is never sent again | `SentOnce` |
 | `MutIgnoreStop` | an unknown step stops the call | `EndedOnResult` |
+| `MutNoRecheck` | the owner is read again under the locks, `agents/inbound.ts` (`receive`) | `OneOwner` |
+| `MutOwnerAtDecision` | the owner is checked again as a send is granted, `agents/whatsapp-send.ts` (`grant`) | `OneOwner` |
+| `MutNoUnreadCheck` | a send older than the person's last message is refused, `job-runtime/actions.ts` (`newerMessage`) | `NoStaleAnswer` |
+| `MutReleaseAnyway` | a refused send frees only an address nothing else has used, `agents/addresses.ts` (`releaseAddress`) | `WrittenToKeepsIt` |
+| `MutClaimEarly` | every claim waits for the pause, `job-runtime/state.ts` (`unreadDue`) | `NotEarly` |
+| `MutNoLimit` | the pause ends however long they write, the same function | `WaitEnds` |
 | `MutNoDrain` | the sandbox finishes the steps it was asked for, `runner/src/agent.ts` (`runSandbox`) | `EndedOnResult` |
 
 `AgentWakes` covers 4 runs and 3 events (2,415,153 states), `AgentCalls` 4
-attempts at one call with one send (79,160). Not modelled: watches, questions
+attempts at one call with one send (79,160), and `AgentChats` two assignments,
+3 messages and 2 sends (205,371). Not modelled: watches, questions
 and threads, which wake an assignment as a wake-up does, several steps in one
 call, and Stop, version changes and lost access, which are in `jobs/`.
 

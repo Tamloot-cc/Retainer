@@ -1,5 +1,7 @@
+import { randomUUID } from 'node:crypto';
 import { afterEach, describe, expect, it } from 'vitest';
 import { inWorkspace } from '../../src/db/tx.js';
+import { routeJobDelivery } from '../../src/job-runtime/delivery.js';
 import { scheduleUnread } from '../../src/job-runtime/state.js';
 import { setAgentWake } from '../../src/job-runtime/wake.js';
 import { AgentWorker } from '../../src/worker/agents.js';
@@ -135,6 +137,43 @@ describe('the pause', () => {
     await w.agents.messageAssignment(w.caller, id, { text: 'Be brief.', idempotencyKey: 'one' });
     expect(await w.engine.pause(w.workspaceId, id)).toBeNull();
     expect(await w.claim(id)).toBeDefined();
+  });
+});
+
+describe('a routine beside a chat', () => {
+  /** A routine's delivery, as a wake-up of its own would bring it. */
+  const routineDue = (w: Awaited<ReturnType<typeof world>>, id: string) =>
+    inWorkspace(w.sql, w.workspaceId, (tx) =>
+      routeJobDelivery(tx, w.workspaceId, {
+        planId: w.agentId,
+        sourceKind: 'wakeup',
+        sourceScope: id,
+        sourceId: randomUUID(),
+        kind: 'wakeup',
+        payload: { routine: 'confirm', reason: 'the visit' },
+        jobIds: [id],
+      }),
+    );
+
+  it('waits its turn when the message came first', async () => {
+    const w = await world();
+    const id = await w.wrote(1);
+    await routineDue(w, id);
+    expectNear(await w.engine.pause(w.workspaceId, id), 3);
+    expect(await w.claim(id)).toBeUndefined();
+  });
+
+  it('runs at once when it was due first, and the message keeps its time', async () => {
+    const w = await world();
+    const id = await w.wrote(20);
+    await w.run(id, [{ calls: [{ tool: 'wait', input: { for: 'reply', note: 'Waiting.' } }] }]);
+    await routineDue(w, id);
+    await w.write(w.from, 'Thanks');
+    expect(await w.engine.pause(w.workspaceId, id)).toBeNull();
+    expect(await w.claim(id)).toBeDefined();
+    const [left] = await db.owner<{ kind: string }[]>`select kind from job_inbox
+      where job_id=${id} and handled_at is null and run_id is null`;
+    expect(left).toEqual({ kind: 'message' });
   });
 });
 

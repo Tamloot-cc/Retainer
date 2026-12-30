@@ -94,6 +94,13 @@ describe('agents over MCP', () => {
       'get_job_capabilities',
       // The tools an agent itself is given, a mailbox, a state and an error.
       ...['email_send', 'email_reply', 'resend_inbox', 'needs_you', 'trust_required'],
+      ...[
+        'whatsapp_send',
+        'whatsapp_template_send',
+        'address_owned',
+        'visit_reminder',
+        'assignment_message',
+      ],
       // Kinds of triggers, and what blocks one.
       ...['record_change', 'member_access_lost'],
     ]);

@@ -231,6 +231,19 @@ retainer-ops number whatsapp <+E.164> --on
 
 Retainer answers after you register the assignment. It handles each customer’s messages in order, one at a time. After an hour of inactivity, it logs the conversation as one event with the text and a short summary.
 
+### WhatsApp for agents
+
+With `RETAINER_AGENTS=true`, agents answer and write from an assigned number
+that has WhatsApp on, without a voice agent. Follow the steps above, but set
+the sender's incoming message webhook to **HTTP POST**
+`https://retainer.example/agents/hooks/twilio/message`. A number has one
+webhook, so either agents or a voice agent answer its messages.
+
+Set `RETAINER_PUBLIC_ORIGIN` to the HTTPS API origin and proxy that path and
+`/agents/hooks/twilio/whatsapp-status`, with its query string and
+`X-Twilio-Signature`. Agents can send any template registered with
+`retainer-ops whatsapp template add`.
+
 ### WhatsApp templates from Jobs
 
 Create the template in Twilio and wait for WhatsApp to approve it as Utility.
