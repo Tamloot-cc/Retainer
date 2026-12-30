@@ -166,11 +166,15 @@ const RESULTS: Record<string, string> = {
   query_records: 'RecordList',
   get_context: 'RecordContext',
   get_timeline: 'Timeline',
+  get_event_content: 'EventContent',
   upsert_record: 'Written',
   remember: 'Written',
   log_event: 'Written',
   email_send: '{ sent: true; messageId?: string } | Settled',
   email_reply: '{ sent: true; messageId?: string } | Settled',
+  whatsapp_send: '{ sent: true; messageId?: string } | Settled',
+  whatsapp_template_send: '{ sent: true; messageId?: string } | Settled',
+  whatsapp_info: 'WhatsAppInfo',
   history_read: '{ items: { at: string; kind: string; text: string }[]; before: string | null }',
   notes_update: '{ saved: true }',
   wakeup_set: '{ id: string; at: string }',
@@ -246,6 +250,19 @@ type ProfileContext = {
 };
 type SearchHits = { records: { id: string; [key: string]: any }[]; facts: { id: string; [key: string]: any }[]; events: { id: string; [key: string]: any }[] };
 type Timeline = { items: { kind: string; id?: string; at: string; [key: string]: any }[]; nextCursor: string | null };
+type EventContent = { parts: { id: string; occurredAt: string; text: string; [key: string]: any }[]; nextAfter: string | null; [key: string]: any };
+type WhatsAppTemplate = { id: string; name: string; language: string; body: string; variables: string[]; [key: string]: any };
+type WhatsAppInfo = {
+  number: string;
+  templates: WhatsAppTemplate[];
+  /** Only when the call gave "to". */
+  chat?: {
+    to: string;
+    records: { id: string; label: string | null }[];
+    freeTextUntil: string | null;
+    owner: { assignmentId: string; agent: string; goal: string | null; you: boolean } | null;
+  };
+};
 type Written = { id: string; [key: string]: any };
 type InputSchema =
   | { readonly type: 'string'; readonly enum?: readonly string[]; readonly description?: string; readonly minLength?: number; readonly maxLength?: number; readonly format?: string; readonly pattern?: string }

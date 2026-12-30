@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { logQuietChats } from '../../src/agents/chat-log.js';
 import { setCustomerNumberWhatsApp } from '../../src/operator/customer-numbers.js';
 import { changeWhatsAppTemplate } from '../../src/operator/whatsapp-templates.js';
 import { patchRecord } from '../../src/records/service.js';
@@ -298,6 +299,23 @@ describe('a message that corrects the last one', () => {
     expect(w.twilio.accepted).toHaveLength(1);
     expect(w.errors).toEqual([]);
   }, 60_000);
+});
+
+describe('a new version that leaves the number', () => {
+  it.each(['without WhatsApp', 'on another number'])(
+    'stops a send that an older run decided: %s',
+    async (change) => {
+      const w = await chat();
+      const { session } = await w.open();
+      const saved = await session.save(text(w.from));
+      if (saved.ended) throw new Error('the answer was not saved');
+      const next = change === 'without WhatsApp' ? {} : w.channel((await w.addNumber()).id);
+      await w.agents.saveVersion(w.caller, w.agentId, { definition: w.definition(next) });
+      const { output } = await w.runtime.carry(session.lease, required(saved.calls[0]).actionId);
+      expect(output).toMatchObject({ error: { code: 'channel_unavailable' } });
+      expect(w.twilio.requests).toBe(0);
+    },
+  );
 });
 
 describe('the result', () => {
@@ -626,4 +644,53 @@ it('tells the assignment when the lost message of a function was not delivered',
   await w.report(sent, 'failed', '63016');
   const failures = (await w.inbox(id)).filter(({ kind }) => kind === 'whatsapp_failure');
   expect(failures).toMatchObject([{ payload: { to: from, reason: 'twilio_63016' } }]);
+}, 60_000);
+
+it('gives code typed results, and the text of an earlier conversation', async () => {
+  const w = await whatsappWorld(db, (options) => codeWorld(db, options));
+  const from = newPhone();
+  await w.write(from, 'I moved to Haifa.');
+  await db.owner`update whatsapp_number_chats set log_at=clock_timestamp()-interval '1 second'
+    where contact=${from}`;
+  await logQuietChats(w.sql, w.workspaceId);
+  const [event] = await db.owner<{ id: string }[]>`select event_id as id from event_bodies
+    where workspace_id=${w.workspaceId}`;
+  // Each line only compiles when the results have their types.
+  const agent = await w.codeAgent(
+    `export const tools = {
+      answer: tool({
+        description: 'Answer the person.',
+        input: { type: 'object', properties: {}, additionalProperties: false },
+        async run(_input, ctx) {
+          const earlier = await ctx.get_event_content('read', { event: '${required(event).id}' });
+          const { chat } = await ctx.whatsapp_info('look', { to: '${from}' });
+          const sent = await ctx.whatsapp_send('send', { to: '${from}', text: 'Noted.' });
+          return {
+            text: earlier.parts[0].text,
+            open: !!chat?.freeTextUntil,
+            messageId: 'sent' in sent ? (sent.messageId ?? null) : null,
+          };
+        },
+      }),
+    };`,
+    { ...w.answering, tools: [...(w.answering.tools ?? []), 'get_event_content'] },
+  );
+  w.work();
+  await w.write(from, 'Got it?');
+  const id = required((await w.jobs(agent.id))[0]).id;
+  await w.run(id, [
+    call('get_event_content', { event: required(event).id }),
+    (turn) => {
+      expect(JSON.stringify(result(turn))).toContain('I moved to Haifa.');
+      return call('answer', {});
+    },
+    (turn) => {
+      expect(result(turn)).toMatchObject({
+        text: expect.stringContaining('I moved to Haifa.'),
+        open: true,
+        messageId: expect.stringMatching(/^SM/),
+      });
+      return finish();
+    },
+  ]);
 }, 60_000);

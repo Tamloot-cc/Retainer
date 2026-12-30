@@ -187,6 +187,19 @@ export class AgentWhatsApp implements OutsideService {
         `WhatsApp is no longer available on ${envelope.from}.`,
         { numberId: envelope.numberId },
       );
+    // A new version may have left the number since this run began. The answer to what is sent
+    // from it would reach nobody.
+    const [current] = await tx<{ id: string | null }[]>`
+      select v.definition#>>'{channels,whatsapp,numberId}' as id from jobs j
+        join job_plans p on p.workspace_id=j.workspace_id and p.id=j.plan_id
+        join job_plan_versions v on v.workspace_id=p.workspace_id and v.id=p.active_version_id
+      where j.workspace_id=${ws} and j.id=${lease.jobId}`;
+    if (current?.id !== envelope.numberId)
+      throw new SendRefused(
+        'channel_unavailable',
+        `The agent no longer uses ${envelope.from}. Its next run has the channels it uses now.`,
+        { numberId: envelope.numberId },
+      );
     if (envelope.template) {
       // An operator changes the templates only under this lock.
       await lockWorkspaceTemplates(tx, ws);

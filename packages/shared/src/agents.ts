@@ -21,7 +21,13 @@ export const AGENT_NOTES_MAX = 20_000;
 export const AGENT_TEXT_MAX = 8000;
 
 /** Tools a definition can list. Every agent also has the assignment tools below. */
-export const AGENT_READ_TOOLS = ['search', 'query_records', 'get_context', 'get_timeline'] as const;
+export const AGENT_READ_TOOLS = [
+  'search',
+  'query_records',
+  'get_context',
+  'get_timeline',
+  'get_event_content',
+] as const;
 export const AGENT_WRITE_TOOLS = ['upsert_record', 'remember', 'log_event'] as const;
 export const AGENT_EMAIL_TOOLS = ['email_send', 'email_reply'] as const;
 export const AGENT_WHATSAPP_TOOLS = ['whatsapp_send', 'whatsapp_template_send'] as const;
