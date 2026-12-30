@@ -201,6 +201,7 @@ export async function liveMailbox(db: TestDatabase) {
     fail: (lease, reason, message) => engine.fail(lease, reason, message),
     surface: codeSurface({ sql, host: tools }),
     runner: runnerFor(`http://127.0.0.1:${(server.address() as AddressInfo).port}`),
+    model: async () => {},
     concurrency: 2,
     onError: (error) => errors.push(error),
   });

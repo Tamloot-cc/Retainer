@@ -48,7 +48,7 @@ type Options = {
   /** Absent where this installation has no sandbox: then every check says so. */
   runner?: CodeRunner | undefined;
   /** Makes the model requests of a call beside its sandbox. */
-  model?: (
+  model: (
     run: { lease: JobLease; attempt: number; effectsUntil: Date },
     signal: AbortSignal,
   ) => Promise<void>;
@@ -159,6 +159,7 @@ export class AgentCodeWorker {
     const done = new AbortController();
     const signal = AbortSignal.any([stop, done.signal, AbortSignal.timeout(remaining)]);
     let model: Promise<void> | undefined;
+    let returned = false;
     try {
       const { surface } = this.options;
       let { artifact } = taken;
@@ -197,11 +198,18 @@ export class AgentCodeWorker {
         tools: surface.names(taken.definition),
       };
       model = this.options
-        .model?.({ lease, attempt: taken.attempt, effectsUntil: taken.effectsUntil }, signal)
-        .catch((error) => {
-          if (!signal.aborted) this.options.onError(error);
+        .model({ lease, attempt: taken.attempt, effectsUntil: taken.effectsUntil }, signal)
+        .catch(async (error) => {
+          if (signal.aborted || returned) return;
+          // Nobody answers the model steps of this call any more, so it does not wait for them.
+          if (!over(error)) {
+            this.options.onError(error);
+            await gaveOut('model_worker_failed').catch(this.options.onError);
+          }
+          done.abort();
         });
       const result = await runner.invoke(runner.executable, invocation, signal);
+      returned = true;
       if (result.status === 'succeeded') return await finish(outputSchema.parse(result.output));
       // The run's time is over or another worker has it: its next attempt carries the call on.
       if (['execution_timeout', 'function_fenced'].includes(result.code ?? '')) return;

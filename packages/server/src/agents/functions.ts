@@ -18,12 +18,14 @@ import {
   readAction,
   refuseReserved,
   refuseSteps,
+  reopenAction,
   reserveJobAction,
   resolveJobAction,
   saveRefusedCall,
 } from '../job-runtime/actions.js';
 import { admitJob, lockJobAdmission } from '../job-runtime/authority.js';
 import { endsRun, modelSpend } from '../job-runtime/decisions.js';
+import { dispatchState } from '../job-runtime/dispatch.js';
 import type { JobAction, JobActionOutcome, JobLease, Json } from '../job-runtime/types.js';
 import { agentValidation, liveArtifact } from './code.js';
 import { unknownStep } from './run.js';
@@ -314,7 +316,30 @@ export async function serveStep(
       await lockJobAdmission(tx, call, { settleChild: true });
       const live = await liveCall(tx, call);
       const prior = await existing();
-      if (prior?.request_hash === asked) return prior;
+      // The code is the one the call began with. The budget is the one that holds now.
+      const overBudget = async () => {
+        const { definition } = await callVersion(tx, ws, call.runId);
+        return (await modelSpend(tx, ws, jobId)) >= definition.limits.modelUsd;
+      };
+      const spent = 'The assignment has used its model budget.';
+      if (prior?.request_hash === asked) {
+        const state = dispatchState(prior, call);
+        const waiting =
+          state === 'ready' &&
+          prior.dispatch_run_id === call.runId &&
+          String(prior.dispatch_fence) === String(call.fence);
+        // One that an earlier attempt left without an answer is asked of the model only now.
+        if (
+          prior.kind === 'model' &&
+          !waiting &&
+          !['finished', 'in_flight'].includes(state) &&
+          (await overBudget())
+        )
+          return refuseReserved(tx, await reopenAction(tx, call, prior.id), 'limit_reached', {
+            message: spent,
+          });
+        return prior;
+      }
       if (await isStopped(tx, call, live))
         return {
           status: 'failed',
@@ -357,10 +382,7 @@ export async function serveStep(
         if (reading) return refuse('invalid_input', only);
         const parsed = jobModelRequestSchema.safeParse(request.input);
         if (!parsed.success) return refuse('invalid_input', z.prettifyError(parsed.error));
-        // The code is the one the call began with. The budget is the one that holds now.
-        const { definition } = await callVersion(tx, ws, call.runId);
-        if ((await modelSpend(tx, ws, jobId)) >= definition.limits.modelUsd)
-          return refuse('limit_reached', 'The assignment has used its model budget.');
+        if (await overBudget()) return refuse('limit_reached', spent);
         return reserveJobAction(tx, call, {
           intent,
           asked,

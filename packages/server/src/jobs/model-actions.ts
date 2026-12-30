@@ -39,7 +39,8 @@ export async function reserveModelAction(tx: Tx, lease: JobLease, request: JobEf
 type ModelOptions = {
   sql: Sql;
   tokens: Pick<RunTokens, 'issueJobModel'>;
-  origin: URL;
+  /** Absent where this installation has no model proxy: then every request is refused. */
+  origin?: URL | undefined;
   model: string;
   dailyLimit: number;
   transport?: typeof fetch;
@@ -68,7 +69,7 @@ const modelAnswer = z.object({
 });
 
 async function callModel(
-  options: ModelOptions,
+  options: ModelOptions & { origin: URL },
   token: string,
   input: ModelInput,
   signal: AbortSignal,
@@ -126,6 +127,7 @@ async function callModel(
 
 /** The same bounded run that waits on the sandbox drives queued model actions. */
 export function jobModelWorker(options: ModelOptions) {
+  const { origin } = options;
   return async (run: ModelRun, signal: AbortSignal) => {
     const { lease, attempt, effectsUntil } = run;
     while (!signal.aborted) {
@@ -140,6 +142,16 @@ export function jobModelWorker(options: ModelOptions) {
         await lockJobAdmission(tx, lease, { settleChild: true });
         const submitted = await submitJobAction(tx, lease, candidate.id);
         if (!submitted.dispatchGranted || !submitted.dispatch_nonce) return null;
+        if (!origin) {
+          await resolveJobAction(
+            tx,
+            lease.workspaceId,
+            submitted.id,
+            submitted.dispatch_nonce,
+            failed('model_unavailable'),
+          );
+          return null;
+        }
         const [used] = await tx<{ count: number }[]>`
           select count(*)::int as count from job_actions where workspace_id=${lease.workspaceId}
             and dispatch_run_id=${lease.runId} and kind='model' and dispatch_state='submitted'`;
@@ -196,8 +208,8 @@ export function jobModelWorker(options: ModelOptions) {
       }
       const input = jobModelRequestSchema.safeParse(action.resolved_input);
       const ask = async () =>
-        token && input.success && !signal.aborted
-          ? callModel(options, token, input.data, signal)
+        origin && token && input.success && !signal.aborted
+          ? callModel({ ...options, origin }, token, input.data, signal)
           : failed('model_unavailable');
       let outcome = await ask();
       if (options.price) {

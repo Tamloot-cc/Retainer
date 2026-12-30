@@ -96,6 +96,30 @@ const freezeClock = (timestamp) => {
   });
   Object.defineProperty(NativeDate.prototype, 'constructor', { value: RunDate });
   globalThis.Date = RunDate;
+  // A formatter that is given no date reads the real clock.
+  const formats = Intl.DateTimeFormat.prototype;
+  const getFormat = Object.getOwnPropertyDescriptor(formats, 'format').get;
+  const formatters = new WeakMap();
+  Object.defineProperty(formats, 'format', {
+    configurable: true,
+    get() {
+      const native = getFormat.call(this);
+      let format = formatters.get(native);
+      if (!format) {
+        format = (date) => native(date === undefined ? startTime : date);
+        formatters.set(native, format);
+      }
+      return format;
+    },
+  });
+  const toParts = formats.formatToParts;
+  Object.defineProperty(formats, 'formatToParts', {
+    configurable: true,
+    writable: true,
+    value: function formatToParts(date) {
+      return toParts.call(this, date === undefined ? startTime : date);
+    },
+  });
 };
 const loadMain = async () => {
   const plan = await import('./plan.mjs');

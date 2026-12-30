@@ -6,6 +6,7 @@ import type { Caller } from '../../src/caller.js';
 import { inWorkspace } from '../../src/db/tx.js';
 import { ExtensionQueue } from '../../src/extension-runtime/queue.js';
 import { ExtensionCatalog } from '../../src/extensions/catalog.js';
+import { reopenAction } from '../../src/job-runtime/actions.js';
 import { codeWorld } from '../helpers/agent-code.js';
 import { call, finish, required, result } from '../helpers/agents.js';
 import { useTestDatabase } from '../helpers/db.js';
@@ -252,6 +253,41 @@ describe.concurrent('extension tools', () => {
     ]);
     expect(turns).toHaveLength(1);
     expect(f.asked).toHaveLength(3);
+  }, 60_000);
+
+  it('keep the answer of a lost read, however many requests ask it again', async () => {
+    const f = await fixture();
+    const { w } = f;
+    const agent = await w.agent({
+      extensionTools: [{ installationId: f.clinicId, name: 'find_slots' }],
+    });
+    const id = await w.start(agent.id);
+    const session = required(await w.claim(id));
+    await session.open();
+    f.pause(true);
+    const saved = await session.save(call('find_slots', {}));
+    if (saved.ended) throw new Error('the run ended');
+    const { actionId } = required(saved.calls[0]);
+    const carry = () => w.runtime.carry(session.lease, actionId);
+    const first = carry();
+    const child = await w.waitFor(async () =>
+      required((await w.actions(id)).find((action) => action.id === actionId)?.extension_job_id),
+    );
+    // Its worker died, and the first request does not look again for a while.
+    await w.owner`update extension_jobs set status='cancelled' where id=${child}`;
+    await w.owner`update job_actions set status='unknown',dispatch_state='submitted',
+      dispatch_nonce=${randomUUID()} where id=${actionId}`;
+    f.pause(false);
+    let at = 9;
+    f.answer(async () => ({ at: String(++at) }));
+    for (const answered of await Promise.all([carry(), carry(), carry(), first]))
+      expect(JSON.stringify(answered)).toContain('{"at":"10"}');
+    // A request that saw the read as lost comes to reopen it only now.
+    const kept = await inWorkspace(w.sql, w.workspaceId, (tx) =>
+      reopenAction(tx, session.lease, actionId),
+    );
+    expect(kept).toMatchObject({ status: 'done', result: { at: '10' } });
+    expect(f.asked).toHaveLength(1);
   }, 60_000);
 
   it('ask a read again that an earlier run lost', async () => {

@@ -39,6 +39,7 @@ process.on(
       fail: async () => {},
       surface: codeSurface({ sql, host }),
       runner: runnerFor(origin),
+      model: async () => {},
       concurrency: 2,
       onError: (error) => console.error(error),
     }).run({ signal: new AbortController().signal, idleMs: 25 });

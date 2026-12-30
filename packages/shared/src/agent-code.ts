@@ -238,6 +238,12 @@ type RecordContext = {
   recentEvents: { id: string; type: string; occurredAt: string; title: string | null; summary: string | null }[];
   [key: string]: any;
 };
+/** What get_context returns for the record "workspace" or "me". */
+type ProfileContext = {
+  profile: 'workspace' | 'me';
+  label: string | null;
+  facts: { id: string; content: string; validFrom: string }[];
+};
 type SearchHits = { records: { id: string; [key: string]: any }[]; facts: { id: string; [key: string]: any }[]; events: { id: string; [key: string]: any }[] };
 type Timeline = { items: { kind: string; id?: string; at: string; [key: string]: any }[]; nextCursor: string | null };
 type Written = { id: string; [key: string]: any };
@@ -291,7 +297,12 @@ export function agentCodeDeclarations(tools: readonly AgentCodeTool[]): string {
       const output = tool.outputSchema
         ? `${jsonSchemaTypeScript(tool.outputSchema)}${tool.effect === 'read' ? '' : ' | Settled'}`
         : (RESULTS[tool.name] ?? 'JsonValue');
-      return `  /** ${tool.effect} */\n  ${quoted(tool.name)}(step: string, input: ${inputTypeScript(tool.inputSchema)}): Promise<${output}>;`;
+      const input = inputTypeScript(tool.inputSchema);
+      const member = (input: string, output: string) =>
+        `  /** ${tool.effect} */\n  ${quoted(tool.name)}(step: string, input: ${input}): Promise<${output}>;`;
+      return tool.name === 'get_context'
+        ? `${member(`${input} & { record: 'workspace' | 'me' }`, 'ProfileContext')}\n${member(input, output)}`
+        : member(input, output);
     });
   return `${SHARED_TYPES}
 type Ctx = {

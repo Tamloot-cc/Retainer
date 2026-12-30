@@ -1,5 +1,5 @@
 import type { AgentCheckProblem } from '@retainer/shared';
-import { beforeAll, describe, expect, it } from 'vitest';
+import { beforeAll, describe, expect, it, vi } from 'vitest';
 import { builtInCodeTools, CTX_TOOLS } from '../../src/agents/code.js';
 import { FunctionQueue, stepResult } from '../../src/agents/functions.js';
 import { agentsGuide } from '../../src/agents/guide.js';
@@ -644,6 +644,100 @@ describe.concurrent('a call and its steps', () => {
       await w.owner`select sum(model_usd)::float as usd from job_runs where job_id=${id}`;
     expect(run?.usd).toBeGreaterThan(9.7);
   }, 40_000);
+});
+
+describe('model steps', () => {
+  const asks = act(`try {
+      return await ctx.model('sort', { instructions: 'Sort it.', output: { type: 'string' } });
+    } catch (error) { return (error as any).code; }`);
+
+  it('are refused at once where there is no model proxy', async () => {
+    const w = await codeWorld(db);
+    w.work();
+    const id = await w.start((await w.codeAgent(asks)).id);
+    await w.run(id, [call('act', {}), finish()]);
+    expect(await w.callOf(id)).toMatchObject({ status: 'done', result: 'model_unavailable' });
+  }, 40_000);
+
+  it('do not hold a call whose model worker stopped', async () => {
+    const w = await codeWorld(db);
+    const agent = await w.codeAgent(asks);
+    w.work(
+      w.make({
+        model: async () => {
+          throw new Error('the model worker stopped');
+        },
+      }),
+    );
+    const id = await w.start(agent.id);
+    const session = required(await w.claim(id));
+    await session.open();
+    const saved = await session.save(call('act', {}));
+    if (saved.ended) throw new Error('the run ended');
+    const carried = w.runtime
+      .carry(session.lease, required(saved.calls[0]).actionId)
+      .catch(() => {});
+    await vi.waitFor(
+      async () =>
+        expect(
+          await w.owner`select state,failure_code from job_runs where id=${session.lease.runId}`,
+        ).toMatchObject([{ failure_code: 'model_worker_failed' }]),
+      { timeout: 10_000, interval: 50 },
+    );
+    await carried;
+    expect(w.errors).toHaveLength(1);
+  }, 40_000);
+
+  it('that an earlier run left are held to the budget of now', async () => {
+    let requests = 0;
+    const w = await codeWorld(db, {
+      model: (async () => {
+        requests++;
+        return new Response(null, { status: 400 });
+      }) as typeof fetch,
+    });
+    const agent = await w.codeAgent(asks);
+    // Its worker never gets to the model step.
+    const end = w.work(
+      w.make({
+        model: (_run, stop) =>
+          new Promise((resolve) => stop.addEventListener('abort', () => resolve())),
+      }),
+    );
+    const id = await w.start(agent.id);
+    const session = required(await w.claim(id));
+    await session.open();
+    const saved = await session.save(call('act', {}));
+    if (saved.ended) throw new Error('the run ended');
+    const carried = w.runtime
+      .carry(session.lease, required(saved.calls[0]).actionId)
+      .catch(() => {});
+    await w.waitFor(async () => expect(await steps(w, id)).toHaveLength(1));
+    await w.engine.fail(session.lease, 'agent_runtime_unavailable');
+    await carried;
+    const due = () =>
+      w.owner`update jobs set next_run_at=clock_timestamp(),retry_after=null where id=${id}`;
+    for (let attempt = 2; attempt <= 3; attempt++) {
+      await due();
+      const { lease } = await w.waitFor(async () => required(await w.claim(id)));
+      await w.engine.fail(lease, 'agent_runtime_unavailable');
+    }
+    await end();
+    await w.owner`update job_runs set model_usd=1 where id=${session.lease.runId}`;
+    const definition = w.definition({ code: asks });
+    await w.agents.saveVersion(w.caller, agent.id, {
+      definition: { ...definition, limits: { ...definition.limits, modelUsd: 0.5 } },
+    });
+    w.work();
+    await w.waitFor(async () =>
+      expect((await w.agents.get(w.caller, agent.id)).versionNumber).toBe(2),
+    );
+    await due();
+    // The rest of the run finds the budget used as well.
+    await w.run(id, [finish()]).catch(() => {});
+    expect(await w.callOf(id)).toMatchObject({ status: 'done', result: 'limit_reached' });
+    expect(requests).toBe(0);
+  }, 60_000);
 });
 
 describe.concurrent('who may go on with a call', () => {

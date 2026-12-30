@@ -269,14 +269,16 @@ finished steps return their saved results.
   that caught `send_gap` and took another path takes the same path again, and
   the first send does not go out late.
 - **Every attempt sees the same inputs.** The clock (`Date`, `ctx.now`,
-  `performance.now`), `Math.random`, `crypto` values and `ctx.assignment` are
+  `performance.now`, a date formatter given no date), `Math.random`, `crypto` values and `ctx.assignment` are
   fixed by the call, not by the attempt. A wake-up time that has passed by the
   time a call is carried on becomes the earliest one allowed, and the result
   says which time was set.
 - Writes and sends made in steps count toward the run's 20 effects, and the
   function call itself does not. A call has at most 200 steps.
 - A model step's cost is added to the run with its result. At the assignment's
-  `modelUsd` it is refused with `limit_reached`, also in a routine.
+  `modelUsd` it is refused with `limit_reached`, also in a routine and also when
+  an earlier attempt left it without an answer. Where there is no model proxy it
+  is refused with `model_unavailable`.
 - A step's result is at most 60,000 characters. Over it the step fails with
   `result_too_large` and says to narrow the request, because code cannot read a
   cut result. A function's result is at most 60,000 bytes of JSON.

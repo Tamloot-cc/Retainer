@@ -431,6 +431,9 @@ export async function refuseSteps(tx: Tx, workspaceId: string, callId: string, c
  */
 export async function reopenAction(tx: Tx, lease: JobLease, actionId: string) {
   await admitJob(tx, lease);
+  // Under the job's lock: another request may have sent it again meanwhile, or have its result.
+  const now = await readAction(tx, lease.workspaceId, lease.jobId, actionId, true);
+  if (['finished', 'in_flight'].includes(dispatchState(now, lease))) return now;
   const [saved] = await tx<
     JobAction[]
   >`update job_actions set status='pending',dispatch_state='reserved',

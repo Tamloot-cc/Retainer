@@ -295,10 +295,14 @@ export class AgentRun {
     if (dispatchState(action, this.lease) === 'in_flight') action = await this.awaited(action);
     if (action.status === 'done' || action.status === 'failed') return action;
     // A lost read is asked again: nothing happened outside.
-    if (action.kind === 'tool' && dispatchState(action, this.lease) === 'retry_local')
+    if (action.kind === 'tool' && dispatchState(action, this.lease) === 'retry_local') {
       action = await this.tx((tx) => reopenAction(tx, this.lease, action.id));
+      // Another request asked again first: its answer is the answer.
+      if (action.dispatch_state === 'submitted') return this.carry(action.id);
+    }
     if (dispatchState(action, this.lease) === 'unknown') {
       const recovered = await this.reconcile(action);
+      if (dispatchState(recovered, this.lease) === 'in_flight') return this.carry(action.id);
       if (recovered.dispatch_state === 'submitted') return recovered;
       action = recovered;
     }

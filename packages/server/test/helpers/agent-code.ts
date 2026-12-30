@@ -63,16 +63,15 @@ export async function codeWorld(db: TestDatabase, options: Options = {}) {
       fail: (lease, code, message) => w.engine.fail(lease, code, message),
       surface: codeSurface({ sql: w.sql, host: w.host, extensions: w.extensions }),
       runner: runnerFor(origin),
-      ...(options.model && {
-        model: jobModelWorker({
-          sql: w.sql,
-          tokens,
-          origin: new URL('http://models.test'),
-          model: 'claude-sonnet-5-6',
-          dailyLimit: 100,
-          transport: options.model,
-          price: (usage) => usage.output_tokens / 1000,
-        }),
+      model: jobModelWorker({
+        sql: w.sql,
+        tokens,
+        // Without one it answers as an installation that has no model proxy.
+        origin: options.model && new URL('http://models.test'),
+        model: 'claude-sonnet-5-6',
+        dailyLimit: 100,
+        ...(options.model && { transport: options.model }),
+        price: (usage) => usage.output_tokens / 1000,
       }),
       concurrency: 4,
       onError: (error) => errors.push(error),

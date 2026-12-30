@@ -141,7 +141,6 @@ export function agentCodeWorkerFrom(
   const executable = jobExecutable(config);
   const apiOrigin = runnerApiOrigin(config);
   const driver = executable && jobRunnerDriver(config, sql);
-  const modelOrigin = runnerModelOrigin(config);
   const host = agentToolHost(sql);
   return new AgentCodeWorker({
     discover: (limit, after) => discoverJobWorkspaces(discovery, limit, after),
@@ -159,24 +158,22 @@ export function agentCodeWorkerFrom(
           invoke: (target, invocation, signal) => driver.invoke(target, invocation, signal),
         },
       }),
-    ...(modelOrigin && {
-      model: jobModelWorker({
-        sql,
-        tokens,
-        origin: modelOrigin,
-        model: config.RETAINER_JOB_MODEL,
-        dailyLimit: config.RETAINER_JOB_MODEL_CALLS_PER_DAY,
-        price: (usage, model) =>
-          modelUsd(
-            {
-              inputTokens: usage.input_tokens,
-              outputTokens: usage.output_tokens,
-              cacheReadTokens: usage.cache_read_input_tokens ?? 0,
-              cacheWriteTokens: usage.cache_creation_input_tokens ?? 0,
-            },
-            model,
-          ),
-      }),
+    model: jobModelWorker({
+      sql,
+      tokens,
+      origin: runnerModelOrigin(config),
+      model: config.RETAINER_JOB_MODEL,
+      dailyLimit: config.RETAINER_JOB_MODEL_CALLS_PER_DAY,
+      price: (usage, model) =>
+        modelUsd(
+          {
+            inputTokens: usage.input_tokens,
+            outputTokens: usage.output_tokens,
+            cacheReadTokens: usage.cache_read_input_tokens ?? 0,
+            cacheWriteTokens: usage.cache_creation_input_tokens ?? 0,
+          },
+          model,
+        ),
     }),
     concurrency: config.RETAINER_JOBS_CONCURRENCY,
     onError: (error) => log.error('Running an agent’s code failed.', error),

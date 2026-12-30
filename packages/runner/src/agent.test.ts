@@ -64,7 +64,11 @@ async function call(
   answer: (
     request: AgentStepRequest,
   ) => AgentStepResult | Response | Promise<AgentStepResult | Response>,
-  { state = () => new Response('{}'), signal = AbortSignal.timeout(20_000) } = {},
+  {
+    state = () => new Response('{}'),
+    signal = AbortSignal.timeout(20_000),
+    now = '2026-12-30T10:00:00.000Z',
+  } = {},
 ) {
   const checked = await check(code);
   expect(checked.problems).toEqual([]);
@@ -81,7 +85,7 @@ async function call(
     artifact: checked.artifact,
     call: target,
     inputs: {
-      now: '2026-12-30T10:00:00.000Z',
+      now,
       timeZone: 'UTC',
       seed: 'seed',
       assignment: { id: randomUUID(), goal: 'Send it', about: null, notes: '' },
@@ -161,6 +165,42 @@ describe('a call', () => {
     });
     expect(asked).toEqual(['patient', 'letter']);
     expect(await run()).toEqual(first);
+  }, 40_000);
+
+  it('formats the date of the call when a formatter is given none', async () => {
+    const result = await call(
+      `export const routines = { a(event: RoutineEvent, ctx: Ctx) {
+        const day = new Intl.DateTimeFormat('en-US', { timeZone: ctx.timeZone });
+        const { format } = day;
+        return { outcome: [
+          format(), day.format(undefined), format(new Date(0)), format(0),
+          day.formatToParts().map((part) => part.value).join(''),
+          day.formatToParts(0).map((part) => part.value).join(''),
+          new Date().toLocaleDateString('en-US', { timeZone: 'UTC' }),
+          String(day.format === day.format),
+        ].join(' ') };
+      } };`,
+      { kind: 'routine', name: 'a', input: {} },
+      answers,
+      { now: '2001-02-03T12:00:00.000Z' },
+    );
+    expect(result).toMatchObject({
+      output: {
+        ok: true,
+        result: { outcome: '2/3/2001 2/3/2001 1/1/1970 1/1/1970 2/3/2001 1/1/1970 2/3/2001 true' },
+      },
+    });
+  }, 40_000);
+
+  it('knows what get_context returns for the workspace and for a person', async () => {
+    const reads = (record: string, rest: string) =>
+      check(`export const routines = { async a(event: RoutineEvent, ctx: Ctx) {
+        const found = await ctx.get_context('one', { record: ${record} });
+        return { outcome: String(${rest}) };
+      } };`);
+    expect((await reads(`'workspace'`, 'found.facts.length + found.profile')).problems).toEqual([]);
+    expect((await reads(`'me'`, 'found.record.fields')).problems).not.toEqual([]);
+    expect((await reads('ctx.assignment.goal', 'found.record.fields.email')).problems).toEqual([]);
   }, 40_000);
 
   it('asks again while a step is pending and after the server failed', async () => {
