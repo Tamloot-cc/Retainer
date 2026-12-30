@@ -11,9 +11,9 @@ import { z } from 'zod';
 import type { Tx } from '../db/tx.js';
 import type { Json } from '../job-runtime/types.js';
 import { workspaceTemplates } from '../job-runtime/whatsapp.js';
+import { matchPeople } from '../records/phone-matches.js';
 import { getSchema } from '../schema/compiled.js';
 import { renderWhatsAppTemplate } from '../voice-agents/whatsapp-provider.js';
-import { matchPeople } from '../whatsapp-chats/people.js';
 import { type Address, addressOwner, ownedBy, SendRefused } from './addresses.js';
 
 /**

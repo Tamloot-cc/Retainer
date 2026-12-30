@@ -683,6 +683,8 @@ export type AgentRunLoad =
       nextNumber: number;
       /** When the run must have ended. */
       deadline: string;
+      /** The run answers a WhatsApp message, so typing is shown meanwhile. */
+      typing?: true;
     };
 export type AgentRunSaved =
   | { ended: AgentRunSettlement }

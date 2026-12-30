@@ -8,6 +8,7 @@ import type { WhatsAppChannelConfig } from '../agent-sessions/whatsapp-configura
 import { reactToMessage } from '../agent-sessions/whatsapp-reaction.js';
 import type { AgentRuntime } from '../agents/runtime.js';
 import type { Agents } from '../agents/service.js';
+import type { AgentWhatsApp } from '../agents/whatsapp-send.js';
 import {
   cliOAuthSettings,
   installationOAuthSettings,
@@ -63,6 +64,7 @@ import type { Webhooks } from '../webhooks/service.js';
 import { admitRestrictedApi, admitRestrictedCredential } from './restricted.js';
 import { agentChatRoutes, agentRuntimeRoutes, agentStreamForward } from './routes/agent.js';
 import { agentBriefingRoutes } from './routes/agent-briefing.js';
+import { agentPhoneWebhooks } from './routes/agent-phone.js';
 import { agentWhatsAppIngress, agentWhatsAppRoutes } from './routes/agent-whatsapp.js';
 import { agentRoutes, agentRunRoutes } from './routes/agents.js';
 import { automationRoutes } from './routes/automations.js';
@@ -181,7 +183,13 @@ export type AppDeps = {
   runTokens?: RunTokens;
   jobRuntime?: JobRuntime | undefined;
   /** Agents of the rebuild, when `RETAINER_AGENTS` is on (agents-rebuild-step-1). */
-  agents?: { service: Agents; runtime(host?: RetainerToolHost): AgentRuntime } | undefined;
+  agents?:
+    | {
+        service: Agents;
+        whatsapp?: AgentWhatsApp | undefined;
+        runtime(host?: RetainerToolHost): AgentRuntime;
+      }
+    | undefined;
   extensionSecrets?: SecretBroker;
   /** Operator OAuth clients for member connections (Tamloot connect spec 4.1). */
   extensionOAuthClients?: ExtensionOAuthClients;
@@ -447,6 +455,8 @@ export function createApp(deps: AppDeps) {
     const { twilio } = voiceAgents.options;
     if (twilio && deps.jobRuntime?.whatsapp)
       whatsappStatusWebhook(app, publicOrigin, twilio, deps.jobRuntime.whatsapp);
+    if (twilio && deps.agents)
+      agentPhoneWebhooks(app, deps.sql, publicOrigin, twilio, deps.agents.whatsapp);
     customerPhoneWebhook(app, customerConversations, customerLines, publicOrigin, calls);
     customerLinkRoutes(
       app,

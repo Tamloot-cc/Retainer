@@ -1,10 +1,10 @@
 import type { RecordReference } from '@retainer/shared';
 import type { Tx } from '../db/tx.js';
 import { invalid, notFound } from '../errors.js';
-import { phoneTail, samePhone } from '../records/derive.js';
-import { followMerges } from '../records/participant-matches.js';
-import { references } from '../records/references.js';
 import type { CompiledSchema } from '../schema/compiled.js';
+import { phoneTail, samePhone } from './derive.js';
+import { followMerges } from './participant-matches.js';
+import { references } from './references.js';
 
 /**
  * Who a chat is with (docs/specs/whatsapp-page-v0.md §4): every live, shared

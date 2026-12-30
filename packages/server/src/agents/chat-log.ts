@@ -7,9 +7,9 @@ import { log } from '../log.js';
 import { storeEventBody } from '../memory/event-bodies.js';
 import { logEvent, mediumFields } from '../memory/events.js';
 import { withoutPageAddresses } from '../page-address.js';
+import { matchPeople } from '../records/phone-matches.js';
 import { getSchema } from '../schema/compiled.js';
 import { readWorkspaceBindings } from '../schema/workspace-bindings.js';
-import { matchPeople } from '../whatsapp-chats/people.js';
 import { messageText } from './whatsapp.js';
 
 /**

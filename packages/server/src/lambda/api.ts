@@ -71,7 +71,14 @@ export function createApiHandler(
         )
       : undefined,
     agents: extensions.extensionCatalog
-      ? agentsFrom(config, sql, extensions.extensionCatalog.runtime, wakeExecutor)
+      ? agentsFrom(
+          config,
+          sql,
+          extensions.extensionCatalog.runtime,
+          wakeExecutor,
+          undefined,
+          hostedCustomerEgress(config.RETAINER_CUSTOMER_EGRESS_FUNCTION),
+        )
       : undefined,
     ...(restricted ? { restricted } : {}),
     webDir: config.RETAINER_WEB_DIR,

@@ -61,6 +61,8 @@ type Options = {
   engine: Pick<JobEngine, 'claim' | 'tick' | 'fail' | 'pause'>;
   /** Starts what the agents' triggers caught. */
   triggers?: { process(workspaceId: string): Promise<number> };
+  /** Logs the chats that went quiet on the timeline. */
+  logChats?: (workspaceId: string) => Promise<unknown>;
   tokens: Pick<RunTokens, 'issueJob'>;
   driver: AgentRunDriver;
   onError(error: unknown): void;
@@ -139,12 +141,13 @@ export class AgentWorker {
 
   /** The pass over one workspace, also for what was just caught there and has no assignment yet. */
   async passOver(workspaceId: string, deadline = Number.POSITIVE_INFINITY) {
-    const { engine, triggers, onError } = this.options;
+    const { engine, triggers, logChats, onError } = this.options;
     // What these leave due is started right below.
     await withoutWakes(async () => {
       await engine.tick(workspaceId, 50, 'agent');
       // A trigger that cannot start its work leaves the runs that are due to go on.
       await triggers?.process(workspaceId).catch(onError);
+      await logChats?.(workspaceId).catch(onError);
     });
     // Triggers and wake-ups come due while the agent role is away. Its runs wait for it.
     if (Date.now() < this.pausedUntil) return 0;

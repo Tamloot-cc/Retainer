@@ -44,6 +44,31 @@ const message = z.object({
   MediaContentType0: z.string().max(255).optional(),
 });
 
+/** A received message from Twilio's form, or nothing for one that is not of this account. */
+export function receivedMessage(form: unknown, accountSid: string) {
+  const parsed = message.safeParse(form);
+  if (!parsed.success || parsed.data.AccountSid !== accountSid)
+    throw new AppError(400, 'invalid_request', 'Invalid inbound Twilio message');
+  const { To, From, MessageSid, Body, ProfileName } = parsed.data;
+  return {
+    to: plain(To),
+    from: plain(From),
+    sid: MessageSid,
+    body: Body,
+    attachment: attachment(parsed.data),
+    profileName: ProfileName?.trim().slice(0, 200) || undefined,
+    at: new Date(),
+  };
+}
+
+/** The answer to a message webhook: what is said back is sent on its own. */
+export const noReply = (c: Context<AppEnv>) => {
+  c.header('Cache-Control', 'no-store');
+  return c.body('<?xml version="1.0" encoding="UTF-8"?><Response></Response>', 200, {
+    'Content-Type': 'text/xml; charset=utf-8',
+  });
+};
+
 /** The message's file. One we cannot name still counts as a file, only not one to open. */
 function attachment(fields: z.infer<typeof message>) {
   if (!fields.NumMedia) return undefined;
@@ -68,11 +93,16 @@ const callDetection = z.object({
 /** The conversation a call's callback is about, in the URL Twilio signs. */
 const callQuery = z.object({ workspace: z.uuid(), conversation: z.uuid() });
 
-type Credentials = { accountSid: string; authToken: string };
+export type Credentials = { accountSid: string; authToken: string };
 const plain = (value: string) => value.replace(/^whatsapp:/, '');
 
 /** Reads a form webhook and checks Twilio's signature over exactly these fields. */
-async function signedForm(c: Context<AppEnv>, path: string, origin: string, auth: Credentials) {
+export async function signedForm(
+  c: Context<AppEnv>,
+  path: string,
+  origin: string,
+  auth: Credentials,
+) {
   if (!/^application\/x-www-form-urlencoded(?:;|$)/i.test(c.req.header('content-type') ?? ''))
     throw new AppError(400, 'invalid_request', 'Expected a Twilio form webhook');
   const bytes = await readCapped(c.req.raw.body, 32_768);
@@ -95,7 +125,8 @@ export function whatsappStatusWebhook(
   app: Hono<AppEnv>,
   publicOrigin: string,
   credentials: Credentials,
-  messages: Pick<OutboundWhatsApp, 'receive'>,
+  messages: { receive: (receipt: Parameters<OutboundWhatsApp['receive']>[0]) => Promise<unknown> },
+  path = whatsappStatusPath,
 ) {
   const body = z.object({
     AccountSid: z.string(),
@@ -109,8 +140,8 @@ export function whatsappStatusWebhook(
       .optional(),
   });
   const query = z.object({ workspace: z.uuid(), action: z.uuid(), nonce: z.uuid() });
-  app.post(whatsappStatusPath, async (c) => {
-    const form = body.safeParse(await signedForm(c, whatsappStatusPath, publicOrigin, credentials));
+  app.post(path, async (c) => {
+    const form = body.safeParse(await signedForm(c, path, publicOrigin, credentials));
     const target = query.safeParse(c.req.query());
     if (!form.success || !target.success || form.data.AccountSid !== credentials.accountSid)
       throw new AppError(400, 'invalid_request', 'Invalid Twilio WhatsApp status callback');
@@ -193,21 +224,13 @@ export function customerPhoneWebhook(
   }
 
   app.post(messagePath, async (c) => {
-    const parsed = message.safeParse(await signedForm(c, messagePath, publicOrigin, credentials));
-    if (!parsed.success || parsed.data.AccountSid !== credentials.accountSid)
-      throw new AppError(400, 'invalid_request', 'Invalid inbound Twilio message');
-    const { To, From, MessageSid, Body, ProfileName } = parsed.data;
-    const received = {
-      to: plain(To),
-      from: plain(From),
-      sid: MessageSid,
-      body: Body,
-      attachment: attachment(parsed.data),
-    };
-    const at = new Date();
+    const { profileName, at, ...received } = receivedMessage(
+      await signedForm(c, messagePath, publicOrigin, credentials),
+      credentials.accountSid,
+    );
     try {
       // Automations answer phone numbers only.
-      if (whatsappAddress.safeParse(From).success) {
+      if (received.from.startsWith('+')) {
         // Stored before Twilio is answered, so a retry finds it and changes nothing.
         const filed = await lines.receive(received);
         // The reply is sent separately; the webhook answers with no message.
@@ -215,12 +238,8 @@ export function customerPhoneWebhook(
       }
     } finally {
       // The WhatsApp page's copy, whatever became of the answer. It never throws.
-      const profileName = ProfileName?.trim().slice(0, 200) || undefined;
       await saveReceived(conversations.agents.sql, { ...received, profileName, at });
     }
-    c.header('Cache-Control', 'no-store');
-    return c.body('<?xml version="1.0" encoding="UTF-8"?><Response></Response>', 200, {
-      'Content-Type': 'text/xml; charset=utf-8',
-    });
+    return noReply(c);
   });
 }

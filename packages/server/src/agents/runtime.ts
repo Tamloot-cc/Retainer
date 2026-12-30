@@ -427,6 +427,10 @@ export class AgentRuntime {
         seq: deliveries.at(-1)?.seq ?? '0',
         nextNumber: next?.number ?? 1,
         deadline: until.toISOString(),
+        ...(this.options.whatsapp &&
+          deliveries.some(({ payload }) => payload.channel === 'whatsapp') && {
+            typing: true as const,
+          }),
       };
     } catch (error) {
       if (error instanceof Pending) return { pending: true };
