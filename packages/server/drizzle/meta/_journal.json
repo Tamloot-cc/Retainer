@@ -2360,6 +2360,13 @@
       "when": 1798668314251,
       "tag": "0336_whatsapp_message_workspace",
       "breakpoints": true
+    },
+    {
+      "idx": 337,
+      "version": "7",
+      "when": 1798668693300,
+      "tag": "0337_agents_whatsapp_indexes",
+      "breakpoints": true
     }
   ]
 }

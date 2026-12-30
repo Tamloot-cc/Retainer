@@ -22,6 +22,8 @@ import { lockWorkspaceTemplates, workspaceTemplates } from '../job-runtime/whats
 import { jobRules } from '../jobs/rules.js';
 import { CustomerSendRefused, type CustomerTypingSender } from '../voice-agents/service.js';
 import {
+  deliveryAdvances,
+  deliveryFailure,
   providerRejected,
   twilioDelivery,
   type WhatsAppProvider,
@@ -33,14 +35,7 @@ import {
   keepSendResult,
   lockChat,
 } from '../whatsapp-channel/messages.js';
-import {
-  addressOwner,
-  lockAddress,
-  ownedBy,
-  releaseAddress,
-  SendRefused,
-  takeAddress,
-} from './addresses.js';
+import { lockAddress, refuseOwned, releaseAddress, SendRefused, takeAddress } from './addresses.js';
 import type { OutsideService } from './mail.js';
 import {
   agentNumber,
@@ -87,8 +82,18 @@ const deliverySchema = z.object({
 });
 export const deliveryOf = (action: Pick<JobAction, 'kind' | 'result'>) =>
   action.kind === 'whatsapp' ? (deliverySchema.safeParse(action.result).data ?? null) : null;
-/** Delivered and failed are alternatives. Read can follow delivered. */
-const RANK = { accepted: 0, sent: 1, delivered: 2, read: 3, failed: 2 } as const;
+
+/** Whom a message goes to: the chat first, then the address, everywhere. */
+async function lockConversation(tx: Tx, ws: string, envelope: WhatsAppEnvelope) {
+  const chat = await lockChat(tx, ws, {
+    number: envelope.from,
+    contact: envelope.to,
+    at: new Date(),
+  });
+  const address = envelopeAddress(envelope);
+  await lockAddress(tx, ws, address);
+  return { chat, address };
+}
 
 /** Locks what a message's result changes: the chat, the address, then the assignment. */
 async function lockSend(tx: Tx, workspaceId: string, actionId: string, nonce: string) {
@@ -102,9 +107,7 @@ async function lockSend(tx: Tx, workspaceId: string, actionId: string, nonce: st
       and a.dispatch_nonce=${nonce} and j.plan_kind='agent'`;
   if (!ref) return undefined;
   const envelope = whatsappEnvelope.parse(ref.resolved_input);
-  await lockChat(tx, workspaceId, { number: envelope.from, contact: envelope.to, at: new Date() });
-  const address = envelopeAddress(envelope);
-  await lockAddress(tx, workspaceId, address);
+  const { address } = await lockConversation(tx, workspaceId, envelope);
   await lockPlanRouting(tx, workspaceId, ref.plan_id);
   if (!(await lockJob(tx, workspaceId, ref.job_id))) return undefined;
   const action = await readAction(tx, workspaceId, ref.job_id, actionId, true);
@@ -119,9 +122,7 @@ export async function lockUnknownSend(tx: Tx, ws: string, jobId: string, actionI
   const [send] = await tx<{ resolved_input: unknown }[]>`select resolved_input from job_actions
     where workspace_id=${ws} and job_id=${jobId} and id=${actionId} and kind='whatsapp'`;
   const envelope = whatsappEnvelope.safeParse(send?.resolved_input).data;
-  if (!envelope) return;
-  await lockChat(tx, ws, { number: envelope.from, contact: envelope.to, at: new Date() });
-  await lockAddress(tx, ws, envelopeAddress(envelope));
+  if (envelope) await lockConversation(tx, ws, envelope);
 }
 
 /** That word reaches the chat, and frees an address taken for a message that never went out. */
@@ -198,18 +199,8 @@ export class AgentWhatsApp implements OutsideService {
       )
         throw templateUnavailable('changed');
     }
-    const chat = await lockChat(tx, ws, {
-      number: envelope.from,
-      contact: envelope.to,
-      at: new Date(),
-    });
-    const address = envelopeAddress(envelope);
-    await lockAddress(tx, ws, address);
-    const owner = await addressOwner(tx, ws, address);
-    if (owner && owner.jobId !== lease.jobId) {
-      const { message, ...told } = ownedBy(owner);
-      throw new SendRefused('address_owned', message, told);
-    }
+    const { chat, address } = await lockConversation(tx, ws, envelope);
+    await refuseOwned(tx, ws, address, lease.jobId);
     const granted = await submitJobAction(tx, lease, action.id, {}, jobRules);
     if (!granted.dispatchGranted) {
       if (chat.created) await dropEmptyChat(tx, ws, chat.id);
@@ -252,7 +243,7 @@ export class AgentWhatsApp implements OutsideService {
           ws,
           actionId,
           nonce,
-          accepted.errorCode ? `twilio_${accepted.errorCode}` : 'whatsapp_refused',
+          accepted.errorCode,
           'WhatsApp refused the message.',
         );
       return await this.receive({
@@ -266,13 +257,7 @@ export class AgentWhatsApp implements OutsideService {
       });
     } catch (error) {
       if (error instanceof CustomerSendRefused)
-        return this.refused(
-          ws,
-          actionId,
-          nonce,
-          error.code ? `twilio_${error.code}` : 'whatsapp_refused',
-          error.message,
-        );
+        return this.refused(ws, actionId, nonce, error.code, error.message);
       if (error instanceof AppError) throw error;
       // It may have gone out. Only the callback, a member or the agent's own check settles it.
       return this.settled(ws, actionId, nonce, (tx) =>
@@ -298,11 +283,17 @@ export class AgentWhatsApp implements OutsideService {
   }
 
   /** Twilio said no: nothing went out, and an address taken for it alone is free again. */
-  private refused(ws: string, actionId: string, nonce: string, errorCode: string, message: string) {
+  private refused(
+    ws: string,
+    actionId: string,
+    nonce: string,
+    code: number | undefined,
+    message: string,
+  ) {
     return this.settled(ws, actionId, nonce, async (tx, { address, jobId }) => {
       const action = await resolveJobAction(tx, ws, actionId, nonce, {
         status: 'failed',
-        errorCode,
+        errorCode: code ? `twilio_${code}` : 'whatsapp_refused',
         result: { message },
       });
       if (action.status !== 'failed') return action;
@@ -325,13 +316,8 @@ export class AgentWhatsApp implements OutsideService {
       // Settled as not sent, by a member or its own agent: that word stands.
       if (action.status === 'failed') return action;
       const prior = deliveryOf(action)?.status;
-      if (prior && (prior === 'failed' || RANK[status] <= RANK[prior])) return action;
-      const reason =
-        status !== 'failed'
-          ? null
-          : receipt.errorCode
-            ? `twilio_${receipt.errorCode}`
-            : 'delivery_failed';
+      if (!deliveryAdvances(prior, status)) return action;
+      const reason = deliveryFailure(receipt);
       const result = { sent: true, messageId: messageSid, status, reason };
       let saved = action;
       if (action.status === 'done')

@@ -80,7 +80,7 @@ import {
   triggerTypes,
 } from './triggers.js';
 import { clearPending, insertVersion, restoreVersion } from './versions.js';
-import { templatesOf, textWindow, workspaceNumbers } from './whatsapp.js';
+import { openWindow, templatesOf, workspaceNumbers } from './whatsapp.js';
 import { deliveryOf, keepSettledSend, lockUnknownSend } from './whatsapp-send.js';
 
 type AgentRow = {
@@ -1020,12 +1020,12 @@ async function addressViews(
 ): Promise<AssignmentAddress[]> {
   const views: AssignmentAddress[] = [];
   for (const { channel, number, person } of await ownedAddresses(tx, workspaceId, jobId)) {
-    const until = channel === 'whatsapp' ? await textWindow(tx, workspaceId, number, person) : null;
+    const until = channel === 'whatsapp' ? await openWindow(tx, workspaceId, number, person) : null;
     views.push({
       channel,
       number,
       person,
-      freeTextUntil: until && until.getTime() > Date.now() ? until.toISOString() : null,
+      freeTextUntil: until?.toISOString() ?? null,
     });
   }
   return views;

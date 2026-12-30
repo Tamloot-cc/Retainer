@@ -226,6 +226,10 @@ export async function unclaimedDelivery(tx: Tx, job: Pick<JobView, 'id' | 'works
   return late && late.routines !== null ? { routines: late.routines } : undefined;
 }
 
+/** How long a chat waits after its latest message, and at most after its first unread one. */
+const CHAT_PAUSE_SECONDS = 4;
+export const CHAT_PAUSE_MAX_SECONDS = 15;
+
 /** A message of a chat, by itself or in the `start` it caused. */
 const chatMessage = (tx: Tx) => tx`i.payload->>'channel'='whatsapp'`;
 
@@ -240,8 +244,8 @@ const unreadDue = (tx: Tx, job: Fragment) => tx`(select case
     when count(*)=0 then null
     when (array_agg(i.payload ? 'routine' order by i.seq))[1]
       or count(*) filter (where ${chatMessage(tx)})=0 then clock_timestamp()
-    else least(max(i.received_at) filter (where ${chatMessage(tx)})+interval '4 seconds',
-      min(i.received_at) filter (where ${chatMessage(tx)})+interval '15 seconds') end
+    else least(max(i.received_at) filter (where ${chatMessage(tx)})+${CHAT_PAUSE_SECONDS}*interval '1 second',
+      min(i.received_at) filter (where ${chatMessage(tx)})+${CHAT_PAUSE_MAX_SECONDS}*interval '1 second') end
   from job_inbox i where i.workspace_id=${job}.workspace_id and i.job_id=${job}.id
     and i.handled_at is null and i.run_id is null)`;
 

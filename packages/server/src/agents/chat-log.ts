@@ -9,7 +9,7 @@ import { logEvent, mediumFields } from '../memory/events.js';
 import { withoutPageAddresses } from '../page-address.js';
 import { matchPeople } from '../records/phone-matches.js';
 import { getSchema } from '../schema/compiled.js';
-import { readWorkspaceBindings } from '../schema/workspace-bindings.js';
+import { conversationType } from './definition.js';
 import { messageText } from './whatsapp.js';
 
 /**
@@ -76,10 +76,8 @@ async function logChat(tx: Tx, workspaceId: string, chatId: string): Promise<boo
   const [first] = rows;
   const last = rows.at(-1);
   if (first && last) {
-    const binding = (await readWorkspaceBindings(tx, workspaceId))?.conversation.object;
-    const type = binding ? schema.objectsById.get(binding) : undefined;
-    if (!type?.isEvent || type.state.status !== 'active')
-      throw new Error('the workspace has no conversation event type');
+    const type = await conversationType(tx, workspaceId);
+    if (!type) throw new Error('the workspace has no conversation event type');
     const phone = chat.contact.startsWith('+') ? chat.contact : null;
     const people = phone
       ? ((await matchPeople(tx, workspaceId, schema, [phone])).get(phone) ?? [])

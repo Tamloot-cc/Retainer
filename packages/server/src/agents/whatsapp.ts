@@ -1,5 +1,4 @@
 import {
-  AGENT_WHATSAPP_INFO,
   type AgentDefinition,
   type AgentWhatsAppTool,
   type WhatsAppTemplate,
@@ -9,12 +8,13 @@ import {
 } from '@retainer/shared';
 import { z } from 'zod';
 import type { Tx } from '../db/tx.js';
+import { jobClock } from '../job-runtime/state.js';
 import type { Json } from '../job-runtime/types.js';
 import { workspaceTemplates } from '../job-runtime/whatsapp.js';
 import { matchPeople } from '../records/phone-matches.js';
 import { getSchema } from '../schema/compiled.js';
 import { renderWhatsAppTemplate } from '../voice-agents/whatsapp-provider.js';
-import { type Address, addressOwner, ownedBy, SendRefused } from './addresses.js';
+import { type Address, addressOwner, refuseOwned, SendRefused } from './addresses.js';
 
 /**
  * WhatsApp as an agent sees it (agents-rebuild-step-3 §5.5): its number, when
@@ -64,14 +64,19 @@ export async function textWindow(tx: Tx, workspaceId: string, number: string, pe
   return freeTextUntil(chat?.at ?? null);
 }
 
+/** The same while it is open, and null once it is closed. */
+export async function openWindow(tx: Tx, workspaceId: string, number: string, person: string) {
+  const until = await textWindow(tx, workspaceId, number, person);
+  return until && until > (await jobClock(tx)) ? until : null;
+}
+
 export async function templatesOf(tx: Tx, workspaceId: string): Promise<WhatsAppTemplate[]> {
   return (await workspaceTemplates(tx, workspaceId)).map(({ id, content }) => ({ id, ...content }));
 }
 
 /** Refuses free text outside the window, with what can be sent instead. */
 export async function checkWindow(tx: Tx, workspaceId: string, until: Date | null) {
-  const [clock] = await tx<{ now: Date }[]>`select clock_timestamp() as now`;
-  if (until && clock && until > clock.now) return;
+  if (until && until > (await jobClock(tx))) return;
   const templates = (await templatesOf(tx, workspaceId)).map(({ id, name, language }) => ({
     id,
     name,
@@ -111,7 +116,11 @@ export const whatsappEnvelope = z.object({
 });
 export type WhatsAppEnvelope = z.infer<typeof whatsappEnvelope>;
 
-export const envelopeAddress = ({ numberId, from, to }: WhatsAppEnvelope): Address => ({
+export const envelopeAddress = ({
+  numberId,
+  from,
+  to,
+}: Pick<WhatsAppEnvelope, 'numberId' | 'from' | 'to'>): Address => ({
   channel: 'whatsapp',
   numberId,
   number: from,
@@ -146,15 +155,7 @@ export async function decideWhatsApp(
   const input = parsed.data;
   const number = await sendingNumber(tx, workspaceId, definition);
   const envelope = { numberId: number.id, from: number.number, to: input.to };
-  const owner = await addressOwner(tx, workspaceId, {
-    channel: 'whatsapp',
-    numberId: number.id,
-    person: input.to,
-  });
-  if (owner && owner.jobId !== jobId) {
-    const { message, ...told } = ownedBy(owner);
-    throw new SendRefused('address_owned', message, told);
-  }
+  await refuseOwned(tx, workspaceId, envelopeAddress(envelope), jobId);
   const { targets } = await personTargets(tx, workspaceId, input.to);
   if ('text' in input) {
     await checkWindow(tx, workspaceId, await textWindow(tx, workspaceId, number.number, input.to));
@@ -201,8 +202,7 @@ export async function whatsappInfo(
   const number = await sendingNumber(tx, workspaceId, definition);
   const templates = await templatesOf(tx, workspaceId);
   if (!to) return { number: number.number, templates };
-  const until = await textWindow(tx, workspaceId, number.number, to);
-  const [clock] = await tx<{ now: Date }[]>`select clock_timestamp() as now`;
+  const until = await openWindow(tx, workspaceId, number.number, to);
   const owner = await addressOwner(tx, workspaceId, {
     channel: 'whatsapp',
     numberId: number.id,
@@ -215,7 +215,7 @@ export async function whatsappInfo(
     chat: {
       to,
       records,
-      freeTextUntil: until && clock && until > clock.now ? until.toISOString() : null,
+      freeTextUntil: until?.toISOString() ?? null,
       owner: owner
         ? {
             assignmentId: owner.jobId,
@@ -227,7 +227,6 @@ export async function whatsappInfo(
     },
   };
 }
-export { AGENT_WHATSAPP_INFO };
 
 export type ChatMessage = {
   /** Twilio's message ID, or the action that sent it. */
@@ -261,7 +260,7 @@ export async function chatMessages(
   tx: Tx,
   workspaceId: string,
   chat: { number: string; person: string },
-  { before, limit = 300 }: { before?: Date | null | undefined; limit?: number } = {},
+  before: Date | null | undefined,
 ): Promise<ChatMessage[]> {
   const rows = await tx<
     (Omit<ChatMessage, 'text'> & { kind: string; text: string | null; media: string | null })[]
@@ -271,7 +270,7 @@ export async function chatMessages(
     where c.workspace_id=${workspaceId} and c.number=${chat.number} and c.contact=${chat.person}
       and (${before ?? null}::timestamptz is null
         or date_trunc('milliseconds',m.sent_at)<=${before ?? null})
-    order by m.sent_at desc,m.id desc limit ${limit}`;
+    order by m.sent_at desc,m.id desc limit 300`;
   return rows.reverse().map(({ kind, media, text, ...row }) => ({
     ...row,
     text: messageText({ text, attachment: kind === 'attachment' ? { type: media } : null }),

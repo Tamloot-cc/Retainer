@@ -21,6 +21,7 @@ import {
   abandonDispatches,
   addRunCause,
   assertJobPlanNotStopping,
+  CHAT_PAUSE_MAX_SECONDS,
   cancelWaits,
   causeOf,
   chatPause,
@@ -141,10 +142,10 @@ async function wakeWaiting(tx: Tx, job: JobView) {
   if (!wakesAgents()) return;
   const { workspace_id: workspaceId, id } = job;
   if (job.plan_kind === 'agent') {
-    // A pause is at most 15 seconds, which the woken worker waits out. A retry is later.
+    // The woken worker waits out a chat's pause. A retry is later.
     const [soon] = await tx`select 1 from jobs j where j.workspace_id=${workspaceId} and j.id=${id}
       and j.state=any(${[...liveJobStates]}::text[])
-      and (j.next_run_at is null or j.next_run_at<=clock_timestamp()+interval '15 seconds')
+      and (j.next_run_at is null or j.next_run_at<=clock_timestamp()+${CHAT_PAUSE_MAX_SECONDS}*interval '1 second')
       and exists (select 1 from job_inbox i where i.workspace_id=j.workspace_id and i.job_id=j.id
         and i.handled_at is null and i.run_id is null)`;
     if (soon) wakeAgents(workspaceId, id);

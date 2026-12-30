@@ -1,12 +1,7 @@
 import type { Sql } from '../db/client.js';
 import { jsonValue, type Tx } from '../db/tx.js';
 import { requestHash } from '../idempotency.js';
-import {
-  findReceipt,
-  lockPlanRouting,
-  routeJobDelivery,
-  saveReceipt,
-} from '../job-runtime/delivery.js';
+import { lockPlanRouting, routeJobDelivery, saveReceipt } from '../job-runtime/delivery.js';
 import type { JobInput } from '../job-runtime/types.js';
 import { lockJobFocus } from '../jobs/sources.js';
 import { keepReceived, lockChat, type ReceivedMessage } from '../whatsapp-channel/messages.js';
@@ -123,7 +118,6 @@ async function receive(tx: Tx, workspaceId: string, message: ReceivedMessage) {
     sourceId: message.sid,
   };
   const hash = requestHash({ trigger: trigger.id });
-  if (await findReceipt(tx, workspaceId, key, hash)) return;
   const fired: Fired = { trigger, version, at: message.at, record, said };
   const started = (await memberLost(tx, workspaceId, fired))
     ? 'member_access_lost'

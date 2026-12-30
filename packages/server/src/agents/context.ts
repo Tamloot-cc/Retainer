@@ -9,11 +9,11 @@ import { jobThreadAccount } from '../job-runtime/types.js';
 import { pendingWatches } from '../job-runtime/watches.js';
 import { matchPeople } from '../records/phone-matches.js';
 import { getSchema } from '../schema/compiled.js';
-import { type OwnedAddress, ownedAddresses } from './addresses.js';
+import { type Address, isAddress, ownedAddresses } from './addresses.js';
 import { adapterFor, type Mailboxes } from './mail.js';
 import { toolOutput } from './tools.js';
 import { comingWakes } from './wakes.js';
-import { chatMessages, templatesOf, textWindow } from './whatsapp.js';
+import { chatMessages, openWindow, templatesOf } from './whatsapp.js';
 
 /** An action row with the times the log keeps. */
 type LoggedAction = JobAction & { created_at: Date; finished_at: Date | null };
@@ -377,7 +377,7 @@ export async function gatherContext(
   >`select t.provider_thread_id as id,coalesce(t.account_binding,a.account_binding) as account
      from job_threads t left join job_actions a on a.workspace_id=t.workspace_id and a.id=t.first_action_id
      where t.workspace_id=${ws} and t.job_id=${job.id}
-       and t.provider not in ('whatsapp','phone')
+       and not ${isAddress(tx)}
        and coalesce(t.account_binding,a.account_binding) is not null`;
   // Provider message and thread IDs are only unique within one mailbox.
   const groups = new Map<
@@ -444,7 +444,7 @@ export async function gatherContext(
   const shown = new Set((input.events ?? []).map(({ payload }) => payload.messageId));
   for (const { channel, number, person } of addresses) {
     if (channel !== 'whatsapp') continue;
-    for (const m of await chatMessages(tx, ws, { number, person }, { before: input.before })) {
+    for (const m of await chatMessages(tx, ws, { number, person }, input.before)) {
       if (shown.has(m.key)) continue;
       const mine = m.direction === 'out' && m.author?.id === job.id;
       const state =
@@ -498,39 +498,37 @@ export async function gatherContext(
 }
 
 /** Other live assignments, of any agent, about this record or in conversation with this person. */
-const others = (tx: Tx, job: JobView, addresses: readonly OwnedAddress[]) =>
+const others = (tx: Tx, job: JobView, addresses: readonly Address[]) =>
   tx<{ id: string; agent: string; goal: string | null; state: string }[]>`
     select j.id,v.name as agent,j.input->>'goal' as goal,j.state from jobs j
       join job_plan_versions v on v.workspace_id=j.workspace_id and v.id=j.version_id
     where j.workspace_id=${job.workspace_id} and j.plan_kind='agent' and j.id<>${job.id}
       and j.state in ('running','waiting','needs_you')
       and (j.focus_record_id=${job.focus_record_id}
-        or exists(select 1 from job_actions a where a.workspace_id=j.workspace_id and a.job_id=j.id
+        or ${addresses.length > 0} and (exists(select 1 from job_actions a
+          where a.workspace_id=j.workspace_id and a.job_id=j.id
           and a.effect_class='send'
           and a.targets && ${addresses.map(({ person }) => `phone:${person}`)}::text[])
         or exists(select 1 from job_threads t where t.workspace_id=j.workspace_id
-          and t.job_id=j.id and t.provider in ('whatsapp','phone')
-          and t.provider_thread_id=any(${addresses.map(({ person }) => person)}::text[])))
+          and t.job_id=j.id and ${isAddress(tx)}
+          and t.provider_thread_id=any(${addresses.map(({ person }) => person)}::text[]))))
     order by j.started_at limit 10`;
 
 /** What can be sent now in each chat the assignment owns, and the templates there are. */
 async function chatItems(
   tx: Tx,
   { workspace_id: ws }: JobView,
-  addresses: readonly OwnedAddress[],
+  addresses: readonly Address[],
   timeZone: string,
 ) {
   const chats = addresses.filter(({ channel }) => channel === 'whatsapp');
   if (!chats.length) return [];
-  const [clock] = await tx<{ now: Date }[]>`select clock_timestamp() as now`;
   const items: string[] = [];
   for (const { number, person } of chats) {
-    const until = await textWindow(tx, ws, number, person);
+    const until = await openWindow(tx, ws, number, person);
     items.push(
       `WhatsApp with ${person} from ${number}: ${
-        until && clock && until > clock.now
-          ? `free text until ${stamp(until, timeZone)}`
-          : 'closed, only a template can be sent'
+        until ? `free text until ${stamp(until, timeZone)}` : 'closed, only a template can be sent'
       }.`,
     );
   }
@@ -544,7 +542,7 @@ async function chatItems(
 }
 
 /** The records of the people in the assignment's chats, as sends name theirs. */
-async function chatRecords(tx: Tx, job: JobView, addresses: readonly OwnedAddress[]) {
+async function chatRecords(tx: Tx, job: JobView, addresses: readonly Address[]) {
   const people = addresses.map(({ person }) => person);
   if (!people.length) return [];
   const matched = await matchPeople(

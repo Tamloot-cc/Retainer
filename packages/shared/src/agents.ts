@@ -354,15 +354,12 @@ export type EmailReplyInput = z.infer<typeof emailReplyInputSchema>;
 
 /** The most characters one WhatsApp text may have: Twilio's limit. */
 export const AGENT_WHATSAPP_TEXT_MAX = 1600;
-const e164 = z
-  .string()
-  .regex(/^\+[1-9]\d{6,14}$/, 'use the full international number, such as +14155550100');
+const e164 = z.e164('use the full international number, such as +14155550100');
 
 export const whatsappSendInputSchema = z.strictObject({
   to: e164.describe('The person’s number in international form, such as +14155550100.'),
   text: z.string().trim().min(1).max(AGENT_WHATSAPP_TEXT_MAX),
 });
-export type WhatsAppSendInput = z.infer<typeof whatsappSendInputSchema>;
 
 export const whatsappTemplateSendInputSchema = z.strictObject({
   to: e164.describe('The person’s number in international form, such as +14155550100.'),
@@ -371,14 +368,12 @@ export const whatsappTemplateSendInputSchema = z.strictObject({
     .record(z.string(), z.string())
     .describe('A value for every variable of the template, by its key. {} when it has none.'),
 });
-export type WhatsAppTemplateSendInput = z.infer<typeof whatsappTemplateSendInputSchema>;
 
 export const whatsappInfoInputSchema = z.strictObject({
   to: e164
     .optional()
     .describe('Also tell whether free text can be sent to this number, and who owns the chat.'),
 });
-export type WhatsAppInfoInput = z.infer<typeof whatsappInfoInputSchema>;
 
 export const AGENT_HISTORY_KINDS = ['event', 'message', 'action'] as const;
 

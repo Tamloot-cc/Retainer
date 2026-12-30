@@ -9,7 +9,8 @@ import { type JobThreadIdentity, liveJobStates } from '../job-runtime/types.js';
  * assignment owns it, whichever agent it belongs to, for as long as it lives.
  */
 
-export type AddressChannel = 'whatsapp' | 'phone';
+const ADDRESS_CHANNELS = ['whatsapp', 'phone'] as const;
+export type AddressChannel = (typeof ADDRESS_CHANNELS)[number];
 export type Address = {
   channel: AddressChannel;
   numberId: string;
@@ -24,6 +25,9 @@ export type AddressOwner = {
   agent: string;
   goal: string | null;
 };
+
+/** Whether the row `t` of `job_threads` is an address. The rest are email threads. */
+export const isAddress = (tx: Tx) => tx`t.provider=any(${[...ADDRESS_CHANNELS]}::text[])`;
 
 const identity = ({ channel, numberId, person }: Address): JobThreadIdentity => ({
   provider: channel,
@@ -107,30 +111,16 @@ export async function releaseAddress(
       and a.resolved_input->>'to'=${address.person})`;
 }
 
-export type OwnedAddress = {
-  channel: AddressChannel;
-  numberId: string;
-  number: string;
-  person: string;
-};
-
 /** The addresses an assignment owns, in the order it got them. A message on one wakes it. */
 export const ownedAddresses = (tx: Tx, workspaceId: string, jobId: string) =>
-  tx<OwnedAddress[]>`select t.provider as channel,t.account_id as "numberId",
+  tx<Address[]>`select t.provider as channel,t.account_id as "numberId",
       t.account_binding->>'number' as number,t.provider_thread_id as person
     from job_threads t join jobs j on j.workspace_id=t.workspace_id and j.id=t.job_id
       join job_plans p on p.workspace_id=j.workspace_id and p.id=j.plan_id
       join job_plan_versions v on v.workspace_id=p.workspace_id and v.id=p.active_version_id
     where t.workspace_id=${workspaceId} and t.job_id=${jobId}
-      and t.provider in ('whatsapp','phone') and ${owns(tx)}
+      and ${isAddress(tx)} and ${owns(tx)}
     order by t.created_at,t.provider,t.provider_thread_id`;
-
-/** What a refused send says about the owner, so the agent can pass its message on. */
-export const ownedBy = (owner: AddressOwner) => ({
-  message: `Another assignment is in conversation with this person: ${owner.agent}${owner.goal ? `, “${owner.goal}”` : ''}.`,
-  fix: 'Send it what you want said with assignment_message and its assignment ID. It can answer you the same way.',
-  owner: { assignmentId: owner.jobId, agent: owner.agent, goal: owner.goal },
-});
 
 /** Thrown inside a transaction to undo what it prepared, then told to the model. */
 export class SendRefused extends AppError {
@@ -141,4 +131,18 @@ export class SendRefused extends AppError {
   ) {
     super(409, code, message, told);
   }
+}
+
+/** Refuses a send to a person whom another assignment is talking to, and says how to reach that one. */
+export async function refuseOwned(tx: Tx, workspaceId: string, address: Address, jobId: string) {
+  const owner = await addressOwner(tx, workspaceId, address);
+  if (!owner || owner.jobId === jobId) return;
+  throw new SendRefused(
+    'address_owned',
+    `Another assignment is in conversation with this person: ${owner.agent}${owner.goal ? `, “${owner.goal}”` : ''}.`,
+    {
+      fix: 'Send it what you want said with assignment_message and its assignment ID. It can answer you the same way.',
+      owner: { assignmentId: owner.jobId, agent: owner.agent, goal: owner.goal },
+    },
+  );
 }

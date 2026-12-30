@@ -1136,6 +1136,10 @@ export const recordIdentifiers = pgTable(
       .on(t.workspaceId, t.fieldId, t.value)
       .where(sql`${t.isClaim}`),
     index('record_identifiers_lookup_idx').on(t.workspaceId, t.kind, t.value),
+    // The end of a phone number, which finds it however it was written.
+    index('record_identifiers_phone_end_idx')
+      .on(t.workspaceId, sql`right(${t.value}, 7)`)
+      .where(sql`${t.kind} = 'phone'`),
     index('record_identifiers_record_idx').on(t.recordId, t.fieldId),
   ],
 );
@@ -5170,6 +5174,9 @@ export const whatsappNumberMessages = pgTable(
   (t) => [
     unique('whatsapp_number_messages_key_uq').on(t.workspaceId, t.key),
     index('whatsapp_number_messages_chat_idx').on(t.workspaceId, t.chatId, t.sentAt, t.id),
+    index('whatsapp_number_messages_awaits_log_idx')
+      .on(t.workspaceId, t.chatId, t.sentAt, t.id)
+      .where(sql`${t.awaitsLog}`),
     // Which workspace has a message that the provider delivers again.
     index('whatsapp_number_messages_received_idx')
       .on(t.providerMessageId)

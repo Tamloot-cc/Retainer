@@ -181,8 +181,9 @@ export async function keepSending(
 
 /**
  * What came of an agent's message. Its time becomes the moment we saw the
- * provider accept it, and stays as it was when somebody only says it arrived. A later failure to deliver marks a sent one failed, and
- * nothing makes a failed one sent.
+ * provider accept it, and stays as it was when somebody only says it arrived. A
+ * later failure to deliver marks a sent one failed, and nothing makes a failed
+ * one sent.
  */
 export async function keepSendResult(
   tx: Tx,

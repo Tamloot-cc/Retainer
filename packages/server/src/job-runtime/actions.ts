@@ -490,7 +490,7 @@ async function newerMessage(tx: Tx, action: JobAction) {
         and i.kind='message' and i.seq>d.inbox_seq
     where a.id=${action.id} and (i.payload->'targets' ?| a.targets
       or exists(select 1 from event_links l where l.workspace_id=i.workspace_id
-        and l.event_id::text=i.payload->>'eventId' and l.link='participant'
+        and l.event_id=(i.payload->>'eventId')::uuid and l.link='participant'
         and ('email:' || l.handle=any(a.targets) or 'record:' || l.record_id=any(a.targets))))
     limit 1`;
   return !!row;

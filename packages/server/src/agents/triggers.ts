@@ -415,7 +415,7 @@ const SWEEP_PAGES_PER_PASS = 5;
 /** The version, the thread's owner or the record moved while the locks were taken. */
 export class Moved extends Error {}
 
-export type Version = JobVersion & { status: string };
+type Version = JobVersion & { status: string };
 export type Fired = {
   trigger: TriggerRow;
   version: Version;
@@ -427,7 +427,7 @@ export type Fired = {
   cause?: string[];
   depth?: number;
 };
-export type ReceiptKey = Parameters<typeof findReceipt>[2];
+type ReceiptKey = Parameters<typeof findReceipt>[2];
 
 /** The email behind an occurrence, by the message and not by one copy of it. */
 type IncomingEmail = {
