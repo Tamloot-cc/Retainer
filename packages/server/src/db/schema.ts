@@ -4910,6 +4910,13 @@ export const customerConversations = pgTable(
     goal: text('goal'),
     jobId: uuid('job_id'),
     jobActionId: uuid('job_action_id'),
+    /**
+     * A call of an agent (agents-rebuild-step-3 §6): the agent and version it was admitted on,
+     * and its lease in `job_runs`. `from_number_id` is then the workspace's number both ways.
+     */
+    planId: uuid('plan_id'),
+    planVersionId: uuid('plan_version_id'),
+    runId: uuid('run_id'),
     /** Why Retainer hung up: a mailbox answered, or a person stopped the job. */
     hangupReason: text('hangup_reason'),
     /** The call reached its job, so the change feed leaves its event alone. */
@@ -4980,7 +4987,7 @@ export const customerConversations = pgTable(
     ),
     check(
       'customer_conversations_outbound',
-      sql`(${t.direction} = 'outbound') = (${t.jobActionId} is not null) and (${t.direction} = 'inbound' or num_nonnulls(${t.calledRecordId}, ${t.fromNumberId}, ${t.goal}, ${t.jobId}, ${t.callerNumber}) = 5)`,
+      sql`(${t.direction} = 'outbound') = (${t.jobActionId} is not null) and (${t.direction} = 'inbound' or (num_nonnulls(${t.fromNumberId}, ${t.jobId}, ${t.callerNumber}) = 3 and (${t.planId} is not null or num_nonnulls(${t.calledRecordId}, ${t.goal}) = 2)))`,
     ),
     check('customer_conversations_hangup', sql`${t.hangupReason} in ('machine','stopped')`),
     index('customer_conversations_phone_budget_idx')
@@ -5021,8 +5028,16 @@ export const customerConversations = pgTable(
     check('customer_conversations_channel', sql`${t.channel} in ('voice','text')`),
     check(
       'customer_conversations_version',
-      sql`(${t.previewBy} is null and ${t.agentId} is not null and ${t.versionId} is not null and ${t.previewDefinition} is null) or (${t.previewBy} is not null and ${t.versionId} is null and ${t.previewDefinition} is not null)`,
+      sql`(${t.previewBy} is null and ${t.agentId} is not null and ${t.versionId} is not null and ${t.previewDefinition} is null) or (${t.previewBy} is not null and ${t.versionId} is null and ${t.previewDefinition} is not null) or (num_nonnulls(${t.previewBy}, ${t.agentId}, ${t.versionId}, ${t.previewDefinition}, ${t.lineId}) = 0 and ${t.fromNumberId} is not null and ${t.channel} = 'voice')`,
     ),
+    // Only an assignment's call holds a lease. One nobody answered may have neither.
+    check(
+      'customer_conversations_lease',
+      sql`${t.runId} is null or num_nonnulls(${t.jobId}, ${t.planId}, ${t.planVersionId}) = 3`,
+    ),
+    uniqueIndex('customer_conversations_run_uq')
+      .on(t.runId)
+      .where(sql`${t.runId} is not null`),
     tenantPolicy('customer_conversations_workspace', t.workspaceId),
   ],
 ).enableRLS();
@@ -5877,6 +5892,8 @@ export const jobs = pgTable(
     finalDueAt: timestamptz('final_due_at'),
     finalRunId: uuid('final_run_id'),
     notes: jsonb('notes').notNull().default({}),
+    /** What an agent's assignment tells whoever answers if the person calls. */
+    callBrief: text('call_brief'),
     timerGeneration: bigint('timer_generation', { mode: 'bigint' }).notNull().default(sql`0`),
     timerAt: timestamptz('timer_at'),
     timerReason: text('timer_reason'),
@@ -6053,7 +6070,13 @@ export const jobRuns = pgTable(
     id: id(),
     workspaceId: workspaceId(),
     jobId: uuid('job_id').notNull(),
+    /** `run` is a turn of the model or a routine. `call` is a phone call's own lease beside it. */
+    kind: text('kind').notNull().default('run'),
     number: integer('number').notNull(),
+    /** A call's own bindings, from when it was admitted: the member and the accounts. */
+    authority: jsonb('authority'),
+    /** Whom a call reaches, as sends name them. Nothing is sent to them while it lasts. */
+    targets: text('targets').array(),
     /** The plan version this run used (jobs-upgrade §11.1). */
     versionId: uuid('version_id'),
     state: text('state').notNull(),
@@ -6087,11 +6110,19 @@ export const jobRuns = pgTable(
   },
   (t) => [
     unique().on(t.workspaceId, t.jobId, t.id),
-    unique().on(t.workspaceId, t.jobId, t.number),
+    unique().on(t.workspaceId, t.jobId, t.kind, t.number),
     tenantFk('job_runs_job_fk', [t.workspaceId, t.jobId], [jobs.workspaceId, jobs.id]),
     uniqueIndex('job_runs_open_uq')
       .on(t.workspaceId, t.jobId)
-      .where(sql`${t.state} in ('leased','retry_due')`),
+      .where(sql`${t.kind}='run' and ${t.state} in ('leased','retry_due')`),
+    // While it is there, the assignment is on the line and starts no run.
+    uniqueIndex('job_runs_live_call_uq')
+      .on(t.workspaceId, t.jobId)
+      .where(sql`${t.kind}='call' and ${t.state}='leased'`),
+    check(
+      'job_run_kind',
+      sql`${t.kind} in ('run','call') and num_nonnulls(${t.authority}, ${t.targets})=case when ${t.kind}='call' then 2 else 0 end`,
+    ),
     index('job_runs_lease_idx')
       .on(t.workspaceId, t.leaseUntil, t.jobId)
       .where(sql`${t.state}='leased'`),

@@ -136,6 +136,7 @@ export async function appendJobInbox(
     payload = withoutFocus;
   }
   // A person's or an outside delivery is claimed ahead of timers and trigger starts (§11.4).
+  // So is a finished call, also one nobody answered: whoever placed it waits to hear.
   const urgent = kind === 'call' || promptingDelivery(kind, payload);
   const [sequence] = await tx<{ seq: string }[]>`update jobs set next_inbox_seq=next_inbox_seq+1,
     next_run_at=greatest(retry_after,least(next_run_at,clock_timestamp())),
@@ -173,13 +174,13 @@ export async function withdrawJobDelivery(
       and exists (select 1 from job_inbox i where i.workspace_id=r.workspace_id and i.job_id=${job.id}
         and i.receipt_id=r.id and i.run_id is null and i.handled_at is null
         and not exists (select 1 from job_runs run where run.workspace_id=i.workspace_id
-          and run.job_id=i.job_id and run.claimed_at>=i.received_at)) returning r.id`;
+          and run.job_id=i.job_id and run.kind='run' and run.claimed_at>=i.received_at)) returning r.id`;
   if (!removed) throw deliveryRead();
   await tx`update jobs set next_run_at=null,urgent_at=null where workspace_id=${workspaceId} and id=${job.id}
     and failing_since is null and not exists (select 1 from job_inbox i where i.workspace_id=${workspaceId} and i.job_id=${job.id}
       and i.run_id is null and i.handled_at is null)
     and not exists (select 1 from job_runs r where r.workspace_id=${workspaceId} and r.job_id=${job.id}
-      and r.state in ('leased','retry_due'))`;
+      and r.kind='run' and r.state in ('leased','retry_due'))`;
 }
 
 /** A chain of job effects stops at this depth (jobs.md §9). */

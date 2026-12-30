@@ -48,7 +48,7 @@ export async function holdAgentPlan(tx: Tx, workspaceId: string, agentId: string
 async function stopPlanRuns(tx: Tx, workspaceId: string, planId: string) {
   const leased = await tx<JobView[]>`select j.* from jobs j
       where j.workspace_id=${workspaceId} and j.plan_id=${planId} and exists (
-        select 1 from job_runs r where r.workspace_id=j.workspace_id and r.job_id=j.id and r.state='leased'
+        select 1 from job_runs r where r.workspace_id=j.workspace_id and r.job_id=j.id and r.kind='run' and r.state='leased'
       ) order by j.id for update`;
   for (const job of leased) await fenceJobRun(tx, job, 'plan_paused', true);
 }

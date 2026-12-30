@@ -295,8 +295,12 @@ export type FinalReason = 'time_limit' | 'run_limit';
 export type JobRun = {
   id: string;
   job_id: string;
+  kind: 'run' | 'call';
   number: number;
   version_id: string | null;
+  /** A call's own bindings, and whom it reaches. Null for a run. */
+  authority: JobAuthority | null;
+  targets: string[] | null;
   state: 'leased' | 'retry_due' | 'settled' | 'failed' | 'fenced';
   attempt: number;
   fence: string;

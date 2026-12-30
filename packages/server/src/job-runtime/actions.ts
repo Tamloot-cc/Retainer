@@ -198,7 +198,9 @@ export async function reserveJobAction(
     (await unresolvedPeer(tx, lease.jobId, prior?.id ?? null, request.targets ?? []));
   const reason = held
     ? 'effect_unresolved'
-    : effect === 'send'
+    : effect === 'send' && (await askedOnTheLine(tx, lease, intent))
+      ? 'call_in_progress'
+      : effect === 'send'
       ? ((await channelRefusal(tx, lease, {
           kind: operation.kind,
           operation: operation.operation,
@@ -306,9 +308,9 @@ const actionHash = (
 
 /** The failed runs whose work a new run takes up: those since one last settled. */
 export function failedRuns(tx: Tx, lease: JobLease) {
-  return tx<{ id: string }[]>`select id from job_runs where job_id=${lease.jobId}
+  return tx<{ id: string }[]>`select id from job_runs where job_id=${lease.jobId} and kind='run'
     and state in ('failed','fenced') and number>(select coalesce(max(number),0) from job_runs
-      where job_id=${lease.jobId} and state='settled')`;
+      where job_id=${lease.jobId} and kind='run' and state='settled')`;
 }
 
 /**
@@ -401,6 +403,14 @@ export function isRuleRefusal(action: Pick<JobAction, 'status' | 'error_code' | 
 /** Refuses a send already charged and reserved, but never dispatched, and gives its charge back. */
 export async function refuseReservedSend(tx: Tx, action: JobAction, code: SendRefusal) {
   return refuseReserved(tx, action, code);
+}
+
+/** Takes back an ending that was marked as done and then did not settle: a call came in between. */
+export async function takeBackEnding(tx: Tx, lease: JobLease, actionId: string, code: string) {
+  await admitJob(tx, lease);
+  await tx`update job_actions set status='failed',error_code=${code},result=null
+    where workspace_id=${lease.workspaceId} and job_id=${lease.jobId} and id=${actionId}
+      and kind='agent_tool' and status='done'`;
 }
 
 /** Ends an action that was reserved and never dispatched. A send gives its charge back. */
@@ -496,6 +506,28 @@ async function newerMessage(tx: Tx, action: JobAction) {
   return !!row;
 }
 
+/**
+ * Whether a send is asked for on the phone (agents-rebuild-step-3 §6.4): by the
+ * speaker, or by a function it called, also when a later run carries that on.
+ */
+async function askedOnTheLine(tx: Tx, { workspaceId, runId }: JobLease, intent: JobIntent) {
+  const [row] = await tx`select 1 from job_runs r where r.workspace_id=${workspaceId}
+    and r.kind='call' and r.id=${
+      intent.scope === 'step'
+        ? tx`(select first_run_id from job_actions where id=${intent.parentId})`
+        : runId
+    }`;
+  return !!row;
+}
+
+/** Whether the assignment is on the phone with someone this send reaches. */
+async function onTheLineWith(tx: Tx, { workspaceId }: JobLease, action: JobAction) {
+  const [row] = await tx`select 1 from job_runs where workspace_id=${workspaceId}
+    and job_id=${action.job_id} and kind='call' and state='leased'
+    and (${action.kind === 'call'} or targets && ${action.targets}::text[])`;
+  return !!row;
+}
+
 export async function chargeSend(tx: Tx, jobId: string, ceiling: number) {
   const [charged] =
     await tx`update jobs set send_count=send_count+1 where id=${jobId} and send_count<${ceiling} returning id`;
@@ -564,6 +596,8 @@ export async function submitJobAction(
       ? await ruleRefusal(tx, lease, action, rules, { checkGap: false })
       : await channelRefusal(tx, lease, action);
     if (off) return { ...(await refuseReservedSend(tx, action, off)), dispatchGranted: false };
+    if (await onTheLineWith(tx, lease, action))
+      return { ...(await refuseReserved(tx, action, 'call_in_progress')), dispatchGranted: false };
     if (await newerMessage(tx, action))
       return { ...(await refuseReserved(tx, action, 'unread_events')), dispatchGranted: false };
     const [conflict] =

@@ -37,8 +37,21 @@ export async function lockJob(tx: Tx, workspaceId: string, jobId: string) {
 
 export async function openRun(tx: Tx, job: JobView) {
   const [run] = await tx<JobRun[]>`select * from job_runs where job_id=${job.id}
-    and state in ('leased','retry_due') for update`;
+    and kind='run' and state in ('leased','retry_due') for update`;
   return run;
+}
+
+/**
+ * Whether an assignment is on the phone (agents-rebuild-step-3 §6.3), ringing or
+ * open. Nothing starts a run of it meanwhile, and what arrives stays unread.
+ */
+export const onCall = (tx: Tx, jobId: string | Fragment) => tx`exists(select 1 from job_runs line
+  where line.job_id=${jobId} and line.kind='call' and line.state='leased')`;
+
+/** The same for one job, which the caller holds. */
+export async function isOnCall(tx: Tx, jobId: string) {
+  const [row] = await tx<{ live: boolean }[]>`select ${onCall(tx, jobId)} as live`;
+  return !!row?.live;
 }
 
 /** A submitted operation can still receive evidence using its original nonce. */
@@ -328,11 +341,11 @@ export async function wakeFailingJobs(tx: Tx, workspaceId: string, planIds: stri
 export const holdsWork = (tx: Tx, job: Fragment) => tx`(${job}.failing_since is null and (
   ${job}.next_run_at is not null or ${job}.timer_at<=clock_timestamp() or exists (
     select 1 from job_runs held where held.workspace_id=${job}.workspace_id
-      and held.job_id=${job}.id and held.state='retry_due')))`;
+      and held.job_id=${job}.id and held.kind='run' and held.state='retry_due')))`;
 
 /**
  * How many runs count toward a job's run limit: settled ones and the open one.
  * A failed run, or one that lost its access, spends nothing.
  */
 export const runsUsed = (tx: Tx, jobId: string | Fragment) => tx`(select count(*)::int
-  from job_runs used where used.job_id=${jobId} and used.state in ('leased','retry_due','settled'))`;
+  from job_runs used where used.job_id=${jobId} and used.kind='run' and used.state in ('leased','retry_due','settled'))`;
