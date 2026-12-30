@@ -270,7 +270,7 @@ thread's `received_at` is its latest activity.
    attempt already reserved them, using the same child dedupe key on replay.
 3. Checkpoint each bounded batch of children with its next position, using
    the scan KV revision. Count both thread-list and email-list pages toward
-   the five-page budget per scheduled run. Keep the thread and email cursors
+   the ten-page budget per scheduled run. Keep the thread and email cursors
    when a thread spans runs. On the last page, record the frozen upper
    watermark and clear the cursors in that checkpoint. If a cursor becomes
    invalid, rescan from the completed watermark with the same overlap.
