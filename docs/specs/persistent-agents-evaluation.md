@@ -1,7 +1,9 @@
 # Can Jobs run persistent agents directly?
 
-**Status** · Proposed experiment, 2026-12-24. No results yet.
-See the [v1 design](persistent-agents.md#8-reliability-and-recovery).
+**Status** · Proposed experiment, 2026-12-24. No results yet. It is the
+first task of [Agents, rebuilt](agents-rebuild.md#13-delivery) step 1, which
+added the fifth case on 2026-12-30. The design it tests is in
+[Agents, rebuilt §9](agents-rebuild.md#9-durability).
 
 **Decision** — Can we remove plan code and predefined tool slots from the
 agent path while retaining Jobs' recovery guarantees and simplifying the
@@ -47,10 +49,16 @@ process. Compare model calls, action rows, provider receipts and CRM records.
 | Email accepted, response lost | Recover by receipt or provider key. With neither, show Unknown and block another send |
 | Appointment committed, result lost | Recover the original appointment ID. Exactly one appointment exists |
 | Attempts exhausted, unfinished input delivered under a new run ID | The new run finds the earlier effect. On a later wake, a fresh tool-call ID cannot repeat an unresolved send. After resolution, a legitimate subsequent follow-up remains possible |
+| Inside a custom function that books, then sends, then writes: the worker dies after the booking | The replacement runs the function again from its start. The booking returns its saved result and exactly one appointment exists. The send and the write happen once. A step that comes back with a different request under the same name is an error, not a second effect |
+
+The fifth case tests [Agents, rebuilt §9](agents-rebuild.md#9-durability),
+"Inside a function": each step that sends, books or writes is its own
+action, saved under the calling action's ID and a name the code gives the
+step.
 
 ## 3. Stop rule
 
-Keep Jobs if all four cases pass **and** the agent path gets simpler. Report
+Keep Jobs if all five cases pass **and** the agent path gets simpler. Report
 the tested commit, commands, observed outcomes, remaining failure modes and
 a before/after inventory of code removed, bypassed, shared and added.
 Include the cost of preserving fixed jobs. A shorter agent prompt alone
