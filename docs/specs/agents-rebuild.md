@@ -338,7 +338,9 @@ loading each plan's code does by hand.
 ### 7.2 Channels
 
 Text needs no engine of its own. An email and a WhatsApp message are both
-events, and both wake a run. Today a separate live conversation answers
+events, and both wake a run. Email is a mailbox of a mail extension, Gmail
+or the Resend inbox today, behind one small adapter per provider, so
+another mail service is one more adapter. Today a separate live conversation answers
 WhatsApp and reports back afterwards.
 
 People send several short messages in a row: "Can you book me", "Thursday",
@@ -637,7 +639,8 @@ Build it as a new feature beside today's, then delete the old one.
 
 1. **The loop** ([build contract](agents-rebuild-step-1.md)). Agent,
    assignment, events, runs, context, the saved decision, the assignment
-   tools, on Mastra's model loop. Email only.
+   tools, on Mastra's model loop. Email only, through Gmail or the Resend
+   inbox.
    The five crash cases of §9 passed on a prototype, which is the
    starting point.
 2. **Code and triggers.** Tools, routines, the `context` function, record
@@ -666,7 +669,7 @@ Before step 1:
 
 | # | Open item | Suggested answer |
 | - | --------- | ---------------- |
-| 1 | **The step 1 contract.** [Written](agents-rebuild-step-1.md), with the crash results in it | One review round, then hand it over |
+| 1 | **The step 1 contract.** [Written](agents-rebuild-step-1.md), with the crash results in it, and reviewed by Claude Code and Codex | Being built |
 | 2 | **The code file's API** (step 2). What a tool or routine gets in `ctx` | `ctx` offers the same operations the agent's tools do, with SDK shapes. The code names every step. The four rules for functions are in the [contract §5.5](agents-rebuild-step-1.md#55-for-step-2-decided-now) |
 | 3 | **Renaming the tables** (step 5). Agents run on the `job_*` tables until plans are deleted | Rename in one migration at step 5. Interfaces use the new names from step 1 |
 
