@@ -183,9 +183,16 @@ describe('managing an agent', () => {
     expect(await refusal(w.agents.restoreVersion(w.callerOf(w.eve), made.id, withMail))).toBe(
       'mailbox_not_yours',
     );
+    // The grant saved with that version is stale, as after Gmail was connected again.
+    await w.owner`update job_plan_versions set grant_ceiling=jsonb_set(grant_ceiling,
+      '{triggerMember,accounts,0,generation}','0') where id=${withMail}`;
     expect(await w.agents.restoreVersion(w.caller, made.id, withMail)).toMatchObject({
       mailbox: { provider: 'gmail' },
     });
+    const [grant] = await w.owner<{ generation: number }[]>`
+      select (grant_ceiling#>>'{triggerMember,accounts,0,generation}')::int as generation
+      from job_plan_versions where id=${withMail}`;
+    expect(grant?.generation).toBe(1);
   });
 });
 

@@ -165,8 +165,8 @@ export async function fireRecordWatches(
     // A condition that can no longer be checked, as when its field was retired, must not
     // fail the write. The watch fires and says so: the assignment looks for itself.
     const condition = { invalid: false };
-    // A deleted or merged record cannot meet a condition any more: the assignment is told.
-    const gone = change.operation === 'delete' || change.operation === 'merge';
+    // A deleted, merged or retracted record cannot meet a condition any more: the assignment is told.
+    const gone = ['delete', 'merge', 'retract'].includes(change.operation);
     if (watch.condition !== null && !gone) {
       const matched = await tx
         .savepoint((sp) => watchMatches(sp as unknown as Tx, workspaceId, watch))

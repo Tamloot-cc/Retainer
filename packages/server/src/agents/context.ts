@@ -396,21 +396,26 @@ export async function readHistory(
 ): Promise<{ items: HistoryItem[]; before: string | null }> {
   const { job, timeZone } = input;
   const limit = input.limit ?? 20;
-  const before =
-    input.before && Number.isFinite(Date.parse(input.before)) ? new Date(input.before) : null;
+  // The cursor is a time and how many entries of exactly that time were already read:
+  // the calls of one answer are saved at one instant.
+  const [at, count] = (input.before ?? '').split('~');
+  const before = at && Number.isFinite(Date.parse(at)) ? new Date(at) : null;
+  const skip = before && /^\d{1,6}$/.test(count ?? '') ? Number(count) : 0;
+  const fetch = limit + skip;
   const want = (kind: HistoryItem['kind']) => !input.kinds || input.kinds.includes(kind);
-  const items: (HistoryItem & { time: number })[] = [];
+  const items: (HistoryItem & { time: number; key: string })[] = [];
   if (want('event')) {
     const rows = await tx<
       JobDelivery[]
     >`select id,seq::text,kind,payload,received_at,cause,cause_depth
       from job_inbox where workspace_id=${job.workspace_id} and job_id=${job.id}
-        and (${before}::timestamptz is null or received_at<${before})
-      order by job_inbox.seq desc limit ${limit}`;
+        and (${before}::timestamptz is null or date_trunc('milliseconds',received_at)<=${before})
+      order by job_inbox.seq desc limit ${fetch}`;
     for (const row of rows)
       items.push({
         at: row.received_at.toISOString(),
         time: row.received_at.getTime(),
+        key: row.seq.padStart(20, '0'),
         kind: 'event',
         text: renderEvent(row, timeZone),
       });
@@ -420,11 +425,12 @@ export async function readHistory(
       LoggedAction[]
     >`select * from job_actions where workspace_id=${job.workspace_id}
       and job_id=${job.id} and decision_id is not null
-      and (${before}::timestamptz is null or created_at<${before}) order by created_at desc,id desc limit ${limit}`;
+      and (${before}::timestamptz is null or date_trunc('milliseconds',created_at)<=${before}) order by created_at desc,id desc limit ${fetch}`;
     for (const a of rows)
       items.push({
         at: a.created_at.toISOString(),
         time: a.created_at.getTime(),
+        key: a.id,
         kind: 'action',
         text: `${a.tool ?? a.operation}(${text((a.request as { input?: unknown } | null)?.input, 1500)}) [action ${a.id}, ${a.status}] → ${a.status === 'pending' ? 'not carried out' : text(toolOutput(a), 2000)}`,
       });
@@ -432,17 +438,33 @@ export async function readHistory(
   if (want('message')) {
     const { conversation } = await gatherContext(tx, input);
     for (const m of conversation)
-      if (!before || m.at < before)
+      if (!before || m.at <= before)
         items.push({
           at: m.at.toISOString(),
           time: m.at.getTime(),
+          key: `${m.from}:${m.title ?? ''}:${m.text.length}`,
           kind: 'message',
           text: message(m, timeZone),
         });
   }
-  const page = items.sort((a, b) => b.time - a.time).slice(0, limit);
+  const order = { event: 0, action: 1, message: 2 };
+  items.sort(
+    (a, b) =>
+      b.time - a.time ||
+      order[a.kind] - order[b.kind] ||
+      (a.key < b.key ? 1 : a.key > b.key ? -1 : 0),
+  );
+  // Timestamps are compared to the millisecond, as the cursor carries them.
+  const tied = (item: { time: number }) => !!before && item.time === before.getTime();
+  const rest = items.filter((item, index) => !tied(item) || index >= skip);
+  const page = rest.slice(0, limit);
+  const last = page.at(-1);
+  const more = rest.length > page.length || items.length >= fetch;
   return {
-    items: page.map(({ time: _time, ...item }) => item),
-    before: items.length > page.length || page.length === limit ? (page.at(-1)?.at ?? null) : null,
+    items: page.map(({ time: _time, key: _key, ...item }) => item),
+    before:
+      last && more
+        ? `${last.at}~${(tied(last) ? skip : 0) + page.filter((item) => item.time === last.time).length}`
+        : null,
   };
 }

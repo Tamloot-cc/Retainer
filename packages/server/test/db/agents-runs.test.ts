@@ -13,6 +13,7 @@ import {
   expectError,
   finish,
   MAIL_PROVIDERS,
+  type ModelTurn,
   required,
   result,
 } from '../helpers/agents.js';
@@ -1268,5 +1269,52 @@ describe('what a retry, a race or a late change must not break', () => {
     expect((await first).output).toMatchObject({ sent: true });
     expect((await retried).output).toMatchObject({ sent: true });
     expect(w.mail.requests).toEqual([actionId]);
+  });
+
+  it('pages history through calls saved at the same instant', async () => {
+    const w = await agentWorld(db);
+    const id = await w.start((await w.agent()).id, { goal: 'Take notes.' });
+    const seen: string[] = [];
+    let cursor: string | null = null;
+    const page = (turn: ModelTurn) => {
+      const read = result(turn) as unknown as { items: { text: string }[]; before: string | null };
+      seen.push(...read.items.map((item) => item.text));
+      cursor = read.before;
+    };
+    const read = () =>
+      call('history_read', { kinds: ['action'], limit: 1, ...(cursor && { before: cursor }) });
+    await w.run(id, [
+      {
+        calls: [
+          { tool: 'notes_update', input: { notes: 'First.' } },
+          { tool: 'notes_update', input: { notes: 'Second.' } },
+          { tool: 'notes_update', input: { notes: 'Third.' } },
+        ],
+      },
+      read(),
+      (turn) => (page(turn), read()),
+      (turn) => (page(turn), read()),
+      (turn) => (page(turn), read()),
+      (turn) => (page(turn), finish()),
+    ]);
+    for (const notes of ['First.', 'Second.', 'Third.'])
+      expect(seen.filter((text) => text.includes(notes))).toHaveLength(1);
+  });
+
+  it('does not fire a watch on the change the run itself just wrote', async () => {
+    const w = await agentWorld(db);
+    const person = await dana(w);
+    const id = await w.start((await w.agent()).id, { about: person });
+    const run = await w.run(id, [
+      call('upsert_record', { object: 'person', id: person, values: { jobTitle: 'Patient' } }),
+      call('watch_set', { recordId: person, reason: 'Dana changed.' }),
+      (turn) => {
+        expect(result(turn)).not.toMatchObject({ fired: true });
+        return waitFor('watch');
+      },
+    ]);
+    expect(run.ended.state).toBe('waiting');
+    await updateRecord(w.sql, w.caller, person, { jobTitle: 'Booked' });
+    expect((await w.inbox(id)).filter((one) => one.kind === 'watch')).toHaveLength(1);
   });
 });

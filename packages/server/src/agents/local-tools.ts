@@ -352,6 +352,14 @@ export function localTools(ports: LocalToolPorts) {
       input,
     );
     return inWorkspace(sql, lease.workspaceId, async (tx) => {
+      // Its own write never wakes an assignment: a watch it sets next waits for a newer change.
+      if (result.ok)
+        await markSeen(
+          tx,
+          lease,
+          recordsRead(input, result.output),
+          await feedPosition(tx, lease.workspaceId),
+        );
       const now = await readAction(tx, lease.workspaceId, lease.jobId, action.id);
       // The write finished the action as it committed. Only what the model sees is left to save.
       if (now.status === 'done')

@@ -301,7 +301,16 @@ export class Agents {
         select definition from job_plan_versions where workspace_id=${caller.workspaceId}
           and plan_id=${before.id} and id=${uuid.parse(versionId)}`;
       if (!version?.definition) throw notFound('agent version');
-      await versionColumns(tx, caller.workspaceId, this.mailboxes, version.definition, member);
+      const columns = await versionColumns(
+        tx,
+        caller.workspaceId,
+        this.mailboxes,
+        version.definition,
+        member,
+      );
+      // The mailbox may have been connected again since: the version gets today's grant.
+      await tx`update job_plan_versions set grant_ceiling=${tx.json(jsonValue(columns.grant))}
+        where workspace_id=${caller.workspaceId} and id=${uuid.parse(versionId)}`;
       const [restored] = await tx`update job_plans p set active_version_id=v.id,
           updated_at=clock_timestamp() from job_plan_versions v
         where p.workspace_id=${caller.workspaceId} and p.id=${before.id}

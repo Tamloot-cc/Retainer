@@ -12,7 +12,7 @@ import type { RuntimeCatalog } from '../extension-runtime/availability.js';
 import type { StoredBindingPlan } from '../extension-runtime/bindings.js';
 import type { ExtensionQueue } from '../extension-runtime/queue.js';
 import { installedTools } from '../extensions/tools.js';
-import { readAction } from '../job-runtime/actions.js';
+import { readAction, refuseReserved } from '../job-runtime/actions.js';
 import { admitJob } from '../job-runtime/authority.js';
 import {
   type JobAccountBinding,
@@ -171,10 +171,8 @@ function queueService(
             where workspace_id=${lease.workspaceId} and id=${current.extension_job_id}
               and status in ('failed','cancelled')`;
           if (!ended) return current;
-          const [failed] = await tx<JobAction[]>`update job_actions set status='failed',
-            error_code=${ended.code ?? 'tool_failed'},finished_at=clock_timestamp()
-            where id=${current.id} and dispatch_state='reserved' and status='pending' returning *`;
-          return failed ?? current;
+          // It never left, so its charge comes back.
+          return refuseReserved(tx, current, ended.code ?? 'tool_failed');
         });
         if (now.status !== 'pending') return now;
         await new Promise((resolve) => setTimeout(resolve, 500));
