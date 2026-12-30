@@ -14,7 +14,7 @@ sweepers, `forget`). The method is in
 | [`jobs/`](jobs/README.md) | Job admission, delivery, claim and settlement | See the Jobs model for results |
 | `extension-jobs/` | `extension_jobs`, attempts, leases, generation fencing, agent tasks | 4 bugs, fixed; 3 suspected |
 | `sources/` | `source_items`, `source_tasks`, `webhook_bindings` | TLC: none (each guard checked by a mutant, `Mut*`); case matrix: 1 bug, fixed |
-| [`agents/`](agents/README.md) | Routines, standing assignments, function calls and their steps | 8 bugs, fixed; each guard checked by a mutant |
+| [`agents/`](agents/README.md) | Routines, standing assignments, function calls and their steps | 9 bugs, fixed; each guard checked by a mutant |
 | `calendar-copies/` | Provider copies, redaction, scan fencing and late guest links | TLC: no invariant failures with guards; case matrix found source redaction and fencing gaps, fixed |
 
 ## Bugs found and fixed

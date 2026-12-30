@@ -122,16 +122,18 @@ async function callOf(run: AgentRun, delivery: JobDelivery, manifest: AgentManif
 }
 
 /**
- * Whether nothing is left to wake the assignment. What the model waits for is one of these,
- * unless its latest run finished: then only what came after that keeps the assignment.
+ * How the assignment ends if nothing is left to wake it. What the model waits for is one of
+ * these. Once the model's latest run finished, only what came after that keeps it.
  */
-async function isOver(tx: Tx, { workspaceId, jobId }: JobLease) {
-  const [model] = await tx<{ finished: boolean; at: string }[]>`
-    select reported_ending->>'kind'='finish' as finished,finished_at::text as at from job_runs
+async function over(tx: Tx, { workspaceId, jobId }: JobLease, outcome: string) {
+  const [model] = await tx<{ finished: boolean; at: string; outcome: string | null }[]>`
+    select reported_ending->>'kind'='finish' as finished,finished_at::text as at,
+      reported_ending->>'outcome' as outcome from job_runs
     where workspace_id=${workspaceId} and job_id=${jobId} and state='settled' and model_answers>0
     order by number desc limit 1`;
-  const since = model?.finished ? tx`and created_at>${model.at}::timestamptz` : tx``;
-  const [row] = await tx<{ over: boolean }[]>`select not (
+  const finish = model?.finished ? model : undefined;
+  const since = finish ? tx`and created_at>${finish.at}::timestamptz` : tx``;
+  const [row] = await tx<{ kept: boolean }[]>`select
     exists(select 1 from job_watches where workspace_id=${workspaceId} and job_id=${jobId}
       and cancelled_at is null and fired_at is null)
     or exists(select 1 from job_questions where workspace_id=${workspaceId} and job_id=${jobId}
@@ -140,14 +142,21 @@ async function isOver(tx: Tx, { workspaceId, jobId }: JobLease) {
       ${since})
     or exists(select 1 from job_actions where workspace_id=${workspaceId} and job_id=${jobId}
       and effect_class='send' and status='done' ${since}
-      and (provider_thread_id is not null or provider_message_id is not null))) as over`;
-  return (
-    !!row?.over &&
-    !(await comingWakes(tx, workspaceId, jobId)).some(
-      ({ kind }) => kind === 'wakeup' || !model?.finished,
-    ) &&
-    !(await unknownActions(tx, workspaceId, jobId)).length
-  );
+      and (provider_thread_id is not null or provider_message_id is not null)) as kept`;
+  if (row?.kept) return;
+  const coming = await comingWakes(tx, workspaceId, jobId);
+  if (coming.some(({ kind }) => kind === 'wakeup' || !finish)) return;
+  // The finish ended every call but those of routines that still get their run.
+  const unknown = await unknownActions(tx, workspaceId, jobId);
+  if (
+    finish
+      ? unknown.some(
+          (action) => action.kind === 'function' || action.created_at > new Date(finish.at),
+        )
+      : unknown.length
+  )
+    return;
+  return { kind: 'finish' as const, outcome: finish?.outcome ?? outcome };
 }
 
 /** How the run ends, from what the routine returned. */
@@ -181,7 +190,7 @@ async function ending(
   }
   const log = result?.outcome || `The routine ${call.operation} finished.`;
   return {
-    ending: (await isOver(tx, lease)) ? { kind: 'finish', outcome: log } : { kind: 'wait' },
+    ending: (await over(tx, lease, log)) ?? { kind: 'wait' },
     log,
   };
 }

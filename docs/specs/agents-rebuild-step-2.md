@@ -393,8 +393,9 @@ input is:
   for, by a delivery that waits its turn or by a call that waits for a step.
   `wait` for `wakeup` needs something that wakes the model itself.
 - **The model's `finish` holds.** A routine's delivery that came meanwhile still
-  gets its run. What the model had set is cancelled all the same, and the
-  assignment ends after that run unless the routine itself waits for something.
+  gets its run. What the model had set is cancelled and its open calls end all
+  the same. The assignment ends after that run, with the model's outcome, unless
+  the routine itself waits for something.
 - A routine whose call a member drops ends as failed.
 - A routine that sent an email leaves its assignment open for the answer, which
   the model reads. The assignment ends at its time limit if none comes.

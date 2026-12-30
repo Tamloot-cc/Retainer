@@ -533,6 +533,50 @@ describe.concurrent('a routine', () => {
     expect(await w.calls(id)).toMatchObject([{ status: 'done' }]);
   }, 60_000);
 
+  it.each([
+    ['a function that would send again', `${mail('one')} ${mail('two')} return 'both';`],
+    ['an email', null],
+  ])(
+    'ends an assignment the model finished while %s had no known result',
+    async (_what, body) => {
+      const w = await world();
+      const agent = await w.codeAgent(
+        routine(
+          `${task('Mine')}`,
+          `export const tools = { act: tool({ description: 'Act.',
+          input: { type: 'object', properties: {}, additionalProperties: false },
+          async run(_input, ctx) { ${body ?? 'return 1;'} } }) };`,
+        ),
+        { triggers: [w.trigger()] },
+      );
+      w.work();
+      w.mail.mode = 'lose';
+      const id = await w.start(agent.id, { about: w.dana, key: 'record' });
+      await w.run(id, [
+        body
+          ? call('act', {})
+          : call('email_send', { to: [DANA], subject: 'Your visit', text: 'See you.' }),
+        call('ask', { question: 'Did it arrive?' }),
+      ]);
+      w.mail.mode = 'accept';
+      await say(w, id);
+      const session = required(await w.claim(id));
+      await session.open();
+      await w.book(agent.id);
+      await session.answer(finish('They cancelled.'));
+      expect(await w.runs(id)).toMatchObject({ state: 'done' });
+      expect(await w.agents.getAssignment(w.caller, id)).toMatchObject({
+        outcome: 'They cancelled.',
+      });
+      // The first one arrived after all. Nothing goes on from there.
+      const sent = required((await w.actions(id)).find((a) => a.effect_class === 'send'));
+      await w.agents.resolveAction(w.caller, id, sent.id, { outcome: 'done' });
+      expect(await w.claim(id)).toBeUndefined();
+      expect(w.mail.requests).toHaveLength(1);
+    },
+    60_000,
+  );
+
   it('keeps an assignment the model finished for what the routine itself waits for', async () => {
     const w = await world();
     const agent = await w.codeAgent(routine(mail('invite')), { triggers: [w.trigger()] });

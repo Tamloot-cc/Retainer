@@ -793,6 +793,25 @@ export async function dropFunctionCall(
 }
 
 /**
+ * Ends the function calls a finished job leaves open, as closing it would: nothing carries them
+ * on. A routine whose delivery still gets its run keeps its call.
+ */
+export async function endOpenCalls(tx: Tx, workspaceId: string, jobId: string) {
+  const calls = await tx<{ id: string }[]>`select id from job_actions a
+    where workspace_id=${workspaceId} and job_id=${jobId} and kind='function'
+      and status in ('pending','unknown') and not exists(select 1 from job_inbox i
+        where i.workspace_id=a.workspace_id and i.job_id=a.job_id and i.handled_at is null
+          and i.run_id is null and (i.payload->'routine'->>'callId'=a.id::text
+            or a.tool_call_id='delivery:'||i.id))
+    order by id for update`;
+  for (const { id } of calls) {
+    await refuseSteps(tx, workspaceId, id, 'job_closed_before_dispatch');
+    await tx`update job_actions set status='failed',error_code='job_closed_before_dispatch',
+      finished_at=clock_timestamp() where workspace_id=${workspaceId} and id=${id}`;
+  }
+}
+
+/**
  * Finishes a write to Retainer's own data in the transaction that makes it, so a
  * recovery returns the exact result even when the response is lost.
  */

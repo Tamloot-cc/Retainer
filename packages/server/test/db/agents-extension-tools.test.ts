@@ -274,9 +274,12 @@ describe.concurrent('extension tools', () => {
       required((await w.actions(id)).find((action) => action.id === actionId)?.extension_job_id),
     );
     // Its worker died, and the first request does not look again for a while.
-    await w.owner`update extension_jobs set status='cancelled' where id=${child}`;
-    await w.owner`update job_actions set status='unknown',dispatch_state='submitted',
-      dispatch_nonce=${randomUUID()} where id=${actionId}`;
+    // Both at once, so no request sees one without the other.
+    await w.owner.begin(async (tx) => {
+      await tx`update extension_jobs set status='cancelled' where id=${child}`;
+      await tx`update job_actions set status='unknown',dispatch_state='submitted',
+        dispatch_nonce=${randomUUID()} where id=${actionId}`;
+    });
     f.pause(false);
     let at = 9;
     f.answer(async () => ({ at: String(++at) }));
@@ -470,7 +473,13 @@ describe.concurrent('extension tools', () => {
         code: `export const routines = { async act() { ${body} } };`,
         ...changes,
       });
-    const checked = () => w.worker.check(w.workspaceId, AbortSignal.timeout(20_000));
+    // The worker beside this test may take the check first.
+    const checked = async () => {
+      await w.worker.check(w.workspaceId, AbortSignal.timeout(20_000));
+      await w.waitFor(async () =>
+        expect((await w.agents.get(w.caller, agent.id)).pendingVersion).toBeNull(),
+      );
+    };
     const agent = await w.agent({ extensionTools: [entry] });
     const refused = { code: 'not_your_account' };
     // Code beside a tool that had none is a change too.

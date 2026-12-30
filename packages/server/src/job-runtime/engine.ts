@@ -6,6 +6,7 @@ import type { Sql } from '../db/client.js';
 import { inWorkspace, jsonValue, lockSchemaShared, type Tx } from '../db/tx.js';
 import { AppError } from '../errors.js';
 import { requestHash } from '../idempotency.js';
+import { endOpenCalls } from './actions.js';
 import { admitJob, checkLiveAuthority, lockAuthorities, lockJobAdmission } from './authority.js';
 import { hasDecisionsToRecover } from './decisions.js';
 import { lockJobConfiguration, lockPlanRouting, routeJobDelivery } from './delivery.js';
@@ -817,7 +818,10 @@ export class JobEngine {
         return result;
       }
       // It finished, and only a routine that waited its turn keeps it: what it had set is over.
-      if (ending.kind === 'finish' && late?.routines) await cancelWaits(tx, job);
+      if (ending.kind === 'finish' && late?.routines) {
+        await cancelWaits(tx, job);
+        await endOpenCalls(tx, lease.workspaceId, job.id);
+      }
       let next = timer;
       if (ending.kind === 'ask') {
         await closeQuestions(tx, job.id);

@@ -76,20 +76,21 @@ Each is one transaction under the assignment's row lock.
 
 | # | Bug | Fix | Test |
 | --- | --- | --- | --- |
-| 1 | After the model had run once, a routine that ended left the assignment asleep until its time limit | `agents/routines.ts` `isOver`: only what will wake it counts | "ends an assignment that the model left to it", "… finished while its delivery waited" |
+| 1 | After the model had run once, a routine that ended left the assignment asleep until its time limit | `agents/routines.ts` `over`: only what will wake it counts | "ends an assignment that the model left to it", "… finished while its delivery waited" |
 | 2 | The model could not leave the assignment to a routine whose delivery was queued or whose call waited for a step | `agents/wakes.ts` `routineDue` | "can be waited for while its delivery waits, or its call waits for a step" |
 | 3 | A tick given to an assignment in its last run was lost with it | `standingAssignment` leaves out one in its last run or past its time | "starts the next assignment when the standing one is in its last run" |
 | 4 | Settling a step of a dropped routine call reported the failure a second time | `job-runtime/actions.ts:674`: a step of an ended call is the model's | "does not fail again when a step of its dropped call is settled" |
 | 5 | A tick due after the time limit counted as coming, by its planned time and not its real one | `comingWakes` compares `due_at` with `expires_at` | "ends when the next tick comes only after the assignment has expired" |
 | 6 | A routine's call could stop on a step whose result came before its run ended. Nothing then carried the call on | `job-runtime/actions.ts:582`: a step of a stopped routine call is always delivered | "is carried on when its step gets a result while a run that stopped with it ends" |
 | 7 | The model settled the unknown step of its own function and ended the run in the same answer, with `wait` or `ask`. Nothing carried the call on | `agents/run.ts` `end`: every ending is refused while a call can go on, not only `finish` | "goes on before the run ends with …" |
-| 8 | The model's `finish` did not hold when a routine's delivery had come meanwhile: its wake-ups, emails and schedule kept the assignment and called it again | `engine.ts` `settle` cancels what it had set, and `isOver` counts only what came after the finish | "ends an assignment the model finished, …" |
+| 8 | The model's `finish` did not hold when a routine's delivery had come meanwhile: its wake-ups, emails and schedule kept the assignment and called it again | `engine.ts` `settle` cancels what it had set, and `over` counts only what came after the finish | "ends an assignment the model finished, …" |
+| 9 | After such a `finish`, a function the model had started went on once its step was settled, and could send again | `settle` ends the open calls too (`endOpenCalls`), as closing the assignment would | "ends an assignment the model finished while … had no known result" |
 
-7 and 8 were found by the review of the PR and not by the first version of these
-models, which left out the model settling a step itself and what `finish`
-promises. Both are in the models now.
+7, 8 and 9 were found by the review of the PR and not by the first versions of
+these models, which left out the model settling a step itself, what `finish`
+promises and the model's own open calls. All are in the models now.
 
-Tests 1, 2, 4, 5, 6 and 8 are in `test/db/agents-routines.test.ts`, 3 in
+Tests 1, 2, 4, 5, 6, 8 and 9 are in `test/db/agents-routines.test.ts`, 3 in
 `test/db/agents-triggers.test.ts` and 7 in `test/db/agents-code.test.ts`. Each fails without its fix. Test 6 forces the
 order by saving the result between the run's last read and its settlement. In
 bug 6, "always" can deliver a result that the call then goes on with: the run
@@ -107,15 +108,16 @@ Each takes out one rule, and TLC then fails on the property named.
 | `MutTickOnLastRun` | fix 3 | `TickReachesALiveOne` |
 | `MutOrphanCallsRoutine` | fix 4 | `ReportedOnce` |
 | `MutTickAfterExpiry` | fix 5 | `WaitIsTrue` |
-| `MutOverIgnoresSchedule` | the schedule in `isOver` | `RoutineKeepsIt` |
+| `MutOverIgnoresSchedule` | the schedule in `over` | `RoutineKeepsIt` |
 | `MutTellUnknownOnly` | fix 6 | `CarriedOn` |
 | `MutEndAnyway` | fix 7 | `CarriedOn` |
 | `MutFinishKeepsWakes` | fix 8 | `FinishHolds` |
+| `MutFinishKeepsCalls` | fix 9 | `NoCallOutlivesFinish` |
 | `MutSendAgain` | an unknown send is never sent again | `SentOnce` |
 | `MutIgnoreStop` | an unknown step stops the call | `EndedOnResult` |
 | `MutNoDrain` | the sandbox finishes the steps it was asked for, `runner/src/agent.ts` (`runSandbox`) | `EndedOnResult` |
 
-`AgentWakes` covers 4 runs and 3 events (836,340 states), `AgentCalls` 4
+`AgentWakes` covers 4 runs and 3 events (2,415,153 states), `AgentCalls` 4
 attempts at one call with one send (79,160). Not modelled: watches, questions
 and threads, which wake an assignment as a wake-up does, several steps in one
 call, and Stop, version changes and lost access, which are in `jobs/`.
@@ -126,6 +128,7 @@ These follow the plan or Jobs and were not changed:
 
 - A member who removes a schedule leaves its standing assignment asleep until
   its time limit, or until they stop it.
-- A routine that failed is not retried. The assignment shows the error.
+- A routine that failed is not retried. The assignment shows the error, also when
+  the model had finished it before that run.
 - One live assignment per record holds in its last run too, so a record trigger
   at that moment is lost if the assignment expires. Jobs do the same.

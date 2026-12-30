@@ -465,6 +465,7 @@ export type JobAction = {
   targets: string[];
   tool: string | null;
   tool_call_id: string | null;
+  created_at: Date;
   dispatchGranted?: boolean;
 };
 export type PrepareJobStart = {
