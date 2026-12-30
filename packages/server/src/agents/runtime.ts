@@ -13,6 +13,7 @@ import {
   type AgentStepResult,
   agentDefinitionSchema,
   agentRunStepSchema,
+  cutText,
 } from '@retainer/shared';
 import type { RetainerToolHost } from '../agent-sessions/tools.js';
 import type { Caller } from '../caller.js';
@@ -371,7 +372,7 @@ export class AgentRuntime {
             title: typeof label === 'string' && label ? label : 'Record',
             text:
               text.length > RECORD_CHARS
-                ? `${text.slice(0, RECORD_CHARS)}… (cut; read the rest with get_context)`
+                ? `${cutText(text, RECORD_CHARS)}… (cut; read the rest with get_context)`
                 : text,
           });
           shown.push(id);
@@ -595,7 +596,7 @@ export class AgentRuntime {
     return {
       text:
         text.length > AGENT_CODE_LIMITS.contextChars
-          ? `${text.slice(0, AGENT_CODE_LIMITS.contextChars)}… (cut at ${AGENT_CODE_LIMITS.contextChars} characters)`
+          ? `${cutText(text, AGENT_CODE_LIMITS.contextChars)}… (cut at ${AGENT_CODE_LIMITS.contextChars} characters)`
           : text,
     };
   }

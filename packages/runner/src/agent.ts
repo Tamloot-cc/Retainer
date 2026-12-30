@@ -225,7 +225,7 @@ export async function checkAgentCode(
     });
     if (problems.length || !compiled.js) return { problems };
     const one = (code: string, message: string): AgentCheckResult => ({
-      problems: [{ code, message } satisfies AgentCheckProblem],
+      problems: [{ code, message: cutText(message, 2000) } satisfies AgentCheckProblem],
     });
     const bytes = Buffer.byteLength(compiled.js);
     if (bytes > AGENT_CODE_LIMITS.compiledBytes)
@@ -244,8 +244,7 @@ export async function checkAgentCode(
     });
     if (!loaded.ok) return one('load_failed', `the file did not load: ${loaded.message}`);
     const manifest = agentManifestSchema.safeParse(loaded.result);
-    if (!manifest.success)
-      return one('invalid_exports', z.prettifyError(manifest.error).slice(0, 2000));
+    if (!manifest.success) return one('invalid_exports', z.prettifyError(manifest.error));
     return {
       problems: [],
       manifest: manifest.data,

@@ -246,6 +246,26 @@ describe.concurrent('a call and its steps', () => {
     expect(w.errors).toEqual([]);
   }, 30_000);
 
+  it('reads a history whose text is cut inside an emoji', async () => {
+    const w = await codeWorld(db);
+    w.work();
+    const agent = await w.codeAgent(
+      act(`return JSON.stringify(await ctx.history_read('past', {})).length > 100;`),
+    );
+    const id = await w.start(agent.id);
+    // One of the two has an emoji across the cut, wherever the text around it starts.
+    const notes = (pad: string) => call('notes_update', { notes: `${pad}${'😀'.repeat(1200)}` });
+    await w.run(id, [
+      notes(''),
+      notes('a'),
+      call('act', {}),
+      (turn) => {
+        expect(turn.results[0]).toBe(true);
+        return finish();
+      },
+    ]);
+  }, 40_000);
+
   it('gives a second attempt the same clock and the same refusals', async () => {
     const w = await codeWorld(db);
     w.work();

@@ -13,6 +13,7 @@ import { inWorkspace, type Tx } from '../db/tx.js';
 import { AppError } from '../errors.js';
 import type { RunTokens } from '../extension-runtime/tokens.js';
 import { reserveJobAction, resolveJobAction, submitJobAction } from '../job-runtime/actions.js';
+import { lockJobAdmission } from '../job-runtime/authority.js';
 import type { JobAction, JobActionOutcome, JobLease } from '../job-runtime/types.js';
 
 const operation = 'model.generate';
@@ -135,6 +136,8 @@ export function jobModelWorker(options: ModelOptions) {
             and kind='model' and status='pending' and dispatch_state='reserved'
           order by id limit 1`;
         if (!candidate) return null;
+        // Refusing it below may tell the assignment, which takes its agent's routing first.
+        await lockJobAdmission(tx, lease, { settleChild: true });
         const submitted = await submitJobAction(tx, lease, candidate.id);
         if (!submitted.dispatchGranted || !submitted.dispatch_nonce) return null;
         const [used] = await tx<{ count: number }[]>`

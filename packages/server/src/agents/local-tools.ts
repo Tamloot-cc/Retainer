@@ -380,6 +380,8 @@ export function localTools(ports: LocalToolPorts) {
     return inWorkspace(sql, lease.workspaceId, async (tx) => {
       const now = await readAction(tx, lease.workspaceId, lease.jobId, action.id);
       if (now.status === 'done') return now;
+      // A refused write is settled as a child: the agent's routing comes before the job.
+      await lockJobAdmission(tx, lease, { settleChild: true });
       await admitJob(tx, lease);
       return resolveJobAction(
         tx,

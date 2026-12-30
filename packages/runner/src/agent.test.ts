@@ -229,6 +229,15 @@ describe('a call', () => {
       expect(await say(fine)).toMatchObject({ output: { ok: true } });
   }, 40_000);
 
+  it('shows the author a long error of a file that does not load', async () => {
+    const { problems } = await check(
+      `throw new Error('x'.repeat(3000)); export const routines = { async a() { return { outcome: '' }; } };`,
+    );
+    expect(problems).toHaveLength(1);
+    expect(problems[0]).toMatchObject({ code: 'load_failed' });
+    expect(problems[0]?.message.length).toBeLessThanOrEqual(2000);
+  }, 40_000);
+
   it('fails a step that is too large, which the code can catch', async () => {
     const asked: string[] = [];
     const found = await call(

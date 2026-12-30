@@ -6,11 +6,16 @@ import type { Caller } from '../../src/caller.js';
 import type { Sql } from '../../src/db/client.js';
 import { inWorkspace } from '../../src/db/tx.js';
 import { AppError } from '../../src/errors.js';
-import { resolveJobAction, submitJobAction } from '../../src/job-runtime/actions.js';
+import {
+  reserveJobAction,
+  resolveJobAction,
+  submitJobAction,
+} from '../../src/job-runtime/actions.js';
 import { lockJobConfiguration, lockPlanRouting } from '../../src/job-runtime/delivery.js';
 import { abandonDispatches, lockJob } from '../../src/job-runtime/state.js';
 import type { JobRun } from '../../src/job-runtime/types.js';
 import { cancelWatch } from '../../src/job-runtime/watches.js';
+import { jobModelWorker } from '../../src/jobs/model-actions.js';
 import { jobRules } from '../../src/jobs/rules.js';
 import { createRecord, deleteRecord, mergeRecord, patchRecord } from '../../src/records/service.js';
 import { getSchema } from '../../src/schema/compiled.js';
@@ -1693,6 +1698,77 @@ it('tells another assignment while a member saves a version', async () => {
   });
   expect(await told).toMatchObject({ status: 'done' });
 });
+
+it.each(['a refused write', 'a model step over its quota'])(
+  'settles %s while something else is delivered to the assignment',
+  async (what) => {
+    const w = await agentWorld(db);
+    const agent = await w.agent();
+    const id = await w.start(agent.id);
+    const session = required(await w.claim(id));
+    await session.open();
+    let settle: () => Promise<unknown>;
+    const stop = new AbortController();
+    if (what === 'a refused write') {
+      const saved = await session.save(call('upsert_record', { object: 'nothing', values: {} }));
+      if (saved.ended) throw new Error('not saved');
+      const actionId = required(saved.calls[0]).actionId;
+      settle = () => w.runtime.carry(session.lease, actionId);
+    } else {
+      const saved = await session.save(call('notes_update', { notes: 'x' }));
+      if (saved.ended) throw new Error('not saved');
+      const { actionId } = required(saved.calls[0]);
+      await w.runtime.carry(session.lease, actionId);
+      await inWorkspace(w.sql, w.workspaceId, async (tx) => {
+        const { id: asked } = await reserveJobAction(tx, session.lease, {
+          intent: {
+            scope: 'call',
+            actionId: randomUUID(),
+            decisionId: required((await w.actions(id))[0]?.decision_id),
+            position: 1,
+          },
+          operation: { kind: 'model', operation: 'model.generate' },
+          input: { instructions: 'Sort.', output: {} },
+        });
+        await tx`update job_actions set dispatch_run_id=${session.lease.runId},
+          dispatch_fence=${session.lease.fence}::bigint where id=${asked}`;
+      });
+      const model = jobModelWorker({
+        sql: w.sql,
+        tokens: { issueJobModel: () => Promise.reject(new Error('not asked')) },
+        origin: new URL('http://models.test'),
+        model: 'claude-sonnet-5-6',
+        dailyLimit: 0,
+        price: () => 0,
+      });
+      const run = { lease: session.lease, attempt: 1, effectsUntil: new Date(Date.now() + 60_000) };
+      settle = () => model(run, stop.signal);
+    }
+    let settled: Promise<unknown> | undefined;
+    // As a delivery does: the agent's routing, then the assignment.
+    await inWorkspace(w.sql, w.workspaceId, async (tx) => {
+      await tx`set local lock_timeout='500ms'`;
+      await lockPlanRouting(tx, w.workspaceId, agent.id);
+      settled = settle();
+      const [me] = await tx<{ pid: number }[]>`select pg_backend_pid() as pid`;
+      await vi.waitFor(
+        async () =>
+          expect(
+            await w.owner`select 1 from pg_stat_activity
+              where ${required(me).pid}=any(pg_blocking_pids(pid))`,
+          ).not.toHaveLength(0),
+        { timeout: 10_000, interval: 25 },
+      );
+      await tx`select 1 from jobs where id=${id} for update`;
+    });
+    await vi.waitFor(async () => expect((await w.actions(id)).at(-1)?.status).toBe('failed'), {
+      timeout: 10_000,
+      interval: 25,
+    });
+    stop.abort();
+    await settled;
+  },
+);
 
 it('replays a local result when the worker loses the response immediately after commit', async () => {
   const w = await agentWorld(db);

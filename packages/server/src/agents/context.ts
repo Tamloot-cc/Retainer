@@ -1,4 +1,4 @@
-import { AGENT_TEXT_MAX, type AgentDefinition, type AgentRunTool } from '@retainer/shared';
+import { AGENT_TEXT_MAX, type AgentDefinition, type AgentRunTool, cutText } from '@retainer/shared';
 import { isUuid } from '../db/ids.js';
 import type { Tx } from '../db/tx.js';
 import type { SavedDecision } from '../job-runtime/decisions.js';
@@ -191,7 +191,7 @@ export function renderContext(
 
 const text = (value: unknown, max = 2000) => {
   const raw = typeof value === 'string' ? value : JSON.stringify(value ?? null);
-  return raw.length > max ? `${raw.slice(0, max)}… (${raw.length - max} more characters)` : raw;
+  return raw.length > max ? `${cutText(raw, max)}… (${raw.length - max} more characters)` : raw;
 };
 
 /** The name of the trigger that made a `start` event, if one did. */
