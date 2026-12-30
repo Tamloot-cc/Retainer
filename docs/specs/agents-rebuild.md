@@ -643,8 +643,9 @@ Build it as a new feature beside today's, then delete the old one.
    workspace Resend inbox.
    The five crash cases of §9 passed on a prototype, which is the
    starting point.
-2. **Code and triggers.** Tools, routines, the `context` function, record
-   and schedule triggers.
+2. **Code and triggers** ([build contract](agents-rebuild-step-2.md)).
+   Tools, routines, the `context` function, extension tools, and triggers for
+   record changes, schedules and new incoming email.
 3. **Channels.** WhatsApp on the same loop, then voice as a transport.
    Measure chat latency on Lambda and add the worker of §9.1 if needed.
 4. **Building and screens.** The guide, MCP, CLI, SDK, the list and the
