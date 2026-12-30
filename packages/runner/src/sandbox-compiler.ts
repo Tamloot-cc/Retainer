@@ -22,17 +22,46 @@ function tscPath() {
 
 export type Checked = { problems: JobSdkProblem[]; js?: string; dir: string };
 
+/** What the module must export, as a second file that imports it. */
+export type ExportCheck = {
+  source(module: string): string;
+  /** How an error in that file is reported. */
+  code: string;
+  message: string;
+};
+
 /**
- * Type-checks sandbox code against the workspace's types and emits its
+ * Type-checks a job plan against the workspace's types and emits its
  * JavaScript. `check: false` only emits: the code passed against these types.
  */
-export async function typeCheck(
+export const typeCheck = (
   types: string,
   code: string,
   check: boolean,
   signal: AbortSignal,
   contextType = 'never',
   returnType = 'unknown',
+): Promise<Checked> =>
+  compileCode(
+    types,
+    code,
+    signal,
+    // The exported `main` must take the context this plan is called with,
+    // as Macro checks a step's `main` against its `StepContext`.
+    check && {
+      source: (module) =>
+        `import { main } from '${module}';\nexport const planMain: (context: ${contextType}) => ${returnType} = main;\n`,
+      code: 'missing_main',
+      message: 'export a function named main',
+    },
+  );
+
+/** Compiles one file of sandbox code. Without `exports` it only emits, checking nothing. */
+export async function compileCode(
+  types: string,
+  code: string,
+  signal: AbortSignal,
+  exports: ExportCheck | false,
 ): Promise<Checked> {
   // The permission model matches real paths; macOS's tmpdir is a symlink.
   const dir = await realpath(await mkdtemp(join(tmpdir(), 'plan-')));
@@ -41,13 +70,7 @@ export async function typeCheck(
   // included: the sandbox loads nothing but the plan.
   const source = `plan-${randomUUID()}`;
   await writeFile(join(dir, `${source}.ts`), code);
-  // The exported `main` must take the context this plan is called with,
-  // as Macro checks a step's `main` against its `StepContext`.
-  if (check)
-    await writeFile(
-      join(dir, MAIN_CHECK),
-      `import { main } from './${source}.js';\nexport const planMain: (context: ${contextType}) => ${returnType} = main;\n`,
-    );
+  if (exports) await writeFile(join(dir, EXPORT_CHECK), exports.source(`./${source}.js`));
   await writeFile(
     join(dir, 'tsconfig.json'),
     JSON.stringify({
@@ -63,9 +86,9 @@ export async function typeCheck(
         noEmitOnError: false,
         skipLibCheck: true,
         pretty: false,
-        ...(check ? {} : { noCheck: true }),
+        ...(exports ? {} : { noCheck: true }),
       },
-      files: ['retainer.d.ts', `${source}.ts`, ...(check ? [MAIN_CHECK] : [])],
+      files: ['retainer.d.ts', `${source}.ts`, ...(exports ? [EXPORT_CHECK] : [])],
     }),
   );
   const output = await new Promise<string>((resolve, reject) => {
@@ -85,7 +108,7 @@ export async function typeCheck(
     child.on('error', reject);
     child.on('close', () => resolve(text));
   });
-  const problems = parseProblems(output);
+  const problems = parseProblems(output, exports || undefined);
   let js: string | undefined;
   try {
     js = await readFile(join(dir, 'out', `${source}.js`), 'utf8');
@@ -97,22 +120,28 @@ export async function typeCheck(
   return { problems, ...(js ? { js } : {}), dir };
 }
 
-/** The file that checks the exported `main` is callable; its errors are `missing_main`. */
-const MAIN_CHECK = 'main-check.ts';
+/** The file that checks what the code exports. */
+const EXPORT_CHECK = 'main-check.ts';
 
 /** `plan.ts(3,9): error TS2322: message` lines, with their continuation lines. */
-export function parseProblems(output: string): JobSdkProblem[] {
+export function parseProblems(
+  output: string,
+  exports: Pick<ExportCheck, 'code' | 'message'> = {
+    code: 'missing_main',
+    message: 'export a function named main',
+  },
+): JobSdkProblem[] {
   const problems: JobSdkProblem[] = [];
   for (const line of output.split('\n')) {
     const match = /^(.+?)\((\d+),(\d+)\): error (TS\d+): (.*)$/.exec(line);
     if (match) {
       const [, file, row, column, code, message] = match;
       problems.push(
-        file?.endsWith(MAIN_CHECK)
+        file?.endsWith(EXPORT_CHECK)
           ? {
               part: 'code',
-              code: 'missing_main',
-              message: `export a function named main: ${message}`,
+              code: exports.code,
+              message: `${exports.message}: ${message}`,
             }
           : {
               part: 'code',

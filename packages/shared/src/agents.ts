@@ -1,6 +1,12 @@
 import { z } from 'zod';
 import { reviewAnswerOptionSchema } from './job-answers.js';
-import { JOB_NAME_MAX, JOB_SEND_GAP_HOURS_MAX, jobRecordFilter } from './jobs-api.js';
+import {
+  JOB_NAME_MAX,
+  JOB_SEND_GAP_HOURS_MAX,
+  JOB_SWEEP_MAX_STARTS,
+  jobRecordFilter,
+  jobReenter,
+} from './jobs-api.js';
 
 /**
  * Agents of the rebuild (docs/specs/agents-rebuild-step-1.md): an agent is
@@ -53,7 +59,91 @@ export const agentLimitsSchema = z.strictObject({
 });
 export type AgentLimits = z.infer<typeof agentLimitsSchema>;
 
-export const agentDefinitionSchema = z.strictObject({
+/** Names of functions, extension tools and triggers, as a model's tool call takes them. */
+export const AGENT_TOOL_NAME = /^[A-Za-z0-9_-]{1,64}$/;
+export type AgentToolEffect = 'read' | 'write' | 'send';
+export const AGENT_CODE_MAX_BYTES = 512 * 1024;
+/** The names `ctx` uses for its values and its model step, so no tool can take them. */
+export const AGENT_CTX_NAMES = ['assignment', 'now', 'timeZone', 'model', 'then'] as const;
+
+export const agentExtensionToolSchema = z.strictObject({
+  installationId: z.uuid(),
+  name: z.string().regex(AGENT_TOOL_NAME).describe('The installed tool, as capabilities list it.'),
+  connectionId: z
+    .uuid()
+    .optional()
+    .describe('For a tool on a member’s account: that connection. Only its owner can add it.'),
+  codeOnly: z
+    .boolean()
+    .optional()
+    .describe('Code can call it through ctx, and the model is not offered it.'),
+});
+export type AgentExtensionTool = z.infer<typeof agentExtensionToolSchema>;
+
+const triggerText = z.string().trim().min(1).max(AGENT_TEXT_MAX);
+export const agentTriggerSourceSchema = z.discriminatedUnion('kind', [
+  z.strictObject({
+    kind: z.literal('record_change'),
+    objectTypeId: z.uuid().describe('A record type’s ID, from the agent capabilities.'),
+    operation: z.enum(['create', 'update']),
+    fieldKey: z
+      .string()
+      .min(1)
+      .optional()
+      .describe(
+        'With update: only when this field changes. Its key, from the agent capabilities, not its name.',
+      ),
+    enteredValue: z
+      .union([z.string(), z.number(), z.boolean(), z.null()])
+      .optional()
+      .describe('With fieldKey: only when the field changes to this value.'),
+    filter: jobRecordFilter.optional(),
+  }),
+  z.strictObject({
+    kind: z.literal('schedule'),
+    cron: z
+      .string()
+      .trim()
+      .min(1)
+      .max(100)
+      .describe('Five cron fields, in the workspace’s time zone.'),
+    records: z
+      .strictObject({
+        objectTypeId: z.uuid(),
+        filter: jobRecordFilter.optional(),
+        reenter: jobReenter,
+        maxStarts: z.int().min(1).max(JOB_SWEEP_MAX_STARTS).optional(),
+      })
+      .optional()
+      .describe('Start once for each matching record.'),
+  }),
+  z.strictObject({ kind: z.literal('email') }),
+]);
+export type AgentTriggerSource = z.infer<typeof agentTriggerSourceSchema>;
+
+export const agentTriggerActionSchema = z.union([
+  z.strictObject({
+    start: z.strictObject({ goal: triggerText, instructions: triggerText.optional() }),
+  }),
+  z.strictObject({
+    routine: z.string().regex(AGENT_TOOL_NAME).describe('A routine the code exports.'),
+    goal: triggerText.optional(),
+  }),
+]);
+export const agentTriggerSchema = z.strictObject({
+  name: z.string().regex(AGENT_TOOL_NAME),
+  on: agentTriggerSourceSchema,
+  do: agentTriggerActionSchema,
+  key: z
+    .enum(['record', 'trigger'])
+    .optional()
+    .describe(
+      'record: one live assignment per record, woken instead of started again. trigger: one standing assignment that each tick of a schedule without records wakes.',
+    ),
+});
+export type AgentTrigger = z.infer<typeof agentTriggerSchema>;
+
+const agentDefinitionShape = z.strictObject({
   instructions: z.string().trim().min(1).max(AGENT_INSTRUCTIONS_MAX),
   tools: z
     .array(z.enum(AGENT_CATALOG_TOOLS))
@@ -78,6 +168,72 @@ export const agentDefinitionSchema = z.strictObject({
     .describe('An assignment stops when its `about` record matches this filter.'),
   sendGapHours: z.int().min(1).max(JOB_SEND_GAP_HOURS_MAX).optional(),
   model: z.string().trim().min(1).max(200).optional(),
+  code: z
+    .string()
+    .min(1)
+    .refine(
+      (code) => new TextEncoder().encode(code).length <= AGENT_CODE_MAX_BYTES,
+      'code is at most 512 KiB',
+    )
+    .optional()
+    .describe('One TypeScript file exporting tools, routines and context (get_guide "agents").'),
+  extensionTools: z.array(agentExtensionToolSchema).max(40).optional(),
+  triggers: z.array(agentTriggerSchema).max(20).optional(),
+});
+
+/** What the parts of a definition need of each other (agents-rebuild-step-2 §4). */
+export const agentDefinitionSchema = agentDefinitionShape.superRefine((definition, ctx) => {
+  const problem = (path: (string | number)[], message: string) =>
+    ctx.addIssue({ code: 'custom', path, message });
+  const taken = new Set<string>([
+    ...AGENT_CATALOG_TOOLS,
+    ...AGENT_ASSIGNMENT_TOOLS,
+    ...AGENT_CTX_NAMES,
+    'assignment_start',
+  ]);
+  const accounts = new Map<string, string | undefined>();
+  for (const [index, tool] of (definition.extensionTools ?? []).entries()) {
+    if (taken.has(tool.name))
+      problem(['extensionTools', index, 'name'], `${tool.name} is listed already or is built in`);
+    taken.add(tool.name);
+    if (
+      accounts.has(tool.installationId) &&
+      accounts.get(tool.installationId) !== tool.connectionId
+    )
+      problem(
+        ['extensionTools', index, 'connectionId'],
+        'an agent uses one account per extension: give its tools the same connectionId',
+      );
+    accounts.set(tool.installationId, tool.connectionId);
+  }
+  const names = new Set<string>();
+  let email = false;
+  for (const [index, trigger] of (definition.triggers ?? []).entries()) {
+    const at = (...path: string[]) => ['triggers', index, ...path];
+    if (names.has(trigger.name)) problem(at('name'), 'each trigger needs its own name');
+    names.add(trigger.name);
+    if ('routine' in trigger.do && !definition.code)
+      problem(at('do', 'routine'), 'a routine needs code that exports it');
+    if (trigger.on.kind === 'email') {
+      if (email) problem(at('on'), 'an agent has one email trigger');
+      email = true;
+      if (!definition.channels.email)
+        problem(at('on'), 'an email trigger needs a mailbox: set channels.email');
+    }
+    if (trigger.on.kind === 'record_change') {
+      if (trigger.on.fieldKey && trigger.on.operation === 'create')
+        problem(at('on', 'fieldKey'), 'fieldKey is for update');
+      if (trigger.on.enteredValue !== undefined && !trigger.on.fieldKey)
+        problem(at('on', 'enteredValue'), 'enteredValue needs fieldKey');
+    }
+    const records =
+      trigger.on.kind === 'record_change' ||
+      (trigger.on.kind === 'schedule' && trigger.on.records !== undefined);
+    if (trigger.key === 'record' && !records)
+      problem(at('key'), 'key "record" needs a trigger that is about a record');
+    if (trigger.key === 'trigger' && (trigger.on.kind !== 'schedule' || records))
+      problem(at('key'), 'key "trigger" is for a schedule without records');
+  }
 });
 export type AgentDefinition = z.infer<typeof agentDefinitionSchema>;
 
@@ -131,6 +287,17 @@ export const resolveActionSchema = z.strictObject({
   note: z.string().trim().max(2000).optional(),
 });
 export type ResolveActionInput = z.infer<typeof resolveActionSchema>;
+
+/** `ctx.assignment_start`: more work for this same agent. */
+export const assignmentStartInputSchema = z
+  .strictObject({
+    goal: text,
+    instructions: text.optional(),
+    about: z.uuid().optional(),
+    key: z.literal('record').optional(),
+  })
+  .refine((input) => !input.key || input.about, 'key "record" needs about');
+export type AssignmentStartInput = z.infer<typeof assignmentStartInputSchema>;
 
 // The tools every assignment has (§6.2).
 
@@ -218,7 +385,104 @@ export type AgentSummary = {
   createdAt: string;
   updatedAt: string;
 };
+export const AGENT_CHECK_STATES = [
+  'checking',
+  'passed',
+  'failed',
+  'unavailable',
+  'replaced',
+] as const;
+export type AgentCheckState = (typeof AGENT_CHECK_STATES)[number];
+export type AgentCheckProblem = { code: string; message: string; line?: number; column?: number };
+/** One saved version and what came of checking it. */
+export type AgentVersion = {
+  id: string;
+  number: number;
+  check: AgentCheckState;
+  problems: AgentCheckProblem[];
+};
+export type AgentVersionDetail = AgentVersion & {
+  agentId: string;
+  name: string;
+  description: string | null;
+  definition: AgentDefinition;
+  /** What the code exports, once it passed. */
+  exports: { tools: string[]; routines: string[]; context: boolean } | null;
+  active: boolean;
+  createdAt: string;
+};
+export type AgentTriggerStatus = {
+  /** Null until the agent is turned on. */
+  id: string | null;
+  name: string;
+  on: AgentTriggerSource;
+  do: AgentTrigger['do'];
+  key: AgentTrigger['key'] | null;
+  state: 'on' | 'off' | 'blocked';
+  blocked: { code: string; message: string } | null;
+  /** The member its work acts for. */
+  actsFor: { id: string; name: string | null } | null;
+  nextAt: string | null;
+  lastFiredAt: string | null;
+};
+export const AGENT_TRIGGER_REASONS = [
+  'filter_mismatch',
+  'invalid_filter',
+  'stop_rule',
+  'plan_capacity',
+  'member_access_lost',
+  'trigger_changed',
+  'record_unavailable',
+] as const;
+export type AgentTriggerActivity = {
+  id: string;
+  trigger: { id: string; name: string };
+  at: string;
+  record: { id: string; label: string | null } | null;
+  email: { eventId: string; label: string | null } | null;
+  /** `looked`: a schedule went over its records, and `records` counts what it did. */
+  result: 'waiting' | 'started' | 'woke' | 'ignored' | 'looked';
+  assignmentId: string | null;
+  records: {
+    matched: number;
+    started: number;
+    skippedLive: number;
+    skippedStop: number;
+    skippedReentry: number;
+    capped: number;
+  } | null;
+  /** Why it started nothing. */
+  reason: { code: string; message: string } | null;
+};
+export type AgentCapabilities = {
+  /** What a trigger's `objectTypeId` and `fieldKey` take. */
+  recordTypes: {
+    id: string;
+    name: string;
+    label: string;
+    fields: { key: string; name: string; label: string; type: string }[];
+  }[];
+  extensionTools: {
+    installationId: string;
+    connectionId: string | null;
+    account: string | null;
+    extension: string;
+    name: string;
+    description: string;
+    effect: AgentToolEffect;
+    inputSchema: Record<string, unknown>;
+    outputSchema: Record<string, unknown> | null;
+    /** Why it cannot be used now, or null. */
+    unavailable: string | null;
+  }[];
+  /** The global types code is checked against, with every tool listed here. */
+  types: string;
+};
+
 export type AgentDetail = AgentSummary & {
+  /** A newer version being checked, or the last one that did not pass. */
+  pendingVersion: AgentVersion | null;
+  triggers: AgentTriggerStatus[];
   definition: AgentDefinition | null;
   mailbox: { provider: AgentMailProvider; accountId: string; label: string | null } | null;
   /** What the caller may do next. */
@@ -275,6 +539,9 @@ export type AssignmentRun = {
 export type AssignmentAction = {
   id: string;
   runId: string;
+  /** For a step of a function: the call it belongs to, and its name. */
+  parentId: string | null;
+  step: string | null;
   tool: string;
   effect: 'read' | 'write' | 'send';
   status: 'pending' | 'done' | 'failed' | 'unknown';
@@ -286,7 +553,12 @@ export type AssignmentAction = {
 };
 export type AgentPage<T> = { items: T[]; nextCursor: string | null };
 export type AssignmentReceipt = { assignment: AssignmentSummary; created: boolean };
-export type AgentVersionSaved = { agent: AgentDetail; undo: { versionId: string } | null };
+export type AgentVersionSaved = {
+  agent: AgentDetail;
+  /** The version just saved: live, or being checked while the old one keeps running. */
+  version: AgentVersion & { live: boolean };
+  undo: { versionId: string } | null;
+};
 
 // Between the agent role and the server, for one run (§5.1).
 
@@ -324,10 +596,14 @@ export type AgentRunTool = {
   inputSchema: Record<string, unknown>;
 };
 export type AgentRunSettlement = { state: string; retrying: boolean };
+/** The request is still being carried out: ask the same again. */
+export type AgentRunPending = { pending: true; ended?: undefined };
 export type AgentRunLoad =
-  | { ended: AgentRunSettlement }
+  | { ended: AgentRunSettlement; pending?: undefined }
+  | AgentRunPending
   | {
       ended?: undefined;
+      pending?: undefined;
       model: string;
       /** Part 1: the cached prefix. */
       system: string;
@@ -345,13 +621,17 @@ export type AgentRunSaved =
   | { ended: AgentRunSettlement }
   | { ended?: undefined; calls: { actionId: string; tool: string; id: string | null }[] };
 export type AgentRunResult = {
+  /** Set when the call is still being carried out: ask the same again. */
+  pending?: true;
   /** What the model is shown for the call. */
   output: unknown;
   /** Set when the call ended the run. */
   ended?: AgentRunSettlement;
 };
 export type AgentRunNext =
-  { ended: AgentRunSettlement } | { ended?: undefined; events: string | null; seq: string };
+  | { ended: AgentRunSettlement; pending?: undefined }
+  | AgentRunPending
+  | { ended?: undefined; pending?: undefined; events: string | null; seq: string };
 
 /** Where the agent role reaches the server for one run, with the run's own credential. */
 export const AGENT_RUN_PREFIX = '/v1/assignments/runtime/';

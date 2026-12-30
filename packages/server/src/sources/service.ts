@@ -1116,7 +1116,12 @@ export class Sources {
           values(${caller.workspaceId},${item.id},${event.id},${normalized.digest},${input.providerRevision ?? null},${current?.event_id ?? null}) returning id`;
           if (!revision) throw new Error('source revision insert returned no row');
           if (current) await carrySourceEventCorrections(tx, context, current.event_id, event.id);
-          if (await thread?.settle(event.id))
+          if (
+            await thread?.settle(event.id, {
+              first: !current,
+              receivedAt: new Date(input.event.occurredAt),
+            })
+          )
             await tx`update source_revisions set settled_for_jobs=true where id=${revision.id}`;
           const invalidated = current
             ? await retractEventClaims(tx, context, [current.event_id])

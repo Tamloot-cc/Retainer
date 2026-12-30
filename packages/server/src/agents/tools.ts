@@ -1,13 +1,16 @@
 import {
   AGENT_ASSIGNMENT_TOOLS,
+  AGENT_CATALOG_TOOLS,
   AGENT_EMAIL_TOOLS,
   AGENT_ENDING_TOOLS,
   AGENT_READ_TOOLS,
   AGENT_WRITE_TOOLS,
   type AgentAssignmentTool,
   type AgentDefinition,
+  type AgentManifest,
   type AgentRunTool,
   type AgentToolError,
+  assignmentStartInputSchema,
   assignmentToolInputs,
   emailReplyInputSchema,
   emailSendInputSchema,
@@ -20,15 +23,18 @@ import { AppError } from '../errors.js';
 import type { DecidedCall } from '../job-runtime/decisions.js';
 import { endsRun } from '../job-runtime/decisions.js';
 import { findJobThreadOwner, lockJobThread } from '../job-runtime/delivery.js';
-import type {
-  JobAccountBinding,
-  JobAction,
-  JobThreadIdentity,
-  Json,
+import {
+  type JobAccountBinding,
+  type JobAction,
+  type JobThreadIdentity,
+  type Json,
+  jobThreadAccount,
 } from '../job-runtime/types.js';
 import { jobRules } from '../jobs/rules.js';
 import { matchEmails } from '../records/participant-matches.js';
 import { getSchema } from '../schema/compiled.js';
+import { codeInputValidator, STEP_TOOLS } from './code.js';
+import { checkToolInput, type ListedTool } from './extension-tools.js';
 import type { MailAdapter } from './mail.js';
 
 /**
@@ -82,11 +88,12 @@ export async function toolList(
   caller: Caller,
   definition: AgentDefinition,
   mailbox: boolean,
+  own: { manifest?: AgentManifest | null; extensions?: readonly ListedTool[] } = {},
 ): Promise<AgentRunTool[]> {
-  const own = [...AGENT_READ_TOOLS, ...AGENT_WRITE_TOOLS].filter((name) =>
+  const listed = [...AGENT_READ_TOOLS, ...AGENT_WRITE_TOOLS].filter((name) =>
     definition.tools.includes(name),
   );
-  const retainer = host && own.length ? await host.list(caller, own) : [];
+  const retainer = host && listed.length ? await host.list(caller, listed) : [];
   return [
     ...retainer,
     ...AGENT_EMAIL_TOOLS.filter((name) => mailbox && definition.tools.includes(name)).map(
@@ -98,6 +105,18 @@ export async function toolList(
         ),
       }),
     ),
+    ...(own.extensions ?? [])
+      .filter(({ codeOnly }) => !codeOnly)
+      .map(({ name, tool }) => ({
+        name,
+        description: tool.description,
+        inputSchema: tool.inputSchema as Record<string, unknown>,
+      })),
+    ...(own.manifest?.tools ?? []).map(({ name, description, inputSchema }) => ({
+      name,
+      description,
+      inputSchema: inputSchema as Record<string, unknown>,
+    })),
     ...AGENT_ASSIGNMENT_TOOLS.map((name) => ({
       name,
       description: ASSIGNMENT_TOOL_DESCRIPTIONS[name],
@@ -111,6 +130,12 @@ export type DecideContext = {
   jobId: string;
   definition: AgentDefinition;
   mail?: { adapter: MailAdapter; account: JobAccountBinding } | undefined;
+  /** The extension tools the definition lists, as they are installed now. */
+  extensions?: readonly ListedTool[];
+  /** What the version's code exports. */
+  manifest?: AgentManifest | null;
+  /** Asked for by the agent's code, which may use every built-in tool of its `ctx`. */
+  code?: boolean;
 };
 export type Decided = {
   call: DecidedCall;
@@ -161,7 +186,19 @@ export async function decideCall(
   const call = { tool, ...(id !== undefined && { id }) };
   const bad = (message: string, details?: Record<string, unknown>) =>
     refused(tool, id, input, 'invalid_input', message, details);
+  if (ctx.code && tool === 'assignment_start') {
+    const parsed = assignmentStartInputSchema.safeParse(input ?? {});
+    if (!parsed.success) return bad(z.prettifyError(parsed.error));
+    return {
+      call: {
+        operation: { kind: 'agent_tool', operation: tool, effect: 'write' },
+        input: parsed.data as Json,
+        call,
+      },
+    };
+  }
   if (isAssignmentTool(tool)) {
+    if (ctx.code && !includes(STEP_TOOLS, tool)) return bad(`ctx has no ${tool}.`);
     const parsed = assignmentToolInputs[tool].safeParse(input ?? {});
     if (!parsed.success) return bad(z.prettifyError(parsed.error));
     return {
@@ -178,7 +215,53 @@ export async function decideCall(
       },
     };
   }
-  if (!includes(ctx.definition.tools, tool)) return bad(`This agent has no tool named ${tool}.`);
+  const fn = ctx.code ? undefined : ctx.manifest?.tools.find(({ name }) => name === tool);
+  if (fn) {
+    const parsed = codeInputValidator(fn.inputSchema).safeParse(input ?? {});
+    if (!parsed.success) return bad(z.prettifyError(parsed.error));
+    return {
+      call: {
+        operation: { kind: 'function', operation: tool },
+        input: (input ?? {}) as Json,
+        call,
+      },
+    };
+  }
+  const listed = ctx.extensions?.find(({ name }) => name === tool);
+  if (listed && (ctx.code || !listed.codeOnly)) {
+    try {
+      checkToolInput(listed.tool, input ?? {});
+    } catch (error) {
+      if (!(error instanceof AppError)) throw error;
+      return bad(error.message, error.details as Record<string, unknown> | undefined);
+    }
+    const { account, owner } = listed;
+    if (!account)
+      return refused(
+        tool,
+        id,
+        input,
+        'account_unavailable',
+        owner
+          ? `${owner}’s ${listed.tool.extension} account is not connected.`
+          : `${listed.tool.extension} is not connected in this workspace.`,
+        { ...(owner && { reconnect: owner }) },
+      );
+    return {
+      call: {
+        operation: { kind: 'tool', operation: tool },
+        input: (input ?? {}) as Json,
+        // An unknown booking holds the next one on the same account.
+        ...(listed.tool.effect !== 'read' && {
+          targets: [`account:${account.provider}:${jobThreadAccount(account)}`],
+        }),
+        ...(listed.tool.effect === 'send' && { rules: jobRules }),
+        call,
+      },
+    };
+  }
+  if (ctx.code ? !includes(AGENT_CATALOG_TOOLS, tool) : !includes(ctx.definition.tools, tool))
+    return bad(ctx.code ? `ctx has no ${tool}.` : `This agent has no tool named ${tool}.`);
   if (includes(AGENT_READ_TOOLS, tool) || includes(AGENT_WRITE_TOOLS, tool))
     return {
       call: {
@@ -288,6 +371,37 @@ const MESSAGES: Record<string, [message: string, fix: string]> = {
   ],
   invalid_input: ['The input is not valid.', 'Correct the input and call the tool again.'],
   channel_off: ['Email is turned off for this assignment.', 'End the run and ask a member.'],
+  account_unavailable: [
+    'The account this tool uses is not connected.',
+    'Go on without it, or ask the member who owns it to reconnect it in Retainer.',
+  ],
+  continued: [
+    'An earlier call of this function is still open, so this one did not run.',
+    'Do not call it again. The earlier call goes on by itself and its result reaches you as an event.',
+  ],
+  call_continues: [
+    'A function you called goes on now that its step is settled.',
+    'Read its result first, then end the run again.',
+  ],
+  refused: [
+    'The function refused this call.',
+    'Read why, and correct the input or go another way.',
+  ],
+  function_failed: [
+    'The function failed.',
+    'Steps listed as done happened. Do not repeat the call unchanged; ask a member if it stays broken.',
+  ],
+  function_stopped: [
+    'A step of this function has an unknown result, so nothing after it runs.',
+    'Settle that step first.',
+  ],
+  result_too_large: ['The result is too large.', 'Narrow the request.'],
+  code_outdated: [
+    'This agent’s code no longer runs on this release of Retainer.',
+    'Ask a member to save a new version of the agent.',
+  ],
+  dropped: ['A member dropped this call.', 'Do not repeat it unless you are asked to.'],
+  timed_out: ['It took too long.', 'Go on without it.'],
   job_closed_before_dispatch: [
     'The assignment ended before this was carried out.',
     'Nothing happened. Do not repeat it.',
@@ -302,6 +416,16 @@ export function toolOutput(action: JobAction): unknown {
       ? (action.result as Record<string, unknown>)
       : {};
   if (action.status !== 'failed') {
+    if (action.kind === 'function')
+      return {
+        error: {
+          code: 'effect_unresolved',
+          message: 'The function stopped at a step whose result is unknown. It may have happened.',
+          fix: 'Do not call it again. It goes on by itself once that step is settled by a receipt, a member or action_resolve.',
+          actionId: action.id,
+          ...details,
+        },
+      };
     return {
       error: {
         code: 'effect_unresolved',
@@ -326,4 +450,16 @@ export function toolOutput(action: JobAction): unknown {
     ...(raw === 'job_send_limit' && { limit: 'sends' }),
   };
   return { error };
+}
+
+/** A failed call's code, and what went wrong with it in one text. */
+export function toolFailure(action: JobAction) {
+  const { error } = toolOutput(action) as { error: AgentToolError & { details?: unknown } };
+  const text = [
+    error.message,
+    error.details ? JSON.stringify(error.details) : '',
+    // The general advice is for a model. Code has its own way on.
+    MESSAGES[error.code] ? error.fix : '',
+  ];
+  return { code: error.code, message: text.filter(Boolean).join(' ').slice(0, 4000) };
 }

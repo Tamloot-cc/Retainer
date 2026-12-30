@@ -116,6 +116,21 @@ describe('agents through the CLI login', () => {
     expect(await notices()).toHaveLength(2);
   });
 
+  it('reads versions, trigger activity and what code can call', async () => {
+    const f = await agentClients(db);
+    const agent = await f.w.agent();
+    const cli = await f.cli(f.w.eve, false);
+    const version = await cli.request(`/v1/agents/${agent.id}/versions/${agent.versionId}`);
+    expect(await version.json()).toMatchObject({ id: agent.versionId, check: 'passed' });
+    const activity = await cli.request(`/v1/agents/${agent.id}/triggers/activity?limit=5`);
+    expect(await activity.json()).toEqual({ items: [], nextCursor: null });
+    const capabilities = await cli.request('/v1/agents/capabilities');
+    expect(await capabilities.json()).toMatchObject({
+      extensionTools: [],
+      types: expect.stringContaining('upsert_record'),
+    });
+  });
+
   it('answers that there is no such route while RETAINER_AGENTS is off', async () => {
     const f = await agentClients(db, { off: true });
     const cli = await f.cli(f.w.ada, true);

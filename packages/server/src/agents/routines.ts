@@ -1,0 +1,228 @@
+import type { AgentManifest } from '@retainer/shared';
+import { z } from 'zod';
+import type { Tx } from '../db/tx.js';
+import { AppError } from '../errors.js';
+import { requestHash } from '../idempotency.js';
+import { readAction } from '../job-runtime/actions.js';
+import { admitJob } from '../job-runtime/authority.js';
+import { unknownActions } from '../job-runtime/decisions.js';
+import type {
+  JobAction,
+  JobDelivery,
+  JobLease,
+  JobReport,
+  JobSettlement,
+  Json,
+} from '../job-runtime/types.js';
+import { setWakeup } from '../job-runtime/wakeups.js';
+import type { AgentRun } from './run.js';
+import { toolFailure } from './tools.js';
+
+/**
+ * A routine's run (agents-rebuild-step-2 §7): the server saves the decision to
+ * call one function, carries it out and ends the run as the function says. No
+ * model is asked.
+ */
+
+/** What the function is called with: `RoutineEvent` in the code's types. */
+type RoutineInput = {
+  trigger: string;
+  record?: { id: string };
+  email?: { eventId: string };
+  wakeup?: { reason: string };
+  at: string;
+};
+
+const nameSchema = z.object({ name: z.string(), callId: z.string() });
+const startSchema = z.object({
+  routine: z.string(),
+  trigger: z.object({ name: z.string() }),
+  record: z.object({ id: z.string() }).optional(),
+  email: z.object({ eventId: z.string() }).optional(),
+  at: z.string(),
+});
+const wakeupSchema = z.object({ routine: nameSchema, reason: z.string(), at: z.string() });
+const resultSchema = z.union([
+  z.null(),
+  z.strictObject({ outcome: z.string() }),
+  z.strictObject({ wait: z.strictObject({ at: z.string(), reason: z.string() }) }),
+]);
+
+/** The delivery a routine's run was claimed for. A model's run has none. */
+export const routineDelivery = (deliveries: readonly JobDelivery[]) =>
+  deliveries.find(({ payload }) => 'routine' in (payload as Record<string, unknown>));
+
+/** The call this delivery carries on, or the one it was already given. */
+async function findCall(tx: Tx, lease: JobLease, delivery: JobDelivery) {
+  if (delivery.kind === 'resolved') {
+    const { routine } = z.object({ routine: nameSchema }).parse(delivery.payload);
+    return readAction(tx, lease.workspaceId, lease.jobId, routine.callId);
+  }
+  const [saved] = await tx<JobAction[]>`select * from job_actions
+    where workspace_id=${lease.workspaceId} and job_id=${lease.jobId} and kind='function'
+      and tool_call_id=${callKey(delivery)}`;
+  return saved;
+}
+const callKey = (delivery: JobDelivery) => `delivery:${delivery.id}`;
+
+async function inputOf(
+  tx: Tx,
+  lease: JobLease,
+  delivery: JobDelivery,
+): Promise<{ name: string; input: RoutineInput }> {
+  if (delivery.kind === 'wakeup') {
+    const { routine, reason, at } = wakeupSchema.parse(delivery.payload);
+    const asked = await readAction(tx, lease.workspaceId, lease.jobId, routine.callId);
+    const before = (asked.request as unknown as { input: RoutineInput }).input;
+    return { name: routine.name, input: { ...before, wakeup: { reason }, at } };
+  }
+  const { routine, trigger, record, email, at } = startSchema.parse(delivery.payload);
+  return {
+    name: routine,
+    input: { trigger: trigger.name, ...(record && { record }), ...(email && { email }), at },
+  };
+}
+
+/** Saves the server's decision to call the routine. Whichever run holds the delivery finds it. */
+async function callOf(run: AgentRun, delivery: JobDelivery, manifest: AgentManifest | null) {
+  const { lease } = run;
+  const found = await run.tx(async (tx) => {
+    await admitJob(tx, lease);
+    const saved = await findCall(tx, lease, delivery);
+    return saved ? { saved } : { asked: await inputOf(tx, lease, delivery) };
+  });
+  if (found.saved) return found.saved;
+  const { name, input } = found.asked;
+  const decision = await run.save(
+    { number: 1, hash: requestHash({ delivery: delivery.id }), inboxSeq: delivery.seq, own: true },
+    async () => ({
+      calls: [
+        {
+          operation: { kind: 'function', operation: name, role: 'routine' },
+          input: input as unknown as Json,
+          call: { tool: name, id: callKey(delivery) },
+          ...(!manifest?.routines.includes(name) && {
+            refused: {
+              code: 'routine_missing',
+              result: {
+                message: `The agent's code no longer exports the routine ${name}. Export it again, or change the trigger that names it.`,
+              },
+            },
+          }),
+        },
+      ],
+    }),
+  );
+  const [call] = decision.calls;
+  if (!call) throw new Error('a routine decision has no call');
+  return call;
+}
+
+/** Whether only routines have run on the assignment and nothing is left to wake it. */
+async function isOver(tx: Tx, { workspaceId, jobId }: JobLease) {
+  const [row] = await tx<{ over: boolean }[]>`select not (
+    exists(select 1 from job_runs where workspace_id=${workspaceId} and job_id=${jobId}
+      and model_answers>0)
+    or exists(select 1 from job_wakeups where workspace_id=${workspaceId} and job_id=${jobId}
+      and cancelled_at is null and fired_at is null)
+    or exists(select 1 from job_watches where workspace_id=${workspaceId} and job_id=${jobId}
+      and cancelled_at is null and fired_at is null)
+    or exists(select 1 from job_questions where workspace_id=${workspaceId} and job_id=${jobId}
+      and closed_at is null)
+    or exists(select 1 from job_threads where workspace_id=${workspaceId} and job_id=${jobId})
+    or exists(select 1 from job_actions where workspace_id=${workspaceId} and job_id=${jobId}
+      and effect_class='send' and status='done'
+      and (provider_thread_id is not null or provider_message_id is not null))) as over`;
+  return !!row?.over && !(await unknownActions(tx, workspaceId, jobId)).length;
+}
+
+/** How the run ends, from what the routine returned. */
+async function ending(
+  tx: Tx,
+  lease: JobLease,
+  call: JobAction,
+): Promise<{ ending: JobReport['ending']; log: string }> {
+  await admitJob(tx, lease);
+  const parsed = resultSchema.safeParse(call.result);
+  if (!parsed.success)
+    throw new AppError(
+      422,
+      'invalid_input',
+      'A routine returns nothing, { outcome } or { wait: { at, reason } }.',
+    );
+  const result = parsed.data;
+  if (result && 'wait' in result) {
+    const { at, reason } = result.wait;
+    const [clock] = await tx<{ soonest: Date }[]>`
+      select clock_timestamp()+interval '1 minute' as soonest`;
+    if (!clock) throw new Error('database clock unavailable');
+    // The code reads the clock of its first attempt, so a time it chose may have passed.
+    const asked = new Date(at);
+    await setWakeup(tx, lease, {
+      at: asked < clock.soonest ? clock.soonest : asked,
+      reason,
+      actionId: call.id,
+    });
+    return { ending: { kind: 'wait' }, log: reason };
+  }
+  const log = result?.outcome || `The routine ${call.operation} finished.`;
+  return {
+    ending: (await isOver(tx, lease)) ? { kind: 'finish', outcome: log } : { kind: 'wait' },
+    log,
+  };
+}
+
+/** Carries the routine's call out, or on, and ends its run. */
+export async function runRoutine(
+  run: AgentRun,
+  engine: {
+    settle(lease: JobLease, report: JobReport): Promise<JobSettlement>;
+    failHandled(lease: JobLease, code: string, message: string): Promise<JobSettlement>;
+  },
+  delivery: JobDelivery,
+  manifest: AgentManifest | null,
+): Promise<JobSettlement> {
+  const { lease } = run;
+  let call = await callOf(run, delivery, manifest);
+  if (call.status !== 'failed' && call.status !== 'done') {
+    // What an earlier attempt lost may be found, or be safe to repeat.
+    for (const step of await run.unresolved())
+      if (step.parent_id === call.id) await run.carryOut(step.id);
+    call = await run.carryOut(call.id);
+  }
+  const settle = async (report: Pick<JobReport, 'ending' | 'log'>) => {
+    const [job] = await run.tx(
+      (tx) => tx<{ notes: Record<string, Json> }[]>`select notes from jobs
+        where workspace_id=${lease.workspaceId} and id=${lease.jobId}`,
+    );
+    return engine.settle(lease, { ...report, notes: job?.notes ?? {}, changed: true });
+  };
+  if (call.status === 'done' || call.status === 'failed')
+    // Several of its steps may have been settled. This run answers for all of them.
+    await run.tx(async (tx) => {
+      await admitJob(tx, lease);
+      await tx`update job_inbox set run_id=${lease.runId} where workspace_id=${lease.workspaceId}
+        and job_id=${lease.jobId} and handled_at is null and run_id is null
+        and kind='resolved' and payload->'routine'->>'callId'=${call.id}`;
+    });
+  if (call.status === 'done') {
+    const done = call;
+    try {
+      return await settle(await run.tx((tx) => ending(tx, lease, done)));
+    } catch (error) {
+      if (!(error instanceof AppError) || error.status !== 422) throw error;
+      return engine.failHandled(lease, 'routine_failed', `${call.operation}: ${error.message}`);
+    }
+  }
+  if (call.status === 'failed')
+    return engine.failHandled(
+      lease,
+      call.error_code === 'routine_missing' ? 'routine_missing' : 'routine_failed',
+      `${call.operation}: ${toolFailure(call).message}`,
+    );
+  // Settling the step carries the call on, in a run of its own.
+  return settle({
+    ending: { kind: 'wait' },
+    log: `The routine ${call.operation} waits: the result of one of its steps is unknown.`,
+  });
+}

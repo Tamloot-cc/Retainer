@@ -53,7 +53,7 @@ it('keeps pre-CLI grants, API keys and workspace data live across migration', as
     // The current record writer also looks up Jobs triggers. The pre-CLI
     // database has none. Expose empty read-only relations while seeding it.
     await db.owner`create view job_plans as select null::uuid as workspace_id, null::uuid as id,
-      null::uuid as active_version_id, null::text as status where false`;
+      null::uuid as active_version_id, null::text as status, null::text as kind where false`;
     await db.owner`create view job_plan_versions as select null::uuid as workspace_id,
       null::uuid as plan_id, null::uuid as id, null::timestamptz as approved_at,
       null::timestamptz as withdrawn_at where false`;

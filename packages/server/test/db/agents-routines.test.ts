@@ -1,0 +1,282 @@
+import type { AgentTrigger } from '@retainer/shared';
+import { describe, expect, it, vi } from 'vitest';
+import { inWorkspace } from '../../src/db/tx.js';
+import { createRecord, patchRecord } from '../../src/records/service.js';
+import { getSchema } from '../../src/schema/compiled.js';
+import { codeWorld } from '../helpers/agent-code.js';
+import { finish, repeated, required } from '../helpers/agents.js';
+import { useTestDatabase } from '../helpers/db.js';
+
+/** Routines in the real sandbox, started by triggers (docs/specs/agents-rebuild-step-2.md §7). */
+vi.stubEnv('RETAINER_AGENTS', 'true');
+const db = useTestDatabase();
+const DANA = 'dana@example.com';
+
+const routine = (body: string, rest = '') => `
+export const routines = {
+  async confirm(event: RoutineEvent, ctx: Ctx) { ${body} },
+};
+${rest}`;
+const mail = (step: string) =>
+  `await ctx.email_send('${step}', { to: ['${DANA}'], subject: 'Your visit', text: '${step}' });`;
+const task = (step: string) =>
+  `await ctx.upsert_record('${step}', { object: 'task', values: { title: '${step}' } });`;
+
+async function world(options: Parameters<typeof codeWorld>[1] = {}) {
+  const w = await codeWorld(db, options);
+  const schema = await inWorkspace(w.sql, w.workspaceId, (tx) => getSchema(tx, w.workspaceId));
+  const type = required(schema.objectsByName.get('person'));
+  const title = required(type.fieldsByName.get('jobTitle')).key;
+  const trigger = (changes: Partial<AgentTrigger> = {}): AgentTrigger => ({
+    name: 'booked',
+    on: {
+      kind: 'record_change',
+      objectTypeId: type.id,
+      operation: 'update',
+      fieldKey: title,
+      enteredValue: 'Booked',
+    },
+    do: { routine: 'confirm' },
+    key: 'record',
+    ...changes,
+  });
+  const dana = (
+    await createRecord(w.sql, w.caller, 'person', {
+      name: { first: 'Dana', last: 'Levi' },
+      emails: DANA,
+      jobTitle: 'Patient',
+    })
+  ).record.id;
+  /** Books Dana, which fires the trigger, and returns the assignment. */
+  async function book(planId: string) {
+    for (const jobTitle of ['Patient', 'Booked'])
+      await patchRecord(w.sql, w.caller, dana, { values: { jobTitle } });
+    await w.triggers.process(w.workspaceId);
+    const [job] = await w.owner<{ id: string }[]>`select id from jobs where plan_id=${planId}
+      order by started_at desc limit 1`;
+    return required(job).id;
+  }
+  /** One run of an assignment whose next delivery is a routine's. The model is never asked. */
+  async function runs(id: string) {
+    const session = required(await w.claim(id));
+    return required(await session.open());
+  }
+  const lastRun = async (id: string) =>
+    required(
+      (
+        await w.owner<
+          { state: string; failure_code: string | null; model_answers: number }[]
+        >`select state,failure_code,model_answers from job_runs where job_id=${id}
+          order by number desc limit 1`
+      )[0],
+    );
+  const calls = async (id: string) =>
+    (await w.actions(id)).filter((action) => action.kind === 'function');
+  return { ...w, trigger, dana, book, runs, lastRun, calls };
+}
+
+describe.concurrent('a routine', () => {
+  it('runs without a model and finishes the assignment', async () => {
+    const w = await world();
+    const agent = await w.codeAgent(
+      routine(`${task('Confirm')} return { outcome: event.trigger + ' ' + event.record!.id };`),
+      { triggers: [w.trigger()] },
+    );
+    w.work();
+    const id = await w.book(agent.id);
+    expect(await w.runs(id)).toMatchObject({ state: 'done' });
+    expect(await w.agents.getAssignment(w.caller, id)).toMatchObject({
+      state: 'done',
+      outcome: `booked ${w.dana}`,
+      goal: expect.stringContaining('confirm'),
+    });
+    expect(await w.lastRun(id)).toMatchObject({ model_answers: 0, failure_code: null });
+    expect(await w.calls(id)).toMatchObject([{ operation: 'confirm', status: 'done' }]);
+  }, 60_000);
+
+  it('waits as it asks, and is called again with the reason', async () => {
+    const w = await world();
+    const agent = await w.codeAgent(
+      routine(`
+        if (event.wakeup) return { outcome: 'woke for ' + event.wakeup.reason };
+        return { wait: { at: new Date(Date.now() + 3_600_000).toISOString(), reason: 'the visit' } };`),
+      { triggers: [w.trigger()] },
+    );
+    w.work();
+    const id = await w.book(agent.id);
+    await w.runs(id);
+    expect(await w.job(id)).toMatchObject({ state: 'waiting' });
+    expect(await w.claim(id)).toBeUndefined();
+    await w.owner`update job_wakeups set at=clock_timestamp()-interval '1 second'
+      where job_id=${id}`;
+    await w.owner`update jobs set timer_at=clock_timestamp()-interval '1 second' where id=${id}`;
+    await w.engine.tick(w.workspaceId, 50, 'agent');
+    await w.runs(id);
+    expect(await w.agents.getAssignment(w.caller, id)).toMatchObject({
+      state: 'done',
+      outcome: 'woke for the visit',
+    });
+    expect(await w.calls(id)).toHaveLength(2);
+  }, 60_000);
+
+  it('is not run again after it failed, and the next trigger runs it as a new call', async () => {
+    const w = await world();
+    const agent = await w.codeAgent(
+      routine(
+        `${task('Tried')} if (!(await ctx.query_records('look', { object: 'task', filter: { title: { eq: 'Fixed' } } }) as any).records?.length) throw new Error('no fix yet');`,
+      ),
+      { triggers: [w.trigger()] },
+    );
+    w.work();
+    const id = await w.book(agent.id);
+    await w.runs(id);
+    expect(await w.lastRun(id)).toMatchObject({ failure_code: 'routine_failed' });
+    expect(await w.job(id)).toMatchObject({ next_run_at: null });
+    expect(await w.claim(id)).toBeUndefined();
+    expect(await w.calls(id)).toMatchObject([
+      { status: 'failed', result: { message: expect.stringContaining('no fix yet') } },
+    ]);
+
+    await createRecord(w.sql, w.caller, 'task', { title: 'Fixed' });
+    expect(await w.book(agent.id)).toBe(id);
+    await w.runs(id);
+    expect(await w.agents.getAssignment(w.caller, id)).toMatchObject({ state: 'done' });
+  }, 60_000);
+
+  it('leaves the model to answer a message, with the failure in its history', async () => {
+    const w = await world();
+    const agent = await w.codeAgent(routine(`throw new Error('the calendar is closed');`), {
+      triggers: [w.trigger()],
+    });
+    w.work();
+    const id = await w.book(agent.id);
+    await w.runs(id);
+    await w.agents.messageAssignment(w.caller, id, {
+      text: 'Please do it by hand.',
+      idempotencyKey: 'one',
+    });
+    const { turns } = await w.run(id, [finish()]);
+    expect(turns[0]?.context).toContain('Please do it by hand.');
+    expect(turns[0]?.context).toContain('the calendar is closed');
+  }, 60_000);
+
+  it('waits for an unknown step, and its ending applies once that is settled', async () => {
+    const w = await world();
+    const agent = await w.codeAgent(
+      routine(`${mail('invite')} ${task('After')} return { outcome: 'invited' };`),
+      { triggers: [w.trigger()] },
+    );
+    w.work();
+    w.mail.mode = 'lose';
+    const id = await w.book(agent.id);
+    await w.runs(id);
+    const [call] = await w.calls(id);
+    expect(call).toMatchObject({ status: 'unknown' });
+    expect(await w.claim(id)).toBeUndefined();
+    const step = required((await w.actions(id)).find((action) => action.effect_class === 'send'));
+    await w.agents.resolveAction(w.caller, id, step.id, { outcome: 'done' });
+    await w.runs(id);
+    expect(await w.calls(id)).toMatchObject([{ id: required(call).id, status: 'done' }]);
+    // Nobody knows the message the member says arrived, so no answer to it can come here.
+    expect(await w.job(id)).toMatchObject({ state: 'done', send_count: 1 });
+    expect(w.mail.requests).toHaveLength(1);
+  }, 60_000);
+
+  it('leaves its assignment open for the answer to an email it sent', async () => {
+    const w = await world();
+    const agent = await w.codeAgent(routine(mail('invite')), { triggers: [w.trigger()] });
+    w.work();
+    const id = await w.book(agent.id);
+    await w.runs(id);
+    expect(await w.job(id)).toMatchObject({ state: 'waiting', send_count: 1 });
+    const { threadId } = required(w.mail.accepted[0]);
+    const reply = await w.deliver({ threadId, from: DANA, text: 'I will be there.' });
+    expect(reply).toMatchObject({ owner: id, delivered: true });
+    const { turns } = await w.run(id, [finish()]);
+    expect(turns[0]?.context).toContain('I will be there.');
+  }, 60_000);
+
+  it('fails when the member drops its call', async () => {
+    const w = await world();
+    const agent = await w.codeAgent(routine(mail('invite')), { triggers: [w.trigger()] });
+    w.work();
+    w.mail.mode = 'lose';
+    const id = await w.book(agent.id);
+    await w.runs(id);
+    const [call] = await w.calls(id);
+    await w.agents.resolveAction(w.caller, id, required(call).id, { outcome: 'dropped' });
+    await w.runs(id);
+    expect(await w.lastRun(id)).toMatchObject({ failure_code: 'routine_failed' });
+    expect(await w.claim(id)).toBeUndefined();
+  }, 60_000);
+
+  it('says so when the code no longer exports it', async () => {
+    const w = await world();
+    const agent = await w.codeAgent(routine('return;'), { triggers: [w.trigger()] });
+    const id = await w.book(agent.id);
+    const definition = w.definition({ code: `export const routines = { async other() {} };` });
+    await w.agents.saveVersion(w.caller, agent.id, { definition });
+    await w.worker.check(w.workspaceId, AbortSignal.timeout(20_000));
+    await w.waitFor(async () =>
+      expect((await w.agents.get(w.caller, agent.id)).versionNumber).toBe(2),
+    );
+    await w.runs(id);
+    expect(await w.lastRun(id)).toMatchObject({ failure_code: 'routine_missing' });
+  }, 60_000);
+
+  it('is carried on by the next run when the role is lost, with each step once', async () => {
+    const w = await world();
+    const agent = await w.codeAgent(
+      routine(`${task('One')} ${mail('two')} return { outcome: 'both' };`),
+      { triggers: [w.trigger()] },
+    );
+    const id = await w.book(agent.id);
+    const first = required(await w.claim(id));
+    let started = false;
+    w.hooks.after = async () => {
+      if (started) return;
+      started = true;
+      await w.expireLease(id);
+    };
+    w.work();
+    await repeated(() => w.runtime.load(first.lease)).catch(() => {});
+    await w.waitFor(async () => {
+      const [run] = await w.owner`select 1 from job_runs where job_id=${id} and state='leased'
+        and lease_until>clock_timestamp()`;
+      expect(run).toBeUndefined();
+    });
+    const session = required(await w.claim(id));
+    await session.open();
+    expect(await w.calls(id)).toMatchObject([{ status: 'done' }]);
+    expect(w.mail.accepted).toHaveLength(1);
+    const tasks = await w.owner`select r.id from records r join object_types o
+      on o.id=r.object_type_id where r.workspace_id=${w.workspaceId} and o.name_singular='task'`;
+    expect(tasks).toHaveLength(1);
+  }, 60_000);
+
+  it('never shares a run with the model, whichever delivery came first', async () => {
+    const w = await world();
+    const agent = await w.codeAgent(routine(`${task('Mine')}`), { triggers: [w.trigger()] });
+    w.work();
+    const id = await w.start(agent.id, { about: w.dana, key: 'record' });
+    // The model is running when the routine's start arrives.
+    const session = required(await w.claim(id));
+    await session.open();
+    expect(await w.book(agent.id)).toBe(id);
+    const next = await session.answer({
+      calls: [{ tool: 'query_records', input: { object: 'task' } }],
+    });
+    expect(next).toBeUndefined();
+    expect(session.turns.at(-1)?.events ?? '').not.toContain('confirm');
+    await w.agents.messageAssignment(w.caller, id, {
+      text: 'One more thing.',
+      idempotencyKey: 'late',
+    });
+    const waited = await session.answer({ calls: [{ tool: 'finish', input: { outcome: 'x' } }] });
+    if (!waited) await session.answer(finish());
+    await w.runs(id);
+    expect(await w.calls(id)).toMatchObject([{ status: 'done' }]);
+    // A model ran on it, so the routine does not end it.
+    expect((await w.job(id)).state).not.toBe('done');
+  }, 60_000);
+});

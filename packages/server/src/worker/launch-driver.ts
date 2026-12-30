@@ -1,12 +1,7 @@
 import { request as httpRequest, type IncomingMessage } from 'node:http';
 import { request as httpsRequest } from 'node:https';
-import { executionResultSchema, type Invocation } from '@retainer/extension';
-import {
-  JOB_CHECK_OUTPUT_BYTES,
-  type JobCheckInvocation,
-  type JobInvocation,
-  jobCheckExecutionResultSchema,
-} from '@retainer/shared';
+import { type ExecutionResult, executionResultSchema, type Invocation } from '@retainer/extension';
+import { type ClosedInvocation, closedKind } from '@retainer/shared';
 import type { Executable, ExecutionDriver } from './extensions.js';
 
 /** Talks only to a trusted configured launcher; target selection stays outside invocation JSON. */
@@ -31,7 +26,7 @@ export class LauncherDriver implements ExecutionDriver {
   }
   async invoke(
     executable: Executable,
-    invocation: Invocation | JobInvocation | JobCheckInvocation,
+    invocation: Invocation | ClosedInvocation,
     signal: AbortSignal,
   ) {
     const url = new URL('/run', this.origin);
@@ -62,8 +57,8 @@ export class LauncherDriver implements ExecutionDriver {
     }
     const chunks: Uint8Array[] = [];
     let bytes = 0;
-    const checking = 'kind' in invocation && invocation.kind === 'job_check';
-    const outputLimit = checking ? JOB_CHECK_OUTPUT_BYTES : 65536;
+    const closed = closedKind(invocation);
+    const outputLimit = closed?.outputBytes ?? 65536;
     for await (const chunk of response) {
       bytes += chunk.length;
       if (bytes > outputLimit) throw new Error('launcher result exceeds the allowed size');
@@ -71,9 +66,7 @@ export class LauncherDriver implements ExecutionDriver {
     }
     try {
       const result: unknown = JSON.parse(Buffer.concat(chunks).toString());
-      return checking
-        ? jobCheckExecutionResultSchema.parse(result)
-        : executionResultSchema.parse(result);
+      return (closed?.result ?? executionResultSchema).parse(result) as ExecutionResult;
     } catch {
       throw new Error('invalid launcher result');
     }

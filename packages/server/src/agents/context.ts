@@ -59,6 +59,8 @@ export type ContextParts = {
   /** The `about` record first, then the record that owns each address. */
   records: { id: string; title: string; text: string }[];
   conversation: ContextMessage[];
+  /** What the agent's own `context` function added, or why it is missing (step 2 §6.4). */
+  said?: { text: string } | { missing: string };
   /** What this run, and failed runs since the last settled one, already decided and did. */
   steps: string[];
   events: string[];
@@ -115,6 +117,18 @@ export function renderContext(
     ),
     section('Open items', parts.openItems.map((item) => `- ${item}`).join('\n')),
   ];
+  const added = !parts.said
+    ? []
+    : 'text' in parts.said
+      ? parts.said.text.trim()
+        ? [section('Added by your code', parts.said.text)]
+        : []
+      : [
+          section(
+            'Added by your code',
+            `Missing in this run: the context function gave nothing. ${parts.said.missing}`,
+          ),
+        ];
   const tail = [
     ...(parts.steps.length
       ? [section('What you already did in this run', parts.steps.join('\n\n'))]
@@ -132,6 +146,7 @@ export function renderContext(
   let droppedRecords = 0;
   const over = () =>
     size(fixed) +
+      size(added) +
       size(tail) +
       size(records.slice(0, records.length - droppedRecords)) +
       size(messages.slice(droppedMessages)) >
@@ -160,6 +175,7 @@ export function renderContext(
           : []),
       ].join('\n\n'),
     ),
+    ...added,
     section(
       'Conversation on the threads you own, oldest first',
       [
@@ -178,6 +194,10 @@ const text = (value: unknown, max = 2000) => {
   return raw.length > max ? `${raw.slice(0, max)}… (${raw.length - max} more characters)` : raw;
 };
 
+/** The name of the trigger that made a `start` event, if one did. */
+const triggered = (payload: Record<string, unknown>) =>
+  (payload.trigger as { name?: string } | undefined)?.name;
+
 /** One event as the model reads it. An email's text is read from its event record. */
 export function renderEvent(
   delivery: Pick<JobDelivery, 'seq' | 'kind' | 'payload' | 'received_at'>,
@@ -191,8 +211,27 @@ export function renderEvent(
       : 'someone';
   const head = `[event ${delivery.seq}, ${delivery.kind}, ${stamp(new Date(delivery.received_at), timeZone)}]`;
   switch (delivery.kind) {
-    case 'start':
+    case 'start': {
+      const fired = triggered(payload);
+      if (fired) {
+        const eventId = (payload.email as { eventId?: unknown } | undefined)?.eventId;
+        const body = eventId ? bodies.get(String(eventId)) : undefined;
+        const record = (payload.record as { id?: unknown } | undefined)?.id;
+        return [
+          `${head} The trigger ${fired} fired.`,
+          payload.routine ? `It runs the routine ${String(payload.routine)}.` : '',
+          payload.goal ? `Goal: ${text(payload.goal, AGENT_TEXT_MAX)}` : '',
+          payload.instructions ? `Instructions: ${text(payload.instructions, AGENT_TEXT_MAX)}` : '',
+          record ? `Record: ${String(record)}` : '',
+          eventId
+            ? `A new email started it. To answer it, call email_reply with replyTo ${String(eventId)}, not the reply reference in its text.${body ? `\n${body.title ? `${body.title}\n` : ''}${text(body.text, 20_000)}` : ''}`
+            : '',
+        ]
+          .filter(Boolean)
+          .join('\n');
+      }
       return `${head} ${who(payload.by)} started this assignment.\nGoal: ${text(payload.goal, AGENT_TEXT_MAX)}${payload.instructions ? `\nInstructions: ${text(payload.instructions, AGENT_TEXT_MAX)}` : ''}`;
+    }
     case 'message': {
       const body = bodies.get(String(payload.eventId));
       return `${head} An email arrived on a thread you own. To answer it, call email_reply with replyTo ${String(payload.eventId)}.${body ? `\n${body.title ? `${body.title}\n` : ''}${text(body.text, 20_000)}` : '\nRead it with get_context or history_read.'}`;
@@ -210,7 +249,7 @@ export function renderEvent(
     case 'expiry':
       return `${head} This is the assignment's last day. This is your last run: wrap up and finish.`;
     case 'resolved':
-      return `${head} An action whose result was unknown is settled (${String(payload.actionId)}): ${String(payload.status)}${payload.errorCode ? ` (${String(payload.errorCode)})` : ''}. ${text(payload.result, 600)}`;
+      return `${head} An action you were waiting on is settled (${String(payload.actionId)}): ${String(payload.status)}${payload.errorCode ? ` (${String(payload.errorCode)})` : ''}. ${text(payload.result, 4000)}`;
     default:
       return `${head} ${text(payload)}`;
   }
@@ -282,9 +321,10 @@ export async function gatherContext(
       .map((q) => `Answered question ${q.id}: ${q.question} → ${text(q.answer, 600)}`),
     ...wakeups.map((w) => `Pending wake-up ${w.id} at ${stamp(w.at, timeZone)}: ${w.reason}`),
     ...watches.map((w) => `Pending watch ${w.id} on record ${w.record_id}: ${w.reason}`),
-    ...unknown.map(
-      (a) =>
-        `UNKNOWN result: action ${a.id}, ${a.tool ?? a.operation}(${text((a.request as { input?: unknown } | null)?.input, 600)}). It may have happened. Do not repeat it.`,
+    ...unknown.map((a) =>
+      a.kind === 'function'
+        ? `Your function ${a.operation} (action ${a.id}) waits: the result of one of its steps is unknown. It goes on by itself once that step is settled. Do not call it again.`
+        : `UNKNOWN result: action ${a.id}, ${a.tool ?? a.operation}(${text((a.request as { input?: unknown } | null)?.input, 600)}). It may have happened. Do not repeat it.`,
     ),
     ...siblings.map(
       (s) =>
@@ -294,12 +334,14 @@ export async function gatherContext(
 
   // Part 6: the synced messages on the owned threads, plus finished sends the sync has not written yet.
   const sends = await tx<LoggedAction[]>`select * from job_actions where workspace_id=${ws}
-    and job_id=${job.id} and effect_class='send' and status='done' order by finished_at,id`;
+    and job_id=${job.id} and effect_class='send' and status='done'
+      and (tool is null or tool in ('email_send','email_reply')) order by finished_at,id`;
   const threads = await tx<
     { id: string; account: JobAccountBinding }[]
-  >`select t.provider_thread_id as id,a.account_binding as account
-     from job_threads t join job_actions a on a.workspace_id=t.workspace_id and a.id=t.first_action_id
-     where t.workspace_id=${ws} and t.job_id=${job.id}`;
+  >`select t.provider_thread_id as id,coalesce(t.account_binding,a.account_binding) as account
+     from job_threads t left join job_actions a on a.workspace_id=t.workspace_id and a.id=t.first_action_id
+     where t.workspace_id=${ws} and t.job_id=${job.id}
+       and coalesce(t.account_binding,a.account_binding) is not null`;
   // Provider message and thread IDs are only unique within one mailbox.
   const groups = new Map<
     string,
@@ -391,11 +433,14 @@ export async function gatherContext(
   };
 }
 
-/** The text of the emails that `message` events deliver. */
+/** The text of the emails that events deliver. */
 export async function eventBodies(tx: Tx, workspaceId: string, deliveries: readonly JobDelivery[]) {
   const ids = deliveries
-    .filter((d) => d.kind === 'message')
-    .map((d) => String((d.payload as { eventId?: unknown }).eventId))
+    .filter((d) => d.kind === 'message' || d.kind === 'start')
+    .map((d) => {
+      const payload = d.payload as { eventId?: unknown; email?: { eventId?: unknown } };
+      return String(payload.eventId ?? payload.email?.eventId);
+    })
     .filter(isUuid);
   if (!ids.length) return new Map<string, { title: string | null; text: string }>();
   const rows = await tx<{ id: string; title: string | null; text: string }[]>`

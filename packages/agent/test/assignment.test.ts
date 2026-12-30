@@ -120,6 +120,20 @@ const lastUserText = (index: number) =>
   );
 
 describe('one run of an assignment', () => {
+  it('asks again while a function or the load is still at work, and shows the model its result', async () => {
+    const waits = { load: 1, carry: 2, next: 1 };
+    const { api, log } = fakeServer();
+    const { load, carry, next } = api;
+    api.load = async () => (waits.load-- > 0 ? { pending: true } : load());
+    api.carry = async (id) => (waits.carry-- > 0 ? { pending: true } : carry(id));
+    api.next = async (after) => (waits.next-- > 0 ? { pending: true } : next(after));
+    anthropic.enqueue(answer(use('t1', 'get_record')), answer(use('t2', 'finish')));
+    expect(await runAssignment({ api })).toEqual(DONE);
+    expect(waits).toEqual({ load: -1, carry: -2, next: -1 });
+    expect(log.filter((line) => line === 'carry get_record')).toHaveLength(1);
+    expect(JSON.stringify(anthropic.requests[1])).toContain('get_record');
+  });
+
   it('saves each answer before its calls, carries them in order, and stops on the ending', async () => {
     const server = fakeServer();
     anthropic.enqueue(

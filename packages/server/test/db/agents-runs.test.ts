@@ -286,7 +286,7 @@ describe.each(MAIL_PROVIDERS)('sends, replies, addresses and recovery (%s)', (pr
     expect((await w.inbox(id)).filter((event) => event.kind === 'resolved')).toHaveLength(1);
     const third = await w.run(id, [
       (turn) => {
-        expect(turn.context).toContain('An action whose result was unknown is settled');
+        expect(turn.context).toContain('An action you were waiting on is settled');
         return send('How did it go?');
       },
       (turn) => {
@@ -484,7 +484,7 @@ describe('endings', () => {
     expect(carried.output).toMatchObject({ error: { code: 'unread_events' } });
     expect((await w.job(id)).state).toBe('running');
     const next = await w.runtime.next(session.lease, session.seq);
-    if (next.ended) throw new Error('the run ended');
+    if (next.ended || next.pending) throw new Error('the run ended');
     expect(next.events).toContain('Wait for me.');
     session.seq = next.seq;
     session.number++;

@@ -1,6 +1,7 @@
 import {
   AGENT_READ_TOOLS,
   type AgentAssignmentTool,
+  type AssignmentStartInput,
   type assignmentToolInputs,
   type JobRecordFilter,
 } from '@retainer/shared';
@@ -23,6 +24,7 @@ import { recordMatchesFilter } from '../records/filter-match.js';
 import { getSchema } from '../schema/compiled.js';
 import { readHistory } from './context.js';
 import type { Mailboxes } from './mail.js';
+import { startFromStep } from './start.js';
 import { isAssignmentTool } from './tools.js';
 
 /** Notes in any script fit the run's report with an ending beside them. */
@@ -40,9 +42,16 @@ const matches = async (tx: Tx, workspaceId: string, recordId: string, condition:
     condition as JobRecordFilter,
   );
 
-function capped(output: unknown): Json {
+function capped(output: unknown, whole = false): Json {
   const text = JSON.stringify(output ?? null);
   if (text.length <= TOOL_RESULT_MAX) return (output ?? null) as Json;
+  // Code cannot read a cut result, so its step fails instead.
+  if (whole)
+    throw new AppError(
+      422,
+      'result_too_large',
+      `The result is ${text.length} characters and a step returns at most ${TOOL_RESULT_MAX}. Ask for less.`,
+    );
   return {
     truncated: true,
     note: `The result was ${text.length} characters and is cut at ${TOOL_RESULT_MAX}. Narrow the call to read the rest.`,
@@ -152,10 +161,21 @@ export function localTools(ports: LocalToolPorts) {
         const input = raw as Input<'wakeup_set'>;
         return settle(lease, action, async (tx) => {
           const [clock] = await tx<{ now: Date }[]>`select clock_timestamp() as now`;
-          const at =
+          const now = clock?.now ?? new Date();
+          // Code reads the time its call first started at, however late it is carried on.
+          const [call] = action.parent_id
+            ? await tx<{ started: string | null }[]>`select request->'inputs'->>'now' as started
+                from job_actions where workspace_id=${ws} and id=${action.parent_id}`
+            : [];
+          const started = call?.started ? new Date(call.started) : undefined;
+          let at =
             'at' in input
               ? new Date(input.at)
-              : new Date((clock?.now ?? new Date()).getTime() + input.inMinutes * 60_000);
+              : new Date((started ?? now).getTime() + input.inMinutes * 60_000);
+          // A time that passed meanwhile becomes the earliest one, and the result says which.
+          const earliest = now.getTime() + 60_000;
+          if (started && at.getTime() >= started.getTime() + 55_000 && at.getTime() < earliest)
+            at = new Date(earliest);
           const made = await setWakeup(tx, lease, {
             at,
             reason: input.reason,
@@ -222,6 +242,7 @@ export function localTools(ports: LocalToolPorts) {
               kinds: input.kinds,
               limit: input.limit,
             }),
+            !!action.parent_id,
           );
         });
       }
@@ -291,6 +312,21 @@ export function localTools(ports: LocalToolPorts) {
     }
   }
 
+  function startAssignment(lease: JobLease, action: JobAction) {
+    const { input } = action.request as { input: AssignmentStartInput };
+    return settle(
+      lease,
+      action,
+      async (tx) => (await startFromStep(tx, lease, action.id, input)) as Json,
+      // Routing comes before any job's lock.
+      async (tx) => {
+        const [me] = await tx<{ plan_id: string }[]>`select plan_id from jobs
+          where workspace_id=${lease.workspaceId} and id=${lease.jobId}`;
+        if (me) await lockPlanRouting(tx, lease.workspaceId, me.plan_id);
+      },
+    );
+  }
+
   async function retainerTool(lease: JobLease, action: JobAction) {
     const host = ports.host;
     const nonce = action.dispatch_nonce;
@@ -321,8 +357,14 @@ export function localTools(ports: LocalToolPorts) {
       );
       const result = await host.call(await ports.caller(lease), action.operation, input);
       if (!result.ok) return resolve(refusal(result.error));
+      let output: Json;
+      try {
+        output = capped(result.output, !!action.parent_id);
+      } catch (error) {
+        return resolve(failed(error as AppError));
+      }
       return resolve(
-        { status: 'done', result: capped(result.output) },
+        { status: 'done', result: output },
         { ids: recordsRead(input, result.output), position },
       );
     }
@@ -331,7 +373,7 @@ export function localTools(ports: LocalToolPorts) {
         lease,
         actionId: action.id,
         nonce,
-        result: capped,
+        result: (output) => capped(output),
         recordIds: (output) => recordsRead(input, output),
       }),
       action.operation,
@@ -354,5 +396,7 @@ export function localTools(ports: LocalToolPorts) {
   return (lease: JobLease, action: JobAction): Promise<JobAction> =>
     isAssignmentTool(action.operation)
       ? assignmentTool(lease, action, action.operation)
-      : retainerTool(lease, action);
+      : action.operation === 'assignment_start'
+        ? startAssignment(lease, action)
+        : retainerTool(lease, action);
 }

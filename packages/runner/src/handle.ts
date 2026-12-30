@@ -6,11 +6,15 @@ import {
   type VerificationResult,
 } from '@retainer/extension';
 import {
+  AGENT_CODE_LIMITS,
+  agentCheckInvocationSchema,
+  agentFunctionInvocationSchema,
   JOB_CHECK_SECONDS,
   JOB_RUNTIME_LIMITS,
   jobCheckInvocationSchema,
   jobInvocationSchema,
 } from '@retainer/shared';
+import { checkAgentCode, executeAgentFunction } from './agent.js';
 import { checkJobPlan, executeJobPlan } from './job.js';
 import { previewJobPlan } from './job-preview.js';
 import { settle } from './outcome.js';
@@ -52,8 +56,11 @@ export async function handle(
       return { status: 'failed', code: 'invalid_invocation' };
     const event: unknown = JSON.parse(text);
     const kind = (event as { kind?: string })?.kind;
-    if (kind !== 'job_check' && kind !== 'job_plan' && bytes > 524288)
-      return { status: 'failed', code: 'invalid_invocation' };
+    // These carry source or compiled code.
+    const carriesCode = ['job_check', 'job_plan', 'agent_check', 'agent_function'].includes(
+      kind ?? '',
+    );
+    if (!carriesCode && bytes > 524288) return { status: 'failed', code: 'invalid_invocation' };
     const releaseDigest = await bundledRelease();
     if (kind === 'health') {
       if (!releaseDigest) return { status: 'failed', code: 'incompatible_runtime' };
@@ -87,6 +94,33 @@ export async function handle(
       if (remaining <= 0 || remaining > JOB_RUNTIME_LIMITS.maxRunSeconds * 1000)
         return { status: 'failed', code: 'invalid_deadline' };
       return await executeJobPlan(job, AbortSignal.timeout(remaining));
+    }
+    if (kind === 'agent_check' || kind === 'agent_function') {
+      if (mode === 'verify') return { status: 'failed', code: 'invalid_invocation' };
+      const agent =
+        kind === 'agent_check'
+          ? agentCheckInvocationSchema.parse(event)
+          : agentFunctionInvocationSchema.parse(event);
+      if (!releaseDigest || agent.releaseDigest !== releaseDigest)
+        return { status: 'failed', code: 'incompatible_runtime' };
+      const seconds =
+        agent.kind === 'agent_check' ? JOB_CHECK_SECONDS : AGENT_CODE_LIMITS.runSeconds;
+      const remaining = Date.parse(agent.deadline) - Date.now();
+      if (remaining <= 0 || remaining > seconds * 1000)
+        return { status: 'failed', code: 'invalid_deadline' };
+      const signal = AbortSignal.timeout(remaining);
+      if (agent.kind === 'agent_function') return await executeAgentFunction(agent, signal);
+      try {
+        return {
+          status: 'succeeded',
+          output: await checkAgentCode(agent.code, agent.types, signal),
+        };
+      } catch {
+        return {
+          status: 'failed',
+          code: signal.aborted ? 'execution_timeout' : 'sandbox_unavailable',
+        };
+      }
     }
     const verifying = kind === 'webhook';
     if ((verifying && mode === 'job') || (!verifying && mode === 'verify'))

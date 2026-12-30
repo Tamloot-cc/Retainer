@@ -364,7 +364,10 @@ export class ChangeCollector {
         merged_from_id: this.mergedFrom,
       });
     }
-    if (this.captureJobs) await captureJobTransitions(tx, this.workspace, jobChanges);
+    if (this.captureJobs)
+      await captureJobTransitions(tx, this.workspace, jobChanges, (sp, recordId, filter) =>
+        recordMatchesFilter(sp, this.workspace, this.schema, recordId, filter),
+      );
     // Watches of assignments, fired while this transaction still holds the records.
     if (this.captureJobs && process.env.RETAINER_AGENTS === 'true')
       await fireRecordWatches(

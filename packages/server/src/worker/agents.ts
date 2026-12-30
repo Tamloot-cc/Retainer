@@ -58,6 +58,8 @@ type Options = {
   /** Workspaces with due work, after the given one. */
   discover(limit: number, after: string | null): Promise<string[]>;
   engine: Pick<JobEngine, 'claim' | 'tick' | 'fail'>;
+  /** Starts what the agents' triggers caught. */
+  triggers?: { process(workspaceId: string): Promise<number> };
   tokens: Pick<RunTokens, 'issueJob'>;
   driver: AgentRunDriver;
   onError(error: unknown): void;
@@ -102,13 +104,16 @@ export class AgentWorker {
   /** One pass: wake-ups, expiry and retries come due in `tick`, then the due runs start. */
   async pass(deadline = Date.now() + 10_000) {
     let started = 0;
-    if (Date.now() < this.pausedUntil) return started;
     const workspaces = await this.options.discover(50, this.after);
     this.after = workspaces.at(-1) ?? null;
     for (const workspaceId of workspaces) {
-      if (Date.now() >= deadline || Date.now() < this.pausedUntil) break;
+      if (Date.now() >= deadline) break;
       try {
         await this.options.engine.tick(workspaceId, 50, 'agent');
+        // A trigger that cannot start its work leaves the runs that are due to go on.
+        await this.options.triggers?.process(workspaceId).catch(this.options.onError);
+        // Triggers and wake-ups come due while the agent role is away. Its runs wait for it.
+        if (Date.now() < this.pausedUntil) continue;
         started += await this.start(workspaceId, undefined, deadline);
       } catch (error) {
         this.options.onError(error);

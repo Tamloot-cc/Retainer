@@ -79,9 +79,13 @@ export async function cancelWakeup(tx: Tx, workspaceId: string, jobId: string, i
  * wake-up's row, so a second look at the same row appends nothing.
  */
 export async function fireDueWakeups(tx: Tx, job: JobView, now: Date) {
-  const due = await tx<JobWakeup[]>`update job_wakeups set fired_at=${now}
+  const due = await tx<(JobWakeup & { routine: { name: string; callId: string } | null })[]>`
+    update job_wakeups w set fired_at=${now}
     where workspace_id=${job.workspace_id} and job_id=${job.id} and cancelled_at is null
-      and fired_at is null and at<=${now} returning id,job_id,at,reason`;
+      and fired_at is null and at<=${now} returning id,job_id,at,reason,
+      (select jsonb_build_object('name',a.operation,'callId',a.id) from job_actions a
+        where a.workspace_id=w.workspace_id and a.id=w.action_id
+          and a.request->'operation'->>'role'='routine') as routine`;
   for (const wakeup of due.sort((a, b) => a.at.getTime() - b.at.getTime()))
     await routeJobDelivery(tx, job.workspace_id, {
       planId: job.plan_id,
@@ -89,7 +93,13 @@ export async function fireDueWakeups(tx: Tx, job: JobView, now: Date) {
       sourceScope: job.id,
       sourceId: wakeup.id,
       kind: 'wakeup',
-      payload: { wakeupId: wakeup.id, reason: wakeup.reason, at: wakeup.at.toISOString() },
+      payload: {
+        wakeupId: wakeup.id,
+        reason: wakeup.reason,
+        at: wakeup.at.toISOString(),
+        // A routine asked for it, so the same routine is called again.
+        ...(wakeup.routine && { routine: wakeup.routine }),
+      },
       jobIds: [job.id],
     });
   await syncTimer(tx, job.workspace_id, job.id);

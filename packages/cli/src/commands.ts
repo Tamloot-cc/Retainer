@@ -690,7 +690,30 @@ export const commandGroups = [
         'Workspace · read. Agents work on assignments by themselves over email. Only on servers where they are turned on; how to build one: retainer guide agents',
         'agents',
       ],
-      ['agent show', '<agent>', 'Workspace · read the running definition', 'agent show <agent>'],
+      [
+        'agent show',
+        '<agent>',
+        'Workspace · read the running definition, its triggers, and a newer version whose code is being checked or failed',
+        'agent show <agent>',
+      ],
+      [
+        'agent version',
+        '<agent> <version>',
+        'Workspace · read one version, with the problems its code has',
+        'agent version <agent> <version>',
+      ],
+      [
+        'agent triggers',
+        '<agent> [--cursor <cursor>]',
+        'Workspace · read what fired its triggers, what that started, or why it started nothing',
+        'agent triggers <agent>',
+      ],
+      [
+        'agent capabilities',
+        '',
+        'Workspace · read the record type IDs and field keys triggers take, the extension tools you can list on an agent, and the types its code is checked against',
+        'agent capabilities',
+      ],
       [
         'agent create',
         '--file <path|->',
@@ -700,7 +723,7 @@ export const commandGroups = [
       [
         'agent save',
         '<agent> --file <path|->',
-        'Workspace editor/admin · acts for you. Saves the whole definition as a new version and runs it; undo.versionId goes back',
+        'Workspace editor/admin · acts for you. Saves the whole definition as a new version and runs it, with code once that passed its check; undo.versionId goes back',
         'agent save <agent> --file agent.json',
       ],
       [

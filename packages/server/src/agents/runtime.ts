@@ -1,12 +1,16 @@
 import {
+  AGENT_CODE_LIMITS,
   type AgentDefinition,
   type AgentEnding,
+  type AgentManifest,
   type AgentRunLoad,
   type AgentRunNext,
   type AgentRunResult,
   type AgentRunSaved,
   type AgentRunSettlement,
   type AgentRunStep,
+  type AgentStepRequest,
+  type AgentStepResult,
   agentDefinitionSchema,
   agentRunStepSchema,
 } from '@retainer/shared';
@@ -16,7 +20,7 @@ import type { Sql } from '../db/client.js';
 import { inWorkspace, type Tx } from '../db/tx.js';
 import { AppError } from '../errors.js';
 import { requestHash } from '../idempotency.js';
-import { claimJobThread, readAction } from '../job-runtime/actions.js';
+import { claimJobThread, readAction, reserveJobAction } from '../job-runtime/actions.js';
 import { admitJob, liveJobMember } from '../job-runtime/authority.js';
 import { modelSpend, type SavedDecision } from '../job-runtime/decisions.js';
 import type { JobEngine } from '../job-runtime/engine.js';
@@ -31,6 +35,7 @@ import type {
 } from '../job-runtime/types.js';
 import { pendingWakeups } from '../job-runtime/wakeups.js';
 import { feedPosition, markSeen, pendingWatches } from '../job-runtime/watches.js';
+import { manifestOf } from './code.js';
 import {
   eventBodies,
   gatherContext,
@@ -40,17 +45,28 @@ import {
   systemPrompt,
 } from './context.js';
 import { DEFAULT_AGENT_MODEL } from './definition.js';
+import type { ExtensionTools } from './extension-tools.js';
+import { checkCall, type FunctionCall, serveStep, timeOutContext } from './functions.js';
 import { localTools } from './local-tools.js';
 import { adapterFor, type MailAdapter, type Mailboxes } from './mail.js';
 import { modelUsd } from './prices.js';
+import { routineDelivery, runRoutine } from './routines.js';
 import {
   AgentRun,
   type EndingRefusal,
+  Pending,
   RUN_ANSWERS,
   RUN_ANSWERS_WARNING,
   type RunPorts,
 } from './run.js';
-import { type Decided, decideCall, isEndingTool, toolList, toolOutput } from './tools.js';
+import {
+  type Decided,
+  decideCall,
+  isEndingTool,
+  toolFailure,
+  toolList,
+  toolOutput,
+} from './tools.js';
 
 /** A record in the prompt takes at most this many characters. */
 const RECORD_CHARS = 16_000;
@@ -59,6 +75,10 @@ export type AgentRuntimeOptions = {
   sql: Sql;
   engine: JobEngine;
   mailboxes: Mailboxes;
+  /** Installed extension tools, for agents that list them. */
+  extensions?: ExtensionTools | undefined;
+  /** Tells a worker that a function call waits for it. */
+  wakeFunction?: RunPorts['wakeFunction'] | undefined;
   /** Retainer's own tools. Without it an agent has only its assignment tools and its mail. */
   host?: RetainerToolHost | undefined;
 };
@@ -69,6 +89,7 @@ type Loaded = {
   definition: AgentDefinition;
   name: string;
   mail: Mail | undefined;
+  manifest: AgentManifest | null;
 };
 
 const view = (settlement: JobSettlement): AgentRunSettlement => ({
@@ -110,23 +131,34 @@ export class AgentRuntime {
 
   /** The definition of the version the assignment is pinned to, with its mailbox. */
   private async definition(tx: Tx, lease: JobLease) {
-    const [row] = await tx<{ definition: unknown; name: string; accounts: JobAccountBinding[] }[]>`
-      select v.definition,v.name,coalesce(j.authority->'accounts','[]'::jsonb) as accounts
+    const [row] = await tx<
+      { definition: unknown; validation: unknown; name: string; accounts: JobAccountBinding[] }[]
+    >`select v.definition,v.validation,v.name,coalesce(j.authority->'accounts','[]'::jsonb) as accounts
       from jobs j join job_plan_versions v on v.workspace_id=j.workspace_id and v.id=j.version_id
       where j.workspace_id=${lease.workspaceId} and j.id=${lease.jobId}`;
     if (!row) throw new AppError(409, 'stale_lease', 'the assignment is gone');
-    return this.pinned(row.definition, row.name, row.accounts);
+    return this.pinned(row, row.accounts);
   }
-  private pinned(raw: unknown, name: string, accounts: JobAccountBinding[]) {
-    const definition = agentDefinitionSchema.parse(raw);
-    const email = definition.channels.email;
-    const adapter = email && this.options.mailboxes[email.provider];
-    const account = accounts[0];
+  private pinned(
+    version: { definition: unknown; validation: unknown; name: string },
+    accounts: JobAccountBinding[],
+  ) {
+    const definition = agentDefinitionSchema.parse(version.definition);
     return {
       definition,
-      name,
-      mail: adapter && account ? ({ adapter, account } satisfies Mail) : undefined,
+      name: version.name,
+      mail: this.mail(definition, accounts),
+      manifest: manifestOf(version.validation),
     };
+  }
+  /** The mailbox among the bound accounts, found by its provider. */
+  private mail(definition: AgentDefinition, accounts: JobAccountBinding[]): Mail | undefined {
+    const email = definition.channels.email;
+    const adapter = email && this.options.mailboxes[email.provider];
+    const account =
+      adapter &&
+      accounts.find(({ provider }) => provider === (adapter.accountProvider ?? adapter.provider));
+    return adapter && account ? { adapter, account } : undefined;
   }
 
   /** The agent, acting in its assignment. A write carries the action it completes. */
@@ -152,8 +184,10 @@ export class AgentRuntime {
         engine,
         service: (action) =>
           action.kind === 'tool' && action.account_binding
-            ? adapterFor(this.options.mailboxes, action.account_binding)?.service
+            ? (adapterFor(this.options.mailboxes, action.account_binding)?.service ??
+              this.options.extensions?.service)
             : undefined,
+        ...(this.options.wakeFunction && { wakeFunction: this.options.wakeFunction }),
         local: this.local,
         refuseEnding: (held, decision) => this.refuseEnding(held, decision),
         report: (held, decision) => this.report(held, decision),
@@ -269,11 +303,7 @@ export class AgentRuntime {
     const claimed = await this.options.engine.context(lease);
     return {
       claimed,
-      ...this.pinned(
-        claimed.version.definition,
-        claimed.version.name,
-        claimed.job.authority.accounts,
-      ),
+      ...this.pinned(claimed.version, claimed.job.authority.accounts),
     };
   }
 
@@ -298,9 +328,12 @@ export class AgentRuntime {
    * returns the prompt, or how the run ended if nothing is left to ask.
    */
   async load(lease: JobLease): Promise<AgentRunLoad> {
-    const { claimed, definition, name, mail } = await this.loaded(lease);
+    const { claimed, definition, name, mail, manifest } = await this.loaded(lease);
     const run = this.run(lease);
     try {
+      const routine = routineDelivery(claimed.deliveries);
+      if (routine)
+        return { ended: view(await runRoutine(run, this.options.engine, routine, manifest)) };
       await run.recover();
       const finished = await run.finishDecided();
       const settled = await run.end(finished);
@@ -310,7 +343,9 @@ export class AgentRuntime {
 
       const { host } = this.options;
       const caller = await this.caller(lease, undefined, name);
-      const tools = await toolList(host, caller, definition, !!mail);
+      const said = manifest?.context ? await this.contextText(run) : undefined;
+      const extensions = await this.tx(lease, (tx) => this.listed(tx, lease, definition));
+      const tools = await toolList(host, caller, definition, !!mail, { manifest, extensions });
       const deliveries = await run.events();
       // Taken before the records are read: a later change is newer than what the model saw.
       const position = await this.tx(lease, (tx) => feedPosition(tx, lease.workspaceId));
@@ -357,6 +392,7 @@ export class AgentRuntime {
         openItems: gathered.openItems,
         records,
         conversation: gathered.conversation,
+        ...(said && { said }),
         steps: decisions.map(renderStep),
         events: await this.events(lease, deliveries, claimed.timeZone, budget.answersLeft),
         now: claimed.now,
@@ -373,6 +409,7 @@ export class AgentRuntime {
         deadline: until.toISOString(),
       };
     } catch (error) {
+      if (error instanceof Pending) return { pending: true };
       return { ended: view(await run.fail(error)) };
     }
   }
@@ -399,13 +436,21 @@ export class AgentRuntime {
           ...(usage && { usage: usage as Json }),
         },
         async (tx) => {
-          const { definition, mail } = await this.definition(tx, lease);
+          const { definition, mail, manifest } = await this.definition(tx, lease);
+          const extensions = await this.listed(tx, lease, definition);
           decided.length = 0;
           ending = null;
           for (const call of step.calls) {
             let next = await decideCall(
               tx,
-              { workspaceId: lease.workspaceId, jobId: lease.jobId, definition, mail },
+              {
+                workspaceId: lease.workspaceId,
+                jobId: lease.jobId,
+                definition,
+                mail,
+                manifest,
+                extensions,
+              },
               call,
             );
             if (isEndingTool(call.tool) && !next.call.refused) {
@@ -474,6 +519,7 @@ export class AgentRuntime {
       }
       return { output: toolOutput(await run.carryOut(actionId)) };
     } catch (error) {
+      if (error instanceof Pending) return { output: null, pending: true };
       return { output: null, ended: view(await run.fail(error)) };
     }
   }
@@ -486,6 +532,8 @@ export class AgentRuntime {
     const { claimed, definition } = await this.loaded(lease);
     const run = this.run(lease);
     try {
+      // A call whose step the agent just settled goes on before it is asked again (§6.3).
+      await run.continueCalls();
       const settled = await run.end();
       if (settled) return { ended: view(settled) };
       const budget = await this.beforeModel(run, definition);
@@ -497,8 +545,95 @@ export class AgentRuntime {
         seq: deliveries.at(-1)?.seq ?? after,
       };
     } catch (error) {
+      if (error instanceof Pending) return { pending: true };
       return { ended: view(await run.fail(error)) };
     }
+  }
+
+  private async listed(tx: Tx, lease: JobLease, definition: AgentDefinition) {
+    return (await this.options.extensions?.listed(tx, lease.workspaceId, definition)) ?? [];
+  }
+
+  /**
+   * What the agent's own `context` function adds to the prompt (§6.4). It has 20
+   * seconds from when it is first asked for, and the run goes on without it.
+   */
+  private async contextText(run: AgentRun): Promise<{ text: string } | { missing: string }> {
+    const lease = run.lease;
+    const asked = await this.tx(lease, (tx) =>
+      reserveJobAction(tx, lease, {
+        intent: { scope: 'context' },
+        operation: { kind: 'function', operation: 'context', role: 'context' },
+        input: null,
+      }),
+    );
+    const left = async () => {
+      const [row] = await this.tx(
+        lease,
+        (tx) => tx<{ ms: number }[]>`select (extract(epoch from created_at-clock_timestamp())*1000
+          +${AGENT_CODE_LIMITS.contextSeconds * 1000})::int as ms from job_actions where id=${asked.id}`,
+      );
+      return row?.ms ?? 0;
+    };
+    let done = asked;
+    if (asked.status !== 'done' && asked.status !== 'failed') {
+      const expired = () => this.tx(lease, (tx) => timeOutContext(tx, lease, asked.id));
+      const ms = await left();
+      if (ms <= 0) done = await expired();
+      else
+        try {
+          done = await run.carryOut(asked.id, Date.now() + ms);
+          if (done.status === 'unknown') done = await expired();
+        } catch (error) {
+          // Less than one look at it is left, so nothing more is waited for.
+          if (!(error instanceof Pending) || (await left()) > 1000) throw error;
+          done = await expired();
+        }
+    }
+    if (done.status !== 'done') return { missing: toolFailure(done).message };
+    const text = typeof done.result === 'string' ? done.result : '';
+    return {
+      text:
+        text.length > AGENT_CODE_LIMITS.contextChars
+          ? `${text.slice(0, AGENT_CODE_LIMITS.contextChars)}… (cut at ${AGENT_CODE_LIMITS.contextChars} characters)`
+          : text,
+    };
+  }
+
+  /** One step of a running function, asked for by its sandbox (§6.2). */
+  step(call: FunctionCall, request: AgentStepRequest): Promise<AgentStepResult> {
+    const { runId, workspaceId, jobId, fence } = call;
+    const lease = { runId, workspaceId, jobId, fence };
+    return serveStep(
+      {
+        sql: this.options.sql,
+        context: async (tx, _lease, version) => {
+          const { accounts } = await tx<{ accounts: JobAccountBinding[] }[]>`
+            select coalesce(authority->'accounts','[]'::jsonb) as accounts from jobs
+            where workspace_id=${workspaceId} and id=${jobId}`.then(
+            ([row]) => row ?? { accounts: [] },
+          );
+          return {
+            workspaceId,
+            jobId,
+            definition: version.definition,
+            mail: this.mail(version.definition, accounts),
+            extensions: await this.listed(tx, lease, version.definition),
+          };
+        },
+        carryOut: (actionId) => this.run(lease).carryOut(actionId),
+      },
+      call,
+      request,
+    ).catch((error) => {
+      if (error instanceof Pending) return { status: 'pending' as const };
+      throw error;
+    });
+  }
+
+  /** Whether a running function may go on. Refused once its lease or its call is over. */
+  goOn(call: FunctionCall) {
+    return checkCall(this.options.sql, call);
   }
 
   /** Ends a run the role could not finish, such as one whose model request failed. */

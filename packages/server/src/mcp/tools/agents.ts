@@ -45,11 +45,43 @@ export function registerAgentTools(server: McpServer, agents: Agents, caller: Ca
     'get_agent',
     {
       description:
-        'Read an agent: the definition that runs now (instructions, tools, mailbox, limits), the mailbox’s address, and actions, what can be done next.',
+        'Read an agent: the definition that runs now (instructions, tools, code, triggers, mailbox, limits), the mailbox’s address, and actions, what can be done next. pendingVersion is a newer version whose code is being checked, or the last one that failed, with problems and their lines. triggers says which are on, what blocks one, whom it acts for, and when a schedule fires next.',
       inputSchema: agent,
       annotations: readOnly,
     },
     ({ agentId }) => run(caller, 'read', () => agents.get(caller, agentId)),
+  );
+  server.registerTool(
+    'get_agent_capabilities',
+    {
+      description:
+        'What an agent’s definition can name. recordTypes has the IDs and field keys that triggers take. types is the TypeScript declarations its code is checked against. extensionTools is the installed extension tools you can list on an agent, with the installationId and connectionId to list them by. A tool on a member’s account appears with your person’s own account only.',
+      inputSchema: z.strictObject({}),
+      annotations: readOnly,
+    },
+    () => run(caller, 'read', () => agents.capabilities(caller)),
+  );
+  server.registerTool(
+    'get_agent_version',
+    {
+      description:
+        'Read one version of an agent, live or not: its definition, whether its code passed (check: checking, passed, failed or unavailable), the problems with their lines, and what the code exports.',
+      inputSchema: agent.extend({ versionId: z.uuid() }),
+      annotations: readOnly,
+    },
+    ({ agentId, versionId }) =>
+      run(caller, 'read', () => agents.version(caller, agentId, versionId)),
+  );
+  server.registerTool(
+    'list_agent_trigger_activity',
+    {
+      description:
+        'What fired an agent’s triggers, newest first: the record or email, the assignment it started or woke, or the reason it started nothing. A change that did not match a trigger is not listed.',
+      inputSchema: paging.extend(agent.shape),
+      annotations: readOnly,
+    },
+    ({ agentId, ...page }) =>
+      run(caller, 'read', () => agents.triggerActivity(caller, agentId, page)),
   );
   server.registerTool(
     'create_agent',
@@ -65,7 +97,7 @@ export function registerAgentTools(server: McpServer, agents: Agents, caller: Ca
     'save_agent_version',
     {
       description:
-        'Change an agent. Send the whole definition: read it with get_agent, edit it and send it back, because what you leave out is removed. It runs at once, and live assignments move to it at their next run. undo.versionId is the version that ran before: pass it to restore_agent_version to undo.',
+        'Change an agent. Send the whole definition: read it with get_agent, edit it and send it back, because what you leave out is removed. Without code it runs at once. With code it is checked first, and version.check says checking: read pendingVersion with get_agent until it is gone, which means it runs, or says failed. The version before keeps running meanwhile. Live assignments move to the new one at their next run. undo.versionId is the version that ran before: pass it to restore_agent_version to undo.',
       inputSchema: saveAgentVersionSchema.extend(agent.shape),
       annotations: write,
     },

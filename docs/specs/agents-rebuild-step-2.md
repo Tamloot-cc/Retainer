@@ -369,6 +369,9 @@ input is:
 - A reply, a watch or a message on a routine's assignment is the model's. Its
   goal is the trigger's `goal`, or a sentence naming the routine.
 - A routine whose call a member drops ends as failed.
+- A routine that sent an email leaves its assignment open for the answer, which
+  the model reads. The assignment ends at its time limit if none comes.
+- The last run of an assignment, when its time is up, is the model's.
 
 ## 8. Triggers
 
@@ -461,7 +464,8 @@ lock it looks for the owner again:
    `email_reply` to it works, and later replies reach the assignment.
 
 An outgoing email never triggers. Correspondence a job keeps private stays
-private. `job_threads.first_action_id` becomes nullable. The row gains the
+private. "After the trigger was turned on" compares the mailbox's clock with the
+database's, so an email in the first moment after turning on can count as older. `job_threads.first_action_id` becomes nullable. The row gains the
 account it is on and its own link to the assignment, and ownership is read
 through that link.
 
@@ -484,7 +488,11 @@ refused at 8, and cannot target the assignment that is running.
 Every occurrence that starts nothing keeps a reason on its receipt:
 `filter_mismatch`, `invalid_filter`, `stop_rule`, `plan_capacity`,
 `member_access_lost`, `trigger_changed`, `record_unavailable`. Sweeps keep their counts. Changes
-that did not match a trigger leave no trace, and the guide says so.
+that did not match a trigger leave no trace, and the guide says so. The
+filter is checked twice: against the record the change left, when it is
+captured, and against the record as it is now, when the work starts. Without the
+first, a record created with one value and changed at once would count as created
+with the second. A filter that can no longer be checked never fails the write.
 
 A record change is captured once, in the transaction that makes it. Its
 occurrence can be processed twice and starts once.
@@ -517,8 +525,8 @@ custom migrations.
 | `POST /agents`, `POST /agents/:id/versions` | As in step 1. The answer says whether the version is live or `checking` |
 | `GET /agents/:id`                       | Gains `pendingVersion` (ID, number, check state, problems) and `triggers` |
 | `GET /agents/:id/versions/:versionId`   | One version: its definition, check state, problems and manifest |
-| `GET /agents/:id/triggers/activity`     | What fired, newest first: the trigger, the record or email with its label, the assignment it started or woke, or the reason it did not |
-| `GET /agents/capabilities`              | Extension tools this caller can list, with IDs, accounts, schemas and effects; the `ctx` type declarations |
+| `GET /agents/:id/triggers/activity`     | What fired, newest first: the trigger, the record or email with its label, the assignment it started or woke, or the reason it did not. A schedule over records is one entry with its counts |
+| `GET /agents/capabilities`              | The record types with their IDs and field keys, which triggers take; extension tools this caller can list, with IDs, accounts, schemas and effects; the `ctx` type declarations |
 | `POST /assignments/:id/actions/:actionId/resolve` | `dropped` now takes an unknown or abandoned function call |
 | `GET /assignments/:id/actions`          | Gains `parentId` and `step`                                |
 

@@ -1,10 +1,13 @@
 import type {
+  AgentCapabilities,
   AgentChanges,
   AgentDetail,
   AgentMessageInput,
   AgentPage,
   AgentState,
   AgentSummary,
+  AgentTriggerActivity,
+  AgentVersionDetail,
   AgentVersionSaved,
   AnswerQuestionInput,
   AssignmentAction,
@@ -2623,11 +2626,31 @@ export class RetainerClient {
   agent(agentId: string, signal?: AbortSignal) {
     return this.get<AgentDetail>(`/v1/agents/${encodeURIComponent(agentId)}`, {}, signal);
   }
+  /** What a definition can name: record types, extension tools, and the types its code is checked against. */
+  agentCapabilities(signal?: AbortSignal) {
+    return this.get<AgentCapabilities>('/v1/agents/capabilities', {}, signal);
+  }
+  /** One version, with the state and the problems of its code's check. */
+  agentVersion(agentId: string, versionId: string, signal?: AbortSignal) {
+    return this.get<AgentVersionDetail>(
+      `/v1/agents/${encodeURIComponent(agentId)}/versions/${encodeURIComponent(versionId)}`,
+      {},
+      signal,
+    );
+  }
+  /** What fired the agent's triggers, newest first, and why some of it started nothing. */
+  agentTriggerActivity(agentId: string, { signal, ...params }: PageOptions = {}) {
+    return this.get<AgentPage<AgentTriggerActivity>>(
+      `/v1/agents/${encodeURIComponent(agentId)}/triggers/activity`,
+      params,
+      signal,
+    );
+  }
   /** A new agent is a draft until `setAgentState(id, 'on')`. */
   createAgent(input: CreateAgentInput) {
     return this.post<AgentDetail>('/v1/agents', input);
   }
-  /** Saves a version and runs it from the next run. `undo.versionId` is the version to restore. */
+  /** Saves a version. Without code it runs from the next run, with code once its check passed. `undo.versionId` is the version to restore. */
   saveAgentVersion(agentId: string, input: SaveAgentVersionInput) {
     return this.post<AgentVersionSaved>(
       `/v1/agents/${encodeURIComponent(agentId)}/versions`,

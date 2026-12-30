@@ -18,11 +18,13 @@ import { sendRefusal } from './plan-rules.js';
 import { toolRole } from './review.js';
 import { lockJob, staleLease } from './state.js';
 import {
+  agentStepSchema,
   type IntentSteps,
   type JobAction,
   type JobActionOutcome,
   type JobActionRequest,
   type JobAdmission,
+  type JobAgentIntent,
   type JobDispatch,
   type JobIntent,
   type JobLease,
@@ -45,6 +47,7 @@ export const RUN_EFFECTS = 20;
 export function intentKeyOf(runId: string, intent: JobIntent) {
   if (intent.scope === 'call') return JSON.stringify(['call', intent.actionId]);
   if (intent.scope === 'step') return JSON.stringify(['step', intent.parentId, intent.step]);
+  if (intent.scope === 'context') return JSON.stringify(['context', runId]);
   return jobIntentKey(runId, intent);
 }
 
@@ -53,7 +56,8 @@ function isDeclared(
   steps: IntentSteps | null,
   { intent, operation }: Pick<JobActionRequest, 'intent' | 'operation'>,
 ) {
-  if (intent.scope === 'call' || intent.scope === 'step') return false;
+  if (intent.scope === 'call' || intent.scope === 'step' || intent.scope === 'context')
+    return false;
   if (!stepSchema.safeParse(intent.step).success) return false;
   if (!intent.item || Buffer.byteLength(intent.item) > 160) return false;
   // The server names a capability's intent itself, after the capability.
@@ -63,9 +67,15 @@ function isDeclared(
 }
 
 /** Whether an agent may ask for this: its own call, or a step of a function this lease is running. */
-async function isAgentIntent(tx: Tx, lease: JobLease, intent: JobIntent) {
+async function isAgentIntent(
+  tx: Tx,
+  lease: JobLease,
+  { intent, operation }: Pick<JobActionRequest, 'intent' | 'operation'>,
+) {
   if (intent.scope === 'call') return true;
-  if (intent.scope !== 'step' || !stepSchema.safeParse(intent.step).success) return false;
+  if (intent.scope === 'context')
+    return operation.kind === 'function' && operation.role === 'context';
+  if (intent.scope !== 'step' || !agentStepSchema.safeParse(intent.step).success) return false;
   const [parent] = await tx`select 1 from job_actions where workspace_id=${lease.workspaceId}
     and job_id=${lease.jobId} and id=${intent.parentId} and kind='function' and status='pending'
     and dispatch_state='submitted' and dispatch_run_id=${lease.runId}
@@ -112,10 +122,10 @@ export async function reserveJobAction(
   if (
     !version ||
     operation.kind === 'record_read' ||
-    // Only the model's own call can be one of the runtime's tools.
-    (operation.kind === 'agent_tool' && intent.scope !== 'call') ||
+    // Only an agent's own call or step can be one of the runtime's tools.
+    (operation.kind === 'agent_tool' && intent.scope !== 'call' && intent.scope !== 'step') ||
     !(version.agent
-      ? await isAgentIntent(tx, lease, intent)
+      ? await isAgentIntent(tx, lease, request)
       : isDeclared(version.intent_steps, request))
   ) {
     throw new AppError(422, 'invalid_intent', 'use a declared step, scope and stable item ID');
@@ -137,13 +147,14 @@ export async function reserveJobAction(
     throw intentConflict();
   const intentKey = intentKeyOf(lease.runId, intent);
   const body = { operation, input };
-  const hash = actionHash(request, admission.account);
+  const hash = request.asked ?? actionHash(request, admission.account);
   const [prior] = await tx<
     JobAction[]
   >`select * from job_actions where workspace_id=${lease.workspaceId}
     and job_id=${lease.jobId} and intent_key=${intentKey} for update`;
   // A send a plan rule refused never went out: the same intent may ask again later.
-  const refused = prior && isRuleRefusal(prior);
+  // An agent's step keeps its first outcome, so its code takes the same path again.
+  const refused = prior && intent.scope !== 'step' && isRuleRefusal(prior);
   const pinned = !!prior && !!request.pinned?.(prior);
   if (prior && (!refused || pinned) && prior.request_hash !== hash) throw intentConflict();
   if (prior && !refused) return prior;
@@ -165,8 +176,10 @@ export async function reserveJobAction(
   }
   if (
     !prior &&
-    intent.scope === 'call' &&
+    (intent.scope === 'call' || intent.scope === 'step') &&
     effect !== 'read' &&
+    // A function is counted by what its steps do.
+    operation.kind !== 'function' &&
     // A tool that changes only the assignment's own state, such as its notes or an ending.
     !(operation.kind === 'agent_tool' && operation.own) &&
     (await runEffects(tx, lease)) >= RUN_EFFECTS
@@ -178,7 +191,8 @@ export async function reserveJobAction(
       { limit: 'effects' },
     );
   const held =
-    effect === 'send' &&
+    // A write through an extension's tool reaches outside as a send does.
+    (effect === 'send' || (effect === 'write' && operation.kind === 'tool')) &&
     intent.scope !== 'batch' &&
     intent.scope !== 'job' &&
     (await unresolvedPeer(tx, lease.jobId, prior?.id ?? null, request.targets ?? []));
@@ -237,32 +251,43 @@ export async function reserveJobAction(
   return action;
 }
 
-/** Keeps a call of the model that could not be reserved in its place, with the reason. */
+/** Keeps a call or a step that could not be reserved in its place, with the reason. */
 export async function saveRefusedCall(
   tx: Tx,
   lease: JobLease,
-  request: JobActionRequest & { intent: Extract<JobIntent, { scope: 'call' }> },
+  request: JobActionRequest & { intent: JobAgentIntent },
   code: string,
   /** What the model is told beside the code, such as which limit or who owns the thread. */
   result: Json = null,
 ) {
   const { intent, operation, input } = request;
-  await tx`insert into job_actions(id,workspace_id,job_id,first_run_id,intent_key,kind,operation,
+  const call = intent.scope === 'call' ? intent : null;
+  const step = intent.scope === 'step' ? intent : null;
+  const [saved] = await tx<
+    JobAction[]
+  >`insert into job_actions(id,workspace_id,job_id,first_run_id,intent_key,kind,operation,
       request_hash,request,effect_class,status,error_code,result,finished_at,decision_id,position,
-      tool,tool_call_id,created_by)
-    values(${intent.actionId},${lease.workspaceId},${lease.jobId},${lease.runId},
+      tool,tool_call_id,created_by,parent_id,step)
+    values(${call ? call.actionId : tx`uuidv7()`},${lease.workspaceId},${lease.jobId},${lease.runId},
       ${intentKeyOf(lease.runId, intent)},${operation.kind},${operation.operation},
-      ${actionHash(request, null)},${tx.json(jsonValue({ operation, input }))},'read','failed',${code},
-      ${tx.json(jsonValue(result))},clock_timestamp(),${intent.decisionId},${intent.position},
+      ${request.asked ?? actionHash(request, null)},${tx.json(jsonValue({ operation, input }))},'read','failed',${code},
+      ${tx.json(jsonValue(result))},clock_timestamp(),${call?.decisionId ?? null},${call?.position ?? null},
       ${request.call?.tool ?? null},${request.call?.id ?? null},
-      ${tx.json({ type: 'agent', id: lease.jobId })})`;
+      ${tx.json({ type: 'agent', id: lease.jobId })},${step?.parentId ?? null},${step?.step ?? null})
+    returning *`;
+  if (!saved) throw new Error('refused action insert returned no row');
+  return saved;
 }
 
-/** The writes and sends this run's answers asked for, in any attempt. Refused ones are not counted. */
+/**
+ * The writes and sends this run asked for, in any attempt: its model's calls and
+ * the steps of its functions. Refused ones are not counted.
+ */
 async function runEffects(tx: Tx, lease: JobLease) {
   const [used] = await tx<{ count: number }[]>`select count(*)::int as count from job_actions
     where workspace_id=${lease.workspaceId} and job_id=${lease.jobId} and first_run_id=${lease.runId}
-      and decision_id is not null and effect_class in ('write','send')
+      and (decision_id is not null or parent_id is not null) and kind<>'function'
+      and effect_class in ('write','send')
       and not (kind='agent_tool' and request->'operation' ? 'own')
       and not (status='failed' and dispatch_state='reserved')`;
   return used?.count ?? 0;
@@ -379,9 +404,9 @@ export async function refuseReservedSend(tx: Tx, action: JobAction, code: SendRe
 }
 
 /** Ends an action that was reserved and never dispatched. A send gives its charge back. */
-export async function refuseReserved(tx: Tx, action: JobAction, code: string) {
+export async function refuseReserved(tx: Tx, action: JobAction, code: string, result?: Json) {
   const [refused] = await tx<JobAction[]>`update job_actions set status='failed',
-    error_code=${code},finished_at=clock_timestamp() where id=${action.id} and status='pending'
+    error_code=${code},${result === undefined ? tx`` : tx`result=${tx.json(jsonValue(result))},`}finished_at=clock_timestamp() where id=${action.id} and status='pending'
     and dispatch_state='reserved' returning *`;
   if (refused?.effect_class === 'send')
     await tx`update jobs set send_count=greatest(send_count-1,0) where id=${action.job_id}`;
@@ -399,7 +424,8 @@ export async function reopenAction(tx: Tx, lease: JobLease, actionId: string) {
     JobAction[]
   >`update job_actions set status='pending',dispatch_state='reserved',
     dispatch_run_id=${lease.runId},dispatch_fence=${lease.fence}::bigint,dispatch_nonce=null,
-    dispatch_at=null,error_code=null,finished_at=null
+    dispatch_at=null,picked_up_at=null,error_code=null,finished_at=null,
+    extension_job_id=case when effect_class='read' then null else extension_job_id end
     where workspace_id=${lease.workspaceId} and job_id=${lease.jobId} and id=${actionId} returning *`;
   if (!saved) throw notFound('job action');
   return saved;
@@ -480,7 +506,14 @@ export async function submitJobAction(
         'this batch did not claim the authorized retry',
       );
   }
-  if (await unresolvedPeer(tx, action.job_id, action.id, action.targets))
+  const peer = await unresolvedPeer(tx, action.job_id, action.id, action.targets);
+  // One call of a function at a time: a new one would repeat the steps the open one finished.
+  if (peer && action.kind === 'function')
+    return {
+      ...(await refuseReserved(tx, action, 'continued', { actionId: peer.id })),
+      dispatchGranted: false,
+    };
+  if (peer)
     return { ...(await refuseReserved(tx, action, 'effect_unresolved')), dispatchGranted: false };
   if (action.effect_class === 'send') {
     // Turned off while it waited to go out: nothing has left yet, so it never does.
@@ -515,7 +548,7 @@ export async function submitJobAction(
   const [submitted] = await tx<
     JobAction[]
   >`update job_actions set dispatch_state='submitted',dispatch_nonce=${randomUUID()},
-    dispatch_run_id=${lease.runId},dispatch_fence=${lease.fence}::bigint,dispatch_at=clock_timestamp(),
+    dispatch_run_id=${lease.runId},dispatch_fence=${lease.fence}::bigint,dispatch_at=clock_timestamp(),picked_up_at=null,
     ${outside ? tx`request=request || ${tx.json({ outsideEmails: outside })}::jsonb,` : tx``}
     provider_idempotency_key=${dispatch.providerIdempotencyKey ?? null},provider_draft_id=${dispatch.providerDraftId ?? null},
     extension_job_id=coalesce(extension_job_id,${dispatch.extensionJobId ?? null}::uuid)
@@ -534,8 +567,10 @@ export async function resolveJobAction(
   tell = true,
 ): Promise<JobAction> {
   const [ref] = await tx<
-    { job_id: string; plan_id: string; agent: boolean; kind: string }[]
-  >`select a.job_id,j.plan_id,j.plan_kind='agent' as agent,a.kind from job_actions a
+    { job_id: string; plan_id: string; agent: boolean; kind: string; late: boolean }[]
+  >`select a.job_id,j.plan_id,j.plan_kind='agent' as agent,a.kind,
+      a.kind='function' and a.decision_id is not null and not a.request->'operation' ? 'role'
+        and (a.dispatch_run_id<>a.first_run_id or a.request ? 'told') as late from job_actions a
     join jobs j on j.workspace_id=a.workspace_id and j.id=a.job_id
     where a.workspace_id=${workspaceId} and a.id=${actionId}`;
   if (!ref) throw notFound('job action');
@@ -562,6 +597,12 @@ export async function resolveJobAction(
     error_code=${mismatch ? 'provider_thread_mismatch' : (outcome.errorCode ?? null)},
     provider_message_id=coalesce(${outcome.providerMessageId ?? null},provider_message_id),
     provider_thread_id=coalesce(provider_thread_id,${outcome.providerThreadId ?? null}),finished_at=clock_timestamp()
+    ${
+      // Its model is told now that the function is not finished, and once more when it is.
+      ref.kind === 'function' && outcome.status === 'unknown'
+        ? tx`,request=request || '{"told":true}'::jsonb`
+        : tx``
+    }
     where id=${actionId} returning *`;
   if (!saved) throw notFound('job action');
   if (saved.status === 'done') {
@@ -582,15 +623,35 @@ export async function resolveJobAction(
     saved.provider_thread_id &&
     account
   )
-    await tx`insert into job_threads(workspace_id,provider,account_id,provider_thread_id,job_id,first_action_id)
+    await tx`insert into job_threads(workspace_id,provider,account_id,provider_thread_id,job_id,first_action_id,account_binding)
       values(${workspaceId},${account.provider},${jobThreadAccount(account)},${saved.provider_thread_id},
-        ${saved.job_id},${saved.id}) on conflict do nothing`;
-  if (tells && action.status === 'unknown') await tellResolved(tx, workspaceId, ref.plan_id, saved);
+        ${saved.job_id},${saved.id},${tx.json(jsonValue(account))}) on conflict do nothing`;
+  if (outcome.modelUsd)
+    await tx`update job_runs set model_usd=model_usd+${outcome.modelUsd}::numeric
+      where workspace_id=${workspaceId} and id=${action.dispatch_run_id}`;
+  // A function that ended after its model had moved on tells it, once.
+  if (tells && (action.status === 'unknown' || ref.late))
+    await tellResolved(tx, workspaceId, ref.plan_id, saved);
   return saved;
+}
+
+/** The routine whose call this is, or whose call this step belongs to, and that call. */
+async function routineOf(
+  tx: Tx,
+  workspaceId: string,
+  { id, kind, parent_id: parentId }: JobAction,
+) {
+  const callId = kind === 'function' ? id : parentId;
+  if (!callId) return undefined;
+  const [call] = await tx<{ name: string; callId: string }[]>`
+    select operation as name,id as "callId" from job_actions where workspace_id=${workspaceId}
+      and id=${callId} and request->'operation'->>'role'='routine'`;
+  return call && { ...call };
 }
 
 /** An assignment learns once that an action it could not account for has a result. */
 async function tellResolved(tx: Tx, workspaceId: string, planId: string, action: JobAction) {
+  const routine = await routineOf(tx, workspaceId, action);
   await routeJobDelivery(tx, workspaceId, {
     planId,
     sourceKind: 'resolved',
@@ -602,6 +663,8 @@ async function tellResolved(tx: Tx, workspaceId: string, planId: string, action:
       status: action.status,
       result: action.result,
       ...(action.error_code && { errorCode: action.error_code }),
+      // The routine's own call takes it from here, not the model.
+      ...(routine && { routine }),
     },
     jobIds: [action.job_id],
   });
@@ -623,9 +686,18 @@ export async function settleUnknownAction(
   const [job] = await tx<{ plan_id: string }[]>`select plan_id from jobs
     where workspace_id=${workspaceId} and id=${jobId}`;
   if (!job) throw notFound('job action');
-  if (tell) await lockPlanRouting(tx, workspaceId, job.plan_id);
+  const asked = await readAction(tx, workspaceId, jobId, actionId);
+  // A routine's call is never carried on by the model's run, so it gets its own delivery.
+  const tells = tell || !!(await routineOf(tx, workspaceId, asked));
+  if (tells) await lockPlanRouting(tx, workspaceId, job.plan_id);
   await lockJob(tx, workspaceId, jobId);
   const action = await readAction(tx, workspaceId, jobId, actionId, true);
+  if (action.kind === 'function')
+    throw new AppError(
+      409,
+      'settle_the_steps',
+      'A function call goes on by itself once its steps are settled. Settle the unknown step, or let a member drop the call.',
+    );
   // A request the worker lost is unknown too, even before its run is fenced. One a live
   // lease is still waiting on is not: its result is on the way.
   const [inFlight] =
@@ -654,8 +726,40 @@ export async function settleUnknownAction(
   // It did not go out after all, so its charge comes back.
   if (saved.status === 'failed' && saved.effect_class === 'send')
     await tx`update jobs set send_count=greatest(send_count-1,0) where id=${jobId}`;
-  if (tell) await tellResolved(tx, workspaceId, job.plan_id, saved);
+  if (tells) await tellResolved(tx, workspaceId, job.plan_id, saved);
   return saved;
+}
+
+/** Whether a live lease is still carrying out what it submitted. */
+export async function isInFlight(tx: Tx, action: JobAction) {
+  if (action.status !== 'pending' || action.dispatch_state !== 'submitted') return false;
+  const [live] = await tx`select 1 from job_runs where id=${action.dispatch_run_id}
+    and fence=${action.dispatch_fence}::bigint and state='leased' and lease_until>clock_timestamp()`;
+  return !!live;
+}
+
+/**
+ * Ends a function call for good that no lease is running (agents-rebuild-step-2
+ * §6.3). Steps that never left are cancelled. A step whose result is unknown
+ * stays an open item of its own, and keeps holding back what it held.
+ * The caller holds the plan's routing lock and the job's.
+ */
+export async function dropFunctionCall(
+  tx: Tx,
+  workspaceId: string,
+  planId: string,
+  action: JobAction,
+): Promise<JobAction> {
+  const steps = await tx<JobAction[]>`select * from job_actions where workspace_id=${workspaceId}
+    and parent_id=${action.id} and status='pending' and dispatch_state='reserved' for update`;
+  for (const step of steps) await refuseReserved(tx, step, 'dropped');
+  const [dropped] = await tx<
+    JobAction[]
+  >`update job_actions set status='failed',error_code='dropped',
+    finished_at=clock_timestamp() where workspace_id=${workspaceId} and id=${action.id} returning *`;
+  if (!dropped) throw notFound('job action');
+  await tellResolved(tx, workspaceId, planId, dropped);
+  return dropped;
 }
 
 /**
@@ -711,10 +815,11 @@ export async function claimJobThread(
   if (owner?.live && owner.jobId !== lease.jobId)
     throw new AppError(409, 'job_thread_owned', 'the thread belongs to a different job');
   // A thread whose job ended passes to this job, so a reply after a restart comes here (§8.2).
-  await tx`insert into job_threads(workspace_id,provider,account_id,provider_thread_id,job_id,first_action_id)
-    values(${lease.workspaceId},${identity.provider},${identity.accountId},${identity.providerThreadId},${lease.jobId},${actionId})
+  await tx`insert into job_threads(workspace_id,provider,account_id,provider_thread_id,job_id,first_action_id,account_binding)
+    values(${lease.workspaceId},${identity.provider},${identity.accountId},${identity.providerThreadId},${lease.jobId},${actionId},
+      ${tx.json(jsonValue(account))})
     on conflict (workspace_id,provider,account_id,provider_thread_id) do update
-      set job_id=excluded.job_id,first_action_id=excluded.first_action_id
+      set job_id=excluded.job_id,first_action_id=excluded.first_action_id,account_binding=excluded.account_binding
       where job_threads.job_id<>excluded.job_id`;
   await tx`update job_actions set provider_thread_id=${identity.providerThreadId} where id=${actionId}`;
 }

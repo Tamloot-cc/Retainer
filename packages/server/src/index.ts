@@ -24,7 +24,7 @@ import {
   type Sql,
 } from './db/client.js';
 import { applyLogins } from './db/logins.js';
-import { agentsFrom, agentWorkerFrom } from './extension-control/agents.js';
+import { agentCodeWorkerFrom, agentsFrom, agentWorkerFrom } from './extension-control/agents.js';
 import { createExtensionControlApp } from './extension-control/app.js';
 import { extensionServices } from './extension-control/configuration.js';
 import {
@@ -365,9 +365,18 @@ if ((role === 'worker' || role === 'all') && extensionWorkerSql && extensions.to
     extensions.catalog.runtime,
     extensions.tokens,
   );
-  if (agents) {
+  // Checks agents' code and runs their functions, also while the agent role is away.
+  const code = agentCodeWorkerFrom(
+    config,
+    extensionWorkerSql,
+    pool(jobDiscoverySql(config)),
+    extensions.catalog.runtime,
+    extensions.tokens,
+  );
+  for (const worker of [agents, code]) {
+    if (!worker) continue;
     const stop = new AbortController();
-    const running = agents
+    const running = worker
       .run({ signal: stop.signal })
       .catch(() => log.error('Agent worker stopped unexpectedly'));
     stops.push(async () => {

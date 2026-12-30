@@ -41,9 +41,10 @@ export type OutsideService = {
   perform?(action: JobAction): Promise<JobActionOutcome>;
   /**
    * In place of `prepare` and `perform`, for a service that grants and settles
-   * its own dispatch, as the extension queue does. Returns the action as it stands.
+   * its own dispatch, as the extension queue does. Returns the action as it stands,
+   * at `until` at the latest: a pending one is asked for again.
    */
-  dispatch?(lease: JobLease, action: JobAction): Promise<JobAction>;
+  dispatch?(lease: JobLease, action: JobAction, until: number): Promise<JobAction>;
   /** Looks for a request that may have arrived. Null when nothing can be established. */
   find?(action: JobAction): Promise<JobActionOutcome | null>;
   /** The provider recognizes a repeated request by the action's ID, so it may be sent again. */
@@ -104,6 +105,8 @@ export type MailAdapter = {
     account: JobAccountBinding,
     address: { threads: string[]; messageIds: string[] },
   ): Promise<MailMessage[]>;
+  /** The address an imported email is from, read from its stored text. */
+  sender?(body: string): string | undefined;
   /** Sends from a reserved action. */
   service: OutsideService;
 };
@@ -116,6 +119,17 @@ export const adapterFor = (mailboxes: Mailboxes, account: JobAccountBinding) =>
 
 const invalid = (message: string, details?: Record<string, unknown>) =>
   new AppError(422, 'invalid_input', message, details);
+
+/** The address in the From line an imported email starts with. */
+export function senderAddress(body: string) {
+  const line = body
+    .split('\n\n', 1)[0]
+    ?.split('\n')
+    .find((entry) => entry.startsWith('From: '));
+  const raw = line?.slice('From: '.length).trim();
+  const address = raw && (/<([^<>]+)>\s*$/.exec(raw)?.[1]?.trim() ?? raw);
+  return address?.includes('@') ? normalizeEmail(address) : undefined;
+}
 
 /** The addresses the header of an imported email says a reply goes to. */
 function replyAddresses(body: string) {
@@ -141,23 +155,21 @@ function replyAddresses(body: string) {
  * the tool's job and settles it when the tool returns. A result that arrives
  * after this run lost its lease still settles the action, as a receipt.
  */
-function queueService(
+export function queueService(
   sql: Sql,
   catalog: RuntimeCatalog,
   queue: ExtensionQueue,
   wake?: () => Promise<void>,
 ) {
   const tools = jobExtensionTools(catalog, queue);
-  const read = (lease: JobLease, id: string) =>
-    inWorkspace(sql, lease.workspaceId, (tx) => readAction(tx, lease.workspaceId, lease.jobId, id));
   return {
-    async dispatch(lease: JobLease, action: JobAction) {
+    async dispatch(lease: JobLease, action: JobAction, until: number) {
       const queued = await inWorkspace(sql, lease.workspaceId, (tx) =>
         tools.retry(tx, lease, action),
       );
       if (queued.status !== 'pending') return queued;
       await wake?.();
-      for (let waited = 0; ; waited += 500) {
+      for (;;) {
         const now = await inWorkspace(sql, lease.workspaceId, async (tx) => {
           await admitJob(tx, lease);
           const current = await readAction(tx, lease.workspaceId, lease.jobId, action.id, true);
@@ -175,10 +187,8 @@ function queueService(
           // It never left, so its charge comes back.
           return refuseReserved(tx, current, ended.code ?? 'tool_failed');
         });
-        if (now.status !== 'pending') return now;
+        if (now.status !== 'pending' || Date.now() + 500 > until) return now;
         await new Promise((resolve) => setTimeout(resolve, 500));
-        // The lease ends the wait: `admitJob` above throws once it is gone.
-        if (waited > 15 * 60_000) return read(lease, action.id);
       }
     },
   } satisfies OutsideService;
@@ -292,6 +302,7 @@ export function extensionMailboxes(
           select o.thread_id from mine o where o.message_id=any(${messageIds}::text[]))
         order by b.occurred_at,v.event_id`;
     },
+    sender: senderAddress,
     service,
   };
   return { resend_inbox: resendInbox };

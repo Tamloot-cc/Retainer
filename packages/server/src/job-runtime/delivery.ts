@@ -1,4 +1,4 @@
-import type { Actor, JobStartAt } from '@retainer/shared';
+import type { Actor, JobRecordFilter, JobStartAt } from '@retainer/shared';
 import { jsonValue, type Tx } from '../db/tx.js';
 import { AppError } from '../errors.js';
 import { requestHash } from '../idempotency.js';
@@ -273,9 +273,46 @@ export async function findLiveRecordJob(
   return job;
 }
 
+/** Whether agents' triggers see what happens. Off, nothing is captured for them (step 2 §8.6). */
+const agentsOn = () => process.env.RETAINER_AGENTS === 'true';
+
+/** What an agent's trigger is told to watch in a record change. A field left out has no value. */
+function entersValue(source: ChangeTrigger['source_spec'], change: RecordTransition) {
+  if (!source.fieldKey) return true;
+  const [before, after] = [change.before, change.after].map((data) =>
+    requestHash(data[source.fieldKey as string] ?? null),
+  );
+  if (before === after) return false;
+  return source.enteredValue === undefined || after === requestHash(source.enteredValue);
+}
+
+/**
+ * Keeps a new incoming email that no live job owns for the agent that answers
+ * new email (agents-rebuild-step-2 §8.3). The importer holds its thread. False
+ * when no agent does, or its trigger was turned on after the email arrived.
+ */
+export async function captureIncomingEmail(
+  tx: Tx,
+  workspaceId: string,
+  email: { installationId: string; eventId: string; receivedAt: Date },
+): Promise<boolean> {
+  if (!agentsOn()) return false;
+  const [row] = await tx`insert into job_trigger_occurrences(workspace_id,plan_id,version_id,
+      trigger_id,trigger_ids,key_mode,event_id,cause,cause_depth)
+    select t.workspace_id,t.plan_id,p.active_version_id,t.id,array[t.id],t.key_mode,
+      ${email.eventId},'[]'::jsonb,0
+    from job_triggers t join job_plans p on p.workspace_id=t.workspace_id and p.id=t.plan_id
+    where t.workspace_id=${workspaceId} and t.status='enabled' and t.source_kind='email'
+      and t.source_spec->>'accountId'=${email.installationId} and t.enabled_at<=${email.receivedAt}
+      and p.kind='agent' and p.status in ('active','paused') and p.active_version_id is not null
+    returning id`;
+  return !!row;
+}
+
 type ChangeTrigger = {
   id: string;
   plan_id: string;
+  agent: boolean;
   version_id: string;
   key_mode: KeyMode;
   source_spec: Extract<TriggerSource, { kind: 'record_change' }>;
@@ -290,15 +327,25 @@ export async function captureJobTransitions(
   tx: Tx,
   workspaceId: string,
   changes: readonly RecordTransition[],
+  matches: (tx: Tx, recordId: string, filter: JobRecordFilter) => Promise<boolean>,
 ): Promise<void> {
   if (!changes.length) return;
+  /**
+   * Whether the change left the record matching an agent's filter. A filter that can no longer
+   * be checked must not fail the write: it is captured, and the start blocks its trigger.
+   */
+  const fits = (source: ChangeTrigger['source_spec'], recordId: string) => {
+    const { filter } = source;
+    if (!filter) return true;
+    return tx.savepoint((sp) => matches(sp as unknown as Tx, recordId, filter)).catch(() => true);
+  };
   const triggers = await tx<
     ChangeTrigger[]
-  >`select t.id,t.plan_id,t.key_mode,t.source_spec,v.id as version_id
+  >`select t.id,t.plan_id,p.kind='agent' as agent,t.key_mode,t.source_spec,v.id as version_id
     from job_triggers t join job_plans p on p.workspace_id=t.workspace_id and p.id=t.plan_id
     join job_plan_versions v on v.workspace_id=p.workspace_id and v.plan_id=p.id and v.id=p.active_version_id
     where t.workspace_id=${workspaceId} and t.status='enabled' and t.source_kind='record_change'
-    and p.status in ('active','paused')
+    and p.status in ('active','paused') and (p.kind<>'agent' or ${agentsOn()})
     and v.approved_at is not null and v.withdrawn_at is null
     and t.source_spec->>'objectTypeId'=any(${[...new Set(changes.map((change) => change.objectTypeId))]}::text[])
     order by t.plan_id,t.id`;
@@ -306,6 +353,7 @@ export async function captureJobTransitions(
     if (change.causeDepth >= MAX_CAUSE_DEPTH) continue;
     // One occurrence per plan: its first matching trigger, plus every other
     // trigger of the plan that matched, which the start path tries in turn.
+    // Each trigger of an agent does its own work, so each gets its own.
     const matched = new Map<string, ChangeTrigger[]>();
     for (const trigger of triggers) {
       const source = trigger.source_spec;
@@ -315,6 +363,11 @@ export async function captureJobTransitions(
         source.operation !== change.operation
       )
         continue;
+      if (trigger.agent) {
+        if (entersValue(source, change) && (await fits(source, change.recordId)))
+          matched.set(trigger.id, [trigger]);
+        continue;
+      }
       if (source.fieldKey) {
         const target = requestHash(source.enteredValue);
         if (
@@ -327,11 +380,11 @@ export async function captureJobTransitions(
       }
       matched.set(trigger.plan_id, [...(matched.get(trigger.plan_id) ?? []), trigger]);
     }
-    for (const [planId, [trigger, ...others]] of matched) {
+    for (const [trigger, ...others] of matched.values()) {
       if (!trigger) continue;
       await tx`insert into job_trigger_occurrences(workspace_id,plan_id,version_id,trigger_id,trigger_ids,
           focus_record_id,key_mode,cause,cause_depth)
-        values(${workspaceId},${planId},${trigger.version_id},${trigger.id},
+        values(${workspaceId},${trigger.plan_id},${trigger.version_id},${trigger.id},
           ${[trigger.id, ...others.map(({ id }) => id)]}::uuid[],${change.recordId},${trigger.key_mode},
           ${tx.json([...change.cause])},${change.causeDepth})`;
     }
@@ -398,7 +451,7 @@ export async function findJobThreadOwner(
   const [row] = await tx<JobThreadOwner[]>`
     select j.id as "jobId",j.plan_id as "planId",j.state=any(${[...liveJobStates]}::text[]) as live,
       j.focus_record_id as "focusRecordId",j.plan_kind='agent' as agent,
-      bool_or(a.request ? 'outsideEmails') over (partition by j.id) as outside
+      coalesce(bool_or(a.request ? 'outsideEmails') over (partition by j.id),false) as outside
     from (
       select job_id,0 as rank,first_action_id as action_id from job_threads
       where workspace_id=${workspaceId} and provider=${provider} and account_id=${accountId}
@@ -409,7 +462,7 @@ export async function findJobThreadOwner(
         and account_binding->>'provider'=${provider}
         and coalesce(account_binding->>'connectionId',account_binding->>'installationId')=${accountId}
     ) t join jobs j on j.workspace_id=${workspaceId} and j.id=t.job_id
-    join job_actions a on a.workspace_id=j.workspace_id and a.id=t.action_id
+    left join job_actions a on a.workspace_id=j.workspace_id and a.id=t.action_id
     order by live desc,t.rank,t.action_id limit 1`;
   return row;
 }

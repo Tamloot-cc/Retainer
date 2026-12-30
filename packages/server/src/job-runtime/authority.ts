@@ -5,18 +5,26 @@ import { AppError } from '../errors.js';
 import { getSchema } from '../schema/compiled.js';
 import { lockJobConfiguration, lockPlanRouting } from './delivery.js';
 import { assertJobPlanNotStopping, isLiveJob, lockJob, staleLease } from './state.js';
-import type {
-  JobAccountBinding,
-  JobAdmission,
-  JobAuthority,
-  JobCapability,
-  JobGrantCeiling,
-  JobLease,
-  JobOperation,
-  JobView,
+import {
+  functionGrant,
+  type JobAccountBinding,
+  type JobAdmission,
+  type JobAuthority,
+  type JobCapability,
+  type JobGrantCeiling,
+  type JobLease,
+  type JobOperation,
+  type JobView,
 } from './types.js';
 
 export const accessLost = (reason: string) => new AppError(409, 'job_authority_lost', reason);
+
+export const accountUnavailable = (tool: string) =>
+  new AppError(
+    409,
+    'account_unavailable',
+    `${tool} cannot be used now: its account is disconnected, or its extension is off.`,
+  );
 
 export async function lockJobMember(tx: Tx, workspaceId: string, userId: string) {
   // The same lock is taken exclusively by workspace/organization role changes.
@@ -104,21 +112,24 @@ export async function checkLiveAuthority(
   );
   if (scopes.length !== job.authority.scopes.length)
     throw accessLost('the acting member lost an approved scope');
+  const accounts: JobAccountBinding[] = [];
   for (const account of job.authority.accounts) {
     if (
-      !(await checkJobAccount(
+      await checkJobAccount(
         tx,
         workspaceId,
         account,
         jobAccountEffect(job.authority.tools, account),
-      ))
+      )
     )
+      accounts.push(account);
+    else if (!job.authority.optionalAccounts?.includes(account.registrationId))
       throw accessLost('an approved account or tool release is unavailable');
   }
   return {
     // An assignment writes under its agent's name. The ID is the assignment's, as a job's is.
     actor: { type: 'agent', id: job.id, name: version.agent ?? `Job for ${member.user_name}` },
-    authority: job.authority,
+    authority: { ...job.authority, accounts },
     account: null,
     scopes,
     ...(version.agent !== null && { agent: true as const }),
@@ -220,11 +231,15 @@ export async function checkOperation(
       tool && authority.accounts.find((binding) => binding.registrationId === tool.registrationId);
     if (tool && account && scopes.includes(tool.effectClass === 'read' ? 'read' : 'write'))
       return { ...admission, account };
+    if (tool && !account && authority.optionalAccounts?.includes(tool.registrationId))
+      throw accountUnavailable(op.operation);
   } else if (op.kind === 'function') {
-    if (authority.functions?.includes(op.operation)) return admission;
+    // An agent's code is its own: whether it exports the function is checked where it is called.
+    if (admission.agent || authority.functions?.includes(functionGrant(op))) return admission;
   } else if (
-    (op.kind === 'model' || (op.kind === 'agent_call' && op.operation === 'agent.turn')) &&
-    authority.model &&
+    ((op.kind === 'model' && admission.agent) ||
+      ((op.kind === 'model' || (op.kind === 'agent_call' && op.operation === 'agent.turn')) &&
+        authority.model)) &&
     scopes.includes('read')
   ) {
     return admission;

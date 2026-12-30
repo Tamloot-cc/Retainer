@@ -49,7 +49,9 @@ export async function abandonDispatches(tx: Tx, run: JobRun) {
   const local = pending.filter((a) => dispatchState(a, false) === 'retry_local').map((a) => a.id);
   if (local.length)
     await tx`update job_actions set dispatch_state='reserved',dispatch_nonce=null,
-    dispatch_run_id=null,dispatch_fence=null,dispatch_at=null where id=any(${local}::uuid[])`;
+    dispatch_run_id=null,dispatch_fence=null,dispatch_at=null,
+    extension_job_id=case when effect_class='read' then null else extension_job_id end
+    where id=any(${local}::uuid[])`;
   const unknown = pending.filter((a) => dispatchState(a, false) === 'unknown').map((a) => a.id);
   if (unknown.length)
     await tx`update job_actions set status='unknown',error_code='dispatch_unconfirmed',finished_at=clock_timestamp()
@@ -154,14 +156,16 @@ export async function flagJob(
   tx: Tx,
   job: JobView,
   code: string,
-  next: { failures: number; retryAt: Date; newsAt: Date | null },
+  /** Without `retryAt` it waits for its next delivery. */
+  next: { failures: number; retryAt: Date | null; newsAt: Date | null },
 ) {
   const [flagged] = await tx<{ state: JobState }[]>`update jobs set
     state=case when exists (select 1 from job_questions q where q.workspace_id=jobs.workspace_id
       and q.job_id=jobs.id and q.closed_at is null) then 'needs_you' else 'waiting' end,
     state_reason=${code},failing_since=coalesce(failing_since,clock_timestamp()),
     failure_streak=${next.failures},final_run_id=null,
-    next_run_at=least(${next.retryAt}::timestamptz,expires_at),retry_after=${next.newsAt}
+    next_run_at=case when ${next.retryAt}::timestamptz is not null
+      then least(${next.retryAt}::timestamptz,expires_at) end,retry_after=${next.newsAt}
     where id=${job.id} returning state`;
   if (!flagged) throw new Error('job disappeared while its error was saved');
   return flagged.state;

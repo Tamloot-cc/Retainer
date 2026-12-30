@@ -151,7 +151,8 @@ describe('managing an agent', () => {
         });
       const next = required(await w.claim(id));
       await next.open();
-      if (next.load.ended) throw new Error('Expected the corrected version to run');
+      if (next.load.ended || next.load.pending)
+        throw new Error('Expected the corrected version to run');
       expect(next.load.system).toContain(
         change === 'restore' ? 'You follow up with patients of the clinic.' : 'Finish at once.',
       );
@@ -576,7 +577,7 @@ describe('RETAINER_AGENTS', () => {
     ).toBeDefined();
   });
 
-  it('hosted, wakes the agents function for an assignment that is started', async () => {
+  it('hosted, wakes the agents function for an assignment that is started and code that is saved', async () => {
     const w = await agentWorld(db);
     const agent = await w.agent();
     const invoked: unknown[] = [];
@@ -607,6 +608,19 @@ describe('RETAINER_AGENTS', () => {
         'retainer-agents',
         { task: 'run-assignment', workspaceId: w.workspaceId, assignmentId: receipt.assignment.id },
       ],
+    ]);
+
+    // And for code that was saved, which the same function checks.
+    const { version } = await hosted.service.saveVersion(w.caller, agent.id, {
+      definition: w.definition({
+        tools: ['get_context'],
+        channels: {},
+        code: "export const context = async () => 'Open until six.';",
+      }),
+    });
+    expect(invoked.at(-1)).toEqual([
+      'retainer-agents',
+      { task: 'check-version', workspaceId: w.workspaceId, versionId: version.id },
     ]);
   });
 });

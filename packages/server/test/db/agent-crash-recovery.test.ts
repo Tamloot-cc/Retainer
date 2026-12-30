@@ -19,16 +19,12 @@ import { createRecord } from '../../src/records/service.js';
 import { getSchema } from '../../src/schema/compiled.js';
 import { runSchemaChange } from '../../src/schema-engine/engine.js';
 import { applyTemplate } from '../../src/templates/apply.js';
-import type {
-  AgentAnswer,
-  AgentTurn,
-  FollowUpInput,
-  WorkerStart,
-} from '../helpers/agent-worker.js';
+import type { AgentAnswer, AgentTurn, WorkerStart } from '../helpers/agent-worker.js';
 import { useTestDatabase } from '../helpers/db.js';
 
 /**
- * The five crash cases of docs/specs/persistent-agents-evaluation.md §2. A
+ * The first four crash cases of docs/specs/persistent-agents-evaluation.md §2.
+ * The fifth, inside a function, is in agents-code-crash.test.ts. A
  * worker is a process of its own, killed with SIGKILL. The scripted model and
  * the providers' receipts live here, outside it.
  */
@@ -53,7 +49,6 @@ class World {
   mailRequests: string[] = [];
   mails = new Map<string, { to: string; body: string }>();
   bookings = new Map<string, string>();
-  slot = '10:00';
   script: ((turn: AgentTurn) => AgentAnswer)[] = [];
 
   answer(kind: string, payload: unknown): unknown {
@@ -63,7 +58,6 @@ class World {
       if (!next) throw new Error(`the model was asked once more than scripted`);
       return next(payload as AgentTurn);
     }
-    if (kind === 'slot') return this.slot;
     const { key, input } = (payload ?? {}) as { key: string; input: { to: string; body: string } };
     if (kind === 'mail') {
       this.mailRequests.push(key);
@@ -182,7 +176,7 @@ async function fixture({ runSeconds = 60, maxSends = 5 } = {}) {
     ],
     model: true,
     tools: [tool('gmail_send_email', 'send'), tool('clinic_book', 'write')],
-    functions: ['bookAndConfirm'],
+    functions: [],
   };
   const limits = { maxRuns: 10, maxDays: 5, maxSends, runSeconds };
   // An agent's version: instructions, and none of a program's columns.
@@ -222,22 +216,10 @@ async function fixture({ runSeconds = 60, maxSends = 5 } = {}) {
   });
 
   const world = new World();
-  const followUp: FollowUpInput = {
-    to: DANA,
-    patient,
-    appointmentType: appointmentType.id,
-    patientType: patientType.id,
-    stageKey,
-    titleKey,
-  };
   const send = (body: string): DecidedCall => ({
     operation: { kind: 'tool', operation: 'gmail_send_email' },
     input: { to: DANA, body },
     targets: [`email:${DANA}`],
-  });
-  const call = (input: Partial<FollowUpInput> = {}): DecidedCall => ({
-    operation: { kind: 'function', operation: 'bookAndConfirm' },
-    input: { ...followUp, ...input },
   });
   const bookRecord: DecidedCall = {
     operation: {
@@ -301,7 +283,6 @@ async function fixture({ runSeconds = 60, maxSends = 5 } = {}) {
   return {
     world,
     send,
-    call,
     bookRecord,
     bookOutside,
     worker,
@@ -607,75 +588,4 @@ describe.concurrent('case 4: attempts run out and the input comes back in a new 
     expect(f.world.turns).toHaveLength(2);
     expect(f.world.turns[1]?.deliveries.map(({ kind }) => kind)).toEqual(['start', 'note']);
   }, 120_000);
-});
-
-describe.concurrent('case 5: the worker dies inside a function that books, sends and writes', () => {
-  it('runs the function again and repeats none of its steps', async () => {
-    const f = await fixture();
-    f.world.script = [() => ({ calls: [f.call()], report: finish })];
-    await f.killed(point('written'));
-    const [original] = await f.appointments();
-    expect(original).toBeDefined();
-    expect(f.world.mails.size).toBe(0);
-    await f.expireLease();
-    expect((await f.worker()).settled?.state).toBe('done');
-    expect(await f.appointments()).toEqual([original]);
-    expect(f.world.mailRequests).toHaveLength(1);
-    expect(await f.stageWrites()).toHaveLength(1);
-    expect(f.world.turns).toHaveLength(1);
-    expect(await f.actions()).toMatchObject([
-      { step: null, status: 'done', result: { appointment: original?.id } },
-      { step: 'book', status: 'done', result: { id: original?.id } },
-      { step: 'confirm', status: 'done' },
-      { step: 'stage', status: 'done' },
-    ]);
-  }, 60_000);
-
-  it('shows an error when a step comes back with a different request', async () => {
-    const f = await fixture();
-    f.world.script = [() => ({ calls: [f.call()], report: finish })];
-    await f.killed(point('written'));
-    f.world.slot = '11:00';
-    for (let attempt = 2; attempt <= 3; attempt++) {
-      await f.expireLease();
-      await f.worker();
-    }
-    expect(await f.run()).toMatchObject([{ attempt: 3, state: 'failed' }]);
-    expect(await f.job()).toMatchObject({ state: 'waiting', state_reason: 'intent_conflict' });
-    expect((await f.appointments()).map(({ label }) => label)).toEqual(['Visit at 10:00']);
-    expect(f.world.mails.size).toBe(0);
-    expect(await f.stageWrites()).toHaveLength(0);
-    expect(f.world.turns).toHaveLength(1);
-  }, 60_000);
-
-  it('stops at an unknown step, refuses a second call, and finishes once it is resolved', async () => {
-    const f = await fixture();
-    f.world.script = [
-      () => ({ calls: [f.call({ careless: true })], report: finish }),
-      () => ({ calls: [f.call()] }),
-      () => ({ calls: [], report: wait }),
-      () => ({ calls: [], report: finish }),
-    ];
-    await f.killed(point('mail'));
-    await f.expireLease();
-    expect((await f.worker()).settled?.state).toBe('waiting');
-    expect(await f.actions()).toMatchObject([
-      { step: null, status: 'unknown', error_code: 'step_unresolved' },
-      { step: 'book', status: 'done' },
-      { step: 'confirm', status: 'unknown' },
-      { step: null, status: 'failed', error_code: 'effect_unresolved' },
-    ]);
-    // The code ignores the error of its send. Its next step still does not run.
-    expect(await f.stageWrites()).toHaveLength(0);
-
-    await f.receipt(required((await f.actions())[2]));
-    await f.note('The provider confirmed it');
-    expect((await f.worker()).settled?.state).toBe('done');
-    expect(f.world.turns[3]?.recovered).toMatchObject([
-      { operation: 'bookAndConfirm', status: 'done' },
-    ]);
-    expect(await f.stageWrites()).toHaveLength(1);
-    expect(await f.appointments()).toHaveLength(1);
-    expect(f.world.mailRequests).toHaveLength(1);
-  }, 90_000);
 });

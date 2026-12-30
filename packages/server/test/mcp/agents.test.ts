@@ -1,7 +1,12 @@
+import { checkAgentCode } from '@retainer/runner/agent';
+import type { AgentCapabilities } from '@retainer/shared';
 import { FIELD_TYPES } from '@retainer/shared';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest';
+import { codeSurface } from '../../src/agents/surface.js';
+import { AgentChecks } from '../../src/agents/versions.js';
 import { agentBriefing } from '../../src/mcp/briefing.js';
 import { GUIDE_NAMES, guideText } from '../../src/mcp/guides.js';
+import { createRecord, patchRecord } from '../../src/records/service.js';
 import { agentClients } from '../helpers/agent-clients.js';
 import { call, finish, required, result } from '../helpers/agents.js';
 import type { McpTestClient } from '../helpers/app.js';
@@ -20,6 +25,9 @@ const keep = (client: McpTestClient) => {
 const AGENT_TOOLS = [
   'list_agents',
   'get_agent',
+  'get_agent_capabilities',
+  'get_agent_version',
+  'list_agent_trigger_activity',
   'create_agent',
   'save_agent_version',
   'restore_agent_version',
@@ -86,6 +94,8 @@ describe('agents over MCP', () => {
       'get_job_capabilities',
       // The tools an agent itself is given, a mailbox, a state and an error.
       ...['email_send', 'email_reply', 'resend_inbox', 'needs_you', 'trust_required'],
+      // Kinds of triggers, and what blocks one.
+      ...['record_change', 'member_access_lost'],
     ]);
     for (const [word] of text.matchAll(/\b[a-z]+(?:_[a-z]+)+\b/g))
       expect(known.has(word), `the guide names ${word}`).toBe(true);
@@ -97,6 +107,108 @@ describe('agents over MCP', () => {
       state: 'draft',
     });
   });
+
+  it('builds one with code and a trigger, reads the check, and finds out why nothing started', async () => {
+    const f = await agentClients(db);
+    const { w } = f;
+    const client = keep(await f.mcp(w.ada, true));
+    const { types, recordTypes } = await ok<AgentCapabilities>(client, 'get_agent_capabilities');
+    expect(types).toContain('email_send');
+    const guide = await ok<string>(client, 'get_guide', { name: 'agents' });
+    const code = required(/```ts\n([\s\S]+?)\n```/.exec(guide)?.[1]);
+    const person = required(recordTypes.find(({ name }) => name === 'person'));
+    const fieldKey = required(person.fields.find(({ name }) => name === 'jobTitle')).key;
+    const booked = {
+      name: 'booked',
+      on: {
+        kind: 'record_change',
+        objectTypeId: person.id,
+        operation: 'update',
+        fieldKey,
+        enteredValue: 'Booked',
+      },
+      do: { routine: 'noteBooking' },
+    };
+    /** The check, as the code worker makes it. */
+    const checks = new AgentChecks(w.sql, { mailboxes: w.mailboxes });
+    const check = async () => {
+      const claimed = required(await checks.claim(w.workspaceId));
+      const surface = await codeSurface(w, w.workspaceId, claimed.definition);
+      const found = await checkAgentCode(claimed.code, surface.types, AbortSignal.timeout(20_000));
+      return checks.finish(claimed, found);
+    };
+
+    const created = await ok(client, 'create_agent', {
+      name: 'Bookings',
+      definition: w.definition({ code: `${code}\nconst wrong: string = 5;` }),
+    });
+    const agentId = created.id as string;
+    expect(created.pendingVersion).toMatchObject({ check: 'checking' });
+    expect(await refusal(client, 'set_agent_state', { agentId, state: 'on' })).toMatchObject({
+      error: { code: 'version_checking' },
+    });
+    expect(await check()).toBe('failed');
+    const { pendingVersion: failed } = await ok(client, 'get_agent', { agentId });
+    expect(failed).toMatchObject({
+      check: 'failed',
+      problems: [{ line: code.split('\n').length + 1, message: expect.stringContaining('string') }],
+    });
+    expect(await ok(client, 'get_agent_version', { agentId, versionId: failed.id })).toMatchObject({
+      check: 'failed',
+      number: 1,
+      exports: null,
+    });
+
+    // The guide's own code passes as it stands.
+    const saved = await ok(client, 'save_agent_version', {
+      agentId,
+      definition: w.definition({ code, triggers: [booked] as never }),
+    });
+    expect(saved.version).toMatchObject({ live: false, check: 'checking' });
+    expect(await check()).toBe('live');
+    const on = await ok(client, 'set_agent_state', { agentId, state: 'on' });
+    expect(on).toMatchObject({
+      pendingVersion: null,
+      triggers: [{ name: 'booked', state: 'on', actsFor: { id: w.ada.id, name: w.ada.name } }],
+    });
+
+    const dana = (
+      await createRecord(w.sql, w.caller, 'person', { name: { first: 'Dana', last: 'L' } })
+    ).record.id;
+    const book = async () => {
+      for (const jobTitle of ['Patient', 'Booked'])
+        await patchRecord(w.sql, w.caller, dana, { values: { jobTitle } });
+      await w.triggers.process(w.workspaceId);
+    };
+    vi.stubEnv('RETAINER_AGENTS', 'true');
+    onTestFinished(() => void vi.unstubAllEnvs());
+    await book();
+    await w.owner`update workspace_members set role='viewer' where workspace_id=${w.workspaceId}
+      and user_id=${w.ada.id}`;
+    await book();
+    await w.owner`update workspace_members set role='admin' where workspace_id=${w.workspaceId}
+      and user_id=${w.ada.id}`;
+    const activity = await ok(client, 'list_agent_trigger_activity', { agentId });
+    expect(activity.items).toMatchObject([
+      {
+        trigger: { name: 'booked' },
+        record: { id: dana, label: 'Dana L' },
+        result: 'ignored',
+        assignmentId: null,
+        reason: { code: 'member_access_lost', message: expect.stringContaining('Save or restore') },
+      },
+      { result: 'started', assignmentId: expect.any(String), reason: null },
+    ]);
+    const first = await ok(client, 'list_agent_trigger_activity', { agentId, limit: 1 });
+    const rest = await ok(client, 'list_agent_trigger_activity', {
+      agentId,
+      cursor: first.nextCursor,
+    });
+    expect([...first.items, ...rest.items]).toEqual(activity.items);
+    expect((await ok(client, 'get_agent', { agentId })).triggers).toMatchObject([
+      { state: 'blocked', blocked: { code: 'member_access_lost' } },
+    ]);
+  }, 60_000);
 
   it('builds an agent, runs an assignment to its end, and changes the agent', async () => {
     const f = await agentClients(db);

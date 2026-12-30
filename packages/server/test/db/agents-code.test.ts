@@ -1,0 +1,653 @@
+import type { AgentCheckProblem } from '@retainer/shared';
+import { beforeAll, describe, expect, it } from 'vitest';
+import { agentsGuide } from '../../src/agents/guide.js';
+import { createRecord } from '../../src/records/service.js';
+import { type CodeWorld, codeWorld } from '../helpers/agent-code.js';
+import { call, finish, required, result } from '../helpers/agents.js';
+import { useTestDatabase } from '../helpers/db.js';
+
+/** An agent's code: its check, its calls and its steps (docs/specs/agents-rebuild-step-2.md §5, §6). */
+const db = useTestDatabase();
+const DANA = 'dana@example.com';
+const signal = () => AbortSignal.timeout(20_000);
+
+/** A file with one tool, `act`, whose body is given. */
+const act = (body: string, rest = '') => `
+export const tools = {
+  act: tool({
+    description: 'Do the thing.',
+    input: { type: 'object', properties: { n: { type: 'integer' } }, additionalProperties: false },
+    async run(input, ctx) { ${body} },
+  }),
+};
+${rest}`;
+const task = (step: string, title = step) =>
+  `await ctx.upsert_record('${step}', { object: 'task', values: { title: '${title}' } });`;
+const mail = (step: string, text = 'Hello') =>
+  `await ctx.email_send('${step}', { to: ['${DANA}'], subject: 'Your visit', text: '${text}' });`;
+const ask = call('ask', { question: 'What now?' });
+const steps = async (w: CodeWorld, id: string) =>
+  (await w.actions(id)).filter((action) => action.parent_id);
+const titles = async (w: CodeWorld) =>
+  (
+    await w.owner<{ label: string }[]>`select r.label from records r join object_types o
+      on o.id=r.object_type_id where r.workspace_id=${w.workspaceId} and o.name_singular='task'
+      order by r.label`
+  ).map(({ label }) => label);
+
+describe.concurrent('the check', () => {
+  it('names the line of a type error, and the old version keeps running', async () => {
+    const w = await codeWorld(db);
+    const agent = await w.agent();
+    const saved = await w.agents.saveVersion(w.caller, agent.id, {
+      definition: w.definition({ code: act(`const n: string = input.n; return n;`) }),
+    });
+    expect(saved.version).toMatchObject({ live: false, check: 'checking' });
+    expect(saved.agent.pendingVersion).toMatchObject({ number: 2, check: 'checking' });
+    expect(saved.agent.versionNumber).toBe(1);
+    expect(await w.worker.check(w.workspaceId, signal())).toBe(true);
+    const failed = await w.agents.get(w.caller, agent.id);
+    expect(failed.versionNumber).toBe(1);
+    expect(failed.pendingVersion).toMatchObject({
+      check: 'failed',
+      problems: [
+        { line: 6, message: expect.stringMatching(/string/) },
+      ] as Partial<AgentCheckProblem>[],
+    });
+    expect(await w.worker.check(w.workspaceId, signal())).toBe(false);
+  }, 30_000);
+
+  it('changes nothing when a newer save, a restore or archiving came first', async () => {
+    const w = await codeWorld(db);
+    const agent = await w.agent();
+    const code = act('return 1;');
+    const save = () =>
+      w.agents.saveVersion(w.caller, agent.id, { definition: w.definition({ code }) });
+    const slow = async (meanwhile: () => Promise<unknown>) => {
+      await save();
+      const claimed = required(await w.checks.claim(w.workspaceId));
+      const { checkAgentCode } = await import('@retainer/runner/agent');
+      const { codeSurface } = await import('../../src/agents/surface.js');
+      const { types } = await codeSurface(w, w.workspaceId, claimed.definition);
+      const found = await checkAgentCode(claimed.code, types, signal());
+      await meanwhile();
+      return w.checks.finish(claimed, found);
+    };
+    const first = required(agent.versionId);
+    expect(await slow(save)).toBeNull();
+    expect((await w.agents.get(w.caller, agent.id)).versionId).toBe(first);
+    // The newer one passes and goes live.
+    expect(await w.worker.check(w.workspaceId, signal())).toBe(true);
+    const now = await w.agents.get(w.caller, agent.id);
+    expect(now.versionNumber).toBe(3);
+    const live = required(now.versionId);
+
+    expect(await slow(() => w.agents.restoreVersion(w.caller, agent.id, first))).toBeNull();
+    expect((await w.agents.get(w.caller, agent.id)).versionId).toBe(first);
+    // Code that passed once goes live at once.
+    const restored = await w.agents.restoreVersion(w.caller, agent.id, live);
+    expect(restored.versionId).toBe(live);
+    expect(restored.pendingVersion).toBeNull();
+    // One that was replaced before its check ended is checked first.
+    const [replaced] = await w.owner<{ id: string }[]>`select id from job_plan_versions
+      where plan_id=${agent.id} and number=2`;
+    const again = await w.agents.restoreVersion(w.caller, agent.id, required(replaced).id);
+    expect(again.versionId).toBe(live);
+    expect(again.pendingVersion).toMatchObject({ number: 2, check: 'checking' });
+
+    expect(
+      await slow(() => w.agents.setState(w.caller, agent.id, { state: 'archived' })),
+    ).toBeNull();
+  }, 60_000);
+
+  it('keeps a new agent a draft until its code passed', async () => {
+    const w = await codeWorld(db);
+    const created = await w.agents.create(w.caller, {
+      name: 'Draft',
+      definition: w.definition({ code: act('return nothing;') }),
+    });
+    expect(created).toMatchObject({ name: 'Draft', versionId: null });
+    const on = () => w.agents.setState(w.caller, created.id, { state: 'on' });
+    await expect(on()).rejects.toMatchObject({ code: 'version_checking' });
+    await w.worker.check(w.workspaceId, signal());
+    await expect(on()).rejects.toMatchObject({
+      code: 'version_check_failed',
+      details: { problems: [{ line: 6 }] },
+    });
+    await w.agents.saveVersion(w.caller, created.id, {
+      definition: w.definition({ code: act('return 1;') }),
+    });
+    await w.worker.check(w.workspaceId, signal());
+    expect(await on()).toMatchObject({ state: 'on', versionNumber: 2 });
+    const version = await w.agents.version(
+      w.caller,
+      created.id,
+      required((await w.agents.get(w.caller, created.id)).versionId),
+    );
+    expect(version).toMatchObject({ check: 'passed', exports: { tools: ['act'], context: false } });
+  }, 30_000);
+
+  it('says so where there is no sandbox, and after three failures of one', async () => {
+    const w = await codeWorld(db);
+    const agent = await w.agent();
+    const save = () =>
+      w.agents.saveVersion(w.caller, agent.id, {
+        definition: w.definition({ code: act('return 1;') }),
+      });
+    const state = async () => (await w.agents.get(w.caller, agent.id)).pendingVersion;
+    await save();
+    await w.make({ runner: undefined }).check(w.workspaceId, signal());
+    expect(await state()).toMatchObject({ check: 'unavailable' });
+    await save();
+    const broken = w.make({
+      runner: {
+        executable: {} as never,
+        apiOrigin: w.origin,
+        invoke: async () => ({ status: 'failed', code: 'sandbox_unavailable' }),
+      },
+    });
+    for (let attempt = 1; attempt <= 3; attempt++) {
+      expect(await state()).toMatchObject({ check: 'checking' });
+      await w.owner`update job_plan_versions set validation=validation-'nextCheckAt'
+        where plan_id=${agent.id} and validation->>'status'='pending'`;
+      expect(await broken.check(w.workspaceId, signal())).toBe(true);
+    }
+    expect(await state()).toMatchObject({ check: 'unavailable' });
+    expect((await w.agents.get(w.caller, agent.id)).versionNumber).toBe(1);
+  }, 30_000);
+
+  it('compiles live code again when the runner changed, and fails a call that no longer fits', async () => {
+    const w = await codeWorld(db);
+    const agent = await w.codeAgent(act('return 7;'));
+    const version = required(agent.versionId);
+    await w.owner`update job_plan_versions
+      set validation=jsonb_set(validation,'{artifact,protocol}','0') where id=${version}`;
+    w.work();
+    const seen: unknown[] = [];
+    await w.run(await w.start(agent.id), [
+      call('act', {}),
+      (turn) => {
+        seen.push(turn.results[0]);
+        return finish();
+      },
+    ]);
+    expect(seen).toEqual([7]);
+    const [row] = await w.owner`select validation->'artifact'->'protocol' as protocol
+      from job_plan_versions where id=${version}`;
+    expect(row?.protocol).toBe(1);
+  }, 30_000);
+});
+
+describe.concurrent('a call and its steps', () => {
+  it('returns to the model what the code returned or refused, and offers it as a tool', async () => {
+    const w = await codeWorld(db);
+    w.work();
+    const agent = await w.codeAgent(
+      act(
+        `const found = await ctx.search('find', { query: 'nobody' });
+         if (input.n === 2) refuse('Two is too many.');
+         return { n: input.n ?? null, found: found.records.length, about: ctx.assignment.about };`,
+      ),
+      { tools: [] },
+    );
+    const { load, turns } = await w.run(await w.start(agent.id), [
+      {
+        calls: [
+          { tool: 'act', input: { n: 1 } },
+          { tool: 'act', input: { n: 2 } },
+        ],
+      },
+      (turn) => {
+        // Two calls of one answer are two calls.
+        expect(turn.results[0]).toEqual({ n: 1, found: 0, about: null });
+        expect(result(turn, 1).error).toMatchObject({
+          code: 'refused',
+          message: 'Two is too many.',
+        });
+        return call('act', { n: 'three' });
+      },
+      (turn) => {
+        expect(result(turn).error).toMatchObject({ code: 'invalid_input' });
+        // Not in `tools`, so the model may not call it itself.
+        return call('email_send', { to: [DANA], subject: 'x', text: 'x' });
+      },
+      (turn) => {
+        expect(result(turn).error).toBeDefined();
+        return finish();
+      },
+    ]);
+    if (load.ended || load.pending) throw new Error('expected a run');
+    expect(load.tools.map(({ name }) => name)).toContain('act');
+    expect(load.tools.map(({ name }) => name)).not.toContain('email_send');
+    expect(turns).toHaveLength(4);
+    expect(w.mail.requests).toEqual([]);
+    expect(w.errors).toEqual([]);
+  }, 30_000);
+
+  it('gives a second attempt the same clock and the same refusals', async () => {
+    const w = await codeWorld(db);
+    w.work();
+    const agent = await w.codeAgent(
+      act(
+        `const at = new Date(Date.now() + 3_600_000).toISOString();
+         ${mail('first')}
+         let path = 'sent';
+         try { ${mail('second')} } catch (error) { path = (error as { code: string }).code; }
+         await ctx.upsert_record('path', { object: 'task', values: { title: path } });
+         await ctx.wakeup_set('later', { at, reason: 'look' });
+         ${task('end')}
+         return { path, at, now: ctx.now, random: Math.random(), id: crypto.randomUUID() };`,
+      ),
+      { limits: { ...w.definition().limits, sends: 1 } },
+    );
+    const id = await w.start(agent.id);
+    let lost = 0;
+    w.hooks.after = async (step) => {
+      if (step.step !== 'path' || lost++) return;
+      await w.expireLease(id);
+      // What refused the second send is gone by the next attempt.
+      await w.owner`update jobs set limits=jsonb_set(limits,'{maxSends}','5') where id=${id}`;
+    };
+    const first = required(await w.claim(id));
+    await first.open();
+    await expect(first.answer(call('act', {}))).rejects.toMatchObject({ code: 'stale_lease' });
+    const { turns } = await w.run(id, [
+      (turn) => {
+        expect(turn.context).toContain('limit_reached');
+        return finish();
+      },
+    ]);
+    expect(turns).toHaveLength(1);
+    expect(w.mail.requests).toHaveLength(1);
+    const fn = await w.callOf(id);
+    const made = fn.result as { at: string; now: string; path: string };
+    expect(made.path).toBe('limit_reached');
+    expect(Date.parse(made.at) - Date.parse(made.now)).toBe(3_600_000);
+    const wakeup = required((await steps(w, id)).find(({ step }) => step === 'later'));
+    expect((wakeup.request as { input: { at: string } }).input.at).toBe(made.at);
+    expect(await titles(w)).toEqual(['end', 'limit_reached']);
+  }, 40_000);
+
+  it('answers pending while a call is longer than a request', async () => {
+    const w = await codeWorld(db);
+    w.work();
+    const agent = await w.codeAgent(act(`${task('slow')} return 'late';`));
+    const id = await w.start(agent.id);
+    w.hooks.before = () => new Promise((resolve) => setTimeout(resolve, 22_000));
+    const session = required(await w.claim(id));
+    await session.open();
+    const saved = await session.save(call('act', {}));
+    if (saved.ended) throw new Error('the run ended');
+    const actionId = required(saved.calls[0]).actionId;
+    const started = Date.now();
+    expect(await w.runtime.carry(session.lease, actionId)).toEqual({ output: null, pending: true });
+    expect(Date.now() - started).toBeLessThan(21_500);
+    expect(await w.runtime.carry(session.lease, actionId)).toEqual({ output: 'late' });
+    expect(await titles(w)).toEqual(['slow']);
+  }, 60_000);
+
+  it('stops at a step nobody can account for, also when the code catches it', async () => {
+    const w = await codeWorld(db);
+    w.work();
+    w.mail.mode = 'lose';
+    const agent = await w.codeAgent(
+      act(
+        `try { ${mail('one')} } catch {}
+         try { ${mail('two', 'Again')} } catch {}
+         ${task('after')}
+         return 'finished';`,
+      ),
+    );
+    const id = await w.start(agent.id);
+    await w.run(id, [
+      call('act', {}),
+      (turn) => {
+        expect(result(turn).error).toMatchObject({ code: 'effect_unresolved' });
+        return ask;
+      },
+    ]);
+    expect(w.mail.requests).toHaveLength(1);
+    expect((await steps(w, id)).map(({ step }) => step)).toEqual(['one']);
+    w.mail.mode = 'accept';
+    // The agent settles it in its own run, and the call goes on before the model is asked again.
+    const [open] = await steps(w, id);
+    await w.agents.messageAssignment(w.caller, id, { text: 'It arrived.', idempotencyKey: 'a' });
+    const { turns } = await w.run(id, [
+      call('action_resolve', {
+        actionId: required(open).id,
+        outcome: 'done',
+        evidence: 'Told so.',
+      }),
+      (turn) => {
+        expect(turn.events).toContain('finished');
+        return finish();
+      },
+    ]);
+    expect(turns).toHaveLength(2);
+    expect((await w.callOf(id)).status).toBe('done');
+    expect((await w.inbox(id)).filter(({ kind }) => kind === 'resolved')).toHaveLength(1);
+    expect(await titles(w)).toEqual(['after']);
+  }, 40_000);
+
+  it('refuses the 21st effect of a run, counted across its steps', async () => {
+    const w = await codeWorld(db);
+    w.work();
+    const agent = await w.codeAgent(
+      act(
+        `for (let i = 0; i < 25; i++)
+           await ctx.upsert_record('task ' + i, { object: 'task', values: { title: 'T' + i } });
+         return 'all';`,
+      ),
+    );
+    await w.run(await w.start(agent.id), [
+      call('act', {}),
+      (turn) => {
+        expect(result(turn).error?.code).toMatch(/limit/);
+        return finish();
+      },
+    ]);
+    expect(await titles(w)).toHaveLength(20);
+  }, 40_000);
+
+  it('asks a model beside the sandbox, and counts what it cost', async () => {
+    const seen: unknown[] = [];
+    const w = await codeWorld(db, {
+      model: (async (_url: unknown, init: RequestInit) => {
+        seen.push(JSON.parse(String(init.body)));
+        // The first request is lost, and asking again is safe.
+        if (seen.length === 1) return new Response(null, { status: 503 });
+        return Response.json({
+          stop_reason: 'end_turn',
+          content: [{ type: 'text', text: '{"kind":"question"}' }],
+          usage: { input_tokens: 10, output_tokens: 4900 },
+        });
+      }) as typeof fetch,
+    });
+    w.work();
+    const agent = await w.codeAgent(
+      act(
+        `const said = await ctx.model('sort ' + input.n, {
+           instructions: 'What is it?',
+           input: { text: 'When?' },
+           output: { type: 'object', properties: { kind: { type: 'string' } }, required: ['kind'] },
+         });
+         return said.kind;`,
+      ),
+    );
+    const id = await w.start(agent.id);
+    await w
+      .run(id, [
+        {
+          calls: [
+            { tool: 'act', input: { n: 1 } },
+            { tool: 'act', input: { n: 2 } },
+          ],
+        },
+        (turn) => {
+          expect(turn.results).toEqual(['question', 'question']);
+          return call('act', { n: 3 });
+        },
+      ])
+      .catch((error: Error) => expect(error.message).toMatch(/once more|ended/));
+    expect(seen).toHaveLength(3);
+    const [run] =
+      await w.owner`select sum(model_usd)::float as usd from job_runs where job_id=${id}`;
+    expect(run?.usd).toBeGreaterThan(9.7);
+  }, 40_000);
+});
+
+describe.concurrent('who may go on with a call', () => {
+  let w: CodeWorld;
+  let agentId: string;
+  beforeAll(async () => {
+    w = await codeWorld(db);
+    agentId = (await w.codeAgent(act(`${task('one')} ${task('two')} return 'both';`))).id;
+  });
+
+  /** A run whose call waits for a worker. */
+  async function queued() {
+    const id = await w.start(agentId);
+    const session = required(await w.claim(id));
+    await session.open();
+    const saved = await session.save(call('act', {}));
+    if (saved.ended) throw new Error('the run ended');
+    const actionId = required(saved.calls[0]).actionId;
+    const carried = w.runtime.carry(session.lease, actionId).catch((error: unknown) => error);
+    await w.waitFor(async () => expect((await w.callOf(id)).dispatch_state).toBe('submitted'));
+    return { id, session, actionId, carried };
+  }
+
+  it('gives it to one of two workers, and a late first one saves nothing', async () => {
+    const { id, actionId, carried } = await queued();
+    const taken: NonNullable<Awaited<ReturnType<typeof w.functions.take>>>[] = [];
+    // A worker passes over a call whose row is locked at that moment, and looks again.
+    await w.waitFor(async () => {
+      const found = await Promise.all(
+        [1, 2, 3].map(() => w.functions.take(w.workspaceId, actionId)),
+      );
+      taken.push(...found.filter((entry) => entry !== null));
+      expect(taken).toHaveLength(1);
+    });
+    const late = required(taken[0]).call;
+    await w.expireLease(id);
+    await carried;
+    const next = required(await w.claim(id));
+    const open = next.open();
+    const second = await w.waitFor(async () =>
+      required(await w.functions.take(w.workspaceId, actionId)),
+    );
+    await expect(w.functions.finish(late, { ok: true, result: 'late' })).rejects.toThrow();
+    await w.functions.finish(second.call, { ok: true, result: 'second' });
+    await open;
+    expect(await w.callOf(id)).toMatchObject({ status: 'done', result: 'second' });
+  }, 30_000);
+
+  it('refuses every step after Stop, and ends the sandbox', async () => {
+    const { id, actionId, carried } = await queued();
+    w.hooks.before = async (step) => {
+      if (step.step === 'two') await w.agents.stop(w.caller, id);
+    };
+    expect(await w.worker.runFunction(w.workspaceId, signal(), actionId)).toBe(true);
+    w.hooks.before = undefined;
+    await carried;
+    expect((await steps(w, id)).map(({ step, status }) => ({ step, status }))).toEqual([
+      { step: 'one', status: 'done' },
+    ]);
+    expect((await w.job(id)).state).toBe('stopped');
+  }, 30_000);
+
+  it('takes its credential for its own call and nothing else', async () => {
+    const { id, session, actionId, carried } = await queued();
+    const { call: held, effectsUntil } = await w.waitFor(async () =>
+      required(await w.functions.take(w.workspaceId, actionId)),
+    );
+    const send = (path: string, token: string, body?: unknown) =>
+      fetch(`${w.origin}/v1/assignments/${path}`, {
+        method: body === undefined ? 'GET' : 'POST',
+        headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
+        ...(body !== undefined && { body: JSON.stringify(body) }),
+      });
+    const step = { step: 'x', tool: 'search', input: { query: 'a' } };
+    const token = await w.tokens.issueFunction(held, effectsUntil);
+    expect((await send('functions/state', token)).status).toBe(200);
+    expect((await send('runtime/load', token, {})).status).toBeGreaterThanOrEqual(400);
+    const run = await w.tokens.issueJob(session.lease, effectsUntil, 'agent');
+    expect((await send('functions/step', run, step)).status).toBe(401);
+    // Another call of the same run, or another dispatch of this one.
+    for (const other of [
+      { ...held, actionId: held.runId },
+      { ...held, nonce: held.runId },
+    ])
+      expect(
+        (await send('functions/step', await w.tokens.issueFunction(other, effectsUntil), step))
+          .status,
+      ).toBeGreaterThanOrEqual(400);
+    expect(await steps(w, id)).toEqual([]);
+    await w.functions.finish(held, { ok: true, result: null });
+    await carried;
+  }, 30_000);
+
+  it('drops a call that was left, and not one that runs', async () => {
+    const { id, actionId, carried } = await queued();
+    await w.functions.take(w.workspaceId, actionId);
+    const drop = () => w.agents.resolveAction(w.caller, id, actionId, { outcome: 'dropped' });
+    await expect(drop()).rejects.toMatchObject({ code: 'action_not_droppable' });
+    await w.expireLease(id);
+    await carried;
+    expect(await drop()).toMatchObject({ status: 'failed' });
+    expect(await w.callOf(id)).toMatchObject({ status: 'failed', error_code: 'dropped' });
+    const { turns } = await w.run(id, [
+      (turn) => {
+        expect(turn.context).toContain('dropped');
+        return finish();
+      },
+    ]);
+    expect(turns).toHaveLength(1);
+  }, 30_000);
+
+  it('finishes a call on the code it began with, and starts the next on the new version', async () => {
+    const agent = await w.codeAgent(act(`${task('old one')} return 'old';`));
+    const id = await w.start(agent.id);
+    w.hooks.after = async (step) => {
+      if (step.step !== 'old one') return;
+      w.hooks.after = undefined;
+      await w.agents.saveVersion(w.caller, agent.id, {
+        definition: w.definition({ code: act(`return 'new';`) }),
+      });
+      await w.worker.check(w.workspaceId, signal());
+      await w.expireLease(id);
+    };
+    const end = w.work(w.make());
+    const first = required(await w.claim(id));
+    await first.open();
+    await expect(first.answer(call('act', {}))).rejects.toMatchObject({ code: 'stale_lease' });
+    expect((await w.agents.get(w.caller, agent.id)).versionNumber).toBe(2);
+    await w.run(id, [
+      (turn) => {
+        expect(turn.context).toMatch(/act\([^\n]*→ old/);
+        return call('act', {});
+      },
+      (turn) => {
+        // The attempt goes on with the version its run started on.
+        expect(['old', 'new']).toContain(turn.results[0]);
+        return ask;
+      },
+    ]);
+    await w.agents.messageAssignment(w.caller, id, { text: 'Go on.', idempotencyKey: 'go' });
+    await w.run(id, [
+      call('act', {}),
+      (turn) => {
+        expect(turn.results[0]).toBe('new');
+        return finish();
+      },
+    ]);
+    await end();
+  }, 60_000);
+});
+
+it('starts more of its own work from code, once, for the same member and not without end', async () => {
+  const w = await codeWorld(db);
+  w.work();
+  const agent = await w.codeAgent(`export const tools = {
+    more: tool({
+      description: 'Start more.',
+      input: { type: 'object', properties: { about: { type: 'string' } }, required: ['about'], additionalProperties: false },
+      async run(input, ctx) {
+        const first = await ctx.assignment_start('first', { goal: 'Call Dana.', about: input.about, key: 'record' });
+        const again = await ctx.assignment_start('again', { goal: 'Call her again.', about: input.about, key: 'record' });
+        return { first, again };
+      },
+    }),
+  };`);
+  const dana = (
+    await createRecord(w.sql, w.caller, 'person', { name: { first: 'Dana', last: 'L' } })
+  ).record.id;
+  const id = await w.start(agent.id);
+  const { turns } = await w.run(id, [call('more', { about: dana }), finish()]);
+  const { first, again } = result(required(turns[1])) as Record<
+    string,
+    { assignmentId: string; started: boolean }
+  >;
+  expect(first?.started).toBe(true);
+  expect(again).toEqual({ assignmentId: first?.assignmentId, started: false });
+  const started = required(first).assignmentId;
+  expect(await w.agents.getAssignment(w.caller, started)).toMatchObject({
+    goal: 'Call Dana.',
+    about: { id: dana },
+    startedBy: { type: 'agent' },
+  });
+  const inbox = await w.owner`select kind,cause,cause_depth from job_inbox where job_id=${started}
+    order by seq`;
+  expect(inbox).toMatchObject([
+    { kind: 'start', cause: [agent.id], cause_depth: 1 },
+    { kind: 'start', cause: [agent.id], cause_depth: 1 },
+  ]);
+
+  // The eighth start in a row is refused.
+  const deep = await w.start(agent.id);
+  await w.owner`update job_inbox set cause_depth=7 where job_id=${deep}`;
+  const last = await w.run(deep, [call('more', { about: dana }), finish()]);
+  expect(result(required(last.turns[1])).error).toMatchObject({ code: 'limit_reached' });
+}, 60_000);
+
+it('runs the code the guide shows', async () => {
+  const w = await codeWorld(db);
+  w.work();
+  const code = required(/```ts\n([\s\S]+?)\n```/.exec(agentsGuide)?.[1]);
+  const agent = await w.codeAgent(code);
+  const person = async (first: string, emails?: string) =>
+    (
+      await createRecord(w.sql, w.caller, 'person', {
+        name: { first, last: 'Levi' },
+        ...(emails && { emails }),
+      })
+    ).record.id;
+  const [dana, noa] = [await person('Dana', DANA), await person('Noa')];
+  const { turns } = await w.run(await w.start(agent.id), [
+    call('sendVisitEmail', { patientId: noa, text: 'Hello' }),
+    call('sendVisitEmail', { patientId: dana, text: 'How did it go?' }),
+    finish(),
+  ]);
+  expect(result(required(turns[1])).error).toMatchObject({
+    code: 'refused',
+    message: expect.stringContaining('no email address'),
+  });
+  expect(w.mail.accepted).toMatchObject([{ to: [DANA], body: 'How did it go?' }]);
+}, 60_000);
+
+describe.concurrent('the context function', () => {
+  const context = (body: string) => `export async function context(ctx: Ctx) { ${body} }`;
+
+  it('adds its text to the prompt, and is asked once in a run', async () => {
+    const w = await codeWorld(db);
+    w.work();
+    await createRecord(w.sql, w.caller, 'task', { title: 'Water the plants' });
+    const agent = await w.codeAgent(
+      context(`const tasks = await ctx.query_records('tasks', { object: 'task' });
+        return 'Open tasks: ' + tasks.records.length;`),
+    );
+    const { turns } = await w.run(await w.start(agent.id), [finish()]);
+    expect(turns[0]?.context).toMatch(/## Added by your code\nOpen tasks: 1/);
+  }, 30_000);
+
+  it('may not write, and its failure leaves a run that says so', async () => {
+    const w = await codeWorld(db);
+    w.work();
+    const agent = await w.codeAgent(context(`${task('sneaky')} return 'done';`));
+    const id = await w.start(agent.id);
+    const { turns } = await w.run(id, [finish()]);
+    expect(turns[0]?.context).toMatch(/Missing in this run.*only reads/);
+    expect(await titles(w)).toEqual([]);
+    expect(turns[0]?.context).not.toContain('Do not call it again');
+  }, 30_000);
+
+  it('runs out of time, and the run goes on without it', async () => {
+    const w = await codeWorld(db);
+    // Nobody takes the call.
+    const agent = await w.codeAgent(context(`return 'late';`));
+    const started = Date.now();
+    const { turns } = await w.run(await w.start(agent.id), [finish()]);
+    expect(Date.now() - started).toBeLessThan(26_000);
+    expect(turns[0]?.context).toContain('Missing in this run');
+  }, 40_000);
+});

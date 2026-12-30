@@ -1,9 +1,11 @@
 import {
+  AGENT_FUNCTION_PREFIX,
   AGENT_RUN_PREFIX,
   agentMessageSchema,
   agentRunFailSchema,
   agentRunStepSchema,
   agentStateSchema,
+  agentStepRequestSchema,
   answerQuestionSchema,
   createAgentSchema,
   resolveActionSchema,
@@ -20,7 +22,8 @@ import type { RunTokens } from '../../extension-runtime/tokens.js';
 import { idParam, readBody, readQuery } from '../../http/request.js';
 import type { AppEnv } from '../../http/response.js';
 
-const BODY = 512 * 1024;
+/** A definition may carry a 512 KiB code file, which JSON escapes. */
+const BODY = 2 * 1024 * 1024;
 const paging = z.strictObject({
   cursor: z.string().max(500).optional(),
   limit: z.string().optional(),
@@ -36,6 +39,10 @@ export function agentRoutes(app: Hono<AppEnv>, agents: Agents) {
   app.post('/agents', write, async (c) =>
     c.json(await agents.create(c.get('caller'), await readBody(c, createAgentSchema, BODY)), 201),
   );
+  // Before `/agents/:id`, which would take the word for an ID.
+  app.get('/agents/capabilities', read, async (c) =>
+    c.json(await agents.capabilities(c.get('caller'))),
+  );
   app.get('/agents/:id', read, async (c) => c.json(await agents.get(c.get('caller'), idParam(c))));
   app.post('/agents/:id/versions', write, async (c) =>
     c.json(
@@ -46,6 +53,12 @@ export function agentRoutes(app: Hono<AppEnv>, agents: Agents) {
       ),
       201,
     ),
+  );
+  app.get('/agents/:id/versions/:versionId', read, async (c) =>
+    c.json(await agents.version(c.get('caller'), idParam(c), idParam(c, 'versionId'))),
+  );
+  app.get('/agents/:id/triggers/activity', read, async (c) =>
+    c.json(await agents.triggerActivity(c.get('caller'), idParam(c), page(c))),
   );
   app.post('/agents/:id/versions/:versionId/restore', write, async (c) =>
     c.json(await agents.restoreVersion(c.get('caller'), idParam(c), idParam(c, 'versionId'))),
@@ -124,7 +137,7 @@ export function agentRoutes(app: Hono<AppEnv>, agents: Agents) {
  */
 export function agentRunRoutes(
   app: Hono<AppEnv>,
-  tokens: Pick<RunTokens, 'verifyJob'>,
+  tokens: Pick<RunTokens, 'verifyJob' | 'verifyFunction'>,
   runtime: AgentRuntime,
 ) {
   const lease = (c: Context) => {
@@ -154,4 +167,16 @@ export function agentRunRoutes(
     const { code, message } = await readBody(c, agentRunFailSchema, 4096);
     return c.json(await runtime.fail(held, code, message));
   });
+
+  // The sandbox of one function call (agents-rebuild-step-2 §6.1), with that call's credential.
+  const call = (c: Context) => {
+    const token = bearerToken(c.req.header('authorization'));
+    if (!token) throw new AppError(401, 'unauthorized', 'send the function credential');
+    return tokens.verifyFunction(token);
+  };
+  app.post(`${AGENT_FUNCTION_PREFIX}step`, async (c) => {
+    const held = await call(c);
+    return c.json(await runtime.step(held, await readBody(c, agentStepRequestSchema, 1024 * 1024)));
+  });
+  app.get(`${AGENT_FUNCTION_PREFIX}state`, async (c) => c.json(await runtime.goOn(await call(c))));
 }
