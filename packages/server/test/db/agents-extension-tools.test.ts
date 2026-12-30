@@ -104,11 +104,12 @@ async function fixture() {
   const asked: { tool: string; input: unknown }[] = [];
   let answers = async (name: string): Promise<{ at: string } | 'broken'> => ({ at: name });
   let serving = true;
+  let paused = false;
   const serve = (async () => {
     while (serving) {
       const jobs = await w.owner<{ id: string; function_id: string }[]>`select id,function_id
         from extension_jobs where workspace_id=${w.workspaceId} and status='queued'`;
-      for (const { id, function_id } of jobs) {
+      for (const { id, function_id } of paused ? [] : jobs) {
         const run = await queue.claim(w.workspaceId, id, 'test');
         if (!run) continue;
         const name = required(
@@ -139,6 +140,10 @@ async function fixture() {
     clinicId,
     diaryId,
     connect,
+    /** Leaves the extension's queue alone for now. */
+    pause: (next: boolean) => {
+      paused = next;
+    },
     answer: (next: typeof answers) => {
       answers = next;
     },
@@ -295,6 +300,48 @@ describe.concurrent('extension tools', () => {
     expect(lease.runId).not.toBe(session.lease.runId);
     expect(turns).toHaveLength(1);
     expect(f.asked).toHaveLength(2);
+  }, 60_000);
+
+  it('take up a call again that still waited when an earlier run ended', async () => {
+    const f = await fixture();
+    const { w } = f;
+    const agent = await w.agent({
+      extensionTools: [{ installationId: f.clinicId, name: 'find_slots' }],
+    });
+    const id = await w.start(agent.id);
+    // Another workspace job holds the extension, so the call waits in its queue.
+    f.pause(true);
+    const session = required(await w.claim(id));
+    await session.open();
+    const saved = await session.save(call('find_slots', {}));
+    if (saved.ended) throw new Error('the run ended');
+    const waiting = w.runtime
+      .carry(session.lease, required(saved.calls[0]).actionId)
+      .catch(() => {});
+    const queued = () => w.owner<{ status: string }[]>`select status from extension_jobs
+      where workspace_id=${w.workspaceId}`;
+    await w.waitFor(async () => expect(await queued()).toHaveLength(1));
+    const due = () =>
+      w.owner`update jobs set next_run_at=clock_timestamp(),retry_after=null where id=${id}`;
+    await w.engine.fail(session.lease, 'agent_runtime_unavailable');
+    await waiting;
+    for (let attempt = 2; attempt <= 3; attempt++) {
+      await due();
+      const { lease } = await w.waitFor(async () => required(await w.claim(id)));
+      await w.engine.fail(lease, 'agent_runtime_unavailable');
+    }
+    // Its caller is gone, so the queue cancels it.
+    f.pause(false);
+    await w.waitFor(async () => expect((await queued())[0]?.status).toBe('cancelled'));
+    await due();
+    const { lease } = await w.run(id, [
+      (turn) => {
+        expect(turn.context).toMatch(/find_slots[^\n]*→[^\n]*find_slots/);
+        return finish();
+      },
+    ]);
+    expect(lease.runId).not.toBe(session.lease.runId);
+    expect(f.asked).toHaveLength(1);
   }, 60_000);
 
   it('are added by the owner of their account, and kept by another member', async () => {

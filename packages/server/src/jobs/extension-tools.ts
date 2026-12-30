@@ -62,7 +62,10 @@ export function jobExtensionTools(catalog: RuntimeCatalog, queue: ExtensionQueue
         callerUserId: account.ownerId,
       }));
     // A reserved child never entered its handler. Extend its deadline only when the parent recovers.
-    if (action.extension_job_id && action.dispatch_fence !== lease.fence)
+    if (
+      action.extension_job_id &&
+      (action.dispatch_run_id !== lease.runId || action.dispatch_fence !== lease.fence)
+    )
       await tx`update extension_jobs set expires_at=${run.effects_until},available_at=clock_timestamp(),
         status='queued',code=null where id=${extensionJob} and attempt=0 and status in ('queued','failed','cancelled')`;
     const [saved] = await tx<JobAction[]>`update job_actions set extension_job_id=${extensionJob},

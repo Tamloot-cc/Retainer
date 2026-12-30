@@ -152,8 +152,17 @@ const assignmentAuthority = (job: JobView, version: JobVersion) =>
 async function activeTarget(tx: Tx, workspaceId: string, job: JobView) {
   if (job.plan_kind === 'one_off') return undefined;
   // An assignment first finishes what failed runs decided, on the version they decided it for.
-  if (job.plan_kind === 'agent' && (await hasDecisionsToRecover(tx, workspaceId, job.id)))
-    return undefined;
+  // One a trigger started still acts for the active version's member meanwhile (step 2 §8.1).
+  if (job.plan_kind === 'agent' && (await hasDecisionsToRecover(tx, workspaceId, job.id))) {
+    if (!startedByTrigger(job)) return undefined;
+    const [kept] = await tx<JobVersion[]>`select v.*,a.member_user_id from job_plans p
+      join job_plan_versions a on a.workspace_id=p.workspace_id and a.id=p.active_version_id
+      join job_plan_versions v on v.workspace_id=p.workspace_id and v.id=${job.version_id}
+      where p.workspace_id=${workspaceId} and p.id=${job.plan_id}
+        and a.member_user_id::text<>${job.authority.principalUserId}
+        and a.approved_at is not null and a.withdrawn_at is null`;
+    return kept;
+  }
   const [version] = await tx<JobVersion[]>`select v.* from job_plans p join job_plan_versions v
     on v.workspace_id=p.workspace_id and v.id=p.active_version_id
     where p.workspace_id=${workspaceId} and p.id=${job.plan_id} and (v.id<>${job.version_id}

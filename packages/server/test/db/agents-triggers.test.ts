@@ -416,6 +416,47 @@ describe.concurrent('a record change', () => {
     expect((await w.jobs(agent.id))[0]).toMatchObject({ principal: w.ada.id, state: 'done' });
   });
 
+  it.each(['lost access', 'is still an editor'])(
+    'finishes an open call for the new member when the old one %s',
+    async (why) => {
+      const w = await world();
+      const dana = await w.person();
+      const agent = await w.agent();
+      await w.save(agent.id, [w.visited()], w.callerOf(w.eve));
+      await w.set(dana, 'Visited');
+      await w.process();
+      const id = required((await w.jobs(agent.id))[0]).id;
+      const version = async () =>
+        (await w.owner`select version_id from jobs where id=${id}`)[0]?.version_id;
+      const began = await version();
+      // The run saves an answer, and its worker is down before the call is carried out.
+      const session = required(await w.claim(id));
+      await session.open();
+      await session.save(call('notes_update', { notes: 'Called.' }));
+      const due = () =>
+        w.owner`update jobs set next_run_at=clock_timestamp(),retry_after=null where id=${id}`;
+      await w.engine.fail(session.lease, 'agent_runtime_unavailable');
+      for (let attempt = 2; attempt <= 3; attempt++) {
+        await due();
+        await w.engine.fail(required(await w.claim(id)).lease, 'agent_runtime_unavailable');
+      }
+      if (why === 'lost access')
+        await w.owner`update workspace_members set role='viewer'
+          where workspace_id=${w.workspaceId} and user_id=${w.eve.id}`;
+      await w.save(agent.id, [w.visited()]);
+      await due();
+      const next = required(await w.claim(id));
+      expect((await w.jobs(agent.id))[0]?.principal).toBe(w.ada.id);
+      // The call is still finished on the version that made it.
+      expect(await version()).toBe(began);
+      await next.open();
+      const actions = await w.actions(id);
+      expect(actions[0]).toMatchObject({ tool: 'notes_update', status: 'done' });
+      await next.answer(finish());
+      expect((await w.jobs(agent.id))[0]?.state).toBe('done');
+    },
+  );
+
   it('leaves an assignment a person started acting for them when a trigger wakes it', async () => {
     const w = await world();
     const dana = await w.person();
