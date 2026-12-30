@@ -6,7 +6,8 @@ import type { Sql } from '../db/client.js';
 import { inWorkspace, jsonValue, lockSchemaShared, type Tx } from '../db/tx.js';
 import { AppError } from '../errors.js';
 import { requestHash } from '../idempotency.js';
-import { admitJob, checkLiveAuthority, lockAuthority, lockJobAdmission } from './authority.js';
+import { endOpenCalls } from './actions.js';
+import { admitJob, checkLiveAuthority, lockAuthorities, lockJobAdmission } from './authority.js';
 import { hasDecisionsToRecover } from './decisions.js';
 import { lockJobConfiguration, lockPlanRouting, routeJobDelivery } from './delivery.js';
 import {
@@ -18,7 +19,10 @@ import {
 import { closeMissedStart, missedStart, startWindow } from './start-time.js';
 import {
   abandonDispatches,
+  addRunCause,
   assertJobPlanNotStopping,
+  cancelWaits,
+  causeOf,
   closeJob,
   closeQuestions,
   failureBackoff,
@@ -35,6 +39,7 @@ import {
   runsUsed,
   staleLease,
   stopRetiredJobs,
+  unclaimedDelivery,
 } from './state.js';
 import {
   type ClaimedJobRun,
@@ -115,22 +120,58 @@ type EngineOptions = {
     tx: Tx,
     workspaceId: string,
     version: JobVersion,
-  ) => Promise<Pick<JobAuthority, 'tools' | 'accounts'> | null>;
+  ) => Promise<Pick<JobAuthority, 'tools' | 'accounts' | 'optionalAccounts'> | null>;
   /** Live runs at a time in one workspace. */
   concurrency?: number;
   /** The stop-rule check (jobs-upgrade §10.1). Without it, no job stops by rule. */
   rules?: JobRules;
 };
 
+/**
+ * A run is a routine's or the model's, never both (agents-rebuild-step-2 §7).
+ * The oldest delivery decides: a routine's is taken alone, otherwise all that
+ * belong to none. An assignment's last run is for wrapping up, so it is the model's.
+ */
+function claimable<T extends { routine: boolean }>(waiting: T[], last: boolean): T[] {
+  const [first] = waiting;
+  const others = waiting.filter(({ routine }) => !routine);
+  return first?.routine && !(last && others.length) ? [first] : others;
+}
+
+/** Whether an agent's trigger started it. It then acts for the live version's member (step 2 §8.2). */
+const startedByTrigger = (job: JobView) =>
+  job.plan_kind === 'agent' && job.started_by.type === 'system' && !!job.input.triggerId;
+
+/** Whom an assignment acts for on a version: its starter, or for a trigger's the version's member. */
+const assignmentAuthority = (job: JobView, version: JobVersion) =>
+  agentAuthority(
+    startedByTrigger(job) && version.member_user_id
+      ? {
+          principalUserId: version.member_user_id,
+          questionRecipientUserId: version.member_user_id,
+        }
+      : job.authority,
+  );
+
 /** The plan's active version when a live job should move to it (jobs-upgrade §11.1). */
 async function activeTarget(tx: Tx, workspaceId: string, job: JobView) {
   if (job.plan_kind === 'one_off') return undefined;
   // An assignment first finishes what failed runs decided, on the version they decided it for.
-  if (job.plan_kind === 'agent' && (await hasDecisionsToRecover(tx, workspaceId, job.id)))
-    return undefined;
+  // One a trigger started still acts for the active version's member meanwhile (step 2 §8.1).
+  if (job.plan_kind === 'agent' && (await hasDecisionsToRecover(tx, workspaceId, job.id))) {
+    if (!startedByTrigger(job)) return undefined;
+    const [kept] = await tx<JobVersion[]>`select v.*,a.member_user_id from job_plans p
+      join job_plan_versions a on a.workspace_id=p.workspace_id and a.id=p.active_version_id
+      join job_plan_versions v on v.workspace_id=p.workspace_id and v.id=${job.version_id}
+      where p.workspace_id=${workspaceId} and p.id=${job.plan_id}
+        and a.member_user_id::text<>${job.authority.principalUserId}
+        and a.approved_at is not null and a.withdrawn_at is null`;
+    return kept;
+  }
   const [version] = await tx<JobVersion[]>`select v.* from job_plans p join job_plan_versions v
     on v.workspace_id=p.workspace_id and v.id=p.active_version_id
-    where p.workspace_id=${workspaceId} and p.id=${job.plan_id} and v.id<>${job.version_id}
+    where p.workspace_id=${workspaceId} and p.id=${job.plan_id} and (v.id<>${job.version_id}
+        or (${startedByTrigger(job)} and v.member_user_id::text<>${job.authority.principalUserId}))
       and v.approved_at is not null and v.withdrawn_at is null`;
   return version;
 }
@@ -219,14 +260,15 @@ export class JobEngine {
     const plannedAuthority =
       planned &&
       (candidate.plan_kind === 'agent'
-        ? agentAuthority(candidate.authority)
+        ? assignmentAuthority(candidate, planned)
         : movedAuthority(candidate.authority, planned));
-    await lockAuthority(tx, workspaceId, {
-      ...candidate.authority,
-      accounts: agent
-        ? (binding?.accounts ?? [])
-        : [...candidate.authority.accounts, ...(plannedAuthority?.accounts ?? [])],
-    });
+    const accounts = agent
+      ? (binding?.accounts ?? [])
+      : [...candidate.authority.accounts, ...(plannedAuthority?.accounts ?? [])];
+    await lockAuthorities(tx, workspaceId, [
+      { ...candidate.authority, accounts },
+      ...(plannedAuthority ? [{ ...plannedAuthority, accounts }] : []),
+    ]);
     await lockJobConfiguration(tx, workspaceId);
     if (await planHoldsExecution(tx, workspaceId, candidate.plan_id)) return null;
     await tx`select pg_advisory_xact_lock(21438,hashtext(${workspaceId}))`;
@@ -252,6 +294,7 @@ export class JobEngine {
       if (target) {
         if (
           target.id !== planned?.id ||
+          target.member_user_id !== planned.member_user_id ||
           job.authority.principalUserId !== candidate.authority.principalUserId
         )
           return null;
@@ -374,17 +417,18 @@ export class JobEngine {
         : used + 1 >= job.limits.maxRuns
           ? 'run_limit'
           : null;
-      const pending = await tx<
-        { cause: string[]; cause_depth: number }[]
-      >`select cause,cause_depth from job_inbox
-        where workspace_id=${workspaceId} and job_id=${jobId} and handled_at is null and run_id is null`;
+      const waiting = await tx<
+        { id: string; cause: string[]; cause_depth: number; routine: boolean }[]
+      >`select id,cause,cause_depth,${agent}::boolean and payload ? 'routine' as routine from job_inbox
+        where workspace_id=${workspaceId} and job_id=${jobId} and handled_at is null and run_id is null
+        order by job_inbox.seq`;
+      const pending = claimable(waiting, !!job.final_due_at);
       if (!pending.length) {
         // Nothing to run, so nothing left to retry: access is back, or the work was withdrawn.
         await tx`update jobs set next_run_at=null,${noError(tx)} where id=${jobId}`;
         return null;
       }
-      const cause = [...new Set(pending.flatMap((row) => row.cause))].sort();
-      const depth = Math.max(0, ...pending.map((row) => row.cause_depth));
+      const { cause, depth } = causeOf(pending);
       // A scheduled first lease samples the clock in the insert itself, after validation.
       [run] = await tx<JobRun[]>`with lease as (
         select claimed_at,
@@ -403,7 +447,7 @@ export class JobEngine {
         returning *`;
       if (!run && firstStart) return null;
       if (!run) throw new Error('job run insert returned no row');
-      await tx`update job_inbox set run_id=${run.id} where workspace_id=${workspaceId} and job_id=${jobId} and handled_at is null and run_id is null`;
+      await tx`update job_inbox set run_id=${run.id} where id=any(${pending.map(({ id }) => id)}::uuid[])`;
       job.runs_started = number;
       if (finalReason) job.final_run_id = run.id;
     }
@@ -438,14 +482,19 @@ export class JobEngine {
   /**
    * Between the steps of an agent's run: claims the deliveries that arrived
    * since, under the job's lock, and returns every delivery of the run after
-   * `after`, in order. A retried read returns the same rows again.
+   * `after`, in order. A retried read returns the same rows again. What belongs
+   * to a routine waits for a run of its own.
    */
   async claimDeliveries(lease: JobLease, after: string): Promise<JobDelivery[]> {
     return inWorkspace(this.sql, lease.workspaceId, async (tx) => {
       await admitJob(tx, lease);
-      await tx`update job_inbox set run_id=${lease.runId} where workspace_id=${lease.workspaceId}
-        and job_id=${lease.jobId} and handled_at is null and run_id is null`;
-      // Claimed, so nothing is left to bring the job forward for.
+      const claimed = await tx<{ cause: string[]; cause_depth: number }[]>`
+        update job_inbox set run_id=${lease.runId} where workspace_id=${lease.workspaceId}
+          and job_id=${lease.jobId} and handled_at is null and run_id is null
+          and not payload ? 'routine' returning cause,cause_depth`;
+      // What the run does from now on is also caused by these.
+      if (claimed.length) await addRunCause(tx, lease, claimed);
+      // Claimed, so nothing is left to bring the job forward for. Settling looks for the rest.
       await tx`update jobs set urgent_at=null,next_run_at=null where workspace_id=${lease.workspaceId}
         and id=${lease.jobId}`;
       return tx<JobDelivery[]>`select id,seq::text,kind,payload,received_at,cause,cause_depth
@@ -733,7 +782,7 @@ export class JobEngine {
         if (!(error instanceof AppError) || error.status !== 422) throw error;
         return this.failAttempt(tx, job, run, now, error.code);
       }
-      const late = await hasUnclaimedDelivery(tx, job);
+      const late = await unclaimedDelivery(tx, job);
       let state: JobState = 'waiting';
       if (ending.kind === 'finish' && !late) state = 'done';
       else if (run.final_reason) state = 'expired';
@@ -768,6 +817,11 @@ export class JobEngine {
         );
         return result;
       }
+      // It finished, and only a routine that waited its turn keeps it: what it had set is over.
+      if (ending.kind === 'finish' && late?.routines) {
+        await cancelWaits(tx, job);
+        await endOpenCalls(tx, lease.workspaceId, job.id);
+      }
       let next = timer;
       if (ending.kind === 'ask') {
         await closeQuestions(tx, job.id);
@@ -796,6 +850,35 @@ export class JobEngine {
         return { jobId: job.id, runId: run.id, state: await loseAccess(tx, job), retrying: false };
       await tx`update job_runs set log_line=${message?.slice(0, 1000) ?? null} where id=${run.id}`;
       return this.failAttempt(tx, job, run, now, code);
+    });
+  }
+
+  /**
+   * Ends a run as failed for good: its deliveries are handled and nothing is
+   * retried, because what it did may have reached people. The job stays live and
+   * shows the error until a later run succeeds.
+   */
+  async failHandled(lease: JobLease, code: string, message: string): Promise<JobSettlement> {
+    return inWorkspace(this.sql, lease.workspaceId, async (tx) => {
+      const { job, run, held, now } = await this.leaseRows(tx, lease);
+      this.ensureSettleable(job, run, held, now);
+      await abandonDispatches(tx, run);
+      await tx`update job_runs set state='failed',lease_until=null,effects_until=null,
+        failure_code=${code},log_line=${message.slice(0, 1000)},finished_at=${now} where id=${run.id}`;
+      await tx`update job_inbox set handled_at=${now} where run_id=${run.id} and handled_at is null`;
+      if (job.failure_streak === 0) await this.countPlanFailure(tx, job);
+      const result = { jobId: job.id, runId: run.id, retrying: false };
+      if (run.final_reason === 'time_limit') {
+        await closeJob(tx, job, 'expired', code);
+        return { ...result, state: 'expired' };
+      }
+      const late = await hasUnclaimedDelivery(tx, job);
+      const state = await flagJob(tx, job, code, {
+        failures: job.failure_streak + 1,
+        retryAt: late ? now : null,
+        newsAt: null,
+      });
+      return { ...result, state };
     });
   }
 

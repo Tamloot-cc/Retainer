@@ -65,6 +65,7 @@ import { cancelRuns, failDisconnectCleanup, lockQueue } from '../extension-runti
 import { ExtensionQueue } from '../extension-runtime/queue.js';
 import { clearInstallationReview, retireInstallation } from '../extension-runtime/retire.js';
 import { pendingSecrets, type SecretBroker } from '../extension-runtime/secrets.js';
+import { restartEmailTriggers } from '../job-runtime/delivery.js';
 import { log } from '../log.js';
 import { references } from '../records/references.js';
 import { withRead } from '../records/service.js';
@@ -1576,6 +1577,8 @@ export class Extensions {
         updated_at = now()
       returning *`;
     if (!row) throw new Error('installation insert returned no row');
+    if (plan.existing?.state === 'uninstalled')
+      await restartEmailTriggers(tx, caller.workspaceId, row.id);
     if (manifest.universalId === WHATSAPP.registration) {
       if (!ready) throw conflict('connection_required', 'The WhatsApp runtime is unavailable.');
       const schema = await getSchema(tx, caller.workspaceId);

@@ -116,6 +116,12 @@ const jobAudience = (kind: 'agent' | 'plan') =>
 const jobPrefix = 'rt_job_';
 const jobTokenType = 'retainer-job-run+jwt';
 export type JobTokenLease = z.infer<typeof jobLease>;
+/** One call of an agent's function: its lease, its action and the dispatch it was granted. */
+const functionCall = jobLease.extend({ actionId: z.uuid(), nonce: z.uuid() });
+const functionAudience = 'retainer:assignment-function';
+const functionPrefix = 'rt_function_';
+const functionTokenType = 'retainer-assignment-function+jwt';
+export type FunctionTokenCall = z.infer<typeof functionCall>;
 /** A verified model token: its claims, and when it expires (seconds since the epoch). */
 export type VerifiedModelToken = ModelClaims & { expiresAt: number };
 
@@ -305,6 +311,50 @@ export class RunTokens {
       return speechClaims.parse(payload.speech);
     } catch {
       throw new AppError(401, 'unauthorized', 'speech credential is invalid or expired');
+    }
+  }
+
+  /** Opens the steps of one call of an agent's function, and nothing else (step 2 §6.1). */
+  async issueFunction(call: FunctionTokenCall, until: Date) {
+    const key = this.options.signingKey;
+    if (!key) throw new Error('run signing key is unavailable');
+    const expiry = Math.ceil(until.getTime() / 1000);
+    const now = Math.floor(Date.now() / 1000);
+    if (
+      !Number.isFinite(expiry) ||
+      expiry <= now ||
+      expiry - now > JOB_RUNTIME_LIMITS.maxRunSeconds
+    )
+      throw new AppError(409, 'stale_lease', 'the call deadline is invalid or has passed');
+    const token = await new SignJWT({ call: functionCall.parse(call) })
+      .setProtectedHeader({ alg: 'EdDSA', typ: functionTokenType, kid: this.options.keyId })
+      .setIssuer(this.options.issuer)
+      .setAudience(functionAudience)
+      .setIssuedAt(now)
+      .setExpirationTime(expiry)
+      .setJti(randomUUID())
+      .sign(key);
+    return functionPrefix + token;
+  }
+  async verifyFunction(token: string): Promise<FunctionTokenCall> {
+    try {
+      if (!token.startsWith(functionPrefix)) throw new Error('wrong credential type');
+      const { payload, protectedHeader } = await jwtVerify(
+        token.slice(functionPrefix.length),
+        this.options.verificationKey,
+        {
+          algorithms: ['EdDSA'],
+          issuer: this.options.issuer,
+          audience: functionAudience,
+          maxTokenAge: `${JOB_RUNTIME_LIMITS.maxRunSeconds}s`,
+          requiredClaims: ['iat', 'exp', 'jti'],
+        },
+      );
+      if (protectedHeader.typ !== functionTokenType || protectedHeader.kid !== this.options.keyId)
+        throw new Error('invalid function token header');
+      return functionCall.parse(payload.call);
+    } catch {
+      throw new AppError(401, 'unauthorized', 'function credential is invalid or expired');
     }
   }
 

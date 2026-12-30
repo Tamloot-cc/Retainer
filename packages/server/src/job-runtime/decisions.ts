@@ -3,7 +3,13 @@ import { AppError } from '../errors.js';
 import { failedRuns, reserveJobAction, saveRefusedCall } from './actions.js';
 import { admitJob } from './authority.js';
 import { dispatchState } from './dispatch.js';
-import type { JobAction, JobActionRequest, JobLease, Json } from './types.js';
+import {
+  functionGrant,
+  type JobAction,
+  type JobActionRequest,
+  type JobLease,
+  type Json,
+} from './types.js';
 
 /** One tool call of the model, with its operation, account and targets resolved by the server. */
 export type DecidedCall = Omit<JobActionRequest, 'intent'> & {
@@ -23,6 +29,8 @@ export type NewDecision = {
   inboxSeq: string;
   usage?: Json;
   modelUsd?: number;
+  /** The server's own decision, such as calling a routine: no answer of a model is counted. */
+  own?: true;
 };
 export type SavedDecision = {
   id: string;
@@ -86,7 +94,7 @@ export async function saveDecision(
   const prior = await findDecision(tx, lease, decision.number, decision.hash);
   if (prior) return prior;
   const [run] = await tx<{ answers: number }[]>`update job_runs
-    set model_answers=model_answers+1,model_usd=model_usd+${decision.modelUsd ?? 0}::numeric
+    set model_answers=model_answers+${decision.own ? 0 : 1},model_usd=model_usd+${decision.modelUsd ?? 0}::numeric
     where workspace_id=${lease.workspaceId} and id=${lease.runId} returning model_answers as answers`;
   const [last] = await tx<{ number: number }[]>`select coalesce(max(number),0) as number
     from job_decisions where workspace_id=${lease.workspaceId} and run_id=${lease.runId}`;
@@ -106,7 +114,7 @@ export async function saveDecision(
     // One call of a function at a time: a new one would repeat the steps the open one finished.
     const call =
       asked.operation.kind === 'function'
-        ? { ...asked, targets: [`function:${asked.operation.operation}`] }
+        ? { ...asked, targets: [`function:${functionGrant(asked.operation)}`] }
         : asked;
     const [next] = await tx<{ id: string }[]>`select uuidv7() as id`;
     if (!next) throw new Error('could not allocate an action ID');

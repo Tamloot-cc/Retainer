@@ -4,7 +4,7 @@ import type { Tx } from '../db/tx.js';
 import { AppError } from '../errors.js';
 import { dispatchState } from './dispatch.js';
 import type { JobAction } from './types.js';
-import { type JobRun, type JobState, type JobView, liveJobStates } from './types.js';
+import { type JobLease, type JobRun, type JobState, type JobView, liveJobStates } from './types.js';
 
 export const isLiveJob = (state: JobState) => liveJobStates.some((live) => live === state);
 export const staleLease = () =>
@@ -49,15 +49,54 @@ export async function abandonDispatches(tx: Tx, run: JobRun) {
   const local = pending.filter((a) => dispatchState(a, false) === 'retry_local').map((a) => a.id);
   if (local.length)
     await tx`update job_actions set dispatch_state='reserved',dispatch_nonce=null,
-    dispatch_run_id=null,dispatch_fence=null,dispatch_at=null where id=any(${local}::uuid[])`;
+    dispatch_run_id=null,dispatch_fence=null,dispatch_at=null,
+    extension_job_id=case when effect_class='read' then null else extension_job_id end
+    where id=any(${local}::uuid[])`;
   const unknown = pending.filter((a) => dispatchState(a, false) === 'unknown').map((a) => a.id);
   if (unknown.length)
     await tx`update job_actions set status='unknown',error_code='dispatch_unconfirmed',finished_at=clock_timestamp()
     where id=any(${unknown}::uuid[])`;
 }
 
+/** What caused a run: everything that caused its deliveries, as deep as the deepest. */
+export const causeOf = (rows: readonly { cause: string[]; cause_depth: number }[]) => ({
+  cause: [...new Set(rows.flatMap((row) => row.cause))].sort(),
+  depth: Math.max(0, ...rows.map((row) => row.cause_depth)),
+});
+
+/**
+ * Adds to what caused a run under way: deliveries it took in, or the runs whose
+ * work it carries on. The caller admitted the lease in this transaction.
+ */
+export async function addRunCause(
+  tx: Tx,
+  { workspaceId, runId }: JobLease,
+  from: readonly { cause: string[]; cause_depth: number }[] | readonly (string | null)[],
+) {
+  const ids = from.filter((item) => typeof item === 'string');
+  const rows = await tx<{ id: string; cause: string[]; cause_depth: number }[]>`
+    select id,cause,cause_depth from job_runs where workspace_id=${workspaceId}
+      and id=any(${[runId, ...ids]}::uuid[])`;
+  const own = rows.find(({ id }) => id === runId);
+  if (!own) throw staleLease();
+  const given = from.filter((item) => item !== null && typeof item === 'object');
+  const { cause, depth } = causeOf([...rows, ...given]);
+  if (depth > own.cause_depth || cause.length > own.cause.length)
+    await tx`update job_runs set cause=${tx.json(cause)},cause_depth=${depth}
+      where workspace_id=${workspaceId} and id=${runId}`;
+}
+
 export async function closeQuestions(tx: Tx, jobId: string) {
   await tx`update job_questions set closed_at=clock_timestamp() where job_id=${jobId} and closed_at is null`;
+}
+
+/** Ends all that a job waits for: its questions, wake-ups and watches. */
+export async function cancelWaits(tx: Tx, job: JobView) {
+  await closeQuestions(tx, job.id);
+  await tx`update job_wakeups set cancelled_at=clock_timestamp() where workspace_id=${job.workspace_id}
+    and job_id=${job.id} and cancelled_at is null and fired_at is null`;
+  await tx`update job_watches set cancelled_at=clock_timestamp() where workspace_id=${job.workspace_id}
+    and job_id=${job.id} and cancelled_at is null and fired_at is null`;
 }
 
 export async function fenceJobRun(tx: Tx, job: JobView, reason: string, recover = false) {
@@ -83,14 +122,9 @@ export async function closeJob(
 ) {
   if (!isLiveJob(job.state)) return;
   await fenceJobRun(tx, job, reason ?? state);
-  await closeQuestions(tx, job.id);
+  await cancelWaits(tx, job);
   await tx`update job_actions set status='failed',error_code='job_closed_before_dispatch',finished_at=clock_timestamp()
     where job_id=${job.id} and status='pending' and dispatch_state='reserved'`;
-  // An assignment that ended waits for nothing more.
-  await tx`update job_wakeups set cancelled_at=clock_timestamp() where workspace_id=${job.workspace_id}
-    and job_id=${job.id} and cancelled_at is null and fired_at is null`;
-  await tx`update job_watches set cancelled_at=clock_timestamp() where workspace_id=${job.workspace_id}
-    and job_id=${job.id} and cancelled_at is null and fired_at is null`;
   await tx`update jobs set state=${state},state_reason=${reason},outcome=${outcome},ended_at=clock_timestamp(),
     timer_at=null,timer_reason=null,timer_generation=timer_generation+1,next_run_at=null,retry_after=null,
     failing_since=null where id=${job.id}`;
@@ -154,14 +188,16 @@ export async function flagJob(
   tx: Tx,
   job: JobView,
   code: string,
-  next: { failures: number; retryAt: Date; newsAt: Date | null },
+  /** Without `retryAt` it waits for its next delivery. */
+  next: { failures: number; retryAt: Date | null; newsAt: Date | null },
 ) {
   const [flagged] = await tx<{ state: JobState }[]>`update jobs set
     state=case when exists (select 1 from job_questions q where q.workspace_id=jobs.workspace_id
       and q.job_id=jobs.id and q.closed_at is null) then 'needs_you' else 'waiting' end,
     state_reason=${code},failing_since=coalesce(failing_since,clock_timestamp()),
     failure_streak=${next.failures},final_run_id=null,
-    next_run_at=least(${next.retryAt}::timestamptz,expires_at),retry_after=${next.newsAt}
+    next_run_at=case when ${next.retryAt}::timestamptz is not null
+      then least(${next.retryAt}::timestamptz,expires_at) end,retry_after=${next.newsAt}
     where id=${job.id} returning state`;
   if (!flagged) throw new Error('job disappeared while its error was saved');
   return flagged.state;
@@ -178,9 +214,16 @@ export const nextTry = (tx: Tx, job: Fragment) => tx`case when ${job}.state<>'ru
 
 /** Whether a delivery came that no run has claimed. */
 export async function hasUnclaimedDelivery(tx: Tx, job: Pick<JobView, 'id' | 'workspace_id'>) {
-  const [late] = await tx`select 1 from job_inbox where workspace_id=${job.workspace_id}
-    and job_id=${job.id} and handled_at is null and run_id is null limit 1`;
-  return !!late;
+  return !!(await unclaimedDelivery(tx, job));
+}
+
+/** The deliveries no run has claimed: whether all of them call a routine. Nothing if there are none. */
+export async function unclaimedDelivery(tx: Tx, job: Pick<JobView, 'id' | 'workspace_id'>) {
+  const [late] = await tx<{ routines: boolean | null }[]>`
+    select bool_and(payload ? 'routine') as routines from job_inbox
+    where workspace_id=${job.workspace_id} and job_id=${job.id}
+      and handled_at is null and run_id is null`;
+  return late && late.routines !== null ? { routines: late.routines } : undefined;
 }
 
 /** Hands a run's deliveries back, in their order, for the next run to claim. */

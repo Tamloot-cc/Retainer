@@ -13,7 +13,7 @@ const v1Reads = new RegExp(
 );
 /** Agents and assignments (agents-rebuild-step-1 §9). The routes exist only with RETAINER_AGENTS on. */
 const agentReads = new RegExp(
-  `^/v1/(?:agents(?:/${id}(?:/assignments)?)?|assignments/${id}(?:/(?:runs|actions))?)$`,
+  `^/v1/(?:agents(?:/capabilities|/${id}(?:/assignments|/versions/${id}|/triggers/activity)?)?|assignments/${id}(?:/(?:runs|actions))?)$`,
 );
 const agentWrites = new RegExp(
   `^/v1/(?:agents(?:/${id}/(?:versions(?:/${id}/restore)?|state|assignments|messages))?|assignments/${id}/(?:messages|stop|questions/${id}/answer|actions/${id}/resolve))$`,

@@ -1,6 +1,11 @@
 import type { Tx } from '../db/tx.js';
 import { AppError } from '../errors.js';
-import { findJobThreadOwner, lockJobThread, routeJobDelivery } from '../job-runtime/delivery.js';
+import {
+  captureIncomingEmail,
+  findJobThreadOwner,
+  lockJobThread,
+  routeJobDelivery,
+} from '../job-runtime/delivery.js';
 import { type JobThreadIdentity, jobThreadAccount } from '../job-runtime/types.js';
 
 type Owner = Awaited<ReturnType<typeof findJobThreadOwner>>;
@@ -16,6 +21,20 @@ export async function threadMessages(
     where workspace_id=${workspaceId} and account_id=${sourceAccountId} and thread_id=${threadId}`;
   return items.map((item) => item.external_id.slice(threadId.length + 1));
 }
+
+/** Who owns a thread now, by its row or by a message known to be in it. The caller holds the thread. */
+export const claimedThreadOwner = async (
+  tx: Tx,
+  workspaceId: string,
+  identity: JobThreadIdentity,
+  sourceAccountId: string,
+) =>
+  findJobThreadOwner(
+    tx,
+    workspaceId,
+    identity,
+    await threadMessages(tx, workspaceId, sourceAccountId, identity.providerThreadId),
+  );
 
 /** The focus record of a thread's job, when an event can still link to it. */
 export async function liveThreadFocus(tx: Tx, workspaceId: string, owner: Owner) {
@@ -72,12 +91,15 @@ export async function claimedMessageThread(
     );
   return {
     owner,
-    /** Delivers a reply to the owner. False leaves the event to the change feed. */
-    async settle(eventId: string) {
+    /**
+     * Delivers a reply to the owner, or keeps a new email for the agent that
+     * answers them. False leaves the event to the change feed. `first` is false
+     * for a corrected copy of a message imported before.
+     */
+    async settle(eventId: string, { first, receivedAt }: { first: boolean; receivedAt: Date }) {
       if (message.outbound) return true;
-      if (!owner) return false;
       let delivered = false;
-      if (owner.live) {
+      if (owner?.live) {
         const { disposition } = await routeJobDelivery(tx, workspaceId, {
           planId: owner.planId,
           sourceKind: 'source_message',
@@ -94,7 +116,16 @@ export async function claimedMessageThread(
         delivered = disposition === 'delivered';
       }
       // Outside correspondence is private to this assignment even after it ends.
-      return delivered || owner.outside;
+      if (delivered || owner?.outside) return true;
+      return (
+        first &&
+        message.connectionId === null &&
+        captureIncomingEmail(tx, workspaceId, {
+          installationId: message.installationId,
+          eventId,
+          receivedAt,
+        })
+      );
     },
   };
 }

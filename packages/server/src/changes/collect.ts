@@ -2,7 +2,7 @@ import type { JobRecordFilter } from '@retainer/shared';
 import type { Caller } from '../caller.js';
 import { jsonValue, publishAtCommit, type Tx } from '../db/tx.js';
 import { AppError } from '../errors.js';
-import { captureJobTransitions, lockJobConfiguration } from '../job-runtime/delivery.js';
+import { agentsOn, captureJobTransitions, lockJobConfiguration } from '../job-runtime/delivery.js';
 import { staleLease } from '../job-runtime/state.js';
 import type { JobInput, JobLease, RecordTransition } from '../job-runtime/types.js';
 import { fireRecordWatches } from '../job-runtime/watches.js';
@@ -364,9 +364,12 @@ export class ChangeCollector {
         merged_from_id: this.mergedFrom,
       });
     }
-    if (this.captureJobs) await captureJobTransitions(tx, this.workspace, jobChanges);
+    if (this.captureJobs)
+      await captureJobTransitions(tx, this.workspace, jobChanges, (sp, recordId, filter) =>
+        recordMatchesFilter(sp, this.workspace, this.schema, recordId, filter),
+      );
     // Watches of assignments, fired while this transaction still holds the records.
-    if (this.captureJobs && process.env.RETAINER_AGENTS === 'true')
+    if (this.captureJobs && agentsOn())
       await fireRecordWatches(
         tx,
         this.workspace,

@@ -3,10 +3,12 @@ import type {
   AgentDefinition,
   AgentMailProvider,
   AgentRunLoad,
+  AgentRunPending,
   AgentRunSettlement,
 } from '@retainer/shared';
 import { expect } from 'vitest';
-import { bindAgentMailbox } from '../../src/agents/definition.js';
+import { bindAgentAccounts } from '../../src/agents/definition.js';
+import type { ExtensionTools } from '../../src/agents/extension-tools.js';
 import type {
   MailAdapter,
   Mailbox,
@@ -17,8 +19,9 @@ import type {
 } from '../../src/agents/mail.js';
 import { AgentRuntime } from '../../src/agents/runtime.js';
 import { Agents } from '../../src/agents/service.js';
+import { AgentTriggers } from '../../src/agents/triggers.js';
 import type { Caller } from '../../src/caller.js';
-import { RUNTIME_ROLE } from '../../src/db/client.js';
+import { RUNTIME_ROLE, type Sql } from '../../src/db/client.js';
 import { inWorkspace } from '../../src/db/tx.js';
 import { AppError } from '../../src/errors.js';
 
@@ -86,6 +89,8 @@ export class FakeMail {
   tooLong = false;
   /** Runs as a worker in `crash` mode dies. */
   crashed: (() => Promise<unknown>) | undefined;
+  /** Takes a send into a queue of the provider, where it waits before it is granted. */
+  queue: OutsideService['dispatch'];
   incoming: Incoming[] = [];
   account!: JobAccountBinding;
 
@@ -118,7 +123,7 @@ export class FakeMail {
       ? async () => {
           throw new AppError(422, 'invalid_input', '`text` takes at most 18000 characters');
         }
-      : undefined;
+      : this.queue;
 
   private service(): OutsideService {
     const refuse = this.refuse;
@@ -243,6 +248,16 @@ type Results = Record<string, unknown> & { error?: { code: string } & Record<str
 /** A call's result as an object, for assertions. */
 export const result = (turn: ModelTurn, index = 0) => (turn.results[index] ?? {}) as Results;
 
+/** Asks again while the server says that what was asked for still goes on, as the role does. */
+export async function repeated<T extends object>(
+  ask: () => Promise<T>,
+): Promise<Exclude<T, AgentRunPending>> {
+  for (;;) {
+    const answer = await ask();
+    if (!('pending' in answer && answer.pending)) return answer as Exclude<T, AgentRunPending>;
+  }
+}
+
 export type AgentWorld = Awaited<ReturnType<typeof agentWorld>>;
 
 /** A workspace with an agent's mailbox of one provider, and the server side of a run. */
@@ -250,6 +265,7 @@ export async function agentWorld(
   db: TestDatabase,
   provider: AgentMailProvider = 'resend_inbox',
   can?: { lookup: boolean; repeatKey: boolean },
+  options: { extensions?: (sql: Sql) => ExtensionTools } = {},
 ) {
   const owner = db.owner;
   const { workspaceId } = await workspaceWithMembers(owner, { name: 'Agents' });
@@ -294,13 +310,15 @@ export async function agentWorld(
     [provider]: mail.adapter([...new Set([SEND[provider], REPLY[provider]])].map(tool)),
   };
 
+  const extensions = options.extensions?.(sql);
   const engine = new JobEngine(sql, 'agents-test-ending-secret-0123456789', {
-    bindMailbox: bindAgentMailbox(mailboxes),
+    bindMailbox: bindAgentAccounts(mailboxes, extensions),
     rules: jobRules,
   });
-  const agents = new Agents(sql, mailboxes);
   const host = agentToolHost(sql, {});
-  const runtime = new AgentRuntime({ sql, engine, mailboxes, host });
+  const agents = new Agents(sql, mailboxes, { host, ...(extensions && { extensions }) });
+  const runtime = new AgentRuntime({ sql, engine, mailboxes, host, extensions });
+  const triggers = new AgentTriggers(sql, mailboxes);
   const accountId = jobThreadAccount(mail.account);
 
   const definition = (changes: Partial<AgentDefinition> = {}): AgentDefinition => ({
@@ -341,7 +359,7 @@ export async function agentWorld(
 
     /** Opens the run. Returns how it ended if the model is not asked. */
     async open(): Promise<AgentRunSettlement | undefined> {
-      this.load = await runtime.load(this.lease);
+      this.load = await repeated(() => runtime.load(this.lease));
       if (this.load.ended) return this.load.ended;
       this.seq = this.load.seq;
       this.number = this.load.nextNumber;
@@ -372,11 +390,11 @@ export async function agentWorld(
       if (saved.ended) return saved.ended;
       const results: unknown[] = [];
       for (const call of saved.calls) {
-        const carried = await runtime.carry(this.lease, call.actionId);
+        const carried = await repeated(() => runtime.carry(this.lease, call.actionId));
         results.push(carried.output);
         if (carried.ended) return carried.ended;
       }
-      const next = await runtime.next(this.lease, this.seq);
+      const next = await repeated(() => runtime.next(this.lease, this.seq));
       if (next.ended) return next.ended;
       this.seq = next.seq;
       this.number++;
@@ -398,7 +416,13 @@ export async function agentWorld(
 
   /** Claims the assignment and runs the scripted model to the run's end. */
   async function run(assignmentId: string, script: Script): Promise<RunResult> {
-    const session = required(await claim(assignmentId));
+    let session = await claim(assignmentId);
+    // A claim skips a job that a worker still holds for a moment. The next pass takes it.
+    for (let tries = 0; !session && tries < 40; tries++) {
+      await new Promise((resolve) => setTimeout(resolve, 25));
+      session = await claim(assignmentId);
+    }
+    if (!session) throw new Error('the assignment had no run to claim');
     let ended = await session.open();
     for (const next of script) {
       if (ended) {
@@ -465,7 +489,10 @@ export async function agentWorld(
         threadId: input.threadId,
         outbound: false,
       });
-      return { owner: thread.owner?.jobId ?? null, delivered: await thread.settle(eventId) };
+      return {
+        owner: thread.owner?.jobId ?? null,
+        delivered: await thread.settle(eventId, { first: false, receivedAt: new Date() }),
+      };
     });
     return { eventId, ...routed };
   }
@@ -506,8 +533,11 @@ export async function agentWorld(
     mail,
     engine,
     agents,
+    triggers,
     runtime,
     host,
+    mailboxes,
+    extensions,
     definition,
     agent,
     start,

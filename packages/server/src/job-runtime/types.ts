@@ -99,10 +99,15 @@ export type JobAuthority = {
   messages?: NonNullable<JobGrantCeiling['messages']>;
   pages?: NonNullable<JobGrantCeiling['pages']>;
   tools: JobGrantCeiling['tools'];
+  /** What `functionGrant` names: an agent's code, bound when a run is claimed. */
   functions?: string[];
   accounts: JobAccountBinding[];
+  /** Registrations whose lost account fails its own calls and leaves the job running. */
+  optionalAccounts?: string[];
 };
 export const stepSchema = z.string().regex(/^[A-Za-z0-9_-]{1,64}$/);
+/** An agent's code names its steps, often after an item: `confirm:<visit id>`. */
+export const agentStepSchema = z.string().min(1).max(200);
 export const intentStepsSchema = z.record(
   stepSchema,
   z.strictObject({
@@ -116,11 +121,13 @@ export type JobPlanIntent = { scope: 'batch' | 'job'; step: string; item: string
 /**
  * What an agent does has no declared step. Its identity is the row: a call by
  * the ID the server gave it when the model's answer was saved, a step of a
- * function by that call's ID and the name the code gives the step.
+ * function by that call's ID and the name the code gives the step. The text its
+ * code adds to the prompt is asked for once in a run.
  */
 export type JobAgentIntent =
   | { scope: 'call'; actionId: string; decisionId: string; position: number }
-  | { scope: 'step'; parentId: string; step: string };
+  | { scope: 'step'; parentId: string; step: string }
+  | { scope: 'context' };
 export type JobIntent = JobPlanIntent | JobAgentIntent;
 export type JobLease = { workspaceId: string; jobId: string; runId: string; fence: string };
 /**
@@ -156,7 +163,8 @@ type JobOperationKind =
   | { kind: 'call'; operation: typeof JOB_CALL_OPERATION }
   | { kind: 'page_link'; operation: typeof JOB_PAGE_LINK_OPERATION; page: string }
   | { kind: 'tool'; operation: string }
-  | { kind: 'function'; operation: string }
+  /** An agent's code: a tool its model calls, a routine, or the text it adds to the prompt. */
+  | { kind: 'function'; operation: string; role?: 'routine' | 'context' }
   /** A tool of the agent runtime itself: a read, an assignment tool or an ending. */
   | { kind: 'agent_tool'; operation: string; effect: 'read' | 'write'; own?: true };
 /** An effect to perform. Only the server adds a capability, for its agent's own turn. */
@@ -176,6 +184,14 @@ export type JobAdmission = {
 export const jobThreadAccount = (
   binding: Pick<JobAccountBinding, 'connectionId' | 'installationId'>,
 ) => binding.connectionId ?? binding.installationId;
+/** Whether two bindings are one account of one holder. A reconnect keeps it. */
+export const sameJobAccount = (a: JobAccountBinding, b: JobAccountBinding) =>
+  a.registrationId === b.registrationId &&
+  a.installationId === b.installationId &&
+  a.ownerId === b.ownerId;
+/** What an unknown effect on an account holds. A new connection of its owner is the same account. */
+export const jobAccountTarget = (a: JobAccountBinding) =>
+  `account:${a.registrationId}:${a.installationId}:${a.ownerId ?? 'workspace'}`;
 export type JobThreadIdentity = {
   provider: string;
   /** `jobThreadAccount` of the account that holds the thread. */
@@ -360,6 +376,11 @@ export type JobActionRequest = {
   targets?: string[];
   /** The agent tool the model called and the provider's ID for the call. Stored, never an identity. */
   call?: { tool: string; id?: string };
+  /**
+   * What code asked for, hashed. It is the request's identity in place of what the
+   * server resolved, which may differ when the same step is asked again.
+   */
+  asked?: string;
   extensionJobId?: string;
   account?: JobAccountBinding;
   /** Checked once the plan's rules allow a new send: a code refuses it uncharged. */
@@ -393,6 +414,9 @@ export const SEND_REFUSALS = [
   'whatsapp_booking_changed',
 ] as const;
 export type SendRefusal = (typeof SEND_REFUSALS)[number];
+/** How an authority names a function, so a routine and a tool never stand for each other. */
+export const functionGrant = ({ operation, role }: { operation: string; role?: string }) =>
+  role ? `${role}:${operation}` : operation;
 export type JobDispatch = {
   providerIdempotencyKey?: string;
   providerDraftId?: string;
@@ -404,6 +428,8 @@ export type JobActionOutcome = {
   errorCode?: string;
   providerMessageId?: string;
   providerThreadId?: string;
+  /** What a model step cost, added to the run with its result. */
+  modelUsd?: number;
 };
 export type JobAction = {
   id: string;
@@ -423,6 +449,7 @@ export type JobAction = {
   dispatch_run_id: string | null;
   dispatch_at: Date | null;
   dispatch_fence: string | null;
+  picked_up_at: Date | null;
   provider_idempotency_key: string | null;
   provider_draft_id: string | null;
   provider_message_id: string | null;
@@ -438,6 +465,7 @@ export type JobAction = {
   targets: string[];
   tool: string | null;
   tool_call_id: string | null;
+  created_at: Date;
   dispatchGranted?: boolean;
 };
 export type PrepareJobStart = {
@@ -506,6 +534,8 @@ export type JobVersion = {
   consent_requested_by?: Actor | null;
   consent_declined_at?: Date | null;
   consent_withdrawn_at: Date | null;
+  /** The member who saved an agent's version, or last restored it. Its triggers act for them. */
+  member_user_id?: string | null;
   approved_at: Date | null;
   approved_by?: Actor | null;
   withdrawn_at: Date | null;

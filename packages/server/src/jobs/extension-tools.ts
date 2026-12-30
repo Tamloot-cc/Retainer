@@ -1,10 +1,16 @@
+import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import type { Tx } from '../db/tx.js';
 import { AppError } from '../errors.js';
 import type { RuntimeCatalog } from '../extension-runtime/availability.js';
 import type { ExtensionQueue } from '../extension-runtime/queue.js';
 import { installedTools } from '../extensions/tools.js';
-import { actionOperation, claimJobThread, reserveJobAction } from '../job-runtime/actions.js';
+import {
+  actionOperation,
+  claimJobThread,
+  readAction,
+  reserveJobAction,
+} from '../job-runtime/actions.js';
 import { accessLost, admitJob, lockJobAdmission } from '../job-runtime/authority.js';
 import { lockJobThread } from '../job-runtime/delivery.js';
 import { checkFamilyTool } from '../job-runtime/family-fence.js';
@@ -15,6 +21,7 @@ import {
   type JobLease,
   type JobRun,
   jobThreadAccount,
+  sameJobAccount,
 } from '../job-runtime/types.js';
 import { threadMessages } from '../sources/job-messages.js';
 import type { JobActionGuard } from './action-broker.js';
@@ -25,12 +32,23 @@ import { jobToolReady, matchesJobTool } from './tool-contracts.js';
 export function jobExtensionTools(catalog: RuntimeCatalog, queue: ExtensionQueue) {
   const gmail = jobGmailActions(catalog, queue);
 
-  async function enqueueReserved(tx: Tx, lease: JobLease, action: JobAction) {
+  async function enqueueReserved(tx: Tx, lease: JobLease, reserved: JobAction) {
+    let action = reserved;
     if (action.status !== 'pending' || action.dispatch_state !== 'reserved') return action;
     if (action.account_binding?.provider === 'gmail' && action.operation === 'gmail_send_email')
       return gmail.retry(tx, lease, action);
 
     const { authority, account } = await admitJob(tx, lease, actionOperation(action));
+    // Under the job's lock: a retry of the same request finds the tool job the first one queued.
+    action = await readAction(tx, lease.workspaceId, lease.jobId, action.id, true);
+    if (action.status !== 'pending' || action.dispatch_state !== 'reserved') return action;
+    // A later version can put another member's account under the same tool.
+    if (account && action.account_binding && !sameJobAccount(action.account_binding, account))
+      throw new AppError(
+        409,
+        'account_unavailable',
+        `${action.operation} now runs on another account than this call began with, so the call cannot go on with it.`,
+      );
     const grant = authority.tools.find((tool) => tool.operation === action.operation);
     const tool = (await installedTools(tx, catalog)).find(
       (candidate) =>
@@ -54,14 +72,18 @@ export function jobExtensionTools(catalog: RuntimeCatalog, queue: ExtensionQueue
         connectionId: account.connectionId,
         functionId: tool.functionId,
         input: action.resolved_input,
-        dedupeKey: `job-action:${action.id}`,
+        // A read that was lost is asked again as a job of its own, also by the same attempt.
+        dedupeKey: `job-action:${action.id}${action.effect_class === 'read' ? `:${randomUUID()}` : ''}`,
         cause: [...new Set([...run.cause, run.plan_id])],
         depth: run.cause_depth + 1,
         expiresAt: run.effects_until,
         callerUserId: account.ownerId,
       }));
     // A reserved child never entered its handler. Extend its deadline only when the parent recovers.
-    if (action.extension_job_id && action.dispatch_fence !== lease.fence)
+    if (
+      action.extension_job_id &&
+      (action.dispatch_run_id !== lease.runId || action.dispatch_fence !== lease.fence)
+    )
       await tx`update extension_jobs set expires_at=${run.effects_until},available_at=clock_timestamp(),
         status='queued',code=null where id=${extensionJob} and attempt=0 and status in ('queued','failed','cancelled')`;
     const [saved] = await tx<JobAction[]>`update job_actions set extension_job_id=${extensionJob},

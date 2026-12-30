@@ -1,0 +1,1 @@
+CREATE INDEX "job_versions_pending_idx" ON "job_plan_versions" USING btree ("workspace_id","plan_id") WHERE "job_plan_versions"."validation"->>'status'='pending' and "job_plan_versions"."withdrawn_at" is null;

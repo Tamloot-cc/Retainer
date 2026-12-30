@@ -1,3 +1,4 @@
+import { setTimeout as delay } from 'node:timers/promises';
 import { Agent } from '@mastra/core/agent';
 import type { IMastraLogger } from '@mastra/core/logger';
 import type { Processor } from '@mastra/core/processors';
@@ -120,6 +121,15 @@ export function runUsage(
   };
 }
 
+/**
+ * The server held a request as long as it may, and what was asked for still
+ * goes on: the same request is sent again, until the run's time is over.
+ */
+async function again(signal?: AbortSignal) {
+  signal?.throwIfAborted();
+  await delay(200, undefined, signal && { signal });
+}
+
 const message = (error: unknown) =>
   (error instanceof Error ? error.message : String(error)).slice(0, 1000);
 
@@ -139,7 +149,11 @@ export async function runAssignment(options: {
   signal?: AbortSignal;
 }): Promise<AgentRunSettlement | undefined> {
   const { api } = options;
-  const load = await api.load();
+  let load = await api.load();
+  while (load.pending) {
+    await again(options.signal);
+    load = await api.load();
+  }
   if (load.ended) return load.ended;
 
   let ended: AgentRunSettlement | undefined;
@@ -198,7 +212,11 @@ export async function runAssignment(options: {
             if (id) results.set(id, stopped);
             continue;
           }
-          const carried = await api.carry(call.actionId);
+          let carried = await api.carry(call.actionId);
+          while (carried.pending) {
+            await again(signal);
+            carried = await api.carry(call.actionId);
+          }
           if (id) results.set(id, carried.output);
           if (carried.ended) end(carried.ended);
         }
@@ -243,7 +261,11 @@ export async function runAssignment(options: {
   const prepareStep = async (args: { stepNumber?: number; messageList?: unknown }) => {
     if ((args.stepNumber ?? 0) > 0 && !ended && !lost) {
       try {
-        const next = await api.next(seq);
+        let next = await api.next(seq);
+        while (next.pending) {
+          await again(signal);
+          next = await api.next(seq);
+        }
         if (next.ended) end(next.ended);
         else {
           seq = next.seq;

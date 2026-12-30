@@ -1,8 +1,6 @@
 import { createHash } from 'node:crypto';
 import {
   JOB_CHECK_SECONDS,
-  JOB_RUNNER_FUNCTION_ID,
-  JOB_RUNNER_REGISTRATION_ID,
   type JobPreviewSample,
   jobCheckResultSchema,
   jobRunnerArtifactSchema,
@@ -13,7 +11,7 @@ import { FeatureBuilds } from '../builds/service.js';
 import { type Config, customerApiConfig, EXECUTOR_ROLE, ownerDatabaseUrl } from '../config.js';
 import { createSql, type Sql } from '../db/client.js';
 import { AppError } from '../errors.js';
-import { MODEL_PROXY_PATH, type RunTokens } from '../extension-runtime/tokens.js';
+import type { RunTokens } from '../extension-runtime/tokens.js';
 import { parseExtensionCatalog } from '../extensions/catalog.js';
 import {
   discoverAutomationWorkspaces,
@@ -30,25 +28,18 @@ import { Jobs } from '../jobs/service.js';
 import { JobSources } from '../jobs/sources.js';
 import { log } from '../log.js';
 import { VoiceAgents } from '../voice-agents/service.js';
-import { type Executable, ExecutionRegistry } from '../worker/extensions.js';
 import { JobExecutor } from '../worker/jobs.js';
-import { LambdaDriver } from '../worker/lambda-driver.js';
-import { LauncherDriver } from '../worker/launch-driver.js';
+import {
+  jobExecutable,
+  jobRunnerDriver,
+  runnerApiOrigin,
+  runnerModelOrigin,
+} from './job-runner.js';
 import { jobRuntimeFrom } from './job-runtime.js';
 
 const MAX_VALIDATION_ATTEMPTS = 3;
 
-export function jobExecutable(config: Config) {
-  if (!config.RETAINER_EXTENSION_EXECUTABLES) return undefined;
-  const entries: unknown = JSON.parse(config.RETAINER_EXTENSION_EXECUTABLES);
-  if (!Array.isArray(entries)) throw new Error('invalid executable registry');
-  const executable = new ExecutionRegistry(entries as Executable[]).find(
-    JOB_RUNNER_REGISTRATION_ID,
-  );
-  if (executable && executable.functionId !== JOB_RUNNER_FUNCTION_ID)
-    throw new Error('job runner has an invalid function ID');
-  return executable;
-}
+export { jobExecutable };
 
 export function jobDiscoverySql(config: Config) {
   return config.RETAINER_EXECUTOR_DATABASE_URL
@@ -64,7 +55,7 @@ export function createJobExecutor(config: Config, sql: Sql, discovery: Sql, toke
   const executable = jobExecutable(config);
   if (!executable) throw new Error('job runner is not registered');
   const secret = config.RETAINER_JOB_ENDING_SECRET;
-  const apiOrigin = config.RETAINER_EXTENSION_API_ORIGIN ?? config.RETAINER_PUBLIC_ORIGIN;
+  const apiOrigin = runnerApiOrigin(config);
   if (!secret || !apiOrigin || !config.RETAINER_EXTENSION_RUN_PRIVATE_KEY)
     throw new Error('job execution configuration is incomplete');
   const engine = new JobEngine(sql, secret, {
@@ -74,11 +65,7 @@ export function createJobExecutor(config: Config, sql: Sql, discovery: Sql, toke
   const sources = new JobSources(sql);
   const catalog = parseExtensionCatalog(config.RETAINER_EXTENSION_CATALOG).runtime;
   const plans = new Jobs(sql, { catalog });
-  const modelOrigin = config.RETAINER_MODEL_ORIGIN
-    ? new URL(config.RETAINER_MODEL_ORIGIN)
-    : config.RETAINER_EXTENSION_DRIVER === 'launcher'
-      ? new URL(MODEL_PROXY_PATH, apiOrigin)
-      : undefined;
+  const modelOrigin = runnerModelOrigin(config);
   const agentDriver = agentTaskDriver(config);
   const runtime = agentDriver && jobRuntimeFrom(config, sql, catalog);
   const actionWorkers = [
@@ -106,16 +93,7 @@ export function createJobExecutor(config: Config, sql: Sql, discovery: Sql, toke
         ]
       : []),
   ];
-  const driver = (() => {
-    if (config.RETAINER_EXTENSION_DRIVER === 'lambda')
-      return new LambdaDriver(config.RETAINER_EXTENSION_LAMBDA_PREFIX, undefined, sql);
-    if (!config.RETAINER_EXTENSION_LAUNCHER_ORIGIN || !config.RETAINER_LAUNCHER_TOKEN)
-      throw new Error('job runner needs the closed launcher');
-    return new LauncherDriver(
-      config.RETAINER_EXTENSION_LAUNCHER_ORIGIN,
-      config.RETAINER_LAUNCHER_TOKEN,
-    );
-  })();
+  const driver = jobRunnerDriver(config, sql);
 
   const checkVersion = async (
     workspaceId: string,

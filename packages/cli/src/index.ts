@@ -85,6 +85,7 @@ const noArguments = new Set([
   'page answers',
   'whatsapp chats',
   'agents',
+  'agent capabilities',
   'agent create',
 ]);
 const twoArguments = new Set([
@@ -96,6 +97,7 @@ const twoArguments = new Set([
   'page pull',
   'page use-version',
   'agent restore',
+  'agent version',
   'assignment answer',
   'assignment resolve',
 ]);
@@ -1425,6 +1427,12 @@ async function execute(ctx: CommandContext, command: string, args: string[]): Pr
       return wrap(await api.agents({ cursor: options.cursor }));
     case 'agent show':
       return wrap(await api.agent(first()));
+    case 'agent capabilities':
+      return wrap(await api.agentCapabilities());
+    case 'agent version':
+      return wrap(await api.agentVersion(first(), required(args[1], '<version>')));
+    case 'agent triggers':
+      return wrap(await api.agentTriggerActivity(first(), { cursor: options.cursor }));
     case 'agent create':
       return wrap(await api.createAgent(await readInput()));
     case 'agent save':

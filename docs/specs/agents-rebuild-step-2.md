@@ -82,14 +82,20 @@ The runner stays MIT and knows nothing of the server.
 - An extension tool runs on an account. A workspace tool names its
   installation. A tool on a member's account also names the connection, and
   only its owner can add it. Another member may save or restore a version that
-  keeps an entry the active version already has, unchanged.
+  keeps an entry the active version already has, unchanged. Dropping `codeOnly`
+  is a change: it would let the model call the tool past the owner's code. So is
+  other code in a version that keeps a `codeOnly` entry: only the account's owner
+  can save or restore that.
 - **One account per extension.** Two entries of one extension on different
   accounts are `invalid_input`, as in Jobs. The mailbox is found by its
   provider, never by its place in the list.
 - Accounts are resolved again at each claim. An entry follows its owner's
   current connection to that installation, so a reconnect needs no new version.
   A missing extension account does not stop the assignment: its tools answer
-  `account_unavailable` and name the member who can reconnect it. A missing
+  `account_unavailable` and name the member who can reconnect it. `ctx` keeps
+  the method while the extension is off, so a call carried on still gets what
+  the step did before. An owner's new connection is the same account, so an
+  unknown booking holds the next one through it too. A missing
   mailbox does what it does in step 1.
 - `gmail_send_email` and the Resend Inbox's own tools are refused here. Email
   goes through `channels.email`.
@@ -265,17 +271,22 @@ finished steps return their saved results.
   that caught `send_gap` and took another path takes the same path again, and
   the first send does not go out late.
 - **Every attempt sees the same inputs.** The clock (`Date`, `ctx.now`,
-  `performance.now`), `Math.random`, `crypto` values and `ctx.assignment` are
+  `performance.now`, a date formatter given no date), `Math.random`, `crypto` values and `ctx.assignment` are
   fixed by the call, not by the attempt. A wake-up time that has passed by the
   time a call is carried on becomes the earliest one allowed, and the result
   says which time was set.
 - Writes and sends made in steps count toward the run's 20 effects, and the
   function call itself does not. A call has at most 200 steps.
 - A model step's cost is added to the run with its result. At the assignment's
-  `modelUsd` it is refused with `limit_reached`, also in a routine.
+  `modelUsd` it is refused with `limit_reached`, also in a routine and also when
+  an earlier attempt left it without an answer. Where there is no model proxy it
+  is refused with `model_unavailable`.
 - A step's result is at most 60,000 characters. Over it the step fails with
   `result_too_large` and says to narrow the request, because code cannot read a
   cut result. A function's result is at most 60,000 bytes of JSON.
+- A step's input is at most 1 MiB. Over it the step fails with
+  `input_too_large`, and nothing is saved or sent. Text with a null character or
+  half an emoji cannot be stored: the call fails with `invalid_text`.
 - Reads are saved whole, so the second attempt sees the free slot the first
   one saw.
 
@@ -291,13 +302,19 @@ finished steps return their saved results.
 - **An unknown step stops the call.** The server checks this in the database
   on every step, under the job's lock: with an unknown step in the call, every
   other new step is refused with `function_stopped`. The call ends `unknown`.
+  This holds for the whole attempt once the code has been told, also when the
+  step's result arrives a moment later: what the code did without it is
+  dropped, and the call is carried on with it.
+- **A failed call takes its waiting steps with it.** A step that was saved but
+  not yet carried out, such as an email in an extension's queue, ends as failed
+  with `function_ended` in the transaction that ends the call. It never goes out.
 - **An unknown extension call holds its account.** While a write or send of an
   extension tool is unknown, others on the same account are refused in this
   assignment with `effect_unresolved`, from the model and from code. An unknown
   booking is not booked twice.
 - **It is carried on as soon as the step is settled**, by the provider, a
   member or the agent. If the agent settles it, the call is carried on in the
-  same run, before the model is asked again, and `finish` is refused until
+  same run, before the model is asked again, and every ending is refused until
   then. Otherwise the event wakes the assignment and the call is carried on
   first. A step settled without the provider's result returns
   `{ settled: true }`, and the types say so.
@@ -308,10 +325,12 @@ finished steps return their saved results.
   no live lease is running. It ends as failed with `dropped`, for good. That is
   the only way to settle a call by hand; evidence goes on its steps. Steps that
   never left are cancelled. Unknown ones stay open items of their own and keep
-  their hold.
+  their hold. Their results are the model's to read, also after a routine's call.
 - **A version change.** A call always runs the code of the version its first
   run started on, however late it is carried on. What it may use is checked
-  now: a tool or account the assignment no longer has is refused.
+  now: a tool or account the assignment no longer has is refused, also when
+  the new version has another member's account under the same tool name. The
+  model budget is the new version's too.
 - **Stop.** The lease is fenced, so the next step is refused. The runner asks
   every 2 seconds whether the call may go on, and ends the sandbox if not. It
   asks itself, because closing a hosted request does not stop the runner.
@@ -334,7 +353,7 @@ not call it.
 a routine:
 
 - a `start` from a trigger that names one,
-- a wake-up a routine asked for,
+- a wake-up a routine asked for, in what it returned or with `ctx.wakeup_set`,
 - the settling of an unknown step in a routine's call.
 
 A claim looks at the oldest waiting delivery. If it belongs to a routine, the
@@ -352,10 +371,11 @@ input is:
 
 | The routine                        | The run ends as                                          |
 | ---------------------------------- | -------------------------------------------------------- |
-| Returns nothing, or `{ outcome }`  | `finish`, if only routines have run on this assignment and nothing is left to wake it. Otherwise the assignment goes back to how it was |
-| Returns `{ wait: { at, reason } }` | `wait`. The same routine is called again at that time, as a new call with `wakeup` in its input |
+| Returns nothing, or `{ outcome }`  | `finish`, if nothing is left to wake this assignment. Otherwise the assignment goes back to how it was |
+| Returns `{ wait: { at, reason } }` | `wait`. The same routine is called again at that time, as a new call with `wakeup` in its input. The model is not woken |
 | Has an unknown step                | Waiting. Settling the step carries the call on, and its ending applies then |
 | Throws                             | Failed, with `routine_failed` and the message            |
+| Returns anything else, an outcome over 4,000 characters or a `wait` without a reason | Failed, with `routine_failed` and what a routine returns |
 | Is no longer exported              | Failed, with `routine_missing`                           |
 
 - **A failed routine is not run again.** Its steps may have reached people. The
@@ -368,7 +388,18 @@ input is:
   attempt carries it on.
 - A reply, a watch or a message on a routine's assignment is the model's. Its
   goal is the trigger's `goal`, or a sentence naming the routine.
+- The model can leave the assignment to a routine that is still due: `wait` for
+  `routine`. It is due by its wake-up, by the schedule the assignment stands
+  for, by a delivery that waits its turn or by a call that waits for a step.
+  `wait` for `wakeup` needs something that wakes the model itself.
+- **The model's `finish` holds.** A routine's delivery that came meanwhile still
+  gets its run. What the model had set is cancelled and its open calls end all
+  the same. The assignment ends after that run, with the model's outcome, unless
+  the routine itself waits for something.
 - A routine whose call a member drops ends as failed.
+- A routine that sent an email leaves its assignment open for the answer, which
+  the model reads. The assignment ends at its time limit if none comes.
+- The last run of an assignment, when its time is up, is the model's.
 
 ## 8. Triggers
 
@@ -429,13 +460,20 @@ record or email, and the time it fired.
   with `member_access_lost`. Saving or restoring a version as a member with
   access turns it on again. A filter that no longer fits blocks it with
   `invalid_filter`. What happens while it is blocked is not captured.
+- **`sendGapHours`** holds for what a record change, a schedule or code starts,
+  as after a wake-up. A person's start or an email's does not wait.
 - **Schedules with records.** Each match is checked again under its record's
   lock. With `key`, a live assignment on the record is woken. Without it, each
   match starts its own. `reenter` looks at what this trigger started, not at
-  the whole agent. `maxStarts` counts starts and wakes.
+  the whole agent, and a trigger is its name: editing `on` forgets nothing,
+  and leaves the standing assignment in place.
+  `maxStarts` counts starts and wakes.
 - **Schedules without records** start a new assignment at each tick, or wake
-  the standing one with `key: 'trigger'`. If that one ended, the tick starts
-  the next.
+  the standing one with `key: 'trigger'`. If that one ended, or is in its
+  last run, the tick starts the next. The next tick counts as something that will wake it, if
+  it comes before the assignment expires: a routine that returns does not end
+  it, and the model may `wait` for `wakeup`, or for `routine` if the schedule
+  calls one. Its open items name the schedule. The model still ends it with `finish`.
 
 ### 8.3 Email
 
@@ -447,7 +485,8 @@ also start from it. The worker starts the assignment.
 **New** means the inbox received it after the trigger was turned on, and this
 is the first time it is imported. An old email imported late, a reinstalled
 inbox and a corrected copy start nothing. The receipt is keyed by the source
-item, not by the event.
+item, not by the event. Installing an inbox again counts as turning its trigger
+on again. Disabling and enabling it does not: what came meanwhile starts work.
 
 The start locks in this order: workspace, member and extensions,
 configuration, **thread**, sender's record, routing, job. Under the thread's
@@ -461,7 +500,8 @@ lock it looks for the owner again:
    `email_reply` to it works, and later replies reach the assignment.
 
 An outgoing email never triggers. Correspondence a job keeps private stays
-private. `job_threads.first_action_id` becomes nullable. The row gains the
+private. "After the trigger was turned on" compares the mailbox's clock with the
+database's, so an email in the first moment after turning on can count as older. `job_threads.first_action_id` becomes nullable. The row gains the
 account it is on and its own link to the assignment, and ownership is read
 through that link.
 
@@ -477,14 +517,22 @@ Writes in a run carry the agent in their `cause`, whether the model or a step
 made them, and capture skips a trigger whose agent is in the cause. Chains
 through other agents stop at depth 8. `assignment_start` is a deliberate start,
 so its own agent in the cause does not stop it. It adds one to the depth, is
-refused at 8, and cannot target the assignment that is running.
+refused at 8, and cannot target the assignment that is running. A change that a
+run takes in while it is going adds its cause to the run. So does the run that a call
+began in, when a later run carries the call on.
 
 ### 8.5 Why nothing started
 
 Every occurrence that starts nothing keeps a reason on its receipt:
-`filter_mismatch`, `invalid_filter`, `stop_rule`, `plan_capacity`,
+`filter_mismatch`, `invalid_filter`, `filter_unchecked`, `stop_rule`, `plan_capacity`,
 `member_access_lost`, `trigger_changed`, `record_unavailable`. Sweeps keep their counts. Changes
-that did not match a trigger leave no trace, and the guide says so.
+that did not match a trigger leave no trace, and the guide says so. The
+filter is checked twice: against the record the change left, when it is
+captured, and against the record as it is now, when the work starts. Without the
+first, a record created with one value and changed at once would count as created
+with the second. Neither check fails the write. A filter that no longer fits the
+record type blocks its trigger at the start. One the database could not check when
+the record changed starts nothing, as `filter_unchecked`.
 
 A record change is captured once, in the transaction that makes it. Its
 occurrence can be processed twice and starts once.
@@ -493,7 +541,9 @@ occurrence can be processed twice and starts once.
 
 `RETAINER_AGENTS` off also turns capture for agents off, for records and for
 email, so an inbox goes back to Jobs. What happened meanwhile is not processed
-when it is turned on again.
+when it is turned on again. Schedules pass without firing: the Jobs worker moves
+each one that comes due to its next time. A server that was down is different,
+and its latest missed time still fires.
 
 ## 9. Data model
 
@@ -501,7 +551,7 @@ when it is turned on again.
 | ------------------------- | ---------------------------------------------------------------------- |
 | `job_plans`               | `pending_version_id`                                                   |
 | `job_actions`             | `picked_up_at`, and an index of functions waiting for a worker         |
-| `job_plan_versions`       | The member who saved or restored it                                    |
+| `job_plan_versions`       | The member who saved or restored it, and an index of pending checks    |
 | `job_triggers`            | `name`, `action`; source kind `email`; the partial unique index |
 | `job_trigger_occurrences` | `focus_record_id` nullable for an email, which needs `event_id`        |
 | `job_threads`             | `first_action_id` nullable, `account_binding`, a foreign key on the job |
@@ -517,8 +567,8 @@ custom migrations.
 | `POST /agents`, `POST /agents/:id/versions` | As in step 1. The answer says whether the version is live or `checking` |
 | `GET /agents/:id`                       | Gains `pendingVersion` (ID, number, check state, problems) and `triggers` |
 | `GET /agents/:id/versions/:versionId`   | One version: its definition, check state, problems and manifest |
-| `GET /agents/:id/triggers/activity`     | What fired, newest first: the trigger, the record or email with its label, the assignment it started or woke, or the reason it did not |
-| `GET /agents/capabilities`              | Extension tools this caller can list, with IDs, accounts, schemas and effects; the `ctx` type declarations |
+| `GET /agents/:id/triggers/activity`     | What fired, newest first: the trigger, the record or email with its label, the assignment it started or woke, or the reason it did not. A schedule over records is one entry with its counts |
+| `GET /agents/capabilities`              | The record types with their IDs and field keys, which triggers take; extension tools this caller can list, with IDs, accounts, schemas and effects; the `ctx` type declarations |
 | `POST /assignments/:id/actions/:actionId/resolve` | `dropped` now takes an unknown or abandoned function call |
 | `GET /assignments/:id/actions`          | Gains `parentId` and `step`                                |
 
@@ -592,10 +642,35 @@ run because the runner changes.
 - An outside agent, **over MCP only**, builds a small clinic agent: an email
   tool in code that checks before it sends, a visit-confirmation routine, and
   a stage-change trigger. It runs once with a real model and the Clinic Demo
-  test inbox that step 1's live test uses, and no other mailbox.
+  test inbox that step 1's live test uses, and no other mailbox. **Changed on
+  2026-12-30:** Maayan stopped tests that send real email, because they pass
+  Resend's daily limit. The run below came before that and before the fixes of
+  the final review, so the merged code itself has not run on a real mailbox.
 - With `RETAINER_AGENTS` off nothing in the product changes.
 - The pull request says plainly what was not run or did not pass, and lists
   what the hosted setup needs.
+
+### The clinic agent, built from outside
+
+Run on 2026-12-30 with `test/db/agents-clinic-live.test.ts`: Claude Sonnet 5.6
+as the outside agent, with Retainer's MCP tools and a request in plain words,
+and the Clinic Demo inbox. The clinic's own data was in a fresh test database.
+
+It read the guide and `get_agent_capabilities`, and had the agent on in 7
+turns, with one correction of its own. A visit was then booked and completed:
+the confirmation came from the routine with no model answer, the question came
+from the checked function, and the reply was read, answered in its thread and
+reported. The follow-up cost $0.03.
+
+Three earlier runs did not get there, and changed the product:
+
+- No MCP tool gave the record type IDs and field keys that triggers take. The
+  outside agent worked around it with a sweep every 15 minutes. They are in
+  `GET /agents/capabilities` now, and an unknown ID is answered with the list.
+- A trigger's filter was checked only when the work started. A visit created as
+  requested and booked at once also counted as created booked, which would have
+  sent the confirmation twice (§8.5).
+- The test's own engine did not resolve the mailbox. That was the test's.
 
 ## 14. Left to the implementer
 

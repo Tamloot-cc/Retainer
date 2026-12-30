@@ -1,5 +1,6 @@
 import type {
   Actor,
+  AgentTrigger,
   CoreRole,
   ExtensionRunFieldStatus,
   FieldSettings,
@@ -5355,6 +5356,8 @@ export const jobPlans = pgTable(
     /** The agent this plan belongs to: its work between conversations (automation-agents §9.2). */
     agentId: uuid('agent_id'),
     activeVersionId: uuid('active_version_id'),
+    /** An agent's newest version while its code is checked, and after the check refused it. */
+    pendingVersionId: uuid('pending_version_id'),
     feedPosition: bigint('feed_position', { mode: 'bigint' }),
     feedError: text('feed_error'),
     /** Jobs that began to fail with no settled run since; five pause the plan (jobs-upgrade §11.2). */
@@ -5380,6 +5383,11 @@ export const jobPlans = pgTable(
       columns: [t.workspaceId, t.id, t.activeVersionId],
       foreignColumns: [jobPlanVersions.workspaceId, jobPlanVersions.planId, jobPlanVersions.id],
     }),
+    foreignKey({
+      name: 'job_plans_pending_version_fk',
+      columns: [t.workspaceId, t.id, t.pendingVersionId],
+      foreignColumns: [jobPlanVersions.workspaceId, jobPlanVersions.planId, jobPlanVersions.id],
+    }),
     tenantFk(
       'job_plans_agent_fk',
       [t.workspaceId, t.agentId],
@@ -5394,6 +5402,10 @@ export const jobPlans = pgTable(
     index('job_plans_active_version_idx')
       .on(t.activeVersionId)
       .where(sql`${t.activeVersionId} is not null`),
+    index('job_plans_pending_version_idx')
+      .on(t.pendingVersionId)
+      .where(sql`${t.pendingVersionId} is not null`),
+    check('job_plans_pending_version', sql`${t.pendingVersionId} is null or ${t.kind}='agent'`),
     check(
       'job_plans_kind',
       sql`${t.kind} in ('shared','one_off','agent') and (${t.kind}='one_off')=(${t.ownerUserId} is not null)`,
@@ -5437,6 +5449,8 @@ export const jobPlanVersions = pgTable(
     intentSteps: jsonb('intent_steps'),
     /** What an agent's version runs: instructions and the names of its functions. */
     definition: jsonb('definition'),
+    /** The member who saved or last restored an agent's version: its triggers act for them. */
+    memberUserId: uuid('member_user_id'),
     grantCeiling: jsonb('grant_ceiling').notNull(),
     limits: jsonb('limits').notNull(),
     recordAction: jsonb('record_action').$type<JobRecordActionConfig>(),
@@ -5462,6 +5476,10 @@ export const jobPlanVersions = pgTable(
   (t) => [
     unique().on(t.workspaceId, t.planId, t.id),
     unique().on(t.workspaceId, t.planId, t.number),
+    /** For the workers' poll: reading `validation` of every version would unpack its code. */
+    index('job_versions_pending_idx')
+      .on(t.workspaceId, t.planId)
+      .where(sql`${t.validation}->>'status'='pending' and ${t.withdrawnAt} is null`),
     tenantFk(
       'job_versions_plan_fk',
       [t.workspaceId, t.planId],
@@ -5761,6 +5779,11 @@ export const jobTriggers = pgTable(
     sourceKind: text('source_kind').notNull(),
     sourceSpec: jsonb('source_spec').notNull(),
     keyMode: text('key_mode'),
+    /** An agent's trigger: its name in the definition, and what it does when it fires. */
+    name: text('name'),
+    action: jsonb('action').$type<Pick<AgentTrigger, 'do' | 'key'>>(),
+    /** When an agent's trigger was turned on: nothing from before it starts work. */
+    enabledAt: timestamptz('enabled_at').notNull().default(sql`clock_timestamp()`),
     afterPosition: bigint('after_position', { mode: 'bigint' }),
     nextTickAt: timestamptz('next_tick_at'),
     dueAt: timestamptz('due_at'),
@@ -5785,14 +5808,25 @@ export const jobTriggers = pgTable(
     uniqueIndex('job_triggers_inbound_plan_uq')
       .on(t.workspaceId, t.planId)
       .where(sql`${t.sourceKind}='inbound_call' and ${t.status}='enabled'`),
+    // One agent in a workspace answers new email.
+    uniqueIndex('job_triggers_email_uq')
+      .on(t.workspaceId)
+      .where(sql`${t.sourceKind}='email' and ${t.status}='enabled'`),
+    uniqueIndex('job_triggers_name_uq')
+      .on(t.workspaceId, t.planId, t.name)
+      .where(sql`${t.name} is not null and ${t.status}<>'disabled'`),
+    check('job_trigger_named', sql`(${t.name} is null)=(${t.action} is null)`),
     check('job_trigger_status', sql`${t.status} in ('enabled','disabled','blocked')`),
     check(
       'job_trigger_mode',
-      sql`(${t.mode}='wake' and ${t.sourceKind}='record_event' and ${t.keyMode} is null)
+      sql`(${t.action} is not null and ${t.mode}='start' and ${t.keyMode} in ('record','occurrence')
+      and ${t.sourceKind} in ('record_change','schedule','email')
+      and (${t.sourceKind}<>'email' or ${t.keyMode}='occurrence'))
+    or ${t.action} is null and ((${t.mode}='wake' and ${t.sourceKind}='record_event' and ${t.keyMode} is null)
     or (${t.mode}='start' and ${t.keyMode} is not null and
     ((${t.sourceKind}='schedule' and ${t.keyMode}=case when ${t.sourceSpec} ? 'records' then 'record' else 'occurrence' end)
       or (${t.sourceKind}='record_change' and ${t.keyMode} in ('record','occurrence'))
-      or (${t.sourceKind} in ('record_event','inbound_call') and ${t.keyMode}='record' and ${t.sourceSpec} ? 'focus')))`,
+      or (${t.sourceKind} in ('record_event','inbound_call') and ${t.keyMode}='record' and ${t.sourceSpec} ? 'focus'))))`,
     ),
     tenantPolicy('job_triggers_workspace', t.workspaceId),
   ],
@@ -5916,7 +5950,8 @@ export const jobTriggerOccurrences = pgTable(
     planId: uuid('plan_id').notNull(),
     versionId: uuid('version_id').notNull(),
     triggerId: uuid('trigger_id').notNull(),
-    focusRecordId: uuid('focus_record_id').notNull(),
+    /** Absent for an email, whose sender is looked up when the work starts. */
+    focusRecordId: uuid('focus_record_id'),
     keyMode: text('key_mode').notNull(),
     /** The event that started this occurrence, for an event start (jobs-upgrade §8). */
     eventId: uuid('event_id'),
@@ -5941,6 +5976,10 @@ export const jobTriggerOccurrences = pgTable(
       columns: [t.workspaceId, t.planId, t.triggerId],
       foreignColumns: [jobTriggers.workspaceId, jobTriggers.planId, jobTriggers.id],
     }).onDelete('cascade'),
+    check(
+      'job_occurrence_subject',
+      sql`${t.focusRecordId} is not null or ${t.eventId} is not null`,
+    ),
     index('job_occurrences_trigger_idx').on(t.workspaceId, t.planId, t.triggerId),
     index('job_occurrences_version_idx').on(t.versionId),
     index('job_occurrences_due_idx')
@@ -6112,6 +6151,8 @@ export const jobActions = pgTable(
     dispatchFence: bigint('dispatch_fence', { mode: 'bigint' }),
     dispatchState: text('dispatch_state').notNull().default('reserved'),
     dispatchAt: timestamptz('dispatch_at'),
+    /** When a worker took a function call of the current dispatch. */
+    pickedUpAt: timestamptz('picked_up_at'),
     extensionJobId: uuid('extension_job_id'),
     providerIdempotencyKey: text('provider_idempotency_key'),
     providerDraftId: text('provider_draft_id'),
@@ -6171,6 +6212,11 @@ export const jobActions = pgTable(
         (${t.parentId} is null)=(${t.step} is null) and
         num_nonnulls(${t.decisionId},${t.parentId},${t.retryOf})<=1`,
     ),
+    index('job_actions_waiting_function_idx')
+      .on(t.workspaceId, t.dispatchAt)
+      .where(
+        sql`${t.kind}='function' and ${t.status}='pending' and ${t.dispatchState}='submitted' and ${t.pickedUpAt} is null`,
+      ),
     index('job_actions_first_run_idx').on(t.firstRunId),
     index('job_actions_provider_message_idx')
       .on(t.workspaceId, t.providerMessageId)
@@ -6299,7 +6345,10 @@ export const jobThreads = pgTable(
     accountId: uuid('account_id').notNull(),
     providerThreadId: text('provider_thread_id').notNull(),
     jobId: uuid('job_id').notNull(),
-    firstActionId: uuid('first_action_id').notNull(),
+    /** The send that started or first answered it. Absent when an incoming email did. */
+    firstActionId: uuid('first_action_id'),
+    /** The account the thread is on, when no action names it. */
+    accountBinding: jsonb('account_binding'),
     createdAt: createdAt(),
   },
   (t) => [
@@ -6309,7 +6358,13 @@ export const jobThreads = pgTable(
       columns: [t.workspaceId, t.jobId, t.firstActionId],
       foreignColumns: [jobActions.workspaceId, jobActions.jobId, jobActions.id],
     }).onDelete('cascade'),
+    tenantFk('job_threads_job_fk', [t.workspaceId, t.jobId], [jobs.workspaceId, jobs.id]),
     index('job_threads_first_action_idx').on(t.firstActionId),
+    index('job_threads_job_idx').on(t.jobId),
+    check(
+      'job_thread_origin',
+      sql`${t.firstActionId} is not null or ${t.accountBinding} is not null`,
+    ),
     tenantPolicy('job_threads_workspace', t.workspaceId),
   ],
 ).enableRLS();

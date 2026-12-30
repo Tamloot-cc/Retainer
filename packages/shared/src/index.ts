@@ -1,4 +1,5 @@
 export * from './actor.js';
+export * from './agent-code.js';
 export * from './agent-tasks.js';
 export * from './agents.js';
 export * from './api.js';
@@ -6,6 +7,7 @@ export * from './automations.js';
 export * from './calendars.js';
 export * from './changes.js';
 export * from './cli-notice.js';
+export * from './closed-invocation.js';
 export * from './customer-runtime-client.js';
 export * from './dashboards/data.js';
 export * from './dashboards/index.js';

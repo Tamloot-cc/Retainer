@@ -1,7 +1,9 @@
 import {
   AGENT_READ_TOOLS,
   type AgentAssignmentTool,
+  type AssignmentStartInput,
   type assignmentToolInputs,
+  cutText,
   type JobRecordFilter,
 } from '@retainer/shared';
 import type { z } from 'zod';
@@ -12,9 +14,9 @@ import { isUuid } from '../db/ids.js';
 import { inWorkspace, type Tx } from '../db/tx.js';
 import { AppError } from '../errors.js';
 import { readAction, resolveJobAction, settleUnknownAction } from '../job-runtime/actions.js';
-import { admitJob } from '../job-runtime/authority.js';
+import { admitJob, lockJobAdmission } from '../job-runtime/authority.js';
 import { endsRun } from '../job-runtime/decisions.js';
-import { lockPlanRouting, routeJobDelivery } from '../job-runtime/delivery.js';
+import { routeJobDelivery } from '../job-runtime/delivery.js';
 import { lockJob } from '../job-runtime/state.js';
 import type { JobAction, JobActionOutcome, JobLease, Json } from '../job-runtime/types.js';
 import { cancelWakeup, setWakeup } from '../job-runtime/wakeups.js';
@@ -23,6 +25,7 @@ import { recordMatchesFilter } from '../records/filter-match.js';
 import { getSchema } from '../schema/compiled.js';
 import { readHistory } from './context.js';
 import type { Mailboxes } from './mail.js';
+import { lockAbout, startFromStep } from './start.js';
 import { isAssignmentTool } from './tools.js';
 
 /** Notes in any script fit the run's report with an ending beside them. */
@@ -40,13 +43,20 @@ const matches = async (tx: Tx, workspaceId: string, recordId: string, condition:
     condition as JobRecordFilter,
   );
 
-function capped(output: unknown): Json {
+function capped(output: unknown, whole = false): Json {
   const text = JSON.stringify(output ?? null);
   if (text.length <= TOOL_RESULT_MAX) return (output ?? null) as Json;
+  // Code cannot read a cut result, so its step fails instead.
+  if (whole)
+    throw new AppError(
+      422,
+      'result_too_large',
+      `The result is ${text.length} characters and a step returns at most ${TOOL_RESULT_MAX}. Ask for less.`,
+    );
   return {
     truncated: true,
     note: `The result was ${text.length} characters and is cut at ${TOOL_RESULT_MAX}. Narrow the call to read the rest.`,
-    text: text.slice(0, TOOL_RESULT_MAX),
+    text: cutText(text, TOOL_RESULT_MAX),
   };
 }
 
@@ -104,7 +114,10 @@ const failed = (error: AppError): JobActionOutcome => ({
 export function localTools(ports: LocalToolPorts) {
   const { sql } = ports;
 
-  /** Runs a tool's effect and its result in one transaction, under the lease. */
+  /**
+   * Runs a tool's effect and its result in one transaction, under the lease. `before` takes
+   * the routing lock for an effect on another job, after the locks a member's edit takes first.
+   */
   async function settle(
     lease: JobLease,
     action: JobAction,
@@ -135,8 +148,8 @@ export function localTools(ports: LocalToolPorts) {
       case 'notes_update': {
         const { notes } = raw as Input<'notes_update'>;
         return settle(lease, action, async (tx) => {
-          // The notes travel in the run's report, which is limited in bytes.
-          const bytes = Buffer.byteLength(notes);
+          // The notes travel in the run's report as JSON, which is limited in bytes.
+          const bytes = Buffer.byteLength(JSON.stringify(notes));
           if (bytes > NOTES_MAX_BYTES)
             throw new AppError(
               422,
@@ -152,10 +165,21 @@ export function localTools(ports: LocalToolPorts) {
         const input = raw as Input<'wakeup_set'>;
         return settle(lease, action, async (tx) => {
           const [clock] = await tx<{ now: Date }[]>`select clock_timestamp() as now`;
-          const at =
+          const now = clock?.now ?? new Date();
+          // Code reads the time its call first started at, however late it is carried on.
+          const [call] = action.parent_id
+            ? await tx<{ started: string | null }[]>`select request->'inputs'->>'now' as started
+                from job_actions where workspace_id=${ws} and id=${action.parent_id}`
+            : [];
+          const started = call?.started ? new Date(call.started) : undefined;
+          let at =
             'at' in input
               ? new Date(input.at)
-              : new Date((clock?.now ?? new Date()).getTime() + input.inMinutes * 60_000);
+              : new Date((started ?? now).getTime() + input.inMinutes * 60_000);
+          // A time that passed meanwhile becomes the earliest one, and the result says which.
+          const earliest = now.getTime() + 60_000;
+          if (started && at.getTime() >= started.getTime() + 55_000 && at.getTime() < earliest)
+            at = new Date(earliest);
           const made = await setWakeup(tx, lease, {
             at,
             reason: input.reason,
@@ -222,6 +246,7 @@ export function localTools(ports: LocalToolPorts) {
               kinds: input.kinds,
               limit: input.limit,
             }),
+            !!action.parent_id,
           );
         });
       }
@@ -256,17 +281,12 @@ export function localTools(ports: LocalToolPorts) {
               throw new AppError(409, 'invalid_input', 'That assignment has ended.');
             return { delivered: true };
           },
-          // Routing comes before any job's lock.
-          async (tx) => {
-            const [me] = await tx<{ plan_id: string }[]>`select plan_id from jobs
-              where workspace_id=${ws} and id=${lease.jobId}`;
-            if (me) await lockPlanRouting(tx, ws, me.plan_id);
-          },
+          (tx) => lockJobAdmission(tx, lease, { settleChild: true }),
         );
       }
       case 'action_resolve': {
         const input = raw as Input<'action_resolve'>;
-        return settle(lease, action, async (tx) => {
+        const resolve = async (tx: Tx) => {
           // The agent settles it itself, so it is told by this result and not by an event.
           const settled = await settleUnknownAction(
             tx,
@@ -283,12 +303,30 @@ export function localTools(ports: LocalToolPorts) {
             false,
           );
           return { resolved: true, actionId: settled.id, status: settled.status };
-        });
+        };
+        // A routine's step is told to its call, which takes the agent's routing.
+        return settle(lease, action, resolve, (tx) =>
+          lockJobAdmission(tx, lease, { settleChild: true }),
+        );
       }
       default:
         // An ending is settled by the run, never carried out as a tool.
         throw new Error(`${tool} is an ending`);
     }
+  }
+
+  function startAssignment(lease: JobLease, action: JobAction) {
+    const { input } = action.request as { input: AssignmentStartInput };
+    return settle(
+      lease,
+      action,
+      async (tx) => (await startFromStep(tx, lease, action.id, input)) as Json,
+      async (tx) => {
+        await lockJobAdmission(tx, lease);
+        if (input.about) await lockAbout(tx, lease.workspaceId, input.about);
+        await lockJobAdmission(tx, lease, { settleChild: true });
+      },
+    );
   }
 
   async function retainerTool(lease: JobLease, action: JobAction) {
@@ -321,8 +359,14 @@ export function localTools(ports: LocalToolPorts) {
       );
       const result = await host.call(await ports.caller(lease), action.operation, input);
       if (!result.ok) return resolve(refusal(result.error));
+      let output: Json;
+      try {
+        output = capped(result.output, !!action.parent_id);
+      } catch (error) {
+        return resolve(failed(error as AppError));
+      }
       return resolve(
-        { status: 'done', result: capped(result.output) },
+        { status: 'done', result: output },
         { ids: recordsRead(input, result.output), position },
       );
     }
@@ -331,7 +375,7 @@ export function localTools(ports: LocalToolPorts) {
         lease,
         actionId: action.id,
         nonce,
-        result: capped,
+        result: (output) => capped(output),
         recordIds: (output) => recordsRead(input, output),
       }),
       action.operation,
@@ -340,6 +384,8 @@ export function localTools(ports: LocalToolPorts) {
     return inWorkspace(sql, lease.workspaceId, async (tx) => {
       const now = await readAction(tx, lease.workspaceId, lease.jobId, action.id);
       if (now.status === 'done') return now;
+      // A refused write is settled as a child: the agent's routing comes before the job.
+      await lockJobAdmission(tx, lease, { settleChild: true });
       await admitJob(tx, lease);
       return resolveJobAction(
         tx,
@@ -354,5 +400,7 @@ export function localTools(ports: LocalToolPorts) {
   return (lease: JobLease, action: JobAction): Promise<JobAction> =>
     isAssignmentTool(action.operation)
       ? assignmentTool(lease, action, action.operation)
-      : retainerTool(lease, action);
+      : action.operation === 'assignment_start'
+        ? startAssignment(lease, action)
+        : retainerTool(lease, action);
 }

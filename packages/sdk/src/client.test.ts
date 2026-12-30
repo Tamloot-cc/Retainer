@@ -162,6 +162,9 @@ describe('REST transport', () => {
     const definition = { instructions: 'Follow up.', tools: [], channels: {} };
     await client.agents({ limit: 5 });
     await client.agent('a 1');
+    await client.agentCapabilities();
+    await client.agentVersion('a1', 'v1');
+    await client.agentTriggerActivity('a1', { limit: 5 });
     await client.createAgent({ name: 'Follow-up', definition });
     await client.saveAgentVersion('a1', { definition });
     await client.restoreAgentVersion('a1', 'v1');
@@ -179,6 +182,9 @@ describe('REST transport', () => {
     expect(requests).toEqual([
       'GET /v1/agents?limit=5',
       'GET /v1/agents/a%201',
+      'GET /v1/agents/capabilities',
+      'GET /v1/agents/a1/versions/v1',
+      'GET /v1/agents/a1/triggers/activity?limit=5',
       `POST /v1/agents ${JSON.stringify({ name: 'Follow-up', definition })}`,
       `POST /v1/agents/a1/versions ${JSON.stringify({ definition })}`,
       'POST /v1/agents/a1/versions/v1/restore {}',

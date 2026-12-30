@@ -22,7 +22,7 @@ import {
 } from '../../src/job-runtime/actions.js';
 import { admitJob } from '../../src/job-runtime/authority.js';
 import {
-  captureJobTransitions,
+  captureJobTransitions as captureTransitions,
   lockJobConfiguration,
   lockJobThread,
   lockThread,
@@ -47,6 +47,11 @@ import { getSchema } from '../../src/schema/compiled.js';
 import { routeJobGmailMessage } from '../../src/sources/job-gmail.js';
 import { applyTemplate } from '../../src/templates/apply.js';
 import { holdLock, lockWaiters, useTestDatabase } from '../helpers/db.js';
+
+/** Only an agent's trigger has its filter checked as the change is captured. */
+type Capture = Parameters<typeof captureTransitions>;
+const captureJobTransitions = (tx: Capture[0], workspaceId: Capture[1], changes: Capture[2]) =>
+  captureTransitions(tx, workspaceId, changes, async () => true);
 
 const db = useTestDatabase();
 const report = {

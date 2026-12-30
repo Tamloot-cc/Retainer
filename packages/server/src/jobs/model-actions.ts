@@ -13,6 +13,7 @@ import { inWorkspace, type Tx } from '../db/tx.js';
 import { AppError } from '../errors.js';
 import type { RunTokens } from '../extension-runtime/tokens.js';
 import { reserveJobAction, resolveJobAction, submitJobAction } from '../job-runtime/actions.js';
+import { lockJobAdmission } from '../job-runtime/authority.js';
 import type { JobAction, JobActionOutcome, JobLease } from '../job-runtime/types.js';
 
 const operation = 'model.generate';
@@ -38,23 +39,37 @@ export async function reserveModelAction(tx: Tx, lease: JobLease, request: JobEf
 type ModelOptions = {
   sql: Sql;
   tokens: Pick<RunTokens, 'issueJobModel'>;
-  origin: URL;
+  /** Absent where this installation has no model proxy: then every request is refused. */
+  origin?: URL | undefined;
   model: string;
   dailyLimit: number;
   transport?: typeof fetch;
+  /**
+   * For the code of an agent: what an answer cost. Its lost request is asked
+   * again, so its result is never unknown.
+   */
+  price?: (usage: ModelUsage, model: string) => number;
 };
+type ModelUsage = z.infer<typeof modelUsage>;
 type ModelRun = { lease: JobLease; attempt: number; effectsUntil: Date };
 
 const failed = (errorCode: string): JobActionOutcome => ({ status: 'failed', errorCode });
 const unknown = (): JobActionOutcome => ({ status: 'unknown', errorCode: 'model_result_unknown' });
 
+const modelUsage = z.object({
+  input_tokens: z.number().nonnegative().catch(0),
+  output_tokens: z.number().nonnegative().catch(0),
+  cache_read_input_tokens: z.number().nonnegative().nullish(),
+  cache_creation_input_tokens: z.number().nonnegative().nullish(),
+});
 const modelAnswer = z.object({
+  usage: modelUsage.optional(),
   stop_reason: z.string().nullable(),
   content: z.array(z.object({ type: z.string(), text: z.string().optional() })),
 });
 
 async function callModel(
-  options: ModelOptions,
+  options: ModelOptions & { origin: URL },
   token: string,
   input: ModelInput,
   signal: AbortSignal,
@@ -89,7 +104,10 @@ async function callModel(
       return response.status >= 500 ? unknown() : failed('model_refused');
     }
     const answer = modelAnswer.safeParse(await response.json());
-    if (!answer.success || answer.data.stop_reason !== 'end_turn') return failed('model_output');
+    if (!answer.success) return failed('model_output');
+    const { usage } = answer.data;
+    const cost = options.price && usage ? { modelUsd: options.price(usage, options.model) } : {};
+    if (answer.data.stop_reason !== 'end_turn') return { ...failed('model_output'), ...cost };
     const text = answer.data.content
       .flatMap((block) => (block.type === 'text' ? [block.text ?? ''] : []))
       .join('');
@@ -97,10 +115,10 @@ async function callModel(
       const output = fitAnswer(input.output, JSON.parse(text));
       const parsed = z.json().safeParse(output);
       if (!parsed.success || answerProblem(input.output, parsed.data))
-        return failed('model_output');
-      return { status: 'done', result: parsed.data };
+        return { ...failed('model_output'), ...cost };
+      return { status: 'done', result: parsed.data, ...cost };
     } catch {
-      return failed('model_output');
+      return { ...failed('model_output'), ...cost };
     }
   } catch {
     return unknown();
@@ -109,6 +127,7 @@ async function callModel(
 
 /** The same bounded run that waits on the sandbox drives queued model actions. */
 export function jobModelWorker(options: ModelOptions) {
+  const { origin } = options;
   return async (run: ModelRun, signal: AbortSignal) => {
     const { lease, attempt, effectsUntil } = run;
     while (!signal.aborted) {
@@ -119,8 +138,20 @@ export function jobModelWorker(options: ModelOptions) {
             and kind='model' and status='pending' and dispatch_state='reserved'
           order by id limit 1`;
         if (!candidate) return null;
+        // Refusing it below may tell the assignment, which takes its agent's routing first.
+        await lockJobAdmission(tx, lease, { settleChild: true });
         const submitted = await submitJobAction(tx, lease, candidate.id);
         if (!submitted.dispatchGranted || !submitted.dispatch_nonce) return null;
+        if (!origin) {
+          await resolveJobAction(
+            tx,
+            lease.workspaceId,
+            submitted.id,
+            submitted.dispatch_nonce,
+            failed('model_unavailable'),
+          );
+          return null;
+        }
         const [used] = await tx<{ count: number }[]>`
           select count(*)::int as count from job_actions where workspace_id=${lease.workspaceId}
             and dispatch_run_id=${lease.runId} and kind='model' and dispatch_state='submitted'`;
@@ -176,10 +207,21 @@ export function jobModelWorker(options: ModelOptions) {
         // The provider was never contacted.
       }
       const input = jobModelRequestSchema.safeParse(action.resolved_input);
-      const outcome =
-        token && input.success && !signal.aborted
-          ? await callModel(options, token, input.data, signal)
+      const ask = async () =>
+        origin && token && input.success && !signal.aborted
+          ? callModel({ ...options, origin }, token, input.data, signal)
           : failed('model_unavailable');
+      let outcome = await ask();
+      if (options.price) {
+        // Asking a model changes nothing, so the code of an agent may ask again.
+        for (let again = 0; outcome.status === 'unknown' && again < 2; again++) {
+          await delay(1000 * 2 ** again, undefined, { signal }).catch(() => {});
+          outcome = await ask();
+        }
+        // The run ended meanwhile: its next attempt asks.
+        if (signal.aborted && outcome.status !== 'done') return;
+        if (outcome.status === 'unknown') outcome = failed('model_unavailable');
+      }
       await inWorkspace(options.sql, lease.workspaceId, (tx) =>
         resolveJobAction(tx, lease.workspaceId, action.id, nonce, outcome),
       );

@@ -13,6 +13,7 @@ it('distinguishes in-flight work from local rollback and external uncertainty', 
     dispatch_fence: '2',
     decision_id: 'd',
     parent_id: null,
+    effect_class: 'write',
   } as const;
   expect(dispatchState(granted, lease)).toBe('in_flight');
   const next = { ...lease, fence: '3' };

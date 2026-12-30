@@ -5,12 +5,8 @@ import {
   type ExecutionResult,
   type VerificationResult,
 } from '@retainer/extension';
-import {
-  JOB_CHECK_SECONDS,
-  JOB_RUNTIME_LIMITS,
-  jobCheckInvocationSchema,
-  jobInvocationSchema,
-} from '@retainer/shared';
+import { type ClosedInvocation, closedKind, JOB_RUNTIME_LIMITS } from '@retainer/shared';
+import { checkAgentCode, executeAgentFunction } from './agent.js';
 import { checkJobPlan, executeJobPlan } from './job.js';
 import { previewJobPlan } from './job-preview.js';
 import { settle } from './outcome.js';
@@ -39,6 +35,33 @@ async function bundledRelease(): Promise<string | undefined> {
   }
 }
 
+async function runClosed(
+  invocation: ClosedInvocation,
+  signal: AbortSignal,
+): Promise<ExecutionResult> {
+  if (invocation.kind === 'job_plan') return executeJobPlan(invocation, signal);
+  if (invocation.kind === 'agent_function') return executeAgentFunction(invocation, signal);
+  if (invocation.kind === 'agent_check')
+    try {
+      return {
+        status: 'succeeded',
+        output: await checkAgentCode(invocation.code, invocation.types, signal),
+      };
+    } catch {
+      return {
+        status: 'failed',
+        code: signal.aborted ? 'execution_timeout' : 'sandbox_unavailable',
+      };
+    }
+  const { source, description, preview: asked } = invocation;
+  const result = await checkJobPlan(source, description, signal);
+  if (asked && result.artifact) {
+    const preview = await previewJobPlan(result.artifact, asked, signal);
+    return { status: 'succeeded', output: { problems: [], preview } };
+  }
+  return { status: 'succeeded', output: { ...result, problems: result.problems.slice(0, 100) } };
+}
+
 /** All credentials, clients, timers and abort state belong to this invocation only. */
 export async function handle(
   text: string,
@@ -52,41 +75,23 @@ export async function handle(
       return { status: 'failed', code: 'invalid_invocation' };
     const event: unknown = JSON.parse(text);
     const kind = (event as { kind?: string })?.kind;
-    if (kind !== 'job_check' && kind !== 'job_plan' && bytes > 524288)
-      return { status: 'failed', code: 'invalid_invocation' };
+    const closed = closedKind(event);
+    // The closed kinds carry source or compiled code.
+    if (!closed && bytes > 524288) return { status: 'failed', code: 'invalid_invocation' };
     const releaseDigest = await bundledRelease();
     if (kind === 'health') {
       if (!releaseDigest) return { status: 'failed', code: 'incompatible_runtime' };
       return { protocolVersion: 1, runtimeVersion: 'node24', releaseDigest, mode };
     }
-    if (kind === 'job_check') {
+    if (closed) {
       if (mode === 'verify') return { status: 'failed', code: 'invalid_invocation' };
-      const check = jobCheckInvocationSchema.parse(event);
-      if (!releaseDigest || check.releaseDigest !== releaseDigest)
+      const invocation = closed.input.parse(event);
+      if (!releaseDigest || invocation.releaseDigest !== releaseDigest)
         return { status: 'failed', code: 'incompatible_runtime' };
-      const remaining = Date.parse(check.deadline) - Date.now();
-      if (remaining <= 0 || remaining > JOB_CHECK_SECONDS * 1000)
+      const remaining = Date.parse(invocation.deadline) - Date.now();
+      if (remaining <= 0 || remaining > closed.maxSeconds * 1000)
         return { status: 'failed', code: 'invalid_deadline' };
-      const signal = AbortSignal.timeout(remaining);
-      const result = await checkJobPlan(check.source, check.description, signal);
-      if (check.preview && result.artifact) {
-        const preview = await previewJobPlan(result.artifact, check.preview, signal);
-        return { status: 'succeeded', output: { problems: [], preview } };
-      }
-      return {
-        status: 'succeeded',
-        output: { ...result, problems: result.problems.slice(0, 100) },
-      };
-    }
-    if (kind === 'job_plan') {
-      if (mode === 'verify') return { status: 'failed', code: 'invalid_invocation' };
-      const job = jobInvocationSchema.parse(event);
-      if (!releaseDigest || job.releaseDigest !== releaseDigest)
-        return { status: 'failed', code: 'incompatible_runtime' };
-      const remaining = Date.parse(job.deadline) - Date.now();
-      if (remaining <= 0 || remaining > JOB_RUNTIME_LIMITS.maxRunSeconds * 1000)
-        return { status: 'failed', code: 'invalid_deadline' };
-      return await executeJobPlan(job, AbortSignal.timeout(remaining));
+      return await runClosed(invocation, AbortSignal.timeout(remaining));
     }
     const verifying = kind === 'webhook';
     if ((verifying && mode === 'job') || (!verifying && mode === 'verify'))

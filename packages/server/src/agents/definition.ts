@@ -1,4 +1,5 @@
 import {
+  AGENT_CODE_LIMITS,
   type AgentDefinition,
   agentDefinitionSchema,
   JOB_RUNTIME_LIMITS,
@@ -9,6 +10,7 @@ import { AppError } from '../errors.js';
 import type { JobGrantCeiling, JobLimits, JobVersion } from '../job-runtime/types.js';
 import { recordMatches } from '../jobs/rules.js';
 import { getSchema } from '../schema/compiled.js';
+import type { ExtensionTools } from './extension-tools.js';
 import type { MailAdapter, Mailbox, Mailboxes } from './mail.js';
 
 /** The model an agent runs on unless its definition names one. */
@@ -50,6 +52,16 @@ export async function versionColumns(
   mailboxes: Mailboxes,
   definition: AgentDefinition,
 ): Promise<{ limits: JobLimits; rules: JobPlanRules | null; grant: JobGrantCeiling }> {
+  if (
+    definition.code &&
+    !definition.channels.email &&
+    /\bctx\s*\.\s*email_(send|reply)\b/.test(definition.code)
+  )
+    throw new AppError(
+      422,
+      'mailbox_required',
+      'The code sends email, which needs a mailbox. Set channels.email.',
+    );
   const email = definition.channels.email;
   if (email) {
     const named = await definitionMailbox(tx, workspaceId, mailboxes, definition);
@@ -88,7 +100,9 @@ export async function versionColumns(
       maxDays: definition.limits.days,
       maxRuns: definition.limits.runs,
       maxSends: definition.limits.sends,
-      runSeconds: JOB_RUNTIME_LIMITS.defaultRunSeconds,
+      runSeconds: definition.code
+        ? AGENT_CODE_LIMITS.runSeconds
+        : JOB_RUNTIME_LIMITS.defaultRunSeconds,
     },
     rules: Object.keys(rules).length ? rules : null,
     grant: {
@@ -99,13 +113,22 @@ export async function versionColumns(
   };
 }
 
-/** Resolve the pinned workspace installation and its live tools at claim. */
-export function bindAgentMailbox(mailboxes: Mailboxes) {
+/**
+ * The accounts and tools of the pinned version, resolved again at claim. A lost
+ * mailbox stops the assignment. A lost extension account only fails its tools.
+ */
+export function bindAgentAccounts(mailboxes: Mailboxes, extensions?: ExtensionTools) {
   return async (tx: Tx, ws: string, version: JobVersion) => {
     const definition = agentDefinitionSchema.parse(version.definition);
-    if (!definition.channels.email) return { accounts: [], tools: [] };
+    const listed = await extensions?.bind(tx, ws, definition);
+    const { accounts = [], tools = [], optionalAccounts = [] } = listed ?? {};
+    if (!definition.channels.email) return { accounts, tools, optionalAccounts };
     const named = await definitionMailbox(tx, ws, mailboxes, definition);
     if (!named?.mailbox) return null;
-    return { accounts: [named.mailbox.account], tools: named.mailbox.tools };
+    return {
+      accounts: [named.mailbox.account, ...accounts],
+      tools: [...named.mailbox.tools, ...tools],
+      optionalAccounts,
+    };
   };
 }

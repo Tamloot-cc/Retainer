@@ -20,6 +20,7 @@ import {
 import { AGENT_CONVERSATION } from '../job-runtime/calls.js';
 import { nextInZone } from '../job-runtime/cron.js';
 import {
+  agentsOn,
   appendJobInbox,
   createJob,
   findLiveRecordJob,
@@ -37,6 +38,7 @@ import {
   inboundDispatchProblem,
   inboundLineProblem,
 } from '../job-runtime/inbound-calls.js';
+import { passAgentSchedules } from '../job-runtime/pause.js';
 import { jobScheduleDueAt, latestJobScheduleTick } from '../job-runtime/schedule.js';
 import { jobClock } from '../job-runtime/state.js';
 import {
@@ -319,18 +321,20 @@ export class JobSources {
 
   async process(workspaceId: string, limit = 50) {
     const count = Math.min(500, Math.max(1, limit));
+    if (!agentsOn())
+      await inWorkspace(this.sql, workspaceId, (tx) => passAgentSchedules(tx, workspaceId));
     const work = await inWorkspace(this.sql, workspaceId, async (tx) => ({
       occurrences: await tx<Occurrence[]>`select o.*,t.source_kind from job_trigger_occurrences o
         join job_triggers t on t.workspace_id=o.workspace_id and t.id=o.trigger_id
         join job_plans p on p.workspace_id=o.workspace_id and p.id=o.plan_id
-        where o.workspace_id=${workspaceId} and o.routed_at is null and not ${planWaits(tx, tx`p`)}
+        where o.workspace_id=${workspaceId} and o.routed_at is null and p.kind<>'agent' and not ${planWaits(tx, tx`p`)}
         order by o.captured_at,o.id limit ${count}`,
       schedules: await tx<
         Schedule[]
       >`select t.*,p.active_version_id as version_id,coalesce(v.consent_scope->>'zone',w.settings->>'timeZone','UTC') as time_zone
         from job_triggers t join job_plans p on p.id=t.plan_id join workspaces w on w.id=t.workspace_id
         left join job_plan_versions v on v.workspace_id=p.workspace_id and v.id=p.active_version_id
-        where t.workspace_id=${workspaceId} and t.status='enabled' and p.status='active' and not ${agentHolds(tx, tx`p`)}
+        where t.workspace_id=${workspaceId} and t.status='enabled' and p.status='active' and p.kind<>'agent' and not ${agentHolds(tx, tx`p`)}
         and t.source_kind='schedule' and t.due_at<=clock_timestamp() order by t.due_at,t.id limit ${count}`,
       feeds: await tx<
         { id: string }[]
@@ -340,7 +344,7 @@ export class JobSources {
         order by p.feed_position,p.id limit ${count}`,
       sweeps: await tx<{ id: string }[]>`select s.id from job_sweeps s join job_plans p
         on p.workspace_id=s.workspace_id and p.id=s.plan_id
-        where s.workspace_id=${workspaceId} and s.finished_at is null and p.status='active' and not ${agentHolds(tx, tx`p`)}
+        where s.workspace_id=${workspaceId} and s.finished_at is null and p.status='active' and p.kind<>'agent' and not ${agentHolds(tx, tx`p`)}
         order by s.started_at,s.id limit ${count}`,
     }));
     let processed = 0;

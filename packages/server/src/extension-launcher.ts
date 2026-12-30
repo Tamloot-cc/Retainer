@@ -1,11 +1,7 @@
 import { timingSafeEqual } from 'node:crypto';
 import { createServer } from 'node:http';
 import { decodeInvocation, decodeVerification } from '@retainer/extension';
-import {
-  JOB_RUNTIME_LIMITS,
-  jobCheckInvocationSchema,
-  jobInvocationSchema,
-} from '@retainer/shared';
+import { closedKind, JOB_RUNTIME_LIMITS } from '@retainer/shared';
 import { z } from 'zod';
 import { bundleSchema, DockerSandbox } from './launcher/docker.js';
 
@@ -92,8 +88,8 @@ const server = createServer(async (req, res) => {
     const parsed = z
       .strictObject({ bundleId: z.string(), invocation: z.unknown() })
       .parse(JSON.parse(Buffer.concat(chunks).toString()));
-    const kind = (parsed.invocation as { kind?: unknown })?.kind;
-    if (!verifying && kind !== 'job_plan' && kind !== 'job_check' && bytes > 131072) {
+    const closed = closedKind(parsed.invocation);
+    if (!verifying && !closed && bytes > 131072) {
       res.writeHead(413);
       res.end();
       return;
@@ -106,11 +102,9 @@ const server = createServer(async (req, res) => {
         )
       : await sandbox.run(
           parsed.bundleId,
-          kind === 'job_check'
-            ? jobCheckInvocationSchema.parse(parsed.invocation)
-            : kind === 'job_plan'
-              ? jobInvocationSchema.parse(parsed.invocation)
-              : decodeInvocation(JSON.stringify(parsed.invocation)),
+          closed
+            ? closed.input.parse(parsed.invocation)
+            : decodeInvocation(JSON.stringify(parsed.invocation)),
           controller.signal,
         );
     if (res.writableEnded || res.destroyed) return;

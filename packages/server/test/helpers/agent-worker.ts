@@ -6,7 +6,7 @@
  */
 
 import type { OutsideService } from '../../src/agents/mail.js';
-import { type AgentFunction, AgentRun } from '../../src/agents/run.js';
+import { AgentRun } from '../../src/agents/run.js';
 import { createSql, RUNTIME_ROLE } from '../../src/db/client.js';
 import { AppError } from '../../src/errors.js';
 import { requestHash } from '../../src/idempotency.js';
@@ -40,17 +40,6 @@ export type WorkerStart = {
   /** What the mail provider offers after a lost answer: a lookup, repeat by key, or neither. */
   mail: 'receipt' | 'key' | 'neither';
 };
-export type FollowUpInput = {
-  to: string;
-  patient: string;
-  appointmentType: string;
-  patientType: string;
-  stageKey: string;
-  titleKey: string;
-  /** Goes on after a step fails, as careless code might. */
-  careless?: boolean;
-};
-
 let asked = 0;
 const waiting = new Map<number, (value: unknown) => void>();
 function ask<T>(kind: string, payload: unknown = null): Promise<T> {
@@ -60,36 +49,6 @@ function ask<T>(kind: string, payload: unknown = null): Promise<T> {
     process.send?.({ id, kind, payload: JSON.parse(JSON.stringify(payload)) });
   });
 }
-
-/** Books, then sends, then writes: the fifth case. */
-const bookAndConfirm: AgentFunction = async (raw, ctx) => {
-  const input = raw as unknown as FollowUpInput;
-  const slot = await ask<string>('slot');
-  const booked = await ctx.step('book', {
-    operation: {
-      kind: 'record_write',
-      operation: 'records.upsert',
-      objectTypeId: input.appointmentType,
-    },
-    input: { object: 'appointment', values: { [input.titleKey]: `Visit at ${slot}` } },
-  });
-  const send = ctx.step('confirm', {
-    operation: { kind: 'tool', operation: 'gmail_send_email' },
-    input: { to: input.to, body: `See you at ${slot}` },
-    targets: [`email:${input.to}`],
-  });
-  await (input.careless ? send.catch(() => null) : send);
-  const write = ctx.step('stage', {
-    operation: {
-      kind: 'record_write',
-      operation: 'records.patch',
-      objectTypeId: input.patientType,
-    },
-    input: { object: 'patient', id: input.patient, values: { [input.stageKey]: 'booked' } },
-  });
-  await (input.careless ? write.catch(() => null) : write);
-  return { appointment: (booked as { id: string }).id };
-};
 
 async function work(start: WorkerStart) {
   const sql = createSql(start.url, { role: RUNTIME_ROLE, max: 3 });
@@ -128,7 +87,6 @@ async function work(start: WorkerStart) {
       engine,
       service: (action) => services[action.operation],
       recordWrite: jobRecordActions(sql),
-      functions: { bookAndConfirm },
       // The scripted model ends a run with a whole report, kept as the decision's ending.
       report: async (_lease, decision) => ({ report: decision.ending as unknown as JobReport }),
       passed: (boundary, action) =>

@@ -1499,6 +1499,8 @@ export class Jobs {
           select v.id from job_plan_versions v join job_plans p on p.workspace_id=v.workspace_id and p.id=v.plan_id
           where v.workspace_id=${workspaceId} and v.validation->>'status'='pending'
             and v.approved_at is null and v.withdrawn_at is null and p.status<>'archived'
+            -- An agent's version is checked by the agents worker.
+            and v.definition is null
             and coalesce((v.validation->>'nextCheckAt')::timestamptz,'-infinity')<=clock_timestamp()
           order by v.created_at,v.id limit 1 for update of v skip locked
         ) update job_plan_versions v set validation=jsonb_build_object('status','pending',

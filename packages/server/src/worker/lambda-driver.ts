@@ -1,18 +1,13 @@
 import { createHash } from 'node:crypto';
 import {
   decodeVerification,
+  type ExecutionResult,
   executionResultSchema,
   type Invocation,
   type VerificationInvocation,
   verificationResultSchema,
 } from '@retainer/extension';
-import {
-  JOB_CHECK_OUTPUT_BYTES,
-  JOB_RUNTIME_LIMITS,
-  type JobCheckInvocation,
-  type JobInvocation,
-  jobCheckExecutionResultSchema,
-} from '@retainer/shared';
+import { type ClosedInvocation, closedKind } from '@retainer/shared';
 import type { Sql } from '../db/client.js';
 import { HOSTED_WRITER_BUILD } from '../db/writer-build.js';
 import { acquireWriterLease, settleWriterLease } from '../db/writer-lease.js';
@@ -56,6 +51,17 @@ export function assertLambdaTarget(target: string, prefix: string) {
   assertLambdaVersionTarget(target);
   if (!prefixPattern.test(prefix) || !target.slice(0, target.lastIndexOf(':')).startsWith(prefix))
     throw new Error('Lambda target must be a qualified version ARN within the configured prefix');
+}
+
+/** What an invocation may change outside, so a hosted writer can wait for it. A check changes nothing. */
+function effectOf(invocation: Invocation | ClosedInvocation) {
+  if ('installationId' in invocation) return `extension-run:${invocation.runId}`;
+  const digest = (token: string) => createHash('sha256').update(token).digest('hex');
+  if (invocation.kind === 'job_plan')
+    return `job-run:${invocation.runId}:${digest(invocation.runToken)}`;
+  if (invocation.kind === 'agent_function')
+    return `agent-function:${invocation.actionId}:${digest(invocation.token)}`;
+  return undefined;
 }
 
 export class LambdaDriver implements ExecutionDriver {
@@ -117,27 +123,19 @@ export class LambdaDriver implements ExecutionDriver {
   }
   async invoke(
     executable: Executable,
-    invocation: Invocation | JobInvocation | JobCheckInvocation,
+    invocation: Invocation | ClosedInvocation,
     signal: AbortSignal,
   ) {
-    const checking = 'kind' in invocation && invocation.kind === 'job_check';
+    const closed = closedKind(invocation);
     const result = await this.request(
       executable.driverTarget,
       invocation,
       signal,
-      checking ? JOB_CHECK_OUTPUT_BYTES : 65536,
-      'installationId' in invocation
-        ? `extension-run:${invocation.runId}`
-        : invocation.kind === 'job_plan'
-          ? `job-run:${invocation.runId}:${createHash('sha256').update(invocation.runToken).digest('hex')}`
-          : undefined,
-      'kind' in invocation && invocation.kind === 'job_plan'
-        ? JOB_RUNTIME_LIMITS.maxRunSeconds * 1000 + 20_000
-        : undefined,
+      closed?.outputBytes ?? 65536,
+      effectOf(invocation),
+      closed?.connected ? closed.maxSeconds * 1000 + 20_000 : undefined,
     );
-    return checking
-      ? jobCheckExecutionResultSchema.parse(result)
-      : executionResultSchema.parse(result);
+    return (closed?.result ?? executionResultSchema).parse(result) as ExecutionResult;
   }
   async health(target: string, signal: AbortSignal) {
     return this.request(target, { kind: 'health' }, signal, 16384);

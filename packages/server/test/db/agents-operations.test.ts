@@ -1,11 +1,20 @@
 import { randomUUID } from 'node:crypto';
-import { agentDefinitionSchema, automationListInput } from '@retainer/shared';
+import {
+  agentDefinitionSchema,
+  automationListInput,
+  JOB_RUNNER_FUNCTION_ID,
+  JOB_RUNNER_REGISTRATION_ID,
+} from '@retainer/shared';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { extensionMailboxes } from '../../src/agents/mail.js';
 import { createApiKey } from '../../src/auth/keys.js';
 import { loadConfig } from '../../src/config.js';
 import { inWorkspace } from '../../src/db/tx.js';
-import { agentRunDriver, agentsFrom } from '../../src/extension-control/agents.js';
+import {
+  agentCodeWorkerFrom,
+  agentRunDriver,
+  agentsFrom,
+} from '../../src/extension-control/agents.js';
 import { parseExtensionCatalog } from '../../src/extensions/catalog.js';
 import { Jobs } from '../../src/jobs/service.js';
 import { listAutomations } from '../../src/reads/automations.js';
@@ -32,6 +41,34 @@ const refusal = (promise: Promise<unknown>) =>
     () => 'accepted',
     (error: unknown) => code(error) ?? String(error),
   );
+
+it.each(['lambda', 'launcher'])(
+  'turns off only code where the %s that runs it is not set up',
+  async (RETAINER_EXTENSION_DRIVER) => {
+    const digest = 'a'.repeat(64);
+    const config = loadConfig({
+      DATABASE_URL: db.url,
+      RETAINER_AGENTS: 'true',
+      RETAINER_JOB_ENDING_SECRET: 'job-ending-test-secret-at-least-32-bytes',
+      RETAINER_EXTENSION_DRIVER,
+      RETAINER_EXTENSION_EXECUTABLES: JSON.stringify([
+        {
+          registrationId: JOB_RUNNER_REGISTRATION_ID,
+          functionId: JOB_RUNNER_FUNCTION_ID,
+          releaseDigest: digest,
+          handlerDigest: digest,
+          packageDigest: digest,
+          runtimeVersion: 'node24',
+          driverTarget: 'runner',
+        },
+      ]),
+    });
+    const { tokens } = await testRunTokens();
+    expect(
+      agentCodeWorkerFrom(config, db.owner, db.owner, parseExtensionCatalog('[]').runtime, tokens),
+    ).toBeDefined();
+  },
+);
 
 describe('managing an agent', () => {
   it('starts as a draft, takes assignments once it is on, and names what may be done next', async () => {
@@ -151,7 +188,8 @@ describe('managing an agent', () => {
         });
       const next = required(await w.claim(id));
       await next.open();
-      if (next.load.ended) throw new Error('Expected the corrected version to run');
+      if (next.load.ended || next.load.pending)
+        throw new Error('Expected the corrected version to run');
       expect(next.load.system).toContain(
         change === 'restore' ? 'You follow up with patients of the clinic.' : 'Finish at once.',
       );
@@ -576,7 +614,7 @@ describe('RETAINER_AGENTS', () => {
     ).toBeDefined();
   });
 
-  it('hosted, wakes the agents function for an assignment that is started', async () => {
+  it('hosted, wakes the agents function for an assignment that is started and code that is saved', async () => {
     const w = await agentWorld(db);
     const agent = await w.agent();
     const invoked: unknown[] = [];
@@ -607,6 +645,19 @@ describe('RETAINER_AGENTS', () => {
         'retainer-agents',
         { task: 'run-assignment', workspaceId: w.workspaceId, assignmentId: receipt.assignment.id },
       ],
+    ]);
+
+    // And for code that was saved, which the same function checks.
+    const { version } = await hosted.service.saveVersion(w.caller, agent.id, {
+      definition: w.definition({
+        tools: ['get_context'],
+        channels: {},
+        code: "export const context = async () => 'Open until six.';",
+      }),
+    });
+    expect(invoked.at(-1)).toEqual([
+      'retainer-agents',
+      { task: 'check-version', workspaceId: w.workspaceId, versionId: version.id },
     ]);
   });
 });

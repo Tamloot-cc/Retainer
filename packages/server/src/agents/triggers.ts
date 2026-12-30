@@ -1,0 +1,957 @@
+import {
+  type Actor,
+  type AgentDefinition,
+  type AgentTrigger,
+  type AgentTriggerActivity,
+  type AgentTriggerSource,
+  type AgentTriggerStatus,
+  JOB_PLAN_LIVE_JOBS_MAX,
+  JOB_SWEEP_DEFAULT_STARTS,
+  type JobReenter,
+} from '@retainer/shared';
+import { planWaits } from '../db/agent-work.js';
+import type { Sql } from '../db/client.js';
+import { after, page } from '../db/pagination.js';
+import { inWorkspace, jsonValue, lockSchemaShared, type Tx } from '../db/tx.js';
+import { AppError } from '../errors.js';
+import { requestHash } from '../idempotency.js';
+import { liveJobMember, lockAuthority } from '../job-runtime/authority.js';
+import { cronProblem, nextInZone } from '../job-runtime/cron.js';
+import {
+  appendJobInbox,
+  type findJobThreadOwner,
+  findLiveRecordJob,
+  findReceipt,
+  lockJobConfiguration,
+  lockJobThread,
+  lockPlanRouting,
+  OCCURRENCES,
+  routeJobDelivery,
+  saveReceipt,
+} from '../job-runtime/delivery.js';
+import { agentAuthority } from '../job-runtime/plan-rules.js';
+import { jobScheduleDueAt, latestJobScheduleTick } from '../job-runtime/schedule.js';
+import { isLiveJob, jobClock, lockJob } from '../job-runtime/state.js';
+import {
+  type JobAccountBinding,
+  type JobInput,
+  type JobThreadIdentity,
+  type JobVersion,
+  type JobView,
+  jobThreadAccount,
+} from '../job-runtime/types.js';
+import {
+  blockTrigger,
+  invalidJobFilter,
+  isInvalidFilter,
+  jobFilterClause,
+  jobFilterObject,
+  jobRules,
+  recordMatches,
+  resolveTriggerMembers,
+} from '../jobs/rules.js';
+import { liveJobCount, lockJobFocus, sweepQuery, systemActor } from '../jobs/sources.js';
+import { type CompiledSchema, getSchema } from '../schema/compiled.js';
+import { claimedThreadOwner } from '../sources/job-messages.js';
+import { adapterFor, type Mailboxes } from './mail.js';
+import { activeVersion, createAssignment } from './start.js';
+import { scheduleIds, standingAssignment } from './wakes.js';
+
+/**
+ * What starts an agent's work without a person (agents-rebuild-step-2 §8): the
+ * rows of its triggers, kept in step with its live version, and the starts
+ * they make. The rows, the capture and the cron are the ones Jobs use.
+ */
+
+/** A trigger's source as its row keeps it. An email's names the inbox. */
+type StoredSource =
+  | Exclude<AgentTriggerSource, { kind: 'email' }>
+  | { kind: 'email'; provider: string; accountId: string };
+type TriggerAction = Pick<AgentTrigger, 'do' | 'key'>;
+type TriggerRow = {
+  id: string;
+  plan_id: string;
+  name: string;
+  status: 'enabled' | 'disabled' | 'blocked';
+  source_kind: StoredSource['kind'];
+  source_spec: StoredSource;
+  action: TriggerAction;
+  blocked_code: string | null;
+  next_tick_at: Date | null;
+};
+
+const SOURCE_ITEMS = 'source_items';
+
+const invalid = (name: string, message: string) =>
+  new AppError(422, 'invalid_trigger', `Trigger ${name}: ${message}`, { trigger: name });
+
+/** The record types a trigger can name, with the IDs and field keys it names them by. */
+export const triggerTypes = (schema: CompiledSchema) =>
+  // By name, which leaves the hidden types out.
+  [...schema.objectsByName.values()].map(({ id, name, state, activeFields }) => ({
+    id,
+    name,
+    label: state.labelSingular,
+    fields: activeFields.map(({ key, name: field, label, type }) => ({
+      key,
+      name: field,
+      label,
+      type,
+    })),
+  }));
+
+/**
+ * Checks a definition's triggers against the workspace, and returns it with the
+ * members its filters name resolved. What the code exports is checked with the code.
+ */
+export async function checkTriggers(
+  tx: Tx,
+  workspaceId: string,
+  definition: AgentDefinition,
+): Promise<AgentDefinition> {
+  if (!definition.triggers?.length) return definition;
+  const schema = await getSchema(tx, workspaceId);
+  const triggers: AgentTrigger[] = [];
+  for (const trigger of definition.triggers) {
+    const { name } = trigger;
+    let on = trigger.on;
+    try {
+      if (on.kind === 'schedule') {
+        const problem = cronProblem(on.cron);
+        if (problem) throw invalid(name, `cron is ${problem}`);
+      }
+      if (on.kind === 'record_change' || (on.kind === 'schedule' && on.records)) {
+        on = await resolveTriggerMembers(tx, schema, on);
+        const { objectTypeId, filter } =
+          on.kind === 'schedule' ? (on.records as { objectTypeId: string; filter?: never }) : on;
+        const types = [...schema.objectsByName.values()];
+        if (!types.some(({ id }) => id === objectTypeId))
+          throw invalidJobFilter(
+            `there is no record type with the ID ${objectTypeId}. The IDs are ${types
+              .map((type) => `${type.name}: ${type.id}`)
+              .join(', ')}`,
+          );
+        const object = jobFilterObject(schema, objectTypeId);
+        jobFilterClause(tx, workspaceId, schema, object, filter);
+        const { fieldKey } = on as { fieldKey?: string };
+        if (fieldKey && !object.activeFields.some(({ key }) => key === fieldKey))
+          throw invalidJobFilter(
+            `${object.name} has no field with the key ${fieldKey}. The keys are ${object.activeFields
+              .map(({ key, name: field }) => `${field}: ${key}`)
+              .join(', ')}`,
+          );
+      }
+    } catch (error) {
+      if (!isInvalidFilter(error)) throw error;
+      throw invalid(name, (error as AppError).message);
+    }
+    triggers.push({ ...trigger, on });
+  }
+  return { ...definition, triggers };
+}
+
+const storedSource = (trigger: AgentTrigger, definition: AgentDefinition): StoredSource => {
+  if (trigger.on.kind !== 'email') return trigger.on;
+  const email = definition.channels.email;
+  if (!email) throw invalid(trigger.name, 'an email trigger needs a mailbox');
+  return { kind: 'email', provider: email.provider, accountId: email.accountId };
+};
+
+const rowsOf = (tx: Tx, workspaceId: string, planId: string) =>
+  tx<TriggerRow[]>`select id,plan_id,name,status,source_kind,source_spec,action,blocked_code,
+      next_tick_at from job_triggers
+    where workspace_id=${workspaceId} and plan_id=${planId} and status<>'disabled'
+      and name is not null order by id`;
+
+const turnOff = (tx: Tx, workspaceId: string, ids: string[]) =>
+  tx`update job_triggers set status='disabled',blocked_code=null,updated_at=clock_timestamp()
+    where workspace_id=${workspaceId} and id=any(${ids}::uuid[])`;
+
+/** The one agent of a workspace that answers new email, other than this one. */
+async function emailTriggerHolder(tx: Tx, workspaceId: string, planId: string) {
+  const [holder] = await tx<{ id: string; name: string }[]>`select p.id,v.name from job_triggers t
+    join job_plans p on p.workspace_id=t.workspace_id and p.id=t.plan_id
+    join job_plan_versions v on v.workspace_id=p.workspace_id and v.id=p.active_version_id
+    where t.workspace_id=${workspaceId} and t.source_kind='email' and t.status='enabled'
+      and t.plan_id<>${planId}`;
+  return holder;
+}
+
+/** Refuses an agent that is on a second email trigger in the workspace (§8.3). */
+export async function checkEmailTrigger(
+  tx: Tx,
+  workspaceId: string,
+  planId: string,
+  definition: AgentDefinition,
+) {
+  if (!definition.triggers?.some(({ on }) => on.kind === 'email')) return;
+  const holder = await emailTriggerHolder(tx, workspaceId, planId);
+  if (holder)
+    throw new AppError(
+      409,
+      'email_trigger_taken',
+      `The agent ${holder.name} answers new email in this workspace, and only one can. Take the email trigger out of one of them.`,
+      { agent: { id: holder.id, name: holder.name } },
+    );
+}
+
+/**
+ * Brings the rows in step with the version that is live now (§8.1). The caller
+ * holds the configuration lock exclusively, so nothing is captured meanwhile.
+ */
+export async function syncTriggers(
+  tx: Tx,
+  workspaceId: string,
+  planId: string,
+  definition: AgentDefinition,
+  by: Actor,
+) {
+  const rows = await rowsOf(tx, workspaceId, planId);
+  const wanted = (definition.triggers ?? []).map((trigger) => {
+    const source = storedSource(trigger, definition);
+    const row = rows.find(
+      ({ name, source_spec }) =>
+        name === trigger.name && requestHash(source_spec) === requestHash(source),
+    );
+    return { trigger, source, row };
+  });
+  const kept = new Set(wanted.flatMap(({ row }) => (row ? [row.id] : [])));
+  await turnOff(
+    tx,
+    workspaceId,
+    rows.filter(({ id }) => !kept.has(id)).map(({ id }) => id),
+  );
+  await checkEmailTrigger(tx, workspaceId, planId, definition);
+  const [clock] = await tx<{ now: Date; zone: string }[]>`select clock_timestamp() as now,
+    coalesce(settings->>'timeZone','UTC') as zone from workspaces where id=${workspaceId}`;
+  if (!clock) throw new Error('missing workspace');
+  for (const { trigger, source, row } of wanted) {
+    const action = { do: trigger.do, ...(trigger.key && { key: trigger.key }) };
+    const next = source.kind === 'schedule' ? nextInZone(source.cron, clock.now, clock.zone) : null;
+    const keyMode = trigger.key === 'record' ? 'record' : 'occurrence';
+    if (row?.status === 'enabled') {
+      await tx`update job_triggers set action=${tx.json(jsonValue(action))},key_mode=${keyMode},
+        updated_at=clock_timestamp() where workspace_id=${workspaceId} and id=${row.id}`;
+      continue;
+    }
+    // One that was blocked starts from now: nothing was captured for it meanwhile.
+    const [on] = row
+      ? await tx<{ id: string }[]>`update job_triggers set action=${tx.json(jsonValue(action))},
+          key_mode=${keyMode},status='enabled',blocked_code=null,enabled_at=clock_timestamp(),
+          next_tick_at=${next},updated_at=clock_timestamp()
+          where workspace_id=${workspaceId} and id=${row.id} returning id`
+      : await tx<{ id: string }[]>`insert into job_triggers(workspace_id,plan_id,mode,source_kind,
+          source_spec,key_mode,name,action,next_tick_at,created_by)
+          values(${workspaceId},${planId},'start',${source.kind},${tx.json(jsonValue(source))},
+            ${keyMode},${trigger.name},${tx.json(jsonValue(action))},${next},
+            ${tx.json(jsonValue(by))}) returning id`;
+    if (on && next)
+      await tx`update job_triggers set due_at=${jobScheduleDueAt(on.id, next)} where id=${on.id}`;
+  }
+}
+
+/** An archived agent watches nothing. What was captured and not started is ignored. */
+export async function stopTriggers(tx: Tx, workspaceId: string, planId: string) {
+  const rows = await rowsOf(tx, workspaceId, planId);
+  await turnOff(
+    tx,
+    workspaceId,
+    rows.map(({ id }) => id),
+  );
+}
+
+const REASONS: Record<string, string> = {
+  filter_mismatch: 'The record did not match the filter when the work was about to start.',
+  invalid_filter:
+    'The filter no longer fits the record type. Fix it and save a new version of the agent.',
+  filter_unchecked:
+    'The filter could not be checked when the record changed. Start an assignment for it yourself if it should have one.',
+  stop_rule: 'The record matches the agent’s stop rule.',
+  plan_capacity: `The agent has ${JOB_PLAN_LIVE_JOBS_MAX} live assignments, the most it can have. Stop some, or narrow the trigger.`,
+  member_access_lost:
+    'The member it acts for can no longer edit this workspace. Save or restore a version as a member who can.',
+  trigger_changed: 'The trigger was changed, removed or turned off before the work started.',
+  record_unavailable: 'The record was deleted, or is not visible.',
+};
+export const triggerReason = (code: string) => ({
+  code,
+  message: REASONS[code] ?? 'The trigger could not start its work.',
+});
+
+/** The triggers of an agent as they stand. A draft's are listed as off, and have no ID yet. */
+export async function triggerStatuses(
+  tx: Tx,
+  workspaceId: string,
+  planId: string,
+  definition: AgentDefinition | null,
+): Promise<AgentTriggerStatus[]> {
+  if (!definition?.triggers?.length) return [];
+  const rows = await tx<(TriggerRow & { last: Date | null })[]>`
+    select t.id,t.plan_id,t.name,t.status,t.source_kind,t.source_spec,t.action,t.blocked_code,
+      t.next_tick_at,greatest(
+        (select max(captured_at) from job_trigger_occurrences o
+          where o.workspace_id=t.workspace_id and o.plan_id=t.plan_id and o.trigger_id=t.id),
+        (select max(started_at) from job_sweeps s
+          where s.workspace_id=t.workspace_id and s.plan_id=t.plan_id and s.trigger_id=t.id),
+        (select max(accepted_at) from job_delivery_receipts d where d.workspace_id=t.workspace_id
+          and d.plan_id=t.plan_id and d.source_kind='schedule' and d.source_scope=t.id::text)
+      ) as last
+    from job_triggers t where t.workspace_id=${workspaceId} and t.plan_id=${planId}
+      and t.status<>'disabled' and t.name is not null`;
+  const [member] = await tx<{ id: string; name: string | null }[]>`
+    select v.member_user_id as id,u.name from job_plans p
+      join job_plan_versions v on v.workspace_id=p.workspace_id
+        and v.id=coalesce(p.active_version_id,p.pending_version_id)
+      left join retainer_workspace_members() u on u.user_id=v.member_user_id
+    where p.workspace_id=${workspaceId} and p.id=${planId} and v.member_user_id is not null`;
+  return definition.triggers.map((trigger) => {
+    const row = rows.find(({ name }) => name === trigger.name);
+    return {
+      id: row?.id ?? null,
+      name: trigger.name,
+      on: trigger.on,
+      do: trigger.do,
+      key: trigger.key ?? null,
+      state: !row ? 'off' : row.status === 'blocked' ? 'blocked' : 'on',
+      blocked: row?.status === 'blocked' ? triggerReason(row.blocked_code ?? '') : null,
+      actsFor: member ? { ...member } : null,
+      nextAt: (row?.status === 'enabled' && row.next_tick_at?.toISOString()) || null,
+      lastFiredAt: row?.last?.toISOString() ?? null,
+    };
+  });
+}
+
+type ActivityRow = {
+  id: string;
+  trigger_id: string;
+  trigger_name: string;
+  at: Date;
+  stamp: string;
+  record_id: string | null;
+  event_id: string | null;
+  label: string | null;
+  disposition: string | null;
+  reason: string | null;
+  job_id: string | null;
+  sweep: NonNullable<AgentTriggerActivity['records']> | null;
+};
+
+/** What an agent's triggers caught, newest first, and what came of each (§10). */
+export async function triggerActivity(
+  tx: Tx,
+  workspaceId: string,
+  planId: string,
+  cursor: string | undefined,
+  limit: number,
+): Promise<{ items: AgentTriggerActivity[]; nextCursor: string | null }> {
+  const rows = await tx<ActivityRow[]>`select x.*,x.at::text as stamp,t.name as trigger_name,
+      r.label from (
+      select o.id,o.trigger_id,o.captured_at as at,o.focus_record_id as record_id,o.event_id,
+        d.disposition,d.ignored_reason as reason,d.result_job_id as job_id,null::jsonb as sweep
+      from job_trigger_occurrences o
+        left join source_revisions v on v.workspace_id=o.workspace_id and v.event_id=o.event_id
+          and o.focus_record_id is null
+        left join job_delivery_receipts d on d.workspace_id=o.workspace_id and d.plan_id=o.plan_id
+          and ((d.source_kind='record_change' and d.source_scope=${OCCURRENCES}
+              and d.source_id=o.id::text)
+            or (d.source_kind='email' and d.source_scope=${SOURCE_ITEMS}
+              and d.source_id=v.item_id::text))
+      where o.workspace_id=${workspaceId} and o.plan_id=${planId}
+      union all
+      select d.id,d.source_scope::uuid,d.accepted_at,j.focus_record_id,null,d.disposition,
+        d.ignored_reason,d.result_job_id,null
+      from job_delivery_receipts d left join jobs j on j.workspace_id=d.workspace_id
+        and j.id=d.result_job_id
+      where d.workspace_id=${workspaceId} and d.plan_id=${planId} and d.source_kind='schedule'
+      union all
+      select s.id,s.trigger_id,s.started_at,null,null,null,null,null,
+        jsonb_build_object('matched',s.matched,'started',s.started,'skippedLive',s.skipped_live,
+          'skippedStop',s.skipped_stop,'skippedReentry',s.skipped_reentry,'capped',s.capped)
+      from job_sweeps s where s.workspace_id=${workspaceId} and s.plan_id=${planId}
+    ) x join job_triggers t on t.workspace_id=${workspaceId} and t.id=x.trigger_id
+      left join records r on r.workspace_id=${workspaceId} and r.id=coalesce(x.record_id,x.event_id)
+    where ${after(tx, tx`x.at`, tx`x.id`, cursor, true)}
+    order by x.at desc,x.id desc limit ${limit + 1}`;
+  const { items, nextCursor } = page(rows, limit);
+  return {
+    items: items.map((row) => ({
+      id: row.id,
+      trigger: { id: row.trigger_id, name: row.trigger_name },
+      at: row.at.toISOString(),
+      record: row.record_id ? { id: row.record_id, label: row.label } : null,
+      email: row.event_id ? { eventId: row.event_id, label: row.label } : null,
+      result: row.sweep
+        ? 'looked'
+        : row.disposition === 'started'
+          ? 'started'
+          : row.disposition === 'delivered'
+            ? 'woke'
+            : row.disposition
+              ? 'ignored'
+              : 'waiting',
+      assignmentId: row.job_id,
+      records: row.sweep,
+      reason: row.reason ? triggerReason(row.reason) : null,
+    })),
+    nextCursor,
+  };
+}
+
+const SWEEP_PAGE = 200;
+const SWEEP_PAGES_PER_PASS = 5;
+/** The version, the thread's owner or the record moved while the locks were taken. */
+class Moved extends Error {}
+
+type Version = JobVersion & { status: string };
+type Fired = {
+  trigger: TriggerRow;
+  version: Version;
+  at: Date;
+  record?: string | null;
+  eventId?: string;
+  cause?: string[];
+  depth?: number;
+};
+type ReceiptKey = Parameters<typeof findReceipt>[2];
+
+/** The email behind an occurrence, by the message and not by one copy of it. */
+type IncomingEmail = {
+  itemId: string;
+  eventId: string;
+  body: string | null;
+  sourceAccountId: string;
+  identity: JobThreadIdentity;
+  account: JobAccountBinding;
+};
+
+const memberOf = (version: Version) => {
+  const userId = version.member_user_id;
+  return userId ? { principalUserId: userId, questionRecipientUserId: userId } : undefined;
+};
+
+/** Starts what agents' triggers caught. Jobs has its own, and neither reads the other's rows. */
+export class AgentTriggers {
+  constructor(
+    private readonly sql: Sql,
+    private readonly mailboxes: Mailboxes,
+  ) {}
+
+  /** One pass over a workspace: captured changes and emails, due schedules, open sweeps. */
+  async process(workspaceId: string, limit = 50): Promise<number> {
+    const work = await inWorkspace(this.sql, workspaceId, async (tx) => ({
+      occurrences: await tx<{ id: string }[]>`select o.id from job_trigger_occurrences o
+        join job_plans p on p.workspace_id=o.workspace_id and p.id=o.plan_id
+        where o.workspace_id=${workspaceId} and o.routed_at is null and p.kind='agent'
+          and not ${planWaits(tx, tx`p`)} order by o.captured_at,o.id limit ${limit}`,
+      schedules: await tx<{ id: string }[]>`select t.id from job_triggers t
+        join job_plans p on p.workspace_id=t.workspace_id and p.id=t.plan_id
+        where t.workspace_id=${workspaceId} and t.status='enabled' and p.status='active'
+          and p.kind='agent' and t.source_kind='schedule' and t.due_at<=clock_timestamp()
+        order by t.due_at,t.id limit ${limit}`,
+      sweeps: await tx<{ id: string }[]>`select s.id from job_sweeps s
+        join job_plans p on p.workspace_id=s.workspace_id and p.id=s.plan_id
+        where s.workspace_id=${workspaceId} and s.finished_at is null and p.status='active'
+          and p.kind='agent' order by s.started_at,s.id limit ${limit}`,
+    }));
+    const failures: unknown[] = [];
+    let done = 0;
+    // One that fails leaves the others to start. It stays, and is tried at the next pass.
+    const each = async (start: () => Promise<unknown>) => {
+      try {
+        if (await start()) done++;
+      } catch (error) {
+        failures.push(error);
+      }
+    };
+    for (const { id } of work.occurrences)
+      await each(() => this.attempt(workspaceId, (tx) => this.occurrence(tx, workspaceId, id)));
+    for (const { id } of work.schedules)
+      await each(() => this.attempt(workspaceId, (tx) => this.tick(tx, workspaceId, id)));
+    for (const { id } of work.sweeps)
+      await each(async () => {
+        for (let page = 0; page < SWEEP_PAGES_PER_PASS; page++) {
+          const finished = await this.attempt(workspaceId, (tx) => this.sweep(tx, workspaceId, id));
+          if (finished !== false) return true;
+        }
+        return true;
+      });
+    if (failures.length) throw new AggregateError(failures, 'starting triggered work failed');
+    return done;
+  }
+
+  /** What was read before its locks may have moved. A fresh transaction takes the right ones. */
+  private async attempt<T>(workspaceId: string, start: (tx: Tx) => Promise<T>) {
+    for (let attempt = 0; attempt < 3; attempt++)
+      try {
+        return await inWorkspace(this.sql, workspaceId, start);
+      } catch (error) {
+        const moved =
+          error instanceof Moved || (error instanceof AppError && error.code === 'job_focus_moved');
+        if (!moved) throw error;
+      }
+    return undefined;
+  }
+
+  private async triggerRow(tx: Tx, workspaceId: string, id: string) {
+    const [row] = await tx<TriggerRow[]>`select id,plan_id,name,status,source_kind,source_spec,
+      action,blocked_code,next_tick_at from job_triggers where workspace_id=${workspaceId}
+        and id=${id}`;
+    if (!row) throw new Error('missing agent trigger');
+    return row;
+  }
+
+  /**
+   * The locks every start takes first: the schema, the member of the live
+   * version with the mailbox's extension, and the configuration, which keeps
+   * the version and the triggers as they are. Nothing while the agent waits.
+   */
+  private async begin(tx: Tx, workspaceId: string, planId: string, accounts: JobAccountBinding[]) {
+    await lockSchemaShared(tx, workspaceId);
+    const planned = await activeVersion(tx, workspaceId, planId);
+    const member = planned && memberOf(planned);
+    if (member) await lockAuthority(tx, workspaceId, { ...agentAuthority(member), accounts });
+    await lockJobConfiguration(tx, workspaceId);
+    const version = await activeVersion(tx, workspaceId, planId);
+    if (version?.id !== planned?.id || version?.member_user_id !== planned?.member_user_id)
+      throw new Moved();
+    return version;
+  }
+
+  /** Whether the member can still act, or the reason the trigger is blocked for. */
+  private async memberLost(tx: Tx, workspaceId: string, { trigger, version }: Fired) {
+    const member = memberOf(version);
+    const role = member && (await liveJobMember(tx, workspaceId, member.principalUserId))?.role;
+    if (role === 'admin' || role === 'editor') return false;
+    await tx`update job_triggers set status='blocked',blocked_code='member_access_lost',
+      updated_at=clock_timestamp() where workspace_id=${workspaceId} and id=${trigger.id}
+        and status='enabled'`;
+    return true;
+  }
+
+  private async occurrence(tx: Tx, workspaceId: string, id: string) {
+    const [seen] = await tx<
+      {
+        plan_id: string;
+        trigger_id: string;
+        event_id: string | null;
+        focus_record_id: string | null;
+      }[]
+    >`select plan_id,trigger_id,event_id,focus_record_id from job_trigger_occurrences
+      where workspace_id=${workspaceId} and id=${id} and routed_at is null`;
+    if (!seen) return false;
+    const email =
+      seen.event_id && !seen.focus_record_id
+        ? await this.email(tx, workspaceId, seen.trigger_id, seen.event_id)
+        : undefined;
+    const version = await this.begin(tx, workspaceId, seen.plan_id, email ? [email.account] : []);
+    let owner: Awaited<ReturnType<typeof findJobThreadOwner>>;
+    if (email) {
+      await lockJobThread(tx, workspaceId, email.identity);
+      owner = await claimedThreadOwner(tx, workspaceId, email.identity, email.sourceAccountId);
+    }
+    const record = email
+      ? await lockJobFocus(tx, workspaceId, await this.sender(tx, workspaceId, email))
+      : await lockJobFocus(tx, workspaceId, seen.focus_record_id);
+    await lockPlanRouting(tx, workspaceId, owner?.live ? owner.planId : seen.plan_id);
+    const [plan] = await tx<{ status: string }[]>`select status from job_plans
+      where workspace_id=${workspaceId} and id=${seen.plan_id}`;
+    if (plan?.status === 'paused') return false;
+    const [taken] = await tx<
+      { captured_at: Date; cause: string[]; cause_depth: number }[]
+    >`update job_trigger_occurrences set routed_at=clock_timestamp()
+      where workspace_id=${workspaceId} and id=${id} and routed_at is null
+      returning captured_at,cause,cause_depth`;
+    if (!taken) return false;
+    const trigger = await this.triggerRow(tx, workspaceId, seen.trigger_id);
+    const key: ReceiptKey = email
+      ? {
+          planId: seen.plan_id,
+          sourceKind: 'email',
+          sourceScope: SOURCE_ITEMS,
+          sourceId: email.itemId,
+        }
+      : {
+          planId: seen.plan_id,
+          sourceKind: 'record_change',
+          sourceScope: OCCURRENCES,
+          sourceId: id,
+        };
+    const hash = requestHash({ trigger: trigger.id });
+    // The same email a second time, or a start a lost worker committed.
+    if (await findReceipt(tx, workspaceId, key, hash)) return true;
+    const ignore = async (reason: string) => {
+      await saveReceipt(tx, workspaceId, key, hash, 'ignored', null, null, null, reason);
+      return true;
+    };
+
+    // Another email of the same new thread came first, or a send took the thread.
+    if (email && owner?.live) {
+      const live = await lockJob(tx, workspaceId, owner.jobId);
+      if (!live || !isLiveJob(live.state)) throw new Moved();
+      await routeJobDelivery(tx, workspaceId, {
+        planId: owner.planId,
+        sourceKind: 'source_message',
+        sourceScope: `source/${email.sourceAccountId}`,
+        sourceId: email.eventId,
+        kind: owner.agent ? 'message' : 'reply',
+        payload: owner.agent
+          ? { eventId: email.eventId, address: email.identity }
+          : {
+              eventId: email.eventId,
+              connectionId: null,
+              threadId: email.identity.providerThreadId,
+            },
+        jobIds: [owner.jobId],
+      });
+      await saveReceipt(
+        tx,
+        workspaceId,
+        key,
+        hash,
+        'delivered',
+        owner.planId === seen.plan_id ? owner.jobId : null,
+      );
+      return true;
+    }
+
+    if (trigger.status === 'disabled' || !version) return ignore('trigger_changed');
+    if (trigger.status === 'blocked') return ignore(trigger.blocked_code ?? 'trigger_changed');
+    const fired: Fired = {
+      trigger,
+      version,
+      at: taken.captured_at,
+      record,
+      ...(email && { eventId: email.eventId }),
+      cause: taken.cause,
+      depth: taken.cause_depth,
+    };
+    if (await this.memberLost(tx, workspaceId, fired)) return ignore('member_access_lost');
+    if (!email) {
+      if (!record) return ignore('record_unavailable');
+      const refused = await this.filtered(tx, workspaceId, trigger, record);
+      if (refused) return ignore(refused);
+    }
+    const existing =
+      trigger.action.key === 'record'
+        ? await findLiveRecordJob(tx, workspaceId, trigger.plan_id, record ?? null)
+        : undefined;
+    const started = await this.startOrWake(tx, workspaceId, fired, key, hash, existing);
+    if (typeof started === 'string') return ignore(started);
+    if (email)
+      // Taken over from an assignment that ended, if one had it.
+      await tx`insert into job_threads(workspace_id,provider,account_id,provider_thread_id,job_id,
+          account_binding)
+        values(${workspaceId},${email.identity.provider},${email.identity.accountId},
+          ${email.identity.providerThreadId},${started.id},${tx.json(jsonValue(email.account))})
+        on conflict (workspace_id,provider,account_id,provider_thread_id) do update
+          set job_id=excluded.job_id,first_action_id=null,account_binding=excluded.account_binding`;
+    return true;
+  }
+
+  /** Why the record as it is now does not fit the trigger, or nothing. */
+  private async filtered(tx: Tx, workspaceId: string, trigger: TriggerRow, record: string) {
+    const source = trigger.source_spec;
+    if (source.kind !== 'record_change') return undefined;
+    try {
+      const matches = await recordMatches(
+        tx,
+        workspaceId,
+        await getSchema(tx, workspaceId),
+        source.objectTypeId,
+        source.filter,
+        record,
+      );
+      return matches ? undefined : 'filter_mismatch';
+    } catch (error) {
+      if (!isInvalidFilter(error)) throw error;
+      await blockTrigger(tx, workspaceId, trigger.id);
+      return 'invalid_filter';
+    }
+  }
+
+  /**
+   * Creates an assignment, or wakes the one given, and tells it what fired.
+   * The caller holds the agent's routing lock. Returns why it started nothing.
+   */
+  private async startOrWake(
+    tx: Tx,
+    workspaceId: string,
+    { trigger, version, at, record, eventId, cause, depth }: Fired,
+    key: ReceiptKey,
+    hash: string,
+    existing: JobView | undefined,
+  ): Promise<JobView | 'stop_rule' | 'plan_capacity'> {
+    const { do: what } = trigger.action;
+    const goal =
+      'start' in what
+        ? what.start.goal
+        : (what.goal ?? `Look after what the routine ${what.routine} started.`);
+    const instructions = 'start' in what ? what.start.instructions : undefined;
+    if (!existing) {
+      if (await jobRules.stopMatches(tx, workspaceId, version.rules, record ?? null))
+        return 'stop_rule';
+      if ((await liveJobCount(tx, workspaceId, trigger.plan_id)) >= JOB_PLAN_LIVE_JOBS_MAX)
+        return 'plan_capacity';
+    }
+    const member = memberOf(version);
+    if (!member) throw new Error('a triggered start needs its member');
+    const job =
+      existing ??
+      (await createAssignment(tx, workspaceId, {
+        planId: trigger.plan_id,
+        version,
+        goal,
+        instructions,
+        focusRecordId: record ?? null,
+        keyMode: trigger.action.key === 'record' ? 'record' : 'occurrence',
+        input: { triggerId: trigger.id },
+        member,
+        startedBy: systemActor,
+      }));
+    const receipt = await saveReceipt(
+      tx,
+      workspaceId,
+      key,
+      hash,
+      existing ? 'delivered' : 'started',
+      job.id,
+    );
+    await appendJobInbox(
+      tx,
+      workspaceId,
+      job,
+      receipt,
+      'start',
+      jsonValue({
+        trigger: { id: trigger.id, name: trigger.name },
+        // What the core reads to tell a timer's start from a person's or an email's.
+        triggerId: trigger.id,
+        ...(eventId && { eventId }),
+        ...('routine' in what && { routine: what.routine }),
+        goal,
+        ...(instructions && { instructions }),
+        ...(record && { record: { id: record } }),
+        ...(eventId && { email: { eventId } }),
+        at: at.toISOString(),
+      }) as JobInput,
+      cause,
+      depth,
+    );
+    return job;
+  }
+
+  /** The message an occurrence was captured for, as it is now. */
+  private async email(
+    tx: Tx,
+    workspaceId: string,
+    triggerId: string,
+    eventId: string,
+  ): Promise<IncomingEmail> {
+    const { source_spec: source } = await this.triggerRow(tx, workspaceId, triggerId);
+    // A corrected copy replaced the event since: the item leads to the current one.
+    const [item] = await tx<
+      {
+        id: string;
+        account_id: string;
+        thread_id: string;
+        registration_id: string;
+        event_id: string;
+        body: string | null;
+      }[]
+    >`select i.id,i.account_id,i.thread_id,x.registration_id,c.event_id,b.body
+      from source_revisions r join source_items i on i.workspace_id=r.workspace_id and i.id=r.item_id
+        join source_revisions c on c.workspace_id=i.workspace_id and c.item_id=i.id and c.is_current
+        join extension_installations x on x.workspace_id=i.workspace_id
+          and x.id=${source.kind === 'email' ? source.accountId : null}
+        left join event_bodies b on b.workspace_id=c.workspace_id and b.event_id=c.event_id
+      where r.workspace_id=${workspaceId} and r.event_id=${eventId}`;
+    if (!item || source.kind !== 'email') throw new Error('missing captured email');
+    const adapter = this.mailboxes[source.provider as keyof Mailboxes];
+    const account: JobAccountBinding = {
+      provider: adapter?.accountProvider ?? source.provider,
+      installationId: source.accountId,
+      registrationId: item.registration_id,
+      connectionId: null,
+      ownerId: null,
+      generation: null,
+    };
+    return {
+      itemId: item.id,
+      eventId: item.event_id,
+      body: item.body,
+      sourceAccountId: item.account_id,
+      account,
+      identity: {
+        provider: account.provider,
+        accountId: jobThreadAccount(account),
+        providerThreadId: item.thread_id,
+      },
+    };
+  }
+
+  /** The person an email is from, when its import matched exactly one record to the address. */
+  private async sender(tx: Tx, workspaceId: string, email: IncomingEmail) {
+    const adapter = adapterFor(this.mailboxes, email.account);
+    const address = email.body && adapter?.sender?.(email.body);
+    if (!address) return null;
+    const people = await tx<{ id: string }[]>`select distinct record_id as id from event_links
+      where workspace_id=${workspaceId} and event_id=${email.eventId} and link='participant'
+        and handle=${address} and record_id is not null and private_to_user is null`;
+    return people.length === 1 ? (people[0]?.id ?? null) : null;
+  }
+
+  private async tick(tx: Tx, workspaceId: string, id: string) {
+    const { plan_id: planId } = await this.triggerRow(tx, workspaceId, id);
+    const version = await this.begin(tx, workspaceId, planId, []);
+    await lockPlanRouting(tx, workspaceId, planId);
+    const [row] = await tx<(TriggerRow & { zone: string })[]>`select t.id,t.plan_id,t.name,t.status,
+        t.source_kind,t.source_spec,t.action,t.blocked_code,t.next_tick_at,
+        coalesce(w.settings->>'timeZone','UTC') as zone
+      from job_triggers t join job_plans p on p.workspace_id=t.workspace_id and p.id=t.plan_id
+        join workspaces w on w.id=t.workspace_id
+      where t.workspace_id=${workspaceId} and t.id=${id} and t.status='enabled'
+        and p.status='active' and t.due_at<=clock_timestamp() for update of t`;
+    // Another worker had this tick.
+    if (!row?.next_tick_at || !version || row.source_spec.kind !== 'schedule') return false;
+    const { cron, records } = row.source_spec;
+    const now = await jobClock(tx);
+    const at = latestJobScheduleTick(cron, row.zone, row.next_tick_at, now);
+    const moveTo = (tick: Date) => tx`update job_triggers set next_tick_at=${tick},
+      due_at=${jobScheduleDueAt(id, tick)} where workspace_id=${workspaceId} and id=${id}`;
+    if (jobScheduleDueAt(id, at) > now) {
+      await moveTo(at);
+      return false;
+    }
+    await moveTo(nextInZone(cron, at, row.zone));
+    const fired: Fired = { trigger: row, version, at };
+    const key = { planId, sourceKind: 'schedule', sourceScope: id, sourceId: at.toISOString() };
+    const hash = requestHash({ trigger: id });
+    if (await findReceipt(tx, workspaceId, key, hash)) return true;
+    const ignore = async (reason: string) => {
+      await saveReceipt(tx, workspaceId, key, hash, 'ignored', null, null, null, reason);
+      return true;
+    };
+    if (await this.memberLost(tx, workspaceId, fired)) return ignore('member_access_lost');
+    if (records) {
+      await tx`insert into job_sweeps(workspace_id,plan_id,trigger_id,tick_at)
+        values(${workspaceId},${planId},${id},${at}) on conflict do nothing`;
+      return true;
+    }
+    const standing =
+      row.action.key === 'trigger'
+        ? await standingAssignment(tx, workspaceId, row, true)
+        : undefined;
+    const started = await this.startOrWake(tx, workspaceId, fired, key, hash, standing);
+    return typeof started === 'string' ? ignore(started) : true;
+  }
+
+  /**
+   * One page of a schedule's records: a start for each match that may have one.
+   * Returns whether the sweep is finished, or null when another worker has it.
+   */
+  private async sweep(tx: Tx, workspaceId: string, sweepId: string): Promise<boolean | null> {
+    const [seen] = await tx<{ plan_id: string; trigger_id: string }[]>`
+      select plan_id,trigger_id from job_sweeps where workspace_id=${workspaceId} and id=${sweepId}`;
+    if (!seen) return null;
+    const version = await this.begin(tx, workspaceId, seen.plan_id, []);
+    const [sweep] = await tx<
+      { id: string; tick_at: Date; cursor: string | null; started: number }[]
+    >`select id,tick_at,cursor,started from job_sweeps where workspace_id=${workspaceId}
+      and id=${sweepId} and finished_at is null for update skip locked`;
+    if (!sweep) return null;
+    const counts = {
+      matched: 0,
+      started: 0,
+      skipped_live: 0,
+      skipped_stop: 0,
+      skipped_reentry: 0,
+      capped: 0,
+    };
+    const save = async (finished: boolean, cursor = sweep.cursor) => {
+      await tx`update job_sweeps set cursor=${cursor},
+        finished_at=${finished ? tx`clock_timestamp()` : null},matched=matched+${counts.matched},
+        started=started+${counts.started},skipped_live=skipped_live+${counts.skipped_live},
+        skipped_stop=skipped_stop+${counts.skipped_stop},
+        skipped_reentry=skipped_reentry+${counts.skipped_reentry},capped=capped+${counts.capped}
+        where id=${sweep.id}`;
+      return finished;
+    };
+    if (version?.status === 'paused') return null;
+    const trigger = await this.triggerRow(tx, workspaceId, seen.trigger_id);
+    const source = trigger.source_spec;
+    const spec = source.kind === 'schedule' ? source.records : undefined;
+    if (!version || !spec || trigger.status !== 'enabled') return save(true);
+    const fired: Fired = { trigger, version, at: sweep.tick_at };
+    if (await this.memberLost(tx, workspaceId, fired)) return save(true);
+    let query: ReturnType<typeof sweepQuery>;
+    try {
+      query = sweepQuery(tx, workspaceId, await getSchema(tx, workspaceId), spec);
+    } catch (error) {
+      if (!isInvalidFilter(error)) throw error;
+      await blockTrigger(tx, workspaceId, trigger.id);
+      return save(true);
+    }
+    const rows = await tx<{ id: string }[]>`select r.id from records r where ${query.where}
+      and (${sweep.cursor}::uuid is null or r.id>${sweep.cursor}::uuid)
+      order by r.id limit ${SWEEP_PAGE}`;
+    const locked: string[] = [];
+    for (const { id } of rows) if (await lockJobFocus(tx, workspaceId, id)) locked.push(id);
+    // Read again now that nobody can change them.
+    const matching = await tx<{ id: string }[]>`select r.id from records r where ${query.where}
+      and r.id=any(${locked}::uuid[]) order by r.id`;
+    await lockPlanRouting(tx, workspaceId, trigger.plan_id);
+    counts.matched = matching.length;
+    const most = spec.maxStarts ?? JOB_SWEEP_DEFAULT_STARTS;
+    for (const { id: record } of matching) {
+      const key = {
+        planId: trigger.plan_id,
+        sourceKind: 'schedule',
+        sourceScope: trigger.id,
+        sourceId: `${sweep.tick_at.toISOString()}/${record}`,
+      };
+      const hash = requestHash({ trigger: trigger.id, record });
+      if (await findReceipt(tx, workspaceId, key, hash)) continue;
+      const live =
+        trigger.action.key === 'record'
+          ? await findLiveRecordJob(tx, workspaceId, trigger.plan_id, record)
+          : undefined;
+      if (!live && (await this.had(tx, workspaceId, trigger, record, spec.reenter)))
+        counts.skipped_reentry++;
+      else if (sweep.started + counts.started >= most) counts.capped++;
+      else {
+        const started = await this.startOrWake(
+          tx,
+          workspaceId,
+          { ...fired, record },
+          key,
+          hash,
+          live,
+        );
+        if (started === 'stop_rule') counts.skipped_stop++;
+        else if (started === 'plan_capacity') counts.capped++;
+        else counts.started++;
+      }
+    }
+    return save(rows.length < SWEEP_PAGE, rows.at(-1)?.id);
+  }
+
+  /**
+   * Whether `reenter` keeps out a record this trigger started work on before (§8.2).
+   */
+  private async had(
+    tx: Tx,
+    workspaceId: string,
+    trigger: Pick<TriggerRow, 'plan_id' | 'name'>,
+    record: string,
+    reenter: JobReenter,
+  ) {
+    if (reenter === 'always') return false;
+    const days = typeof reenter === 'object' ? reenter.afterDays : 0;
+    const [row] = await tx`select 1 from jobs where workspace_id=${workspaceId}
+      and plan_id=${trigger.plan_id} and focus_record_id=${record}
+      and input->>'triggerId' in ${scheduleIds(tx, workspaceId, trigger)}
+      and (ended_at is null or ${reenter === 'never'}
+        or ended_at>clock_timestamp()-${days}*interval '24 hours') limit 1`;
+    return !!row;
+  }
+}

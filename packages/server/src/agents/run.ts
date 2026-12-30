@@ -1,11 +1,10 @@
 import type { Sql } from '../db/client.js';
-import { inWorkspace, jsonValue, type Tx } from '../db/tx.js';
+import { inWorkspace, type Tx } from '../db/tx.js';
 import { AppError } from '../errors.js';
 import {
   readAction,
   refuseReserved,
   reopenAction,
-  reserveJobAction,
   resolveJobAction,
   ruleRefusal,
   submitJobAction,
@@ -21,6 +20,7 @@ import {
 } from '../job-runtime/decisions.js';
 import { dispatchState } from '../job-runtime/dispatch.js';
 import type { JobEngine } from '../job-runtime/engine.js';
+import { addRunCause } from '../job-runtime/state.js';
 import type {
   ClaimedJobRun,
   JobAction,
@@ -41,16 +41,15 @@ export const RUN_ANSWERS = 20;
 /** The model is told once so few are left, so it ends the run in time. */
 export const RUN_ANSWERS_WARNING = 3;
 
-export type StepRequest = Pick<JobEffect, 'input'> & {
-  operation: Parameters<typeof reserveJobAction>[2]['operation'];
-  targets?: string[];
-};
-export type FunctionContext = {
-  /** One effect. Its result is saved under this name for the function call it belongs to. */
-  step(name: string, request: StepRequest): Promise<Json>;
-};
-/** Code an agent calls (step 2). Step 1 runs none: the runner is kept for the crash cases. */
-export type AgentFunction = (input: Json, ctx: FunctionContext) => Promise<Json>;
+/** How long one request may wait before it answers `pending` and is asked again (§6.1). */
+export const REQUEST_WAIT_MS = 20_000;
+
+/** What was asked for is still being carried out. The caller asks the same again. */
+export class Pending extends Error {
+  constructor() {
+    super('still being carried out');
+  }
+}
 
 export type RunPorts = {
   sql: Sql;
@@ -60,7 +59,8 @@ export type RunPorts = {
   /** Carries out one of the agent's own tools from a granted action, and settles it. */
   local?(lease: JobLease, action: JobAction): Promise<JobAction>;
   recordWrite?(lease: JobLease, request: JobEffect): Promise<JobAction>;
-  functions?: Record<string, AgentFunction>;
+  /** Tells a worker that a function call waits for it. A lost call costs time only. */
+  wakeFunction?(workspaceId: string, actionId: string): Promise<void>;
   /** Why the latest answer's ending cannot stand, beyond what every run checks. */
   refuseEnding?(lease: JobLease, decision: SavedDecision): Promise<EndingRefusal | null>;
   /** The settlement report for an ending that stands. */
@@ -73,12 +73,11 @@ export type RunPorts = {
 };
 export type EndingRefusal = { code: string; details?: Record<string, unknown> };
 
-/** Ends the run, whatever the code of a function makes of it. */
-class RunError extends Error {
-  constructor(readonly reason: unknown) {
-    super('the run cannot go on');
-  }
-}
+/** Whether a step of a function call has no known result. It holds the call (§6.3). */
+export const unknownStep = (tx: Tx, callId: ReturnType<Tx>) => tx`exists(
+  select 1 from job_actions s where s.parent_id=${callId} and s.effect_class<>'read'
+    and (s.status='unknown' or (s.status='pending' and s.dispatch_state='submitted'
+      and s.kind<>'agent_tool')))`;
 
 /**
  * The server side of one run of an agent (agents-rebuild-step-1 §5): continue
@@ -89,6 +88,8 @@ class RunError extends Error {
  */
 export class AgentRun {
   readonly lease: JobLease;
+  /** When the request this run is held in stops waiting. */
+  until = Date.now() + REQUEST_WAIT_MS;
   private readonly reconciled = new Set<string>();
 
   constructor(
@@ -104,9 +105,8 @@ export class AgentRun {
 
   /** Ends a run that cannot go on. A lost lease is not this worker's to end. */
   async fail(error: unknown): Promise<JobSettlement> {
-    const reason = error instanceof RunError ? error.reason : error;
-    if (!(reason instanceof AppError) || reason.code === 'stale_lease') throw reason;
-    return this.ports.engine.fail(this.lease, reason.code, reason.message);
+    if (!(error instanceof AppError) || error.code === 'stale_lease') throw error;
+    return this.ports.engine.fail(this.lease, error.code, error.message);
   }
 
   /**
@@ -115,11 +115,53 @@ export class AgentRun {
    */
   async recover(): Promise<JobAction[]> {
     const recovered: JobAction[] = [];
-    for (const { id } of await this.tx((tx) => unresolvedActions(tx, this.lease))) {
+    for (const { id, kind } of await this.tx((tx) => unresolvedActions(tx, this.lease))) {
+      if (kind === 'function') continue;
       const action = await this.carryOut(id);
       if (action.status === 'done' || action.status === 'failed') recovered.push(action);
     }
-    return recovered;
+    return [...recovered, ...(await this.continueCalls())];
+  }
+
+  /**
+   * Carries on the function calls that can go on: a lost worker left them, or
+   * the step that stopped them has a result now. A routine's call is its own
+   * run's to carry on.
+   */
+  async continueCalls(): Promise<JobAction[]> {
+    const calls = await this.tx(async (tx) => {
+      await admitJob(tx, this.lease);
+      const open = await tx<(JobAction & { stopped: boolean })[]>`
+        select a.*,${unknownStep(tx, tx`a.id`)} as stopped from job_actions a
+        where a.workspace_id=${this.lease.workspaceId} and a.job_id=${this.lease.jobId}
+          and a.kind='function' and a.decision_id is not null
+          and not a.request->'operation' ? 'role'
+          and (a.status='unknown' or (a.status='pending' and a.dispatch_state='submitted'))
+        order by a.id`;
+      // The model reads that these are unknown, so it is told when they end.
+      const stopped = open.filter((call) => call.stopped).map(({ id }) => id);
+      if (stopped.length)
+        await tx`update job_actions set request=request || '{"told":true}'::jsonb
+          where id=any(${stopped}::uuid[])`;
+      return open.filter((call) => !call.stopped);
+    });
+    const ended: JobAction[] = [];
+    for (const { id } of calls) {
+      const call = await this.carryOut(id);
+      if (call.status === 'done' || call.status === 'failed') ended.push(call);
+    }
+    return ended;
+  }
+
+  /** Whether a call waits only to be carried on: its unknown step has a result now. */
+  private async canContinue() {
+    const [row] = await this.tx(
+      (tx) => tx`select 1 from job_actions a where a.workspace_id=${this.lease.workspaceId}
+        and a.job_id=${this.lease.jobId} and a.kind='function' and a.decision_id is not null
+        and not a.request->'operation' ? 'role' and a.status='unknown'
+        and not ${unknownStep(tx, tx`a.id`)} limit 1`,
+    );
+    return !!row;
   }
 
   unresolved() {
@@ -192,22 +234,21 @@ export class AgentRun {
         ? { code: 'unread_events' }
         : last.calls.some((other) => other !== call && other.status !== 'done')
           ? { code: 'ending_with_failed_call' }
-          : last.calls.some(
-                (other) =>
-                  other.tool === 'watch_set' &&
-                  (other.result as { fired?: unknown } | null)?.fired === true,
-              )
-            ? // No watch is left, and the model has not read what already changed.
-              { code: 'watch_already_fired' }
-            : ((await this.ports.refuseEnding?.(this.lease, last)) ?? null);
+          : (await this.canContinue())
+            ? { code: 'call_continues' }
+            : last.calls.some(
+                  (other) =>
+                    other.tool === 'watch_set' &&
+                    (other.result as { fired?: unknown } | null)?.fired === true,
+                )
+              ? // No watch is left, and the model has not read what already changed.
+                { code: 'watch_already_fired' }
+              : ((await this.ports.refuseEnding?.(this.lease, last)) ?? null);
     if (refusal) {
       if (call?.status === 'pending')
         await this.tx(async (tx) => {
           await admitJob(tx, this.lease);
-          const refused = await refuseReserved(tx, call, refusal.code);
-          if (refusal.details)
-            await tx`update job_actions set result=${tx.json(jsonValue(refusal.details))}
-              where id=${refused.id}`;
+          await refuseReserved(tx, call, refusal.code, refusal.details as Json | undefined);
         });
       return;
     }
@@ -228,36 +269,67 @@ export class AgentRun {
     );
   }
 
-  /** Brings an action as far as it can go now: done, failed, or known to be unknown. */
-  async carryOut(actionId: string): Promise<JobAction> {
+  /**
+   * Brings an action as far as it can go now: done, failed, or known to be
+   * unknown. What has a time of its own is not waited for beyond it.
+   */
+  async carryOut(actionId: string, by = Number.POSITIVE_INFINITY): Promise<JobAction> {
+    const until = this.until;
+    this.until = Math.min(until, by);
+    try {
+      return await this.carry(actionId);
+    } finally {
+      this.until = until;
+    }
+  }
+
+  private async carry(actionId: string): Promise<JobAction> {
     let action = await this.tx((tx) =>
       readAction(tx, this.lease.workspaceId, this.lease.jobId, actionId),
     );
     if (dispatchState(action, this.lease) === 'finished') return action;
     if (action.kind === 'agent_tool') return this.local(action);
+    if (action.kind === 'model') return this.model(action);
+    if (action.kind === 'function') return this.callFunction(action);
     // A retried request while this same lease is still sending: wait for the result.
     if (dispatchState(action, this.lease) === 'in_flight') action = await this.awaited(action);
     if (action.status === 'done' || action.status === 'failed') return action;
-    if (action.kind === 'function') return this.callFunction(action);
+    // A lost read is asked again: nothing happened outside.
+    if (action.kind === 'tool' && dispatchState(action, this.lease) === 'retry_local') {
+      action = await this.tx((tx) => reopenAction(tx, this.lease, action.id));
+      // Another request asked again first: its answer is the answer.
+      if (action.dispatch_state === 'submitted') return this.carry(action.id);
+    }
     if (dispatchState(action, this.lease) === 'unknown') {
       const recovered = await this.reconcile(action);
+      if (dispatchState(recovered, this.lease) === 'in_flight') return this.carry(action.id);
       if (recovered.dispatch_state === 'submitted') return recovered;
       action = recovered;
     }
-    return action.kind === 'record_write' ? this.write(action) : this.dispatch(action);
+    if (action.kind === 'record_write') return this.write(action);
+    const sent = await this.dispatch(action);
+    // Its worker died within this attempt. A read is asked again, and is never unknown to anyone.
+    return sent.status === 'unknown' && dispatchState(sent, this.lease) === 'retry_local'
+      ? this.carry(sent.id)
+      : sent;
   }
 
-  /** Waits for the request of this lease that is carrying an action out. */
-  private async awaited(action: JobAction) {
-    for (let waited = 0; waited < 100_000; waited += 500) {
-      await new Promise((resolve) => setTimeout(resolve, 500));
+  /** Holds the request a little longer, or ends it with `Pending`. */
+  private async pause(ms = 500) {
+    if (Date.now() + ms > this.until) throw new Pending();
+    await new Promise((resolve) => setTimeout(resolve, ms));
+  }
+
+  /** Waits for whatever is carrying an action out for this lease. */
+  private async awaited(action: JobAction, ms?: number) {
+    for (;;) {
+      await this.pause(ms);
       const now = await this.tx(async (tx) => {
         await admitJob(tx, this.lease);
         return readAction(tx, this.lease.workspaceId, this.lease.jobId, action.id);
       });
       if (dispatchState(now, this.lease) !== 'in_flight') return now;
     }
-    throw new AppError(409, 'action_in_progress', `${action.operation} is still being carried out`);
   }
 
   /**
@@ -268,7 +340,7 @@ export class AgentRun {
     const local = this.ports.local;
     if (!local)
       throw new AppError(409, 'job_runtime_unavailable', `${action.operation} has no runtime`);
-    for (let waited = 0; ; waited += 500) {
+    for (;;) {
       const granted = await this.tx(async (tx) => {
         // Under the job's lock: a retried request finds what the first one saved.
         await admitJob(tx, this.lease);
@@ -281,41 +353,29 @@ export class AgentRun {
         return submitJobAction(tx, this.lease, action.id);
       });
       if (granted) return granted.dispatchGranted ? local(this.lease, granted) : granted;
-      if (waited >= 100_000)
-        throw new AppError(
-          409,
-          'action_in_progress',
-          `${action.operation} is still being carried out`,
-        );
-      await new Promise((resolve) => setTimeout(resolve, 500));
+      await this.pause();
     }
   }
 
   private async write(action: JobAction) {
-    const { decision_id: decisionId, position } = action;
+    const { decision_id: decisionId, position, operation } = action;
     if (!decisionId || position === null) throw new Error('a reserved write must be a call');
-    return this.recordWrite(
-      { scope: 'call', actionId: action.id, decisionId, position },
-      action.operation,
-      (action.request as { input: Json }).input,
-    ).catch((error) => {
-      if (endsRun(error)) throw error;
-      return this.tx((tx) => refuseReserved(tx, action, (error as AppError).code));
-    });
-  }
-
-  /** The record, its history and the action's result commit together. */
-  private async recordWrite(intent: JobEffect['intent'], operation: string, input: Json) {
     if (!this.ports.recordWrite)
       throw new AppError(409, 'job_runtime_unavailable', `${operation} has no runtime`);
-    const written = await this.ports.recordWrite(this.lease, {
-      intent,
-      kind: 'record_write',
-      operation,
-      input,
-    });
-    await this.ports.passed?.('written', written);
-    return written;
+    try {
+      // The record, its history and the action's result commit together.
+      const written = await this.ports.recordWrite(this.lease, {
+        intent: { scope: 'call', actionId: action.id, decisionId, position },
+        kind: 'record_write',
+        operation,
+        input: (action.request as { input: Json }).input,
+      });
+      await this.ports.passed?.('written', written);
+      return written;
+    } catch (error) {
+      if (endsRun(error)) throw error;
+      return this.tx((tx) => refuseReserved(tx, action, (error as AppError).code));
+    }
   }
 
   private service(action: JobAction) {
@@ -347,8 +407,8 @@ export class AgentRun {
       });
     });
     if (!granted.dispatchGranted) return granted;
-    if (service.dispatch)
-      return service.dispatch(this.lease, action).catch(async (error) => {
+    if (service.dispatch) {
+      const sent = await service.dispatch(this.lease, action, this.until).catch(async (error) => {
         if (endsRun(error)) throw error;
         // Refused before it left, as a message too long for the provider: the model is told.
         const refused = await this.tx(async (tx) => {
@@ -363,16 +423,15 @@ export class AgentRun {
             true,
           );
           if (now.status !== 'pending' || now.dispatch_state !== 'reserved') return now;
-          const ended = await refuseReserved(tx, now, (error as AppError).code);
-          if (ended.status !== 'failed') return ended;
-          const [told] = await tx<JobAction[]>`update job_actions
-            set result=${tx.json({ message: (error as AppError).message })}
-            where id=${ended.id} returning *`;
-          return told ?? ended;
+          const { code, message } = error as AppError;
+          return refuseReserved(tx, now, code, { message });
         });
         if (refused.status !== 'failed') throw error;
         return refused;
       });
+      if (sent.status === 'pending') throw new Pending();
+      return sent;
+    }
     if (!service.perform) throw new Error('an outside service must perform or dispatch');
     await this.ports.passed?.('granted', granted);
     return this.record(granted, await service.perform(granted));
@@ -406,68 +465,52 @@ export class AgentRun {
     return action;
   }
 
-  /** Runs a function from its start. Steps that finished return their saved results. */
+  /**
+   * Queues a function call for a worker and waits for its result. A call another
+   * lease left is granted again: its finished steps return their saved results.
+   */
   private async callFunction(action: JobAction): Promise<JobAction> {
-    const fn = this.ports.functions?.[action.operation];
-    if (!fn) throw new AppError(409, 'job_runtime_unavailable', `${action.operation} has no code`);
-    const granted = await this.tx(async (tx) => {
-      if (action.dispatch_state === 'submitted') await reopenAction(tx, this.lease, action.id);
+    const queued = await this.tx(async (tx) => {
+      await admitJob(tx, this.lease);
+      const now = await readAction(tx, this.lease.workspaceId, this.lease.jobId, action.id, true);
+      const state = dispatchState(now, this.lease);
+      if (state === 'finished' || state === 'in_flight') return now;
+      if (now.dispatch_state === 'submitted') {
+        const [step] = await tx<{ unknown: boolean }[]>`
+          select ${unknownStep(tx, tx`${action.id}::uuid`)} as unknown`;
+        // It goes on once that step has a result.
+        if (step?.unknown) return now;
+        // What it does from here on is still caused by what started it (§8.4).
+        await addRunCause(tx, this.lease, [now.first_run_id, now.dispatch_run_id]);
+        await reopenAction(tx, this.lease, action.id);
+      }
       return submitJobAction(tx, this.lease, action.id);
     });
-    if (!granted.dispatchGranted) return granted;
-    // Latched, so code that catches an error can't go on past it.
-    let stopped: { error: RunError } | { unresolved: string } | undefined;
-    const step = async (name: string, request: StepRequest): Promise<Json> => {
-      if (stopped) throw new AppError(409, 'function_stopped', 'this function call has stopped');
-      let done: JobAction;
-      try {
-        done = await this.step(action.id, name, request);
-      } catch (error) {
-        if (endsRun(error)) stopped = { error: new RunError(error) };
-        throw error;
-      }
-      if (done.status === 'done') return done.result;
-      if (done.status !== 'failed') stopped = { unresolved: name };
-      throw new AppError(
-        409,
-        done.error_code ?? 'step_unresolved',
-        `the step ${name} is ${done.status}`,
-      );
-    };
-    let outcome: JobActionOutcome;
-    try {
-      const { input } = action.request as { input: Json };
-      outcome = { status: 'done', result: await fn(input, { step }) };
-    } catch (error) {
-      outcome = {
-        status: 'failed',
-        errorCode: error instanceof AppError ? error.code : 'function_failed',
-      };
+    if (queued.dispatchGranted) await this.ports.wakeFunction?.(this.lease.workspaceId, action.id);
+    return dispatchState(queued, this.lease) === 'in_flight' ? this.awaited(queued, 250) : queued;
+  }
+
+  /**
+   * A model step: a worker makes the request beside the sandbox. One that was
+   * lost is asked again, so its result is never unknown.
+   */
+  private async model(action: JobAction) {
+    const queued = await this.tx(async (tx) => {
+      await admitJob(tx, this.lease);
+      const now = await readAction(tx, this.lease.workspaceId, this.lease.jobId, action.id, true);
+      const state = dispatchState(now, this.lease);
+      if (state === 'finished' || state === 'in_flight') return now;
+      // Reserved for this lease, which is what its worker looks for.
+      return reopenAction(tx, this.lease, action.id);
+    });
+    let now = queued;
+    while (now.status === 'pending') {
+      await this.pause(250);
+      now = await this.tx(async (tx) => {
+        await admitJob(tx, this.lease);
+        return readAction(tx, this.lease.workspaceId, this.lease.jobId, action.id);
+      });
     }
-    if (stopped && 'error' in stopped) throw stopped.error;
-    if (stopped) outcome = { status: 'unknown', errorCode: 'step_unresolved' };
-    // The model must know which steps of an unfinished function already happened.
-    if (outcome.status !== 'done') outcome.result = await this.stepsOf(action.id);
-    return this.record(granted, outcome);
-  }
-
-  private async step(parentId: string, step: string, request: StepRequest) {
-    const intent = { scope: 'step', parentId, step } as const;
-    if (request.operation.kind === 'record_write')
-      return this.recordWrite(intent, request.operation.operation, request.input);
-    const reserved = await this.tx((tx) =>
-      reserveJobAction(tx, this.lease, { ...request, intent, rules: jobRules }),
-    );
-    return this.carryOut(reserved.id);
-  }
-
-  private stepsOf(parentId: string) {
-    return this.tx(async (tx) => ({
-      steps: await tx<{ step: string; status: string; result: Json }[]>`
-        select step,status,result from job_actions where workspace_id=${this.lease.workspaceId}
-          and job_id=${this.lease.jobId} and parent_id=${parentId} order by id`.then((rows) =>
-        rows.map(({ step, status, result }) => ({ step, status, result })),
-      ),
-    }));
+    return now;
   }
 }

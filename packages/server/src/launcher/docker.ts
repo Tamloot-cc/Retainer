@@ -11,17 +11,7 @@ import {
   type VerificationResult,
   verificationResultSchema,
 } from '@retainer/extension';
-import {
-  JOB_CHECK_OUTPUT_BYTES,
-  JOB_CHECK_SECONDS,
-  JOB_RUNNER_FUNCTION_ID,
-  JOB_RUNTIME_LIMITS,
-  type JobCheckInvocation,
-  type JobInvocation,
-  jobCheckExecutionResultSchema,
-  jobCheckInvocationSchema,
-  jobInvocationSchema,
-} from '@retainer/shared';
+import { type ClosedInvocation, closedKind, JOB_RUNNER_FUNCTION_ID } from '@retainer/shared';
 import { z } from 'zod';
 
 export const bundleSchema = z.strictObject({
@@ -308,18 +298,13 @@ export class DockerSandbox {
   }
   async run(
     bundleId: string,
-    input: Invocation | JobInvocation | JobCheckInvocation,
+    input: Invocation | ClosedInvocation,
     signal: AbortSignal,
   ): Promise<ExecutionResult> {
-    // A Job run is closed: its network reaches the
+    // A run of a workspace's own code is closed: its network reaches the
     // API and nothing else, with no egress proxy.
-    const kind = (input as { kind?: unknown }).kind;
-    const invocation =
-      kind === 'job_check'
-        ? jobCheckInvocationSchema.parse(input)
-        : kind === 'job_plan'
-          ? jobInvocationSchema.parse(input)
-          : decodeInvocation(JSON.stringify(input));
+    const closed = closedKind(input);
+    const invocation = closed ? closed.input.parse(input) : decodeInvocation(JSON.stringify(input));
     const origin = new URL(invocation.apiOrigin);
     if (
       origin.origin !== new URL(this.options.apiOrigin).origin ||
@@ -331,9 +316,7 @@ export class DockerSandbox {
     )
       throw new Error('execution API origin differs from configuration');
     const result = await this.launch(bundleId, invocation, signal, false);
-    return kind === 'job_check'
-      ? jobCheckExecutionResultSchema.parse(result)
-      : executionResultSchema.parse(result);
+    return (closed?.result ?? executionResultSchema).parse(result) as ExecutionResult;
   }
   async verify(
     bundleId: string,
@@ -346,15 +329,13 @@ export class DockerSandbox {
   }
   private async launch(
     bundleId: string,
-    invocation: Invocation | VerificationInvocation | JobInvocation | JobCheckInvocation,
+    invocation: Invocation | VerificationInvocation | ClosedInvocation,
     signal: AbortSignal,
     verifying: boolean,
   ) {
     const bundle = this.bundles.get(bundleId);
-    const jobPlan = 'kind' in invocation && invocation.kind === 'job_plan';
-    const jobCheck = 'kind' in invocation && invocation.kind === 'job_check';
-    const disconnected = verifying || jobCheck;
-    const closed = jobPlan || jobCheck;
+    const closed = closedKind(invocation);
+    const disconnected = verifying || closed?.connected === false;
     const functionId = 'functionId' in invocation ? invocation.functionId : JOB_RUNNER_FUNCTION_ID;
     if (
       !bundle ||
@@ -364,13 +345,7 @@ export class DockerSandbox {
       throw new Error('unknown execution bundle');
     const deadline = new Date(invocation.deadline).getTime();
     const remaining = deadline - Date.now();
-    const maxDuration = jobCheck
-      ? JOB_CHECK_SECONDS * 1000
-      : jobPlan
-        ? JOB_RUNTIME_LIMITS.maxRunSeconds * 1000
-        : verifying
-          ? 5000
-          : 300000;
+    const maxDuration = closed ? closed.maxSeconds * 1000 : verifying ? 5000 : 300000;
     if (signal.aborted || remaining <= 0 || remaining > maxDuration)
       throw new Error('invalid execution deadline');
     const pool = verifying ? 'verify' : 'run';
@@ -482,10 +457,7 @@ export class DockerSandbox {
       if (!/^[a-f0-9]{64}$/.test(created.Id)) throw new Error('invalid created container ID');
       container = created.Id;
       if (signal.aborted) throw new Error('execution aborted');
-      const stream = await this.engine.attach(
-        container,
-        jobCheck ? JOB_CHECK_OUTPUT_BYTES : undefined,
-      );
+      const stream = await this.engine.attach(container, closed?.outputBytes);
       attachment = stream.socket;
       // Attach before start, so stdin cannot be lost and stdout cannot race collection.
       const started = await this.engine.call('POST', `/containers/${container}/start`);

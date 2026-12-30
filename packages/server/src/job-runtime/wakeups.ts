@@ -3,7 +3,25 @@ import { AppError } from '../errors.js';
 import { routeJobDelivery } from './delivery.js';
 import type { JobLease, JobView } from './types.js';
 
-export type JobWakeup = { id: string; job_id: string; at: Date; reason: string };
+export type JobWakeup = {
+  id: string;
+  job_id: string;
+  at: Date;
+  reason: string;
+  /**
+   * The routine call that asked for it, in what it returned or in a step. It
+   * calls that routine again, and does not reach the model.
+   */
+  routine: { name: string; callId: string } | null;
+};
+
+/** The columns of `JobWakeup`, for `job_wakeups w`. */
+const wakeupColumns = (tx: Tx) => tx`w.id,w.job_id,w.at,w.reason,
+  (select jsonb_build_object('name',a.operation,'callId',a.id) from job_actions asked
+    join job_actions a on a.workspace_id=asked.workspace_id
+      and a.id=coalesce(asked.parent_id,asked.id)
+    where asked.workspace_id=w.workspace_id and asked.id=w.action_id
+      and a.request->'operation'->>'role'='routine') as routine`;
 
 /**
  * `jobs.timer_at` is derived for an assignment: its earliest pending wake-up.
@@ -23,7 +41,7 @@ export async function syncTimer(tx: Tx, workspaceId: string, jobId: string) {
 }
 
 export function pendingWakeups(tx: Tx, workspaceId: string, jobId: string) {
-  return tx<JobWakeup[]>`select id,job_id,at,reason from job_wakeups
+  return tx<JobWakeup[]>`select ${wakeupColumns(tx)} from job_wakeups w
     where workspace_id=${workspaceId} and job_id=${jobId} and cancelled_at is null
       and fired_at is null order by at,id`;
 }
@@ -41,6 +59,10 @@ export async function setWakeup(
   const [job] = await tx<{ expires_at: Date; now: Date }[]>`select expires_at,
     clock_timestamp() as now from jobs where workspace_id=${lease.workspaceId} and id=${lease.jobId}`;
   if (!job) throw new Error('missing job for a wake-up');
+  // Also one that fired since, or whose time could not be asked for any more.
+  const [prior] = await tx<{ id: string; at: Date }[]>`select id,at from job_wakeups
+    where workspace_id=${lease.workspaceId} and action_id=${input.actionId}`;
+  if (prior) return prior;
   if (
     !Number.isFinite(input.at.getTime()) ||
     // A few seconds of slack: `inMinutes: 1` was added to an earlier reading of the clock.
@@ -59,7 +81,7 @@ export async function setWakeup(
   const [made] = await tx<{ id: string; at: Date }[]>`
     insert into job_wakeups(workspace_id,job_id,at,reason,action_id)
     values(${lease.workspaceId},${lease.jobId},${input.at},${input.reason},${input.actionId})
-    on conflict (workspace_id,action_id) do update set reason=job_wakeups.reason returning id,at`;
+    returning id,at`;
   if (!made) throw new Error('wake-up insert returned no row');
   await syncTimer(tx, lease.workspaceId, lease.jobId);
   return made;
@@ -79,9 +101,10 @@ export async function cancelWakeup(tx: Tx, workspaceId: string, jobId: string, i
  * wake-up's row, so a second look at the same row appends nothing.
  */
 export async function fireDueWakeups(tx: Tx, job: JobView, now: Date) {
-  const due = await tx<JobWakeup[]>`update job_wakeups set fired_at=${now}
+  const due = await tx<JobWakeup[]>`
+    update job_wakeups w set fired_at=${now}
     where workspace_id=${job.workspace_id} and job_id=${job.id} and cancelled_at is null
-      and fired_at is null and at<=${now} returning id,job_id,at,reason`;
+      and fired_at is null and at<=${now} returning ${wakeupColumns(tx)}`;
   for (const wakeup of due.sort((a, b) => a.at.getTime() - b.at.getTime()))
     await routeJobDelivery(tx, job.workspace_id, {
       planId: job.plan_id,
@@ -89,7 +112,12 @@ export async function fireDueWakeups(tx: Tx, job: JobView, now: Date) {
       sourceScope: job.id,
       sourceId: wakeup.id,
       kind: 'wakeup',
-      payload: { wakeupId: wakeup.id, reason: wakeup.reason, at: wakeup.at.toISOString() },
+      payload: {
+        wakeupId: wakeup.id,
+        reason: wakeup.reason,
+        at: wakeup.at.toISOString(),
+        ...(wakeup.routine && { routine: wakeup.routine }),
+      },
       jobIds: [job.id],
     });
   await syncTimer(tx, job.workspace_id, job.id);
