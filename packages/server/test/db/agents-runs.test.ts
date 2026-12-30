@@ -416,6 +416,7 @@ it('rebinds a saved send to a reconnect by the same owner while staying pinned',
   const first = required(await w.claim(id));
   await first.open();
   await first.save(send('Hello'));
+  await w.owner`update job_actions set extension_job_id=${randomUUID()} where job_id=${id} and effect_class='send'`;
   await loseWorker(w, first.lease.runId);
   await w.owner`update extension_connections set generation=2 where id=${w.mail.account.connectionId}`;
   w.mail.account = { ...w.mail.account, generation: 2 };
@@ -424,6 +425,9 @@ it('rebinds a saved send to a reconnect by the same owner while staying pinned',
   });
   const workers = await Promise.all([w.claim(id), w.claim(id)]);
   expect(workers.filter(Boolean)).toHaveLength(1);
+  expect(
+    await w.owner`select extension_job_id from job_actions where job_id=${id} and effect_class='send'`,
+  ).toEqual([{ extension_job_id: null }]);
   await required(workers.find(Boolean)).open();
   expect(w.mail.requests).toHaveLength(1);
   const [action] =
@@ -1521,6 +1525,37 @@ it('returns the exact gap opening after an unprompted wake', async () => {
     },
   ]);
   expect(w.mail.requests).toHaveLength(1);
+});
+
+it('evaluates moved conditions against the survivor during the merge', async () => {
+  const w = await agentWorld(db);
+  const person = await dana(w);
+  const duplicate = (
+    await createRecord(w.sql, w.caller, 'person', { name: { first: 'Dana', last: 'Levi' } })
+  ).record.id;
+  await updateRecord(w.sql, w.caller, person, { jobTitle: 'Booked' });
+  const schema = await inWorkspace(w.sql, w.workspaceId, (tx) => getSchema(tx, w.workspaceId));
+  const key = required(
+    required(schema.objectsByName.get('person')).fieldsByName.get('jobTitle'),
+  ).key;
+  const id = await w.start((await w.agent()).id, { goal: 'Watch Dana' });
+  await w.run(id, [
+    call('watch_set', {
+      recordId: duplicate,
+      condition: { [key]: { eq: 'Booked' } },
+      reason: 'Booked',
+    }),
+    call('watch_set', {
+      recordId: duplicate,
+      condition: { [key]: { eq: 'Cancelled' } },
+      reason: 'Cancelled',
+    }),
+    waitFor('watch'),
+  ]);
+  await mergeRecord(w.sql, w.caller, person, { recordId: duplicate });
+  expect((await w.inbox(id)).filter((e) => e.kind === 'watch')).toMatchObject([
+    { payload: { recordId: person, reason: 'Booked' } },
+  ]);
 });
 
 it('moves the pending watch when a duplicate is merged', async () => {

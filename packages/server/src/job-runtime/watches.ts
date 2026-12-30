@@ -182,18 +182,27 @@ export async function fireRecordWatches(
     JobWatch[]
   >`select w.id,w.job_id,j.plan_id,w.record_id,w.condition,w.reason
     from job_watches w join jobs j on j.workspace_id=w.workspace_id and j.id=w.job_id
-    where w.workspace_id=${workspaceId} and w.record_id=any(${changes.map((c) => c.recordId)}::uuid[])
+    where w.workspace_id=${workspaceId} and (w.record_id=any(${changes.map((c) => c.recordId)}::uuid[])
+      ${moved.size ? tx`or w.id=any(${[...moved]}::uuid[])` : tx``})
       and w.cancelled_at is null and w.fired_at is null and j.ended_at is null
       and (${writerJobId}::uuid is null or w.job_id<>${writerJobId}::uuid)
     order by j.plan_id,w.job_id,w.id`;
   for (const watch of watches) {
-    const change = changes.find((c) => c.recordId === watch.record_id);
-    if (!change || moved.has(watch.id)) continue;
+    const transferred = moved.has(watch.id);
+    if (transferred && watch.condition === null) continue;
+    // The survivor may already have all the merged fields and no feed entry of its own.
+    const change =
+      changes.find((c) => c.recordId === watch.record_id) ??
+      (transferred ? { operation: 'merge', mergedInto: null, fieldKeys: [] } : undefined);
+    if (!change) continue;
     // A condition that can no longer be checked, as when its field was retired, must not
     // fail the write. The watch fires and says so: the assignment looks for itself.
     const condition = { invalid: false };
     // A deleted, merged or retracted record cannot meet a condition any more: the assignment is told.
-    const gone = ['delete', 'merge', 'retract'].includes(change.operation);
+    const gone =
+      change.operation === 'delete' ||
+      change.operation === 'retract' ||
+      (change.operation === 'merge' && change.mergedInto !== null);
     if (watch.condition !== null && !gone) {
       const matched = await tx
         .savepoint((sp) => conditionMatches(sp as unknown as Tx, workspaceId, watch))

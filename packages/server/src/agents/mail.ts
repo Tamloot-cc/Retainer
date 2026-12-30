@@ -225,9 +225,12 @@ export function extensionMailboxes(
         }[]
       >`select c.id,c.installation_id,c.owner_id,c.generation,
           coalesce(c.settings->>'email',c.settings->>'address') as label
-        from extension_connections c join extension_installations i
-          on i.workspace_id=c.workspace_id and i.id=c.installation_id
-        where c.workspace_id=${workspaceId} and c.id=${accountId} and c.state='active'
+        from extension_connections named
+        join extension_connections c on c.workspace_id=named.workspace_id
+          and c.installation_id=named.installation_id and c.owner_id=named.owner_id
+          and (named.state='disconnected' or c.id=named.id)
+        join extension_installations i on i.workspace_id=c.workspace_id and i.id=c.installation_id
+        where named.workspace_id=${workspaceId} and named.id=${accountId} and c.state='active'
           and i.state='active' and i.registration_id=${gmailRegistrationId}`;
       if (!connection) return;
       const tools = await sendTools(tx, connection.installation_id, ['gmail_send_email']);

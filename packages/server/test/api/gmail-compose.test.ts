@@ -422,6 +422,16 @@ it('drafts and sends from a member mailbox that allowed it, once per tool call',
   });
   expect(drafts).toHaveLength(sent);
 
+  // Gmail authorization allocates a fresh connection ID for the same member.
+  const replacement = randomUUID();
+  await db.owner`update extension_connections set state='disconnected',generation=generation+1,disconnected_at=now() where id=${connectionId}`;
+  await db.owner`insert into extension_connections(id,workspace_id,installation_id,owner,owner_id,state,settings)
+    select ${replacement},workspace_id,installation_id,owner,owner_id,'active','{"gmailCompose":true}' from extension_connections where id=${connectionId}`;
+  const rebound = await inWorkspace(runtime, workspace.id, (tx) =>
+    gmail.mailbox(tx, workspace.id, connectionId),
+  );
+  expect(rebound?.account.connectionId).toBe(replacement);
+
   // An outbox row goes with its job when job retention deletes it.
   await db.owner`delete from extension_jobs where id=${reply}`;
   expect(await db.owner`select 1 from gmail_outbox where job_id=${reply}`).toHaveLength(0);
