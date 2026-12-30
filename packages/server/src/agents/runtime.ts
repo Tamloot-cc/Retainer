@@ -34,7 +34,6 @@ import type {
   JobSettlement,
   Json,
 } from '../job-runtime/types.js';
-import { pendingWakeups } from '../job-runtime/wakeups.js';
 import { feedPosition, markSeen, pendingWatches } from '../job-runtime/watches.js';
 import { manifestOf } from './code.js';
 import {
@@ -68,6 +67,7 @@ import {
   toolList,
   toolOutput,
 } from './tools.js';
+import { comingWakes } from './wakes.js';
 
 /** A record in the prompt takes at most this many characters. */
 const RECORD_CHARS = 16_000;
@@ -214,10 +214,10 @@ export class AgentRuntime {
             };
       }
       if (ending.kind !== 'wait') return null;
+      const coming = await comingWakes(tx, ws, lease.jobId);
       const waits = {
-        // One a routine asked for calls the routine, and the model would never hear of it.
-        wakeup: async () =>
-          (await pendingWakeups(tx, ws, lease.jobId)).some(({ routine }) => !routine),
+        // One that calls a routine never reaches the model.
+        wakeup: async () => coming.some(({ routine }) => !routine),
         watch: async () => (await pendingWatches(tx, ws, lease.jobId)).length > 0,
         reply: async () =>
           (
@@ -232,7 +232,17 @@ export class AgentRuntime {
               and closed_at is null limit 1`
           ).length > 0,
       };
-      return (await waits[ending.for]()) ? null : { code: 'wait_without_wake' };
+      if (await waits[ending.for]()) return null;
+      const routine = coming.find((wake) => wake.routine)?.routine;
+      return {
+        code: 'wait_without_wake',
+        ...(routine && {
+          details: {
+            message: `Nothing would wake you. What is pending only calls the routine ${routine}.`,
+            fix: `Do not finish: that would end the assignment before the routine ${routine} is called. Set a wake-up of your own, for after it, and wait for that.`,
+          },
+        }),
+      };
     });
   }
 

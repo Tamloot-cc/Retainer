@@ -6,10 +6,10 @@ import { unknownActions } from '../job-runtime/decisions.js';
 import { runsUsed } from '../job-runtime/state.js';
 import type { JobAccountBinding, JobAction, JobDelivery, JobView } from '../job-runtime/types.js';
 import { jobThreadAccount } from '../job-runtime/types.js';
-import { pendingWakeups } from '../job-runtime/wakeups.js';
 import { pendingWatches } from '../job-runtime/watches.js';
 import { adapterFor, type Mailboxes } from './mail.js';
 import { toolOutput } from './tools.js';
+import { comingWakes } from './wakes.js';
 
 /** An action row with the times the log keeps. */
 type LoggedAction = JobAction & { created_at: Date; finished_at: Date | null };
@@ -300,7 +300,7 @@ export async function gatherContext(
           on u.user_id=q.recipient_user_id
     where q.workspace_id=${ws} and q.job_id=${job.id}
       and (q.closed_at is null or q.answer is not null) order by q.created_at desc limit 5`;
-  const wakeups = await pendingWakeups(tx, ws, job.id);
+  const coming = await comingWakes(tx, ws, job.id);
   const watches = await pendingWatches(tx, ws, job.id);
   const unknown = await unknownActions(tx, ws, job.id);
   const siblings = job.focus_record_id
@@ -319,10 +319,17 @@ export async function gatherContext(
     ...questions
       .filter((q) => q.answer !== null)
       .map((q) => `Answered question ${q.id}: ${q.question} → ${text(q.answer, 600)}`),
-    ...wakeups.map(
-      (w) =>
-        `Pending wake-up ${w.id} at ${stamp(w.at, timeZone)}: ${w.reason}${w.routine ? ` (it calls the routine ${w.routine.name} and does not wake you)` : ''}`,
-    ),
+    ...coming.map((w) => {
+      const what =
+        w.kind === 'schedule'
+          ? `The schedule ${w.reason} comes to this assignment again${w.at ? ` at ${stamp(w.at, timeZone)}` : ''}`
+          : `Pending wake-up ${w.id} at ${stamp(w.at ?? new Date(), timeZone)}: ${w.reason}`;
+      if (w.routine)
+        return `${what} (it calls the routine ${w.routine} and does not wake you; finish would cancel it)`;
+      return w.kind === 'schedule'
+        ? `${what}. To keep it and your notes, end with wait for wakeup.`
+        : what;
+    }),
     ...watches.map((w) => `Pending watch ${w.id} on record ${w.record_id}: ${w.reason}`),
     ...unknown.map((a) =>
       a.kind === 'function'

@@ -460,7 +460,9 @@ record or email, and the time it fired.
   `maxStarts` counts starts and wakes.
 - **Schedules without records** start a new assignment at each tick, or wake
   the standing one with `key: 'trigger'`. If that one ended, the tick starts
-  the next.
+  the next. The next tick counts as something that will wake it: a routine that
+  returns does not end it, and the model may `wait` for `wakeup`. Its open items
+  name the schedule. The model still ends it with `finish`.
 
 ### 8.3 Email
 

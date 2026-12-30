@@ -17,6 +17,7 @@ import type {
 import { setWakeup } from '../job-runtime/wakeups.js';
 import type { AgentRun } from './run.js';
 import { toolFailure } from './tools.js';
+import { comingWakes } from './wakes.js';
 
 /**
  * A routine's run (agents-rebuild-step-2 §7): the server saves the decision to
@@ -125,8 +126,6 @@ async function isOver(tx: Tx, { workspaceId, jobId }: JobLease) {
   const [row] = await tx<{ over: boolean }[]>`select not (
     exists(select 1 from job_runs where workspace_id=${workspaceId} and job_id=${jobId}
       and model_answers>0)
-    or exists(select 1 from job_wakeups where workspace_id=${workspaceId} and job_id=${jobId}
-      and cancelled_at is null and fired_at is null)
     or exists(select 1 from job_watches where workspace_id=${workspaceId} and job_id=${jobId}
       and cancelled_at is null and fired_at is null)
     or exists(select 1 from job_questions where workspace_id=${workspaceId} and job_id=${jobId}
@@ -135,7 +134,11 @@ async function isOver(tx: Tx, { workspaceId, jobId }: JobLease) {
     or exists(select 1 from job_actions where workspace_id=${workspaceId} and job_id=${jobId}
       and effect_class='send' and status='done'
       and (provider_thread_id is not null or provider_message_id is not null))) as over`;
-  return !!row?.over && !(await unknownActions(tx, workspaceId, jobId)).length;
+  return (
+    !!row?.over &&
+    !(await comingWakes(tx, workspaceId, jobId)).length &&
+    !(await unknownActions(tx, workspaceId, jobId)).length
+  );
 }
 
 /** How the run ends, from what the routine returned. */

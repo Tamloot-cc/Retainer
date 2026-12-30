@@ -64,7 +64,7 @@ const ASSIGNMENT_TOOL_DESCRIPTIONS: Record<AgentAssignmentTool, string> = {
     'Send a short message to another live assignment of this same agent. It wakes that assignment.',
   action_resolve:
     'Settle one of your own actions whose result is unknown, after you checked: `done` if it arrived, `not_done` if it did not. Say what you checked in `evidence`.',
-  wait: 'End this run and wait. `for` names what will wake you, which must exist: a pending wake-up, a pending watch, a thread you own (reply) or an open question (answer). `note` is the log line.',
+  wait: 'End this run and wait. `for` names what will wake you, which must exist: a pending wake-up or a schedule that comes to this assignment again (wakeup), a pending watch, a thread you own (reply) or an open question (answer). `note` is the log line.',
   ask: 'End this run and ask a member a question. They get it with your options, and their answer wakes you.',
   finish:
     'End this run and the assignment. `outcome` says what came of it. Pending wake-ups and watches are cancelled.',

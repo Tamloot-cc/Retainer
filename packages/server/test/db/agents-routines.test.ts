@@ -390,7 +390,9 @@ describe.concurrent('a routine', () => {
           return wait;
         },
         (turn) => {
-          expect(JSON.stringify(turn.results)).toContain('wait_without_wake');
+          const refused = JSON.stringify(turn.results);
+          expect(refused).toContain('wait_without_wake');
+          expect(refused).toContain('Do not finish');
           return call('wakeup_set', { inMinutes: 61, reason: 'Ask Dana.' });
         },
         // Its own does wake it.
@@ -400,6 +402,38 @@ describe.concurrent('a routine', () => {
     },
     60_000,
   );
+
+  it('keeps the standing assignment of a schedule, and its notes, from tick to tick', async () => {
+    const w = await world();
+    const agent = await w.codeAgent(
+      routine(`await ctx.notes_update('note', { notes: ctx.assignment.notes + 'x' });
+        return { outcome: 'noted' };`),
+      {
+        triggers: [
+          w.trigger({ name: 'daily', on: { kind: 'schedule', cron: '0 9 * * *' }, key: 'trigger' }),
+        ],
+      },
+    );
+    w.work();
+    const ids = new Set<string>();
+    for (let tick = 0; tick < 3; tick++) {
+      await w.owner`update job_delivery_receipts set source_id='past/'||source_id
+        where plan_id=${agent.id} and source_kind='schedule'`;
+      await w.owner`update job_triggers set next_tick_at=next_tick_at-interval '1 day',
+        due_at=clock_timestamp()-interval '1 second' where plan_id=${agent.id}`;
+      await w.triggers.process(w.workspaceId);
+      const [job] = await w.owner<{ id: string }[]>`select id from jobs where plan_id=${agent.id}
+        order by started_at desc limit 1`;
+      ids.add(required(job).id);
+      await w.runs(required(job).id);
+    }
+    expect(ids.size).toBe(1);
+    const [id] = ids;
+    expect(await w.agents.getAssignment(w.caller, required(id))).toMatchObject({
+      state: 'waiting',
+      notes: 'xxx',
+    });
+  }, 60_000);
 
   it('leaves no wake-up behind when what it returned cannot be saved', async () => {
     const w = await world();

@@ -56,6 +56,7 @@ import { type CompiledSchema, getSchema } from '../schema/compiled.js';
 import { claimedThreadOwner } from '../sources/job-messages.js';
 import { adapterFor, type Mailboxes } from './mail.js';
 import { activeVersion, createAssignment } from './start.js';
+import { scheduleIds, standingAssignment } from './wakes.js';
 
 /**
  * What starts an agent's work without a person (agents-rebuild-step-2 §8): the
@@ -81,17 +82,6 @@ type TriggerRow = {
 };
 
 const SOURCE_ITEMS = 'source_items';
-
-/**
- * Every row a schedule has had. A changed `on` makes a new row, but a trigger
- * is its name: it keeps its standing assignment and what it worked on.
- */
-const scheduleIds = (
-  tx: Tx,
-  workspaceId: string,
-  { plan_id: planId, name }: Pick<TriggerRow, 'plan_id' | 'name'>,
-) => tx`(select id::text from job_triggers where workspace_id=${workspaceId}
-  and plan_id=${planId} and name=${name} and source_kind='schedule')`;
 
 const invalid = (name: string, message: string) =>
   new AppError(422, 'invalid_trigger', `Trigger ${name}: ${message}`, { trigger: name });
@@ -848,13 +838,10 @@ export class AgentTriggers {
         values(${workspaceId},${planId},${id},${at}) on conflict do nothing`;
       return true;
     }
-    const [standing] =
+    const standing =
       row.action.key === 'trigger'
-        ? await tx<JobView[]>`select * from jobs where workspace_id=${workspaceId}
-            and plan_id=${planId} and focus_record_id is null
-            and input->>'triggerId' in ${scheduleIds(tx, workspaceId, row)}
-            and state=any(${[...liveJobStates]}::text[]) order by started_at limit 1 for update`
-        : [];
+        ? await standingAssignment(tx, workspaceId, row, true)
+        : undefined;
     const started = await this.startOrWake(tx, workspaceId, fired, key, hash, standing);
     return typeof started === 'string' ? ignore(started) : true;
   }

@@ -515,6 +515,38 @@ describe.concurrent('a schedule', () => {
     expect(await w.jobs(agent.id)).toHaveLength(2);
   });
 
+  it('lets the model wait for the next tick, as long as there is one', async () => {
+    const w = await world();
+    const agent = await w.agent({ triggers: [w.daily({ key: 'trigger' })] });
+    const tick = async () => {
+      await w.due(agent.id);
+      await w.process();
+    };
+    const wait = call('wait', { for: 'wakeup', note: 'Until tomorrow.' });
+    await tick();
+    const [standing] = await w.jobs(agent.id);
+    const id = required(standing).id;
+    await w.run(id, [
+      (turn) => {
+        expect(turn.context).toContain('The schedule daily comes to this assignment again');
+        return call('notes_update', { notes: 'Called Dana.' });
+      },
+      wait,
+    ]);
+    await tick();
+    expect(await w.jobs(agent.id)).toHaveLength(1);
+    expect(await w.agents.getAssignment(w.caller, id)).toMatchObject({ notes: 'Called Dana.' });
+    // A version without the schedule leaves nothing to wait for.
+    await w.save(agent.id, []);
+    await w.run(id, [
+      wait,
+      (turn) => {
+        expect(JSON.stringify(turn.results)).toContain('wait_without_wake');
+        return finish();
+      },
+    ]);
+  });
+
   it('keeps its next time across versions, and skips what a pause missed', async () => {
     const w = await world();
     const agent = await w.agent({ triggers: [w.daily()] });
