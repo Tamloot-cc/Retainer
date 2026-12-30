@@ -1,9 +1,10 @@
 # Agents, rebuilt: the build contract for step 3
 
-**Status** · Proposed, 2026-12-30. It is the contract a coding agent builds
+**Status** · Proposed, 2026-12-30, and checked the same day against the merged
+code of step 2 (`b54bdf7f`). It is the contract a coding agent builds
 step 3 from. The design is [Agents, rebuilt](agents-rebuild.md).
-[Step 1](agents-rebuild-step-1.md) is built, and [step 2](agents-rebuild-step-2.md)
-comes before this. Where this file and the design differ, this file wins for
+[Step 1](agents-rebuild-step-1.md) and [step 2](agents-rebuild-step-2.md) are
+built. Where this file and the design differ, this file wins for
 step 3 and the design is corrected. Everything steps 1 and 2 say still holds
 unless this file changes it.
 
@@ -51,7 +52,7 @@ A file someone sends is shown to the agent as a placeholder, such as
 | Code                                                          | Change                                                      |
 | ------------------------------------------------------------- | ----------------------------------------------------------- |
 | `packages/shared/src/agents.ts`                               | `channels.whatsapp`, `channels.phone`, two trigger kinds, the new tools |
-| `agents/{definition,triggers,tools,code,functions,local-tools,run,runtime,context,guide}.ts` | Binding, starting, tools and steps, what the model sees |
+| `agents/{definition,triggers,start,tools,code,functions,local-tools,run,routines,wakes,runtime,context,guide}.ts` | Binding, starting, tools and steps, what the model sees |
 | `job-runtime/{delivery,engine,actions,authority}.ts`          | When a chat is due, addresses, the call lease               |
 | `whatsapp-channel/messages.ts`                                | The store of chat messages, saved in the caller's transaction (§5.2) |
 | `voice-agents/{whatsapp-provider,whatsapp-transport,whatsapp-outbound,whatsapp-copy,twilio}.ts`, `job-runtime/whatsapp.ts` | Template checks, sending, status callbacks. Reused, without the join to a voice agent's line |
@@ -148,11 +149,20 @@ What arrives on a number:
 1. The live owner gets it. A paused owner gets the message or a missed-call
    event on resume. The caller hears the unavailable answer.
 2. Otherwise an enabled trigger on that number starts an assignment and gives
-   it the address and the event, **in the same transaction**. A queued start
-   would be too late for a ring. If exactly one record matches the number, the
-   assignment is about it.
+   it the address and the event, **in the same transaction**. A queued start,
+   as email has, would be too late for a ring. If exactly one record matches the
+   number, the assignment is about it. A paused agent's trigger does the same,
+   and the work begins on resume. The caller hears the unavailable answer.
 3. Otherwise nobody answers. The message stays in the chat, a call is logged as
    missed, and both reach the timeline (§5.6).
+
+A start makes the checks of `agents/triggers.ts` (`memberLost`, `startOrWake`):
+the member's access, the stop rule and the number of live assignments. If one
+refuses, nobody answers (3), and the receipt keeps the reason (step 2 §8.5).
+
+Locks are taken in step 2's order (§8.3), with the chat and then the address in
+the place of the email thread. Whatever locks a chat does it before the job,
+also when it saves the result of a send.
 
 Someone who hides their number has no address. Their message is only kept. Their
 call can start an assignment, which cannot write back.
@@ -203,6 +213,11 @@ at most 15 after the first one it has not read. Both are starting values.
   counts as one. Email and other events stay immediate, but do not cut a pause
   short: the run that follows reads them together. Compute the pause from
   WhatsApp messages alone. Keep any later retry deadline.
+- The time is computed again wherever the next run is set, also when a run
+  settles or fails with messages waiting. Today that sets it to now.
+- The pause delays only the model. A run is the model's or a routine's, by its
+  oldest delivery (step 2 §7). If that is a routine's, it runs at once and the
+  messages keep their time. If it is a message, the routine waits its turn.
 - **The woken worker waits.** It reads the time, sleeps with no connection,
   transaction or lease, reads it again and claims. A newer message moves the
   time, up to the limit. Several may wait for one assignment, and one claims.
@@ -211,6 +226,10 @@ at most 15 after the first one it has not read. Both are starting values.
 - Only a pending chat pause makes the worker sleep. A worker about to run
   out of time wakes another and stops. If a run or call owns the assignment,
   its end wakes any work left waiting.
+- A workspace runs 4 assignments at a time by default
+  (`RETAINER_JOBS_CONCURRENCY`), and a claim over that finds nothing. So the end
+  of a run also wakes a pass over its workspace when other work there is due.
+  Otherwise a fifth chat would wait for the minute schedule.
 
 ### 5.4 During a run
 
@@ -334,14 +353,16 @@ If a run is going on, it is not stopped:
   unchanged, including during the ending check in `agents/run.ts`.
   A record write can finish. Refuse new sends and dials to the caller at
   grant with `call_in_progress`. A routine has no model to ask for a wait,
-  so settle it as waiting if it ends while the call is live.
+  so settle it as waiting if it ends while the call is live, also where `over`
+  in `agents/routines.ts` would finish the assignment.
 - If hang-up wins before the wait settles, the call event is ordinary new
   input. Reject a stale wait with `unread_events`, or leave the event due
   if settlement already won.
 
 While a call is ringing or live, nothing starts a run: no wake, wake-up, retry,
-routine or last-day run. Pausing the agent stops new effects. Stopping the
-assignment hangs up.
+routine or last-day run. An assignment whose time runs out during a call ends
+after it, and the call's tools work until then. Pausing the agent stops new
+effects. Stopping the assignment hangs up.
 
 ### 6.4 Tools on the line
 
@@ -355,7 +376,8 @@ limits and rules for unknown results.
   last text run may have used a different version or never run at all.
   Every query on `job_runs` that means a text run filters on the kind, among
   them `job_runs_open_uq`, `openRun`, run numbering, claiming, retries,
-  recovery, run limits, concurrency and the context's last run. Scope the
+  recovery, run limits, concurrency, the context's last run, the model's latest
+  run in `agents/routines.ts` and the runs a pause stops. Scope the
   unique run number in `db/schema.ts` by kind too.
 - Save each request before dispatch with `saveDecision`, as a server
   decision on the call lease (`own`, so no model answer is counted). It has one action, the next number on that
@@ -428,7 +450,9 @@ Step 1's rules hold. In addition:
   nonce. For calls it carries the conversation, which leads to the action.
 - An outgoing call counts as one send, and each outgoing message as one. `sendGapHours` works as
   for email: an incoming message or call is a prompt, a failed delivery or an
-  unanswered call is not. The guide says to set `limits` with a conversation in
+  unanswered call is not. That includes the message or call that started the
+  assignment: `promptingDelivery` knows a person's start only by its `eventId`,
+  which these do not have. The guide says to set `limits` with a conversation in
   mind, and the context shows what is left.
 - **A failed delivery wakes the assignment once**, with a `whatsapp_failure`
   event: the action, the number and the reason. Delivered and read are saved on
@@ -443,7 +467,8 @@ Step 1's rules hold. In addition:
 | `jobs`                                           | The standing brief                                          |
 | `job_runs`                                       | A kind, `run` or `call`, and the call's bindings (§6.4) |
 | `customer_conversations`                         | A call of an agent: the assignment and version in place of the voice agent's, and its lease. `customer_conversations_version` and the rule that an outgoing call has a record allow it |
-| `job_triggers`                                   | Source kinds `whatsapp` and `phone`                         |
+| `job_triggers`                                   | Source kinds `whatsapp` and `phone`, also in the check `job_trigger_mode`. No unique index like email's (§2, 6) |
+| `job_delivery_receipts`                          | One for each start by a message or call, with the trigger as its scope, as a schedule's. No `job_trigger_occurrences` row: that needs a record or an event |
 | Inbox kinds                                      | `call`, `whatsapp_failure`; `message` names its channel     |
 
 No line, voice agent or template grant is created for an agent.
@@ -460,7 +485,7 @@ SDK, MCP and CLI:
 | -------------------------------- | ---------------------------------------------------------------- |
 | Agent capabilities               | The workspace's numbers with their WhatsApp state, templates with their content, voices, and what is missing |
 | Create, save, restore an agent   | The channels and triggers of §4                                  |
-| Trigger activity                 | Starts from a message or a call                                  |
+| Trigger activity                 | Starts from a message or a call, read from their receipts, with the number and the matching record. What a trigger refused, with the reason |
 | Read an assignment               | Its addresses and windows, standing brief and live call          |
 | Read runs and actions            | Calls with their outcome and event, and the delivery state of a message |
 | `history_read`                   | WhatsApp messages and calls                                      |
@@ -483,6 +508,10 @@ the minute schedule today: imported email, peer messages, watches, record
 triggers, and assignments started from code (#566, item 1). A captured trigger
 that has no assignment yet wakes a pass over its workspace.
 
+Today only the API wakes the agents function: for a member's action, a function
+call and a version to check. `run-assignment` takes one assignment and starts no
+triggers, and there is no pass over one workspace.
+
 - **Hosted:** await acceptance of the async invoke of `RETAINER_AGENTS_FUNCTION`.
   Use `run-assignment` for one assignment. Add a workspace pass for captured
   triggers. A lost wake costs up to a minute, until the schedule finds the work.
@@ -497,8 +526,8 @@ What `retainer-cloud` needs is ready before each merge and listed in it:
 
 | For      | Needs                                                                       |
 | -------- | --------------------------------------------------------------------------- |
-| WhatsApp | The wake target, permission to invoke it and the network path, for every function that delivers events: the API, extensions, the consolidator and the agents function itself |
-|          | An agents function with time for the 15-second wait, and enough concurrency that waiting chats do not hold up others |
+| WhatsApp | The wake target, permission to invoke it and the network path, for every function that delivers events: extensions, the consolidator and the agents function itself. The API has them |
+|          | Enough concurrency in the agents function that waiting chats do not hold up others. It has 6 executions, each with up to 6 database connections, and a waiting chat takes one for up to 15 seconds. Its 900 seconds are enough |
 |          | Customer egress that returns a text's message ID and passes its callback, deployed before sends are used, and reachable by what dispatches |
 | Voice    | The voice origin, runtime secret, model, voices and call budgets for agent calls; the sweep |
 |          | The voice image, deployed by hand only if `packages/voice` changed. Then a test of one stream, tool and finish against the live API |
@@ -507,7 +536,8 @@ Agents have their own incoming addresses, `/agents/hooks/twilio/message` and
 `/agents/hooks/twilio/call`, on the same signed handlers. An operator points a
 number at them in Twilio. So nothing looks up whether a number is old or new, and
 a number in use today keeps working until step 5 moves it. Status callbacks
-already name what they belong to and keep their addresses.
+already name what they belong to and keep their addresses. With
+`RETAINER_AGENTS` off, the two incoming addresses do not exist.
 
 ### 10.3 Reply speed
 
@@ -532,16 +562,17 @@ real email. Competing operations run concurrently.
 
 | Area       | Must show                                                                         |
 | ---------- | --------------------------------------------------------------------------------- |
-| Addresses  | Two first sends at once have one owner. A trigger start against a send. The next assignment after an end. Two children with one parent, in one agent and in two. No owner and no trigger. A paused owner. A hidden number |
+| Addresses  | Two first sends at once have one owner. A trigger start against a send. The next assignment after an end. Two children with one parent, in one agent and in two. No owner and no trigger. A paused owner, and a paused agent's trigger. A refused start keeps its reason. A hidden number |
 | Receiving  | The same message twice, also after its owner changed. The response waits for the wake and not for the run. A rollback wakes nothing |
 | Timeline   | Two workers log a quiet chat once, including without an assignment. Another message starts the next event in the same thread |
-| The pause  | Messages at 0, 3 and 6 seconds start one run at 10. Steady messages start at 15. Two waiters and the schedule claim once. A restart while waiting |
+| The pause  | Messages at 0, 3 and 6 seconds start one run at 10. Steady messages start at 15. Two waiters and the schedule claim once. A restart while waiting. A message during a run that settles. A routine due before and after a message. A fifth chat in a workspace at its limit |
 | Correction | A message between steps, after the answer was saved, inside a function, and during the ending. No stale send, also after a crash |
-| Sending    | Just before and after the window closes, never wrote, templates and each refusal, a text that is too long |
+| Sending    | Just before and after the window closes, never wrote, templates and each refusal, a text that is too long. With `sendGapHours`, the first answer to a person who wrote or called goes out |
 | Results    | A crash before, during and after Twilio accepts, for text, template and dial. The hold across WhatsApp, calls and email. A callback before the answer. A failure that wakes once |
-| Calls      | Each row of §6.1. Busy, no answer, voicemail. A ring during a run, a function and a retry. A pending finish yields to the call wait. Events stay unread. Finish, status and sweep at once give one event. A lost worker and a lost stream |
+| Calls      | Each row of §6.1. Busy, no answer, voicemail. A ring during a run, a routine, a function and a retry. The time limit during a call. A pending finish yields to the call wait. Events stay unread. Finish, status and sweep at once give one event. A lost worker and a lost stream |
 | On the line | A repeated record write commits once. A quick function, a slow one, one still running at hang-up resumes once with saved steps. A concurrent text run cannot take it over or replay the speaker's decisions |
 | Outside    | An agent built through MCP, and again through the CLI: chat, call, follow up. The voice container in Compose |
+| Models     | The TLA+ models in `docs/tla/agents` gain the pause, the address and the call lease, each new guard with a mutant. In step 2 they found gaps the tests had missed |
 
 ## 12. Done means
 
