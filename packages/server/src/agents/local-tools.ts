@@ -285,7 +285,7 @@ export function localTools(ports: LocalToolPorts) {
       }
       case 'action_resolve': {
         const input = raw as Input<'action_resolve'>;
-        return settle(lease, action, async (tx) => {
+        const resolve = async (tx: Tx) => {
           // The agent settles it itself, so it is told by this result and not by an event.
           const settled = await settleUnknownAction(
             tx,
@@ -302,7 +302,11 @@ export function localTools(ports: LocalToolPorts) {
             false,
           );
           return { resolved: true, actionId: settled.id, status: settled.status };
-        });
+        };
+        // A routine's step is told to its call, which takes the agent's routing.
+        return settle(lease, action, resolve, (tx) =>
+          lockJobAdmission(tx, lease, { settleChild: true }),
+        );
       }
       default:
         // An ending is settled by the run, never carried out as a tool.

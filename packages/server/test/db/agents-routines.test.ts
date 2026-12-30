@@ -1,10 +1,11 @@
 import type { AgentTrigger } from '@retainer/shared';
 import { describe, expect, it, vi } from 'vitest';
 import { inWorkspace } from '../../src/db/tx.js';
+import { lockPlanRouting } from '../../src/job-runtime/delivery.js';
 import { createRecord, patchRecord } from '../../src/records/service.js';
 import { getSchema } from '../../src/schema/compiled.js';
 import { codeWorld } from '../helpers/agent-code.js';
-import { finish, repeated, required } from '../helpers/agents.js';
+import { call, finish, repeated, required } from '../helpers/agents.js';
 import { useTestDatabase } from '../helpers/db.js';
 
 /** Routines in the real sandbox, started by triggers (docs/specs/agents-rebuild-step-2.md §7). */
@@ -180,6 +181,40 @@ describe.concurrent('a routine', () => {
     // Nobody knows the message the member says arrived, so no answer to it can come here.
     expect(await w.job(id)).toMatchObject({ state: 'done', send_count: 1 });
     expect(w.mail.requests).toHaveLength(1);
+  }, 60_000);
+
+  it('is settled by the model while something else is delivered to the assignment', async () => {
+    const w = await world();
+    const agent = await w.codeAgent(routine(mail('invite')), { triggers: [w.trigger()] });
+    w.work();
+    w.mail.mode = 'lose';
+    const id = await w.book(agent.id);
+    await w.runs(id);
+    const step = required((await w.actions(id)).find((action) => action.effect_class === 'send'));
+    await w.agents.messageAssignment(w.caller, id, { text: 'It arrived.', idempotencyKey: 'a' });
+    const session = required(await w.claim(id));
+    await session.open();
+    const saved = await session.save(
+      call('action_resolve', { actionId: step.id, outcome: 'done', evidence: 'Told so.' }),
+    );
+    if (saved.ended) throw new Error('not saved');
+    const resolve = required(saved.calls[0]).actionId;
+    let settled: Promise<unknown> | undefined;
+    // As a delivery does: the agent's routing, then the assignment.
+    await inWorkspace(w.sql, w.workspaceId, async (tx) => {
+      await tx`set local lock_timeout='500ms'`;
+      await lockPlanRouting(tx, w.workspaceId, agent.id);
+      settled = w.runtime.carry(session.lease, resolve);
+      const [me] = await tx<{ pid: number }[]>`select pg_backend_pid() as pid`;
+      await w.waitFor(async () =>
+        expect(
+          await w.owner`select 1 from pg_stat_activity
+            where ${required(me).pid}=any(pg_blocking_pids(pid))`,
+        ).not.toHaveLength(0),
+      );
+      await tx`select 1 from jobs where id=${id} for update`;
+    });
+    expect(await settled).toMatchObject({ output: { resolved: true } });
   }, 60_000);
 
   it('leaves its assignment open for the answer to an email it sent', async () => {

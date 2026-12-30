@@ -444,7 +444,8 @@ record or email, and the time it fired.
 - **Schedules with records.** Each match is checked again under its record's
   lock. With `key`, a live assignment on the record is woken. Without it, each
   match starts its own. `reenter` looks at what this trigger started, not at
-  the whole agent, and a trigger is its name: editing `on` forgets nothing.
+  the whole agent, and a trigger is its name: editing `on` forgets nothing,
+  and leaves the standing assignment in place.
   `maxStarts` counts starts and wakes.
 - **Schedules without records** start a new assignment at each tick, or wake
   the standing one with `key: 'trigger'`. If that one ended, the tick starts

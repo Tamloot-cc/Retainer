@@ -462,6 +462,13 @@ describe.concurrent('a schedule', () => {
     expect(more).toEqual([]);
     const id = required(standing).id;
     expect((await w.inbox(id)).map((event) => event.kind)).toEqual(['start', 'start']);
+    // Another time of day is still the same trigger.
+    await w.save(agent.id, [
+      w.daily({ key: 'trigger', on: { kind: 'schedule', cron: '0 10 * * *' } }),
+    ]);
+    await tick();
+    expect(await w.jobs(agent.id)).toHaveLength(1);
+    expect(await w.inbox(id)).toHaveLength(3);
     await w.run(id, [finish()]);
     await tick();
     expect(await w.jobs(agent.id)).toHaveLength(2);

@@ -82,6 +82,17 @@ type TriggerRow = {
 
 const SOURCE_ITEMS = 'source_items';
 
+/**
+ * Every row a schedule has had. A changed `on` makes a new row, but a trigger
+ * is its name: it keeps its standing assignment and what it worked on.
+ */
+const scheduleIds = (
+  tx: Tx,
+  workspaceId: string,
+  { plan_id: planId, name }: Pick<TriggerRow, 'plan_id' | 'name'>,
+) => tx`(select id::text from job_triggers where workspace_id=${workspaceId}
+  and plan_id=${planId} and name=${name} and source_kind='schedule')`;
+
 const invalid = (name: string, message: string) =>
   new AppError(422, 'invalid_trigger', `Trigger ${name}: ${message}`, { trigger: name });
 
@@ -840,7 +851,8 @@ export class AgentTriggers {
     const [standing] =
       row.action.key === 'trigger'
         ? await tx<JobView[]>`select * from jobs where workspace_id=${workspaceId}
-            and plan_id=${planId} and input->>'triggerId'=${id}
+            and plan_id=${planId} and focus_record_id is null
+            and input->>'triggerId' in ${scheduleIds(tx, workspaceId, row)}
             and state=any(${[...liveJobStates]}::text[]) order by started_at limit 1 for update`
         : [];
     const started = await this.startOrWake(tx, workspaceId, fired, key, hash, standing);
@@ -938,8 +950,7 @@ export class AgentTriggers {
   }
 
   /**
-   * Whether `reenter` keeps out a record this trigger started work on before
-   * (§8.2). A changed `on` makes a new row, but it is the same trigger by name.
+   * Whether `reenter` keeps out a record this trigger started work on before (§8.2).
    */
   private async had(
     tx: Tx,
@@ -952,8 +963,7 @@ export class AgentTriggers {
     const days = typeof reenter === 'object' ? reenter.afterDays : 0;
     const [row] = await tx`select 1 from jobs where workspace_id=${workspaceId}
       and plan_id=${trigger.plan_id} and focus_record_id=${record}
-      and input->>'triggerId' in (select id::text from job_triggers
-        where workspace_id=${workspaceId} and plan_id=${trigger.plan_id} and name=${trigger.name})
+      and input->>'triggerId' in ${scheduleIds(tx, workspaceId, trigger)}
       and (ended_at is null or ${reenter === 'never'}
         or ended_at>clock_timestamp()-${days}*interval '24 hours') limit 1`;
     return !!row;
