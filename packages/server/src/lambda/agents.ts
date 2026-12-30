@@ -1,0 +1,72 @@
+import { z } from 'zod';
+import { type Config, loadConfig } from '../config.js';
+import { createRuntimeSql } from '../db/client.js';
+import { agentWorkerFrom } from '../extension-control/agents.js';
+import { runTokensFrom } from '../extension-control/configuration.js';
+import { jobDiscoverySql } from '../extension-control/job-execution.js';
+import { parseExtensionCatalog } from '../extensions/catalog.js';
+import { withWriterInvocation } from './writer-admission.js';
+
+type LambdaDeadline = { getRemainingTimeInMillis(): number };
+const TEARDOWN_MS = 5_000;
+
+const eventSchema = z.union([
+  /** One assignment, when an event was appended for it. */
+  z.strictObject({
+    task: z.literal('run-assignment'),
+    workspaceId: z.uuid(),
+    assignmentId: z.uuid(),
+  }),
+  /** The schedule: wake-ups, expiry, retries and lost leases. */
+  z.strictObject({ task: z.literal('run-agents') }),
+]);
+
+/**
+ * The hosted entry for agents (agents-rebuild-step-1 §10). It claims due
+ * assignments and hands each run to the agent role's function, which runs the
+ * loop. It runs no model itself.
+ */
+export async function createAgentsHandler(config: Config) {
+  const sql = createRuntimeSql(config, { max: 4, statementTimeoutMs: 10_000 });
+  const discovery = jobDiscoverySql(config);
+  try {
+    const tokens = await runTokensFrom(config, true);
+    if (!tokens) throw new Error('run signing credentials are not configured');
+    const worker = agentWorkerFrom(
+      config,
+      sql,
+      discovery,
+      parseExtensionCatalog(config.RETAINER_EXTENSION_CATALOG).runtime,
+      tokens,
+    );
+    return async (raw: unknown, context: LambdaDeadline) => {
+      // With RETAINER_AGENTS off there is no worker, and nothing runs.
+      if (!worker) return { started: 0 };
+      const event = eventSchema.parse(raw);
+      if (event.task === 'run-assignment')
+        return { started: await worker.start(event.workspaceId, event.assignmentId) };
+      const deadline = Date.now() + context.getRemainingTimeInMillis() - TEARDOWN_MS;
+      let started = 0;
+      for (;;) {
+        const passed = await worker.pass(deadline);
+        started += passed;
+        if (!passed || Date.now() >= deadline) return { started };
+      }
+    };
+  } catch (error) {
+    await Promise.all([sql.end(), discovery.end()]);
+    throw error;
+  }
+}
+
+let cached: ReturnType<typeof createAgentsHandler> | undefined;
+
+export async function handler(event: unknown, context: LambdaDeadline) {
+  return withWriterInvocation(context, async () => {
+    cached ??= createAgentsHandler(loadConfig()).catch((error) => {
+      cached = undefined;
+      throw error;
+    });
+    return (await cached)(event, context);
+  });
+}

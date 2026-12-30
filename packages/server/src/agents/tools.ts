@@ -1,0 +1,324 @@
+import {
+  AGENT_ASSIGNMENT_TOOLS,
+  AGENT_EMAIL_TOOLS,
+  AGENT_ENDING_TOOLS,
+  AGENT_READ_TOOLS,
+  AGENT_WRITE_TOOLS,
+  type AgentAssignmentTool,
+  type AgentDefinition,
+  type AgentRunTool,
+  type AgentToolError,
+  assignmentToolInputs,
+  emailReplyInputSchema,
+  emailSendInputSchema,
+} from '@retainer/shared';
+import { z } from 'zod';
+import type { RetainerToolHost } from '../agent-sessions/tools.js';
+import type { Caller } from '../caller.js';
+import type { Tx } from '../db/tx.js';
+import { AppError } from '../errors.js';
+import type { DecidedCall } from '../job-runtime/decisions.js';
+import { findJobThreadOwner, lockJobThread } from '../job-runtime/delivery.js';
+import type {
+  JobAccountBinding,
+  JobAction,
+  JobThreadIdentity,
+  Json,
+} from '../job-runtime/types.js';
+import { jobRules } from '../jobs/rules.js';
+import { matchEmails } from '../records/participant-matches.js';
+import { getSchema } from '../schema/compiled.js';
+import type { MailAdapter } from './mail.js';
+
+/**
+ * The tools of an agent (agents-rebuild-step-1 §6): what the model is offered,
+ * how one of its calls becomes an action, and what it is shown for the result.
+ */
+
+const includes = <T extends string>(list: readonly T[], value: string): value is T =>
+  list.some((item) => item === value);
+export const isEndingTool = (tool: string | null) => !!tool && includes(AGENT_ENDING_TOOLS, tool);
+export const isAssignmentTool = (tool: string): tool is AgentAssignmentTool =>
+  includes(AGENT_ASSIGNMENT_TOOLS, tool);
+
+const ASSIGNMENT_TOOL_DESCRIPTIONS: Record<AgentAssignmentTool, string> = {
+  notes_update:
+    'Replace your notes with this whole text. The notes are in the prompt of every later run, however long the wait: write promises you made and standing instructions you were given here.',
+  wakeup_set:
+    'Wake this assignment at a time, with the reason you will read then. Pass `at` (a timestamp with its offset) or `inMinutes`.',
+  wakeup_cancel: 'Cancel a pending wake-up by its ID.',
+  watch_set:
+    'Wake this assignment when a record changes. With a `condition` (a filter on the record’s fields) it fires once the record matches. If that already happened you get `{ fired: true }` now and no watch is left.',
+  watch_cancel: 'Cancel a pending watch by its ID.',
+  history_read:
+    'Read older events, messages and actions of this assignment, newest first. Pass `before` from the previous page to go further back.',
+  assignment_message:
+    'Send a short message to another live assignment of this same agent. It wakes that assignment.',
+  action_resolve:
+    'Settle one of your own actions whose result is unknown, after you checked: `done` if it arrived, `not_done` if it did not. Say what you checked in `evidence`.',
+  wait: 'End this run and wait. `for` names what will wake you, which must exist: a pending wake-up, a pending watch, a thread you own (reply) or an open question (answer). `note` is the log line.',
+  ask: 'End this run and ask a member a question. They get it with your options, and their answer wakes you.',
+  finish:
+    'End this run and the assignment. `outcome` says what came of it. Pending wake-ups and watches are cancelled.',
+};
+
+const EMAIL_TOOL_DESCRIPTIONS = {
+  email_send:
+    'Send a new email from this agent’s mailbox. It starts a new thread, which this assignment then owns: replies to it wake you as `message` events.',
+  email_reply:
+    'Reply in an email thread this assignment owns. `replyTo` is the ID of the email event being answered.',
+};
+
+const jsonSchema = (schema: z.ZodType) =>
+  z.toJSONSchema(schema, { io: 'input' }) as Record<string, unknown>;
+
+/** The model's caller for Retainer's own tools: the agent, acting in its assignment. */
+export type ToolCaller = (assignment?: Caller['assignment']) => Caller;
+
+/** What the model is offered, in a fixed order so the prompt's prefix stays the same. */
+export async function toolList(
+  host: RetainerToolHost | undefined,
+  caller: Caller,
+  definition: AgentDefinition,
+  mailbox: boolean,
+): Promise<AgentRunTool[]> {
+  const own = [...AGENT_READ_TOOLS, ...AGENT_WRITE_TOOLS].filter((name) =>
+    definition.tools.includes(name),
+  );
+  const retainer = host && own.length ? await host.list(caller, own) : [];
+  return [
+    ...retainer,
+    ...AGENT_EMAIL_TOOLS.filter((name) => mailbox && definition.tools.includes(name)).map(
+      (name) => ({
+        name,
+        description: EMAIL_TOOL_DESCRIPTIONS[name],
+        inputSchema: jsonSchema(
+          name === 'email_send' ? emailSendInputSchema : emailReplyInputSchema,
+        ),
+      }),
+    ),
+    ...AGENT_ASSIGNMENT_TOOLS.map((name) => ({
+      name,
+      description: ASSIGNMENT_TOOL_DESCRIPTIONS[name],
+      inputSchema: jsonSchema(assignmentToolInputs[name]),
+    })),
+  ];
+}
+
+export type DecideContext = {
+  workspaceId: string;
+  jobId: string;
+  definition: AgentDefinition;
+  mail?: { adapter: MailAdapter; account: JobAccountBinding } | undefined;
+};
+export type Decided = {
+  call: DecidedCall;
+  /** A reply's thread, claimed for the assignment once the call is reserved. */
+  thread?: { identity: JobThreadIdentity; messageIds: string[] };
+};
+
+const refused = (
+  tool: string,
+  id: string | undefined,
+  input: unknown,
+  code: string,
+  message: string,
+  details?: Record<string, unknown>,
+): Decided => ({
+  call: {
+    operation: { kind: 'agent_tool', operation: tool, effect: 'read' },
+    input: (input ?? null) as Json,
+    call: { tool, ...(id !== undefined && { id }) },
+    refused: { code, result: { message, ...details } as Json },
+  },
+});
+
+/** Whom a mail reaches: the record that owns each address, or the address itself. */
+export async function mailTargets(tx: Tx, workspaceId: string, recipients: readonly string[]) {
+  const matches = await matchEmails(tx, workspaceId, await getSchema(tx, workspaceId), recipients);
+  return [
+    ...new Set(
+      recipients.flatMap((address) => {
+        const records = matches.get(address)?.live ?? [];
+        return records.length ? records.map((id) => `record:${id}`) : [`email:${address}`];
+      }),
+    ),
+  ].sort();
+}
+
+/**
+ * One tool call of the model as the action it will be (§5.1 step 4): its
+ * operation, its provider input and whom it reaches. The model supplies none of
+ * the targets. A call that cannot be made keeps its place, refused.
+ */
+export async function decideCall(
+  tx: Tx,
+  ctx: DecideContext,
+  { id, tool, input }: { id?: string | undefined; tool: string; input: unknown },
+): Promise<Decided> {
+  const call = { tool, ...(id !== undefined && { id }) };
+  const bad = (message: string, details?: Record<string, unknown>) =>
+    refused(tool, id, input, 'invalid_input', message, details);
+  if (isAssignmentTool(tool)) {
+    const parsed = assignmentToolInputs[tool].safeParse(input ?? {});
+    if (!parsed.success) return bad(z.prettifyError(parsed.error));
+    return {
+      call: {
+        operation: {
+          kind: 'agent_tool',
+          operation: tool,
+          effect: tool === 'history_read' ? 'read' : 'write',
+          // A message to another assignment reaches beyond this one, so it counts as an effect.
+          ...(tool !== 'assignment_message' && tool !== 'history_read' && { own: true as const }),
+        },
+        input: parsed.data as Json,
+        call,
+      },
+    };
+  }
+  if (!includes(ctx.definition.tools, tool)) return bad(`This agent has no tool named ${tool}.`);
+  if (includes(AGENT_READ_TOOLS, tool) || includes(AGENT_WRITE_TOOLS, tool))
+    return {
+      call: {
+        operation: {
+          kind: 'agent_tool',
+          operation: tool,
+          effect: includes(AGENT_READ_TOOLS, tool) ? 'read' : 'write',
+        },
+        input: (input ?? {}) as Json,
+        call,
+      },
+    };
+  if (!ctx.mail) return bad('This agent has no mailbox.');
+  const parsed =
+    tool === 'email_send'
+      ? emailSendInputSchema.safeParse(input)
+      : emailReplyInputSchema.safeParse(input);
+  if (!parsed.success) return bad(z.prettifyError(parsed.error));
+  try {
+    const mail = await ctx.mail.adapter.resolve(tx, ctx.workspaceId, ctx.mail.account, {
+      tool,
+      input: parsed.data,
+    } as Parameters<MailAdapter['resolve']>[3]);
+    if (mail.thread) {
+      // Held until this transaction ends, so two assignments cannot both take the thread.
+      await lockJobThread(tx, ctx.workspaceId, mail.thread.identity);
+      const owner = await findJobThreadOwner(
+        tx,
+        ctx.workspaceId,
+        mail.thread.identity,
+        mail.thread.messageIds,
+      );
+      if (owner?.live && owner.jobId !== ctx.jobId) {
+        const [other] = await tx<{ goal: string | null }[]>`select input->>'goal' as goal
+          from jobs where workspace_id=${ctx.workspaceId} and id=${owner.jobId}`;
+        return refused(tool, id, input, 'address_owned', 'Another assignment owns this thread.', {
+          owner: { assignmentId: owner.jobId, goal: other?.goal ?? null },
+        });
+      }
+    }
+    return {
+      call: {
+        operation: { kind: 'tool', operation: mail.operation },
+        input: mail.input,
+        ...(mail.resolvedInput !== undefined && { resolvedInput: mail.resolvedInput }),
+        targets: await mailTargets(tx, ctx.workspaceId, mail.recipients),
+        account: ctx.mail.account,
+        rules: jobRules,
+        call,
+      },
+      ...(mail.thread && { thread: mail.thread }),
+    };
+  } catch (error) {
+    if (!(error instanceof AppError) || error.status >= 500 || error.code === 'stale_lease')
+      throw error;
+    return bad(error.message, error.details as Record<string, unknown> | undefined);
+  }
+}
+
+/** The core's own codes, renamed where a tool returns them (§6.3). */
+const RENAMED: Record<string, string> = {
+  job_thread_owned: 'address_owned',
+  job_send_limit: 'limit_reached',
+  stop_rule: 'stopped',
+  invalid_filter: 'invalid_input',
+  validation_error: 'invalid_input',
+};
+const MESSAGES: Record<string, [message: string, fix: string]> = {
+  address_owned: [
+    'Another assignment owns this thread.',
+    'Message that assignment with assignment_message, or start a new thread with email_send.',
+  ],
+  limit_reached: [
+    'A limit of this assignment or of this run is reached.',
+    'Do no more of this. End the run with wait, ask or finish; ask a member if the limit should be raised.',
+  ],
+  stopped: [
+    'The stop rule matches the record this assignment is about.',
+    'Send nothing more. End with finish and say why.',
+  ],
+  send_gap: [
+    'The gap this agent keeps between unprompted sends to this person has not passed.',
+    'Set a wake-up for when it opens and wait.',
+  ],
+  intent_conflict: [
+    'This call differs from the one saved under the same identity.',
+    'Do not repeat it. End the run and ask a member.',
+  ],
+  effect_unresolved: [
+    'An earlier send to this person has an unknown result, so this one is held back.',
+    'Do not reword or resend. Check whether the earlier one arrived and settle it with action_resolve, or ask a member.',
+  ],
+  wait_without_wake: [
+    'Nothing would wake this assignment.',
+    'Set a wake-up or a watch first, or end with ask or finish.',
+  ],
+  unread_events: [
+    'Events arrived after the ones you had read.',
+    'Read the new events and decide again.',
+  ],
+  ending_with_failed_call: [
+    'Another call in the same answer did not succeed, so the run did not end.',
+    'Read the results, then end the run again when you are done.',
+  ],
+  invalid_input: ['The input is not valid.', 'Correct the input and call the tool again.'],
+  channel_off: ['Email is turned off for this assignment.', 'End the run and ask a member.'],
+  job_closed_before_dispatch: [
+    'The assignment ended before this was carried out.',
+    'Nothing happened. Do not repeat it.',
+  ],
+};
+
+/** What the model is shown for a call: its result, or `{ error: { code, message, fix } }`. */
+export function toolOutput(action: JobAction): unknown {
+  if (action.status === 'done') return action.result ?? {};
+  const details =
+    action.result && typeof action.result === 'object' && !Array.isArray(action.result)
+      ? (action.result as Record<string, unknown>)
+      : {};
+  if (action.status !== 'failed') {
+    return {
+      error: {
+        code: 'effect_unresolved',
+        message: 'The result of this call is unknown. It may have happened.',
+        fix: 'Do not repeat it. It is in your open items until a receipt, a member or action_resolve settles it.',
+        actionId: action.id,
+      },
+    };
+  }
+  const raw = action.error_code ?? 'failed';
+  const code = RENAMED[raw] ?? raw;
+  const [message, fix] = MESSAGES[code] ?? [
+    'The call failed.',
+    'Do not repeat it unchanged. Try another way or ask a member.',
+  ];
+  const { message: said, ...rest } = details;
+  const error: AgentToolError & Record<string, unknown> = {
+    code,
+    message: typeof said === 'string' && said ? said : message,
+    fix,
+    ...rest,
+    ...(raw === 'job_send_limit' && { limit: 'sends' }),
+  };
+  return { error };
+}

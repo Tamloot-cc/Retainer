@@ -3,8 +3,11 @@ import { serveStatic } from '@hono/node-server/serve-static';
 import { OAUTH_SCOPES, pinnedMcpAddress } from '@retainer/shared';
 import { type Context, Hono, type MiddlewareHandler } from 'hono';
 import { AgentSessions } from '../agent-sessions/service.js';
+import type { RetainerToolHost } from '../agent-sessions/tools.js';
 import type { WhatsAppChannelConfig } from '../agent-sessions/whatsapp-configuration.js';
 import { reactToMessage } from '../agent-sessions/whatsapp-reaction.js';
+import type { AgentRuntime } from '../agents/runtime.js';
+import type { Agents } from '../agents/service.js';
 import {
   cliOAuthSettings,
   installationOAuthSettings,
@@ -61,6 +64,7 @@ import { admitRestrictedApi, admitRestrictedCredential } from './restricted.js';
 import { agentChatRoutes, agentRuntimeRoutes, agentStreamForward } from './routes/agent.js';
 import { agentBriefingRoutes } from './routes/agent-briefing.js';
 import { agentWhatsAppIngress, agentWhatsAppRoutes } from './routes/agent-whatsapp.js';
+import { agentRoutes, agentRunRoutes } from './routes/agents.js';
 import { automationRoutes } from './routes/automations.js';
 import { buildRoutes } from './routes/builds.js';
 import {
@@ -80,6 +84,7 @@ import { extensionRoutes } from './routes/extensions.js';
 import { featureActivityRoutes } from './routes/feature-activity.js';
 import { fileRoutes } from './routes/files.js';
 import { type JobRuntime, jobRuntimeRoutes } from './routes/job-runtime.js';
+
 import { type JobsApi, jobRoutes, reviewAnswerRoutes } from './routes/jobs.js';
 import { createJobsApi } from './routes/jobs-service.js';
 import { memberRoutes } from './routes/members.js';
@@ -175,6 +180,8 @@ export type AppDeps = {
   inboxDomain?: string | undefined;
   runTokens?: RunTokens;
   jobRuntime?: JobRuntime | undefined;
+  /** Agents of the rebuild, when `RETAINER_AGENTS` is on (agents-rebuild-step-1). */
+  agents?: { service: Agents; runtime(host?: RetainerToolHost): AgentRuntime } | undefined;
   extensionSecrets?: SecretBroker;
   /** Operator OAuth clients for member connections (Tamloot connect spec 4.1). */
   extensionOAuthClients?: ExtensionOAuthClients;
@@ -461,6 +468,12 @@ export function createApp(deps: AppDeps) {
   mountModelRoutes(app, deps);
   if (deps.jobRuntime && deps.runTokens && !deps.restricted)
     jobRuntimeRoutes(app, deps.runTokens, deps.jobRuntime);
+  if (deps.agents && deps.runTokens && !deps.restricted)
+    agentRunRoutes(
+      app,
+      deps.runTokens,
+      deps.agents.runtime(agentToolHost(deps.sql, { ...toolOptions, buildSurface: 'mcp' })),
+    );
   // Chat works only with its read store and somewhere to stream to: the agent's own
   // origin (hosted) or the container this server forwards to (self-hosted).
   const agentAvailable =
@@ -513,6 +526,7 @@ export function createApp(deps: AppDeps) {
   undoRoutes(v1, deps.sql, automations);
   workspaceTimeZoneRoutes(v1, deps.sql);
   workspaceSimpleSidebarRoutes(v1, deps.sql);
+  if (deps.agents && !deps.restricted) agentRoutes(v1, deps.agents.service);
   if (jobs) {
     jobRoutes(v1, jobs);
     reviewAnswerRoutes(v1, jobs);
