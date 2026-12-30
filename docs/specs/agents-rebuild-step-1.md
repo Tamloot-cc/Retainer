@@ -619,17 +619,14 @@ email's event ID. The email's text opens with a `Reply reference`, which is
 another ID. The event now says which one to use, and the third run had no
 failed call.
 
-| Observed                                  | Resend inbox                                      | Gmail   |
-| ----------------------------------------- | ------------------------------------------------- | ------- |
-| The same request again with the same key  | `200` with the first email's ID, and no second email, for a new email and for a reply | Not run |
-| Finding a send without its answer         | A new email: yes. The draft still answers after it was sent, and its `email_id` is the sent email. A reply has no draft, so no | Not run |
+| Observed                                  | Resend inbox                                      |
+| ----------------------------------------- | ------------------------------------------------- |
+| The same request again with the same key  | `200` with the first email's ID, and no second email, for a new email and for a reply |
+| Finding a send without its answer         | A new email: yes. The draft still answers after it was sent, and its `email_id` is the sent email. A reply has no draft, so no |
 
 The adapter still says no to both, which is safe: a lost send stays `unknown`.
 To use the lookup, the extension would have to save the draft's ID before it
 sends. The keys were repeated within about a minute, not after hours.
-
-Gmail needs a member to connect their account through Google's consent screen
-in the workspace under test, with sending turned on. A test cannot do that.
 
 ## 13. Left to the implementer
 

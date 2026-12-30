@@ -55,7 +55,7 @@ export function registerAgentTools(server: McpServer, agents: Agents, caller: Ca
     'create_agent',
     {
       description:
-        'Create an agent as a draft. It does nothing until set_agent_state turns it on. For email, set channels.email.accountId: for resend_inbox the installation ID from list_extensions, for gmail your person’s own connection ID from list_extension_connections. Creating twice makes two agents, so after a lost answer check list_agents first.',
+        'Create an agent as a draft. It does nothing until set_agent_state turns it on. For email, set channels.email to the workspace’s Resend Inbox: provider resend_inbox, and accountId, its installation ID from list_extensions. Creating twice makes two agents, so after a lost answer check list_agents first.',
       inputSchema: createAgentSchema,
       annotations: write,
     },

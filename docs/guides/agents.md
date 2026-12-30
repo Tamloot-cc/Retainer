@@ -26,12 +26,11 @@ assignment about yourself or a colleague.
 
 ## The mailbox
 
-| Mailbox | Whose address | Who can give it to an agent |
-| --- | --- | --- |
-| Resend Inbox | The workspace's own | Any Editor |
-| Gmail | A member's, with sending turned on | Only that member |
+An agent has the workspace's Resend Inbox, or no email. A workspace Admin installs the
+Resend Inbox extension and chooses its address. Any Editor can then give it to an agent,
+and every assignment uses it. It sends to one recipient at a time, without Cc.
 
-Resend Inbox sends to one recipient at a time, without Cc.
+Agents cannot use a member's Gmail account yet.
 
 ## Follow an assignment
 
