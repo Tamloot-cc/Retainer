@@ -67,7 +67,7 @@ export class ChangeCollector {
     private readonly depth = cause.length,
     private readonly captureJobs = true,
     /** The assignment whose run is writing. Its own watches do not fire on its writes. */
-    private readonly writer: JobLease | undefined = undefined,
+    private readonly writerJobId: string | null = null,
   ) {}
   static async forCaller(tx: Tx, caller: Caller, schema: CompiledSchema, jobLease?: JobLease) {
     const existing = ChangeCollector.transactions.get(tx);
@@ -91,7 +91,7 @@ export class ChangeCollector {
           cause,
           run.cause_depth + 1,
           true,
-          jobLease,
+          jobLease.jobId,
         ),
       );
     }
@@ -382,7 +382,7 @@ export class ChangeCollector {
               ]
             : [],
         ),
-        this.writer?.jobId ?? null,
+        this.writerJobId,
         (sp, ws, watch) =>
           recordMatchesFilter(
             sp,
@@ -428,8 +428,8 @@ export class ChangeCollector {
       merged_into_id: change.merged_into_id,
       merged_from_id: change.merged_from_id,
     }));
-    await tx`insert into record_changes(workspace_id,position,record_id,object_type_id,operation,field_keys,related_record_ids,origin_installation_id,cause,cause_depth,merged_into_id,merged_from_id,writer_job_id,writer_run_id)
-      select ${this.workspace}::uuid,r.position,r.record_id,r.object_type_id,r.operation,r.field_keys,r.related_record_ids,r.origin_installation_id,r.cause,r.cause_depth,r.merged_into_id,r.merged_from_id,${this.writer?.jobId ?? null}::uuid,${this.writer?.runId ?? null}::uuid
+    await tx`insert into record_changes(workspace_id,position,record_id,object_type_id,operation,field_keys,related_record_ids,origin_installation_id,cause,cause_depth,merged_into_id,merged_from_id,writer_job_id)
+      select ${this.workspace}::uuid,r.position,r.record_id,r.object_type_id,r.operation,r.field_keys,r.related_record_ids,r.origin_installation_id,r.cause,r.cause_depth,r.merged_into_id,r.merged_from_id,${this.writerJobId}::uuid
       from jsonb_to_recordset(${tx.json(rows)}::jsonb) as r(position bigint,record_id uuid,object_type_id uuid,operation text,
         field_keys jsonb,related_record_ids jsonb,origin_installation_id uuid,cause jsonb,cause_depth int,merged_into_id uuid,merged_from_id uuid)`;
   }

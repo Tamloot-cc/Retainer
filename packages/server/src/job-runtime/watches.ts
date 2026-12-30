@@ -34,11 +34,12 @@ export async function markSeen(
   lease: JobLease,
   recordIds: readonly string[],
   position: string,
+  mode: 'first' | 'latest' = 'latest',
 ) {
   const ids = [...new Set(recordIds)];
   if (!ids.length) return;
   const seen = Object.fromEntries(ids.map((id) => [id, position]));
-  await tx`update job_runs set seen_changes=seen_changes || ${tx.json(seen)}::jsonb
+  await tx`update job_runs set seen_changes=${mode === 'first' ? tx`${tx.json(seen)}::jsonb || seen_changes` : tx`seen_changes || ${tx.json(seen)}::jsonb`}
     where workspace_id=${lease.workspaceId} and id=${lease.runId}`;
 }
 
@@ -107,9 +108,7 @@ export async function setWatch(
   } else {
     const [run] = await tx<
       { seen: string | null }[]
-    >`select coalesce(seen_changes->>${input.recordId},
-        (select min(position)::text from record_changes where workspace_id=${lease.workspaceId}
-          and record_id=${input.recordId} and writer_run_id=${lease.runId})) as seen
+    >`select seen_changes->>${input.recordId} as seen
       from job_runs where workspace_id=${lease.workspaceId} and id=${lease.runId}`;
     if (change && run?.seen != null && BigInt(change.position) > BigInt(run.seen)) {
       // Show only changes from other writers.

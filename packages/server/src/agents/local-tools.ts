@@ -62,6 +62,7 @@ function recordsRead(input: unknown, output: unknown): string[] {
   }
   if (output && typeof output === 'object') {
     const answered = output as Record<string, unknown>;
+    take(answered.id);
     take((answered.record as { id?: unknown } | undefined)?.id);
     for (const key of ['records', 'items', 'results'])
       if (Array.isArray(answered[key]))
@@ -326,7 +327,13 @@ export function localTools(ports: LocalToolPorts) {
       );
     }
     const result = await host.call(
-      await ports.caller(lease, { lease, actionId: action.id, nonce, result: capped }),
+      await ports.caller(lease, {
+        lease,
+        actionId: action.id,
+        nonce,
+        result: capped,
+        recordIds: (output) => recordsRead(input, output),
+      }),
       action.operation,
       input,
     );

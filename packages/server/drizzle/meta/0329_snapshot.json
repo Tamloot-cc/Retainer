@@ -1,5 +1,5 @@
 {
-  "id": "68f317e7-19fe-4265-9d34-d51ae59bdb1c",
+  "id": "f4e9ecbb-3d55-4995-8b42-2b66c22ea304",
   "prevId": "94f46ea4-7491-4aaf-8f79-6a83dd94baff",
   "version": "7",
   "dialect": "postgresql",
@@ -22669,12 +22669,6 @@
         },
         "writer_job_id": {
           "name": "writer_job_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "writer_run_id": {
-          "name": "writer_run_id",
           "type": "uuid",
           "primaryKey": false,
           "notNull": false

@@ -44,6 +44,7 @@ export type Caller = {
     /** The grant this request holds. A newer grant of the same action refuses it. */
     nonce: string;
     result: (output: unknown) => unknown;
+    recordIds: (output: unknown) => string[];
   };
   /** Browser authority, or the internal reference carried by a staff chat turn. */
   staff?: StaffBinding;

@@ -1340,6 +1340,31 @@ describe('what a retry, a race or a late change must not break', () => {
     expect((await w.inbox(id)).filter((one) => one.kind === 'watch')).toHaveLength(1);
   });
 
+  it('catches an edit after a no-op upsert returned a previously unseen record', async () => {
+    const w = await agentWorld(db);
+    const person = await dana(w);
+    const id = await w.start((await w.agent()).id, { goal: 'Find Dana.' });
+    const last = () => w.owner`select max(position) from record_changes where record_id=${person}`;
+    const before = await last();
+    await w.run(id, [
+      call('upsert_record', {
+        object: 'person',
+        match: { emails: DANA },
+        values: { name: { first: 'Dana', last: 'Levi' } },
+      }),
+      async (turn) => {
+        expect(result(turn)).toMatchObject({ created: false });
+        expect(await last()).toEqual(before);
+        await updateRecord(w.sql, w.caller, person, { jobTitle: 'Booked' });
+        return call('watch_set', { recordId: person, reason: 'Dana changed.' });
+      },
+      (turn) => {
+        expect(result(turn)).toMatchObject({ fired: true });
+        return finish();
+      },
+    ]);
+  });
+
   it('names another person’s change beside the run’s own write', async () => {
     const w = await agentWorld(db);
     const person = await dana(w);

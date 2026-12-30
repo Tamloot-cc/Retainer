@@ -25,6 +25,7 @@ import { completeLocalWrite } from '../job-runtime/actions.js';
 import { lockJobAdmission } from '../job-runtime/authority.js';
 import { extensionJobAction } from '../job-runtime/extension-tools.js';
 import type { JobLease } from '../job-runtime/types.js';
+import { markSeen } from '../job-runtime/watches.js';
 import { lockSource, retractEventClaims } from '../memory/events.js';
 import { lockPerson } from '../memory/profiles.js';
 import {
@@ -141,8 +142,9 @@ export async function withWrite<T>(
             ? (await decideAs(tx, caller, decision.role, decision.what)).actor
             : caller.actor;
           const schema = await getSchema(tx, caller.workspaceId);
-          const [workspace] = await tx<{ settings: WorkspaceSettings }[]>`
-            select settings from workspaces where id = ${caller.workspaceId}`;
+          const [workspace] = await tx<{ settings: WorkspaceSettings; position: string }[]>`
+            select settings ${assignment ? tx`, (select position::text from change_counters where workspace_id=${caller.workspaceId}) as position` : tx``}
+            from workspaces where id = ${caller.workspaceId}`;
           const changes = await ChangeCollector.forCaller(tx, caller, schema, jobLease);
           const result = await fn(tx, {
             ...(caller.cli ? { cli: caller.cli } : {}),
@@ -172,7 +174,7 @@ export async function withWrite<T>(
               notice,
             );
           }
-          if (assignment)
+          if (assignment) {
             await completeLocalWrite(
               tx,
               assignment.lease,
@@ -180,6 +182,15 @@ export async function withWrite<T>(
               assignment.nonce,
               assignment.result(result),
             );
+            // A no-op upsert still shows the record. Keep an earlier observation across writes.
+            await markSeen(
+              tx,
+              assignment.lease,
+              assignment.recordIds(result),
+              workspace?.position ?? '0',
+              'first',
+            );
+          }
           return result;
         },
         person?.id,
