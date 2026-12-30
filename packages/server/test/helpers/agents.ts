@@ -86,6 +86,8 @@ export class FakeMail {
   gate: (() => Promise<void>) | undefined;
   /** A send is answered with its message and no thread, as the Resend inbox answers. */
   messageOnly = false;
+  /** The provider's queue refuses the message as too long. */
+  tooLong = false;
   /** Runs as a worker in `crash` mode dies. */
   crashed: (() => Promise<unknown>) | undefined;
   incoming: Incoming[] = [];
@@ -115,7 +117,15 @@ export class FakeMail {
     };
   }
 
+  private refuse = (): OutsideService['dispatch'] =>
+    this.tooLong
+      ? async () => {
+          throw new AppError(422, 'invalid_input', '`text` takes at most 18000 characters');
+        }
+      : undefined;
+
   private service(): OutsideService {
+    const refuse = this.refuse;
     return {
       prepare: async (tx, lease: JobLease, action: JobAction) => {
         const reply = (action.resolved_input as { threadId?: string } | null)?.threadId;
@@ -123,6 +133,10 @@ export class FakeMail {
         if (this.provider === 'gmail' && !reply)
           await claimJobThread(tx, lease, action.id, this.identity(`thread-${action.id}`));
         return this.provider === 'gmail' ? { providerDraftId: `draft-${action.id}` } : {};
+      },
+      // A provider that sends through a queue refuses there, before the request leaves.
+      get dispatch() {
+        return refuse();
       },
       perform: async (action) => {
         await this.gate?.();

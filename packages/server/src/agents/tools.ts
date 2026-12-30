@@ -278,6 +278,10 @@ const MESSAGES: Record<string, [message: string, fix: string]> = {
     'Events arrived after the ones you had read.',
     'Read the new events and decide again.',
   ],
+  watch_already_fired: [
+    'A watch you set in this answer had already happened, so no watch was left.',
+    'Read its result. Then set the watch again if you still need it, and end the run again.',
+  ],
   ending_with_failed_call: [
     'Another call in the same answer did not succeed, so the run did not end.',
     'Read the results, then end the run again when you are done.',

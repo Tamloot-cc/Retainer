@@ -188,7 +188,14 @@ export class AgentRun {
         ? { code: 'unread_events' }
         : last.calls.some((other) => other !== call && other.status !== 'done')
           ? { code: 'ending_with_failed_call' }
-          : ((await this.ports.refuseEnding?.(this.lease, last)) ?? null);
+          : last.calls.some(
+                (other) =>
+                  other.tool === 'watch_set' &&
+                  (other.result as { fired?: unknown } | null)?.fired === true,
+              )
+            ? // No watch is left, and the model has not read what already changed.
+              { code: 'watch_already_fired' }
+            : ((await this.ports.refuseEnding?.(this.lease, last)) ?? null);
     if (refusal) {
       if (call?.status === 'pending')
         await this.tx(async (tx) => {
@@ -348,7 +355,21 @@ export class AgentRun {
       });
     });
     if (!granted.dispatchGranted) return granted;
-    if (service.dispatch) return service.dispatch(this.lease, action);
+    if (service.dispatch)
+      return service.dispatch(this.lease, action).catch(async (error) => {
+        if (endsRun(error)) throw error;
+        // Refused before it left, as a message too long for the provider: the model is told.
+        const refused = await this.tx(async (tx) => {
+          const ended = await refuseReserved(tx, action, (error as AppError).code);
+          if (ended.status !== 'failed') return ended;
+          const [told] = await tx<JobAction[]>`update job_actions
+            set result=${tx.json({ message: (error as AppError).message })}
+            where id=${ended.id} returning *`;
+          return told ?? ended;
+        });
+        if (refused.status !== 'failed') throw error;
+        return refused;
+      });
     if (!service.perform) throw new Error('an outside service must perform or dispatch');
     await this.ports.passed?.('granted', granted);
     return this.record(granted, await service.perform(granted));

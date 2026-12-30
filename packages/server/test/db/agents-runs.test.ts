@@ -1410,4 +1410,45 @@ describe('what a retry, a race or a late change must not break', () => {
     ]);
     expect(run.ended.state).toBe('done');
   });
+
+  it('tells the model when the provider refuses a message before it leaves', async () => {
+    const w = await agentWorld(db);
+    const id = await w.start((await w.agent()).id, { about: await dana(w) });
+    w.mail.tooLong = true;
+    const run = await w.run(id, [
+      send('A very long email.'),
+      (turn) => {
+        expectError(turn, 'invalid_input');
+        expect(JSON.stringify(result(turn))).toContain('18000');
+        w.mail.tooLong = false;
+        return send('A shorter email.');
+      },
+      finish('Sent.'),
+    ]);
+    expect(run.ended.state).toBe('done');
+    expect(w.mail.accepted).toHaveLength(1);
+    expect((await w.agents.getAssignment(w.caller, id)).limits.sendsUsed).toBe(1);
+  });
+
+  it('refuses an ending beside a watch that had already happened', async () => {
+    const w = await agentWorld(db);
+    const person = await dana(w);
+    const id = await w.start((await w.agent()).id, { about: person });
+    const run = await w.run(id, [
+      call('upsert_record', { object: 'person', id: person, values: { jobTitle: 'Patient' } }),
+      {
+        calls: [
+          { tool: 'watch_set', input: { recordId: person, reason: 'Dana changed.' } },
+          { tool: 'wait', input: { for: 'watch', note: 'Waiting for Dana to change.' } },
+        ],
+      },
+      (turn) => {
+        expect(result(turn, 0)).toMatchObject({ fired: true });
+        expectError(turn, 'watch_already_fired', 1);
+        return call('watch_set', { recordId: person, reason: 'Dana changed.' });
+      },
+      waitFor('watch'),
+    ]);
+    expect(run.ended.state).toBe('waiting');
+  });
 });
