@@ -439,10 +439,13 @@ record or email, and the time it fired.
   with `member_access_lost`. Saving or restoring a version as a member with
   access turns it on again. A filter that no longer fits blocks it with
   `invalid_filter`. What happens while it is blocked is not captured.
+- **`sendGapHours`** holds for what a record change, a schedule or code starts,
+  as after a wake-up. A person's start or an email's does not wait.
 - **Schedules with records.** Each match is checked again under its record's
   lock. With `key`, a live assignment on the record is woken. Without it, each
   match starts its own. `reenter` looks at what this trigger started, not at
-  the whole agent. `maxStarts` counts starts and wakes.
+  the whole agent, and a trigger is its name: editing `on` forgets nothing.
+  `maxStarts` counts starts and wakes.
 - **Schedules without records** start a new assignment at each tick, or wake
   the standing one with `key: 'trigger'`. If that one ended, the tick starts
   the next.

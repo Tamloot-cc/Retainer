@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import type { AgentExtensionTool } from '@retainer/shared';
 import { afterAll, describe, expect, it } from 'vitest';
 import { ExtensionTools } from '../../src/agents/extension-tools.js';
+import type { Caller } from '../../src/caller.js';
 import { inWorkspace } from '../../src/db/tx.js';
 import { ExtensionQueue } from '../../src/extension-runtime/queue.js';
 import { ExtensionCatalog } from '../../src/extensions/catalog.js';
@@ -277,6 +278,15 @@ describe.concurrent('extension tools', () => {
     expect(mine.find(({ name }) => name === 'diary_add')).toMatchObject({
       connectionId: adas,
       account: 'Ada Admin',
+      unavailable: null,
+    });
+    // Ada's app and her CLI are told the same as she is.
+    const { userId: _user, ...rest } = w.caller;
+    const person = { id: w.ada.id, name: w.ada.name, check: async () => true };
+    const app = { ...rest, actor: { type: 'agent' as const, id: 'app' }, person };
+    const listed = (await w.agents.capabilities(app as unknown as Caller)).extensionTools;
+    expect(listed.find(({ name }) => name === 'diary_add')).toMatchObject({
+      connectionId: adas,
       unavailable: null,
     });
     const eves = await inWorkspace(w.sql, w.workspaceId, (tx) =>

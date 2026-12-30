@@ -414,7 +414,13 @@ export async function agentWorld(
 
   /** Claims the assignment and runs the scripted model to the run's end. */
   async function run(assignmentId: string, script: Script): Promise<RunResult> {
-    const session = required(await claim(assignmentId));
+    let session = await claim(assignmentId);
+    // A claim skips a job that a worker still holds for a moment. The next pass takes it.
+    for (let tries = 0; !session && tries < 40; tries++) {
+      await new Promise((resolve) => setTimeout(resolve, 25));
+      session = await claim(assignmentId);
+    }
+    if (!session) throw new Error('the assignment had no run to claim');
     let ended = await session.open();
     for (const next of script) {
       if (ended) {

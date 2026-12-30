@@ -20,14 +20,16 @@ const PROMPTING_KINDS = ['reply', 'event', 'answer', 'note', 'action_retry', 'me
 /**
  * Whether a delivery was sent by a person or from outside: a reply, an event,
  * an answer, a note, an authorized resend, or a start by a person (no
- * trigger) or by an event. Such a delivery is claimed first, and a run that
+ * trigger, and no other job's code) or by an event. Such a delivery is claimed first, and a run that
  * holds one is exempt from send spacing (§10.2, §11.4).
  */
 export function promptingDelivery(kind: string, payload: Record<string, unknown>) {
   if ((PROMPTING_KINDS as readonly string[]).includes(kind)) return true;
   // A conversation is like the person writing. A call nobody answered is like a timer.
   if (kind === 'call') return payload.outcome === 'answered';
-  return kind === 'start' && (payload.eventId !== undefined || payload.triggerId === undefined);
+  if (kind !== 'start') return false;
+  if (payload.eventId !== undefined) return true;
+  return payload.triggerId === undefined && payload.startedByJob === undefined;
 }
 
 /** Whether this run's batch holds a prompting delivery. */

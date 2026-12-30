@@ -7,7 +7,7 @@ import { captureJobTransitions } from '../../src/job-runtime/delivery.js';
 import { JobSources } from '../../src/jobs/sources.js';
 import { createRecord, patchRecord } from '../../src/records/service.js';
 import { getSchema } from '../../src/schema/compiled.js';
-import { type AgentWorld, agentWorld, call, finish, required } from '../helpers/agents.js';
+import { type AgentWorld, agentWorld, call, finish, required, result } from '../helpers/agents.js';
 import { useTestDatabase } from '../helpers/db.js';
 
 /** What starts an agent's work: record changes and schedules (docs/specs/agents-rebuild-step-2.md §8). */
@@ -150,6 +150,24 @@ describe.concurrent('a record change', () => {
     const { turns } = await w.run(id, [finish()]);
     expect(turns[0]?.context).toContain('visited');
     expect(await w.process()).toBe(0);
+  });
+
+  it('keeps the gap between messages for the work it starts, as for a timer', async () => {
+    const w = await world();
+    const dana = await w.person();
+    const agent = await w.agent({ sendGapHours: 48, triggers: [w.visited()] });
+    const visit = async () => {
+      await w.set(dana, 'Patient');
+      await w.set(dana, 'Visited');
+      await w.process();
+      return required((await w.jobs(agent.id)).at(-1)).id;
+    };
+    const send = call('email_send', { to: ['dana@example.com'], subject: 'Hi', text: 'Hello' });
+    const first = await w.run(await visit(), [send, finish()]);
+    expect(result(required(first.turns[1])).error).toBeUndefined();
+    const second = await w.run(await visit(), [send, finish()]);
+    expect(result(required(second.turns[1])).error).toMatchObject({ code: 'send_gap' });
+    expect(w.mail.requests).toHaveLength(1);
   });
 
   it('starts once for one change that two workers process at the same time', async () => {
@@ -498,6 +516,26 @@ describe.concurrent('a schedule', () => {
       { matched: 3, started: 2, capped: 1, skipped_reentry: 0 },
       { matched: 3, started: 1, capped: 0, skipped_reentry: 2 },
     ]);
+  });
+
+  it('remembers the records it worked on when its schedule is edited', async () => {
+    const w = await world();
+    await w.person('Due');
+    const daily = w.daily({ ...w.everyone({ reenter: 'never' }) });
+    const agent = await w.agent({ triggers: [daily] });
+    const tick = async () => {
+      await w.due(agent.id);
+      await w.process();
+      await w.process();
+      return w.jobs(agent.id);
+    };
+    expect(await tick()).toHaveLength(1);
+    const later = { ...daily, on: { ...daily.on, cron: '0 10 * * *' } } as AgentTrigger;
+    await w.save(agent.id, [later]);
+    expect(await tick()).toHaveLength(1);
+    // Under another name it is another trigger.
+    await w.save(agent.id, [{ ...later, name: 'other' }]);
+    expect(await tick()).toHaveLength(2);
   });
 
   it('starts once for each record when two workers sweep together, and wakes by key', async () => {

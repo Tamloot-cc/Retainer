@@ -724,6 +724,9 @@ export class AgentTriggers {
       'start',
       jsonValue({
         trigger: { id: trigger.id, name: trigger.name },
+        // What the core reads to tell a timer's start from a person's or an email's.
+        triggerId: trigger.id,
+        ...(eventId && { eventId }),
         ...('routine' in what && { routine: what.routine }),
         goal,
         ...(instructions && { instructions }),
@@ -914,7 +917,7 @@ export class AgentTriggers {
         trigger.action.key === 'record'
           ? await findLiveRecordJob(tx, workspaceId, trigger.plan_id, record)
           : undefined;
-      if (!live && (await this.had(tx, workspaceId, trigger.id, record, spec.reenter)))
+      if (!live && (await this.had(tx, workspaceId, trigger, record, spec.reenter)))
         counts.skipped_reentry++;
       else if (sweep.started + counts.started >= most) counts.capped++;
       else {
@@ -934,18 +937,23 @@ export class AgentTriggers {
     return save(rows.length < SWEEP_PAGE, rows.at(-1)?.id);
   }
 
-  /** Whether `reenter` keeps out a record this trigger started work on before (§8.2). */
+  /**
+   * Whether `reenter` keeps out a record this trigger started work on before
+   * (§8.2). A changed `on` makes a new row, but it is the same trigger by name.
+   */
   private async had(
     tx: Tx,
     workspaceId: string,
-    triggerId: string,
+    trigger: Pick<TriggerRow, 'plan_id' | 'name'>,
     record: string,
     reenter: JobReenter,
   ) {
     if (reenter === 'always') return false;
     const days = typeof reenter === 'object' ? reenter.afterDays : 0;
     const [row] = await tx`select 1 from jobs where workspace_id=${workspaceId}
-      and focus_record_id=${record} and input->>'triggerId'=${triggerId}
+      and plan_id=${trigger.plan_id} and focus_record_id=${record}
+      and input->>'triggerId' in (select id::text from job_triggers
+        where workspace_id=${workspaceId} and plan_id=${trigger.plan_id} and name=${trigger.name})
       and (ended_at is null or ${reenter === 'never'}
         or ended_at>clock_timestamp()-${days}*interval '24 hours') limit 1`;
     return !!row;

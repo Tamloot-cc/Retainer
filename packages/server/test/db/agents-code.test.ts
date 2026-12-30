@@ -4,6 +4,7 @@ import { builtInCodeTools, CTX_TOOLS } from '../../src/agents/code.js';
 import { agentsGuide } from '../../src/agents/guide.js';
 import { inWorkspace, type Tx } from '../../src/db/tx.js';
 import { lockJobThread, lockPlanRouting } from '../../src/job-runtime/delivery.js';
+import { promptingDelivery } from '../../src/job-runtime/plan-rules.js';
 import { createRecord } from '../../src/records/service.js';
 import { type CodeWorld, codeWorld } from '../helpers/agent-code.js';
 import { call, finish, required, result } from '../helpers/agents.js';
@@ -663,7 +664,10 @@ describe.concurrent('who may go on with a call', () => {
     const first = required(await w.claim(id));
     await first.open();
     await expect(first.answer(call('act', {}))).rejects.toMatchObject({ code: 'stale_lease' });
-    expect((await w.agents.get(w.caller, agent.id)).versionNumber).toBe(2);
+    // The worker in the background may have taken the check first.
+    await w.waitFor(async () =>
+      expect((await w.agents.get(w.caller, agent.id)).versionNumber).toBe(2),
+    );
     await w.run(id, [
       (turn) => {
         expect(turn.context).toMatch(/act\([^\n]*→ old/);
@@ -718,12 +722,15 @@ it('starts more of its own work from code, once, for the same member and not wit
     about: { id: dana },
     startedBy: { type: 'agent' },
   });
-  const inbox = await w.owner`select kind,cause,cause_depth from job_inbox where job_id=${started}
+  const inbox = await w.owner<{ kind: string; payload: Record<string, unknown> }[]>`
+    select kind,payload,cause,cause_depth from job_inbox where job_id=${started}
     order by seq`;
   expect(inbox).toMatchObject([
     { kind: 'start', cause: [agent.id], cause_depth: 1 },
     { kind: 'start', cause: [agent.id], cause_depth: 1 },
   ]);
+  // No person asked for it, so it keeps the gap between messages.
+  expect(inbox.map((row) => promptingDelivery(row.kind, row.payload))).toEqual([false, false]);
 
   // The eighth start in a row is refused.
   const deep = await w.start(agent.id);

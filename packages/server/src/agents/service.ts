@@ -288,10 +288,11 @@ export class Agents {
   async capabilities(caller: Caller): Promise<AgentCapabilities> {
     this.reader(caller);
     const ws = caller.workspaceId;
+    // An app, a key or the CLI lists the accounts of the person it works for.
+    const member = caller.userId ?? caller.cli?.userId ?? caller.person?.id ?? null;
     const { recordTypes, extensionTools } = await this.tx(caller, async (tx) => ({
       recordTypes: triggerTypes(await getSchema(tx, ws)),
-      extensionTools:
-        (await this.options.extensions?.capabilities(tx, ws, caller.userId ?? null)) ?? [],
+      extensionTools: (await this.options.extensions?.capabilities(tx, ws, member)) ?? [],
     }));
     return {
       recordTypes,

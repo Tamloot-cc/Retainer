@@ -127,6 +127,7 @@ export async function startFromStep(
       goal,
       ...(instructions && { instructions }),
       by: { type: 'agent', id: me.id, name: me.agent },
+      startedByJob: me.id,
     }) as JobInput,
     [...new Set([...me.cause, me.plan_id])].sort(),
     depth,

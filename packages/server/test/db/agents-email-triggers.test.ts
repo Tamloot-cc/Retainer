@@ -11,6 +11,7 @@ import { AgentTriggers } from '../../src/agents/triggers.js';
 import { AgentChecks } from '../../src/agents/versions.js';
 import type { Caller } from '../../src/caller.js';
 import { JobEngine } from '../../src/job-runtime/engine.js';
+import { promptingDelivery } from '../../src/job-runtime/plan-rules.js';
 import { jobRules } from '../../src/jobs/rules.js';
 import { agentToolHost } from '../../src/mcp/agent-tools.js';
 import { createRecord } from '../../src/records/service.js';
@@ -143,6 +144,9 @@ describe('a new email', () => {
     expect(job?.focus_record_id).toBe(dana);
     const id = required(job).id;
     expect((await w.events(id)).map((event) => event.kind)).toEqual(['start', 'message']);
+    // A person wrote, so the answer does not wait for the gap between messages.
+    const [begun] = await w.events(id);
+    expect(promptingDelivery('start', required(begun).payload)).toBe(true);
 
     // A later email on the thread goes to its owner, in the import.
     w.receive('Never mind.', thread);
