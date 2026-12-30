@@ -370,7 +370,7 @@ input is:
 | The routine                        | The run ends as                                          |
 | ---------------------------------- | -------------------------------------------------------- |
 | Returns nothing, or `{ outcome }`  | `finish`, if only routines have run on this assignment and nothing is left to wake it. Otherwise the assignment goes back to how it was |
-| Returns `{ wait: { at, reason } }` | `wait`. The same routine is called again at that time, as a new call with `wakeup` in its input |
+| Returns `{ wait: { at, reason } }` | `wait`. The same routine is called again at that time, as a new call with `wakeup` in its input. The model is not woken, so its own `wait` for `wakeup` needs a wake-up of its own |
 | Has an unknown step                | Waiting. Settling the step carries the call on, and its ending applies then |
 | Throws                             | Failed, with `routine_failed` and the message            |
 | Returns anything else, an outcome over 4,000 characters or a `wait` without a reason | Failed, with `routine_failed` and what a routine returns |

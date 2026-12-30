@@ -319,7 +319,10 @@ export async function gatherContext(
     ...questions
       .filter((q) => q.answer !== null)
       .map((q) => `Answered question ${q.id}: ${q.question} → ${text(q.answer, 600)}`),
-    ...wakeups.map((w) => `Pending wake-up ${w.id} at ${stamp(w.at, timeZone)}: ${w.reason}`),
+    ...wakeups.map(
+      (w) =>
+        `Pending wake-up ${w.id} at ${stamp(w.at, timeZone)}: ${w.reason}${w.routine ? ` (it calls the routine ${w.routine.name} and does not wake you)` : ''}`,
+    ),
     ...watches.map((w) => `Pending watch ${w.id} on record ${w.record_id}: ${w.reason}`),
     ...unknown.map((a) =>
       a.kind === 'function'

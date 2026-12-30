@@ -3,7 +3,25 @@ import { AppError } from '../errors.js';
 import { routeJobDelivery } from './delivery.js';
 import type { JobLease, JobView } from './types.js';
 
-export type JobWakeup = { id: string; job_id: string; at: Date; reason: string };
+export type JobWakeup = {
+  id: string;
+  job_id: string;
+  at: Date;
+  reason: string;
+  /**
+   * The routine call that asked for it, in what it returned or in a step. It
+   * calls that routine again, and does not reach the model.
+   */
+  routine: { name: string; callId: string } | null;
+};
+
+/** The columns of `JobWakeup`, for `job_wakeups w`. */
+const wakeupColumns = (tx: Tx) => tx`w.id,w.job_id,w.at,w.reason,
+  (select jsonb_build_object('name',a.operation,'callId',a.id) from job_actions asked
+    join job_actions a on a.workspace_id=asked.workspace_id
+      and a.id=coalesce(asked.parent_id,asked.id)
+    where asked.workspace_id=w.workspace_id and asked.id=w.action_id
+      and a.request->'operation'->>'role'='routine') as routine`;
 
 /**
  * `jobs.timer_at` is derived for an assignment: its earliest pending wake-up.
@@ -23,7 +41,7 @@ export async function syncTimer(tx: Tx, workspaceId: string, jobId: string) {
 }
 
 export function pendingWakeups(tx: Tx, workspaceId: string, jobId: string) {
-  return tx<JobWakeup[]>`select id,job_id,at,reason from job_wakeups
+  return tx<JobWakeup[]>`select ${wakeupColumns(tx)} from job_wakeups w
     where workspace_id=${workspaceId} and job_id=${jobId} and cancelled_at is null
       and fired_at is null order by at,id`;
 }
@@ -83,15 +101,10 @@ export async function cancelWakeup(tx: Tx, workspaceId: string, jobId: string, i
  * wake-up's row, so a second look at the same row appends nothing.
  */
 export async function fireDueWakeups(tx: Tx, job: JobView, now: Date) {
-  const due = await tx<(JobWakeup & { routine: { name: string; callId: string } | null })[]>`
+  const due = await tx<JobWakeup[]>`
     update job_wakeups w set fired_at=${now}
     where workspace_id=${job.workspace_id} and job_id=${job.id} and cancelled_at is null
-      and fired_at is null and at<=${now} returning id,job_id,at,reason,
-      (select jsonb_build_object('name',a.operation,'callId',a.id) from job_actions asked
-        join job_actions a on a.workspace_id=asked.workspace_id
-          and a.id=coalesce(asked.parent_id,asked.id)
-        where asked.workspace_id=w.workspace_id and asked.id=w.action_id
-          and a.request->'operation'->>'role'='routine') as routine`;
+      and fired_at is null and at<=${now} returning ${wakeupColumns(tx)}`;
   for (const wakeup of due.sort((a, b) => a.at.getTime() - b.at.getTime()))
     await routeJobDelivery(tx, job.workspace_id, {
       planId: job.plan_id,
@@ -103,7 +116,6 @@ export async function fireDueWakeups(tx: Tx, job: JobView, now: Date) {
         wakeupId: wakeup.id,
         reason: wakeup.reason,
         at: wakeup.at.toISOString(),
-        // A routine asked for it, in what it returned or in a step, so the same routine is called again.
         ...(wakeup.routine && { routine: wakeup.routine }),
       },
       jobIds: [job.id],

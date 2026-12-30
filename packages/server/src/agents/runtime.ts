@@ -215,7 +215,9 @@ export class AgentRuntime {
       }
       if (ending.kind !== 'wait') return null;
       const waits = {
-        wakeup: async () => (await pendingWakeups(tx, ws, lease.jobId)).length > 0,
+        // One a routine asked for calls the routine, and the model would never hear of it.
+        wakeup: async () =>
+          (await pendingWakeups(tx, ws, lease.jobId)).some(({ routine }) => !routine),
         watch: async () => (await pendingWatches(tx, ws, lease.jobId)).length > 0,
         reply: async () =>
           (

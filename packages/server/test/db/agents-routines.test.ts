@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import type { AgentTrigger } from '@retainer/shared';
 import { describe, expect, it, vi } from 'vitest';
 import { inWorkspace } from '../../src/db/tx.js';
@@ -362,6 +363,43 @@ describe.concurrent('a routine', () => {
     });
     expect(await w.lastRun(id)).toMatchObject({ model_answers: 0 });
   }, 60_000);
+
+  it.each([
+    [
+      'returned',
+      `return { wait: { at: new Date(Date.now() + 3_600_000).toISOString(), reason: 'the visit' } };`,
+    ],
+    ['set in a step', `await ctx.wakeup_set('later', { inMinutes: 60, reason: 'the visit' });`],
+  ])(
+    'does not let the model wait for a wake-up it %s',
+    async (_how, body) => {
+      const w = await world();
+      const agent = await w.codeAgent(routine(body), { triggers: [w.trigger()] });
+      w.work();
+      const id = await w.book(agent.id);
+      await w.runs(id);
+      expect(await w.job(id)).toMatchObject({ state: 'waiting' });
+      await w.agents.messageAssignment(w.caller, id, {
+        text: 'Ask Dana after the visit.',
+        idempotencyKey: randomUUID(),
+      });
+      const wait = call('wait', { for: 'wakeup', note: 'After the visit.' });
+      await w.run(id, [
+        (turn) => {
+          expect(turn.context).toMatch(/Pending wake-up .*the visit \(it calls the routine/);
+          return wait;
+        },
+        (turn) => {
+          expect(JSON.stringify(turn.results)).toContain('wait_without_wake');
+          return call('wakeup_set', { inMinutes: 61, reason: 'Ask Dana.' });
+        },
+        // Its own does wake it.
+        wait,
+      ]);
+      expect(await w.job(id)).toMatchObject({ state: 'waiting' });
+    },
+    60_000,
+  );
 
   it('leaves no wake-up behind when what it returned cannot be saved', async () => {
     const w = await world();
