@@ -38,7 +38,7 @@ export const AGENT_ASSIGNMENT_TOOLS = [
 ] as const;
 export type AgentAssignmentTool = (typeof AGENT_ASSIGNMENT_TOOLS)[number];
 
-export const AGENT_MAIL_PROVIDERS = ['gmail', 'resend_inbox'] as const;
+export const AGENT_MAIL_PROVIDERS = ['resend_inbox'] as const;
 export type AgentMailProvider = (typeof AGENT_MAIL_PROVIDERS)[number];
 
 export const agentLimitsSchema = z.strictObject({
@@ -66,7 +66,7 @@ export const agentDefinitionSchema = z.strictObject({
         accountId: z
           .uuid()
           .describe(
-            'The mailbox: a Gmail connection, or the installation of the Resend inbox extension.',
+            'Installation ID of the workspace Resend Inbox. A workspace admin must enable the extension first.',
           ),
       })
       .optional(),
@@ -138,8 +138,7 @@ const reason = z.string().trim().min(1).max(500);
 const email = z.email().max(320);
 
 export const emailSendInputSchema = z.strictObject({
-  to: z.array(email).min(1).max(50),
-  cc: z.array(email).max(50).optional(),
+  to: z.array(email).length(1),
   subject: z
     .string()
     .min(1)
@@ -153,15 +152,6 @@ export type EmailSendInput = z.infer<typeof emailSendInputSchema>;
 export const emailReplyInputSchema = z.strictObject({
   replyTo: z.uuid().describe('The email event record being answered.'),
   text: z.string().min(1).max(50_000),
-  html: z.string().min(1).max(200_000).optional(),
-  to: z.array(email).min(1).max(50).optional(),
-  cc: z.array(email).max(50).optional(),
-  subject: z
-    .string()
-    .min(1)
-    .max(500)
-    .regex(/^[^\r\n]*$/)
-    .optional(),
 });
 export type EmailReplyInput = z.infer<typeof emailReplyInputSchema>;
 

@@ -160,7 +160,6 @@ export async function appendGmailMessage(
     return { kind: 'no_match' as const };
   const focus = participants.length ? undefined : await liveThreadFocus(tx, workspaceId, owner);
   const links = focus ? [{ recordId: focus }] : participants;
-  const senders = addressSet(input.from);
 
   const identity = gmailIdentity(input, binding);
   const [prior] = await tx<{ id: string; object_type_id: string; deleted_at: Date | null }[]>`
@@ -192,8 +191,8 @@ export async function appendGmailMessage(
   if (existing?.deleted_at) return { kind: 'removed' as const };
   if (existing && existing.object_type_id !== object.id) {
     if (!prior)
-      await tx`insert into gmail_deliveries(workspace_id,installation_id,connection_id,message_id,provider_message_id,provider_thread_id,senders)
-        values(${workspaceId},${binding.installationId},${binding.connectionId},${existing.id},${input.messageId},${input.threadId},${senders}::text[])`;
+      await tx`insert into gmail_deliveries(workspace_id,installation_id,connection_id,message_id,provider_message_id,provider_thread_id)
+        values(${workspaceId},${binding.installationId},${binding.connectionId},${existing.id},${input.messageId},${input.threadId})`;
     await observe(existing.id, existing.object_type_id);
     return {
       kind: 'imported' as const,
@@ -263,8 +262,8 @@ export async function appendGmailMessage(
     });
   }
   if (!prior)
-    await tx`insert into gmail_deliveries(workspace_id,installation_id,connection_id,message_id,provider_message_id,provider_thread_id,senders)
-      values(${workspaceId},${binding.installationId},${binding.connectionId},${messageId},${input.messageId},${input.threadId},${senders}::text[])`;
+    await tx`insert into gmail_deliveries(workspace_id,installation_id,connection_id,message_id,provider_message_id,provider_thread_id)
+      values(${workspaceId},${binding.installationId},${binding.connectionId},${messageId},${input.messageId},${input.threadId})`;
   await joinEventThreads(
     tx,
     workspaceId,

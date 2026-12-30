@@ -409,32 +409,6 @@ describe.each(MAIL_PROVIDERS)('sends, replies, addresses and recovery (%s)', (pr
   });
 });
 
-it('rebinds a saved send to a reconnect by the same owner while staying pinned', async () => {
-  const w = await agentWorld(db, 'gmail');
-  const agent = await w.agent();
-  const id = await w.start(agent.id, { about: await dana(w) });
-  const first = required(await w.claim(id));
-  await first.open();
-  await first.save(send('Hello'));
-  await w.owner`update job_actions set extension_job_id=${randomUUID()} where job_id=${id} and effect_class='send'`;
-  await loseWorker(w, first.lease.runId);
-  await w.owner`update extension_connections set generation=2 where id=${w.mail.account.connectionId}`;
-  w.mail.account = { ...w.mail.account, generation: 2 };
-  await w.agents.saveVersion(w.caller, agent.id, {
-    definition: w.definition({ channels: {}, tools: ['search'] }),
-  });
-  const workers = await Promise.all([w.claim(id), w.claim(id)]);
-  expect(workers.filter(Boolean)).toHaveLength(1);
-  expect(
-    await w.owner`select extension_job_id from job_actions where job_id=${id} and effect_class='send'`,
-  ).toEqual([{ extension_job_id: null }]);
-  await required(workers.find(Boolean)).open();
-  expect(w.mail.requests).toHaveLength(1);
-  const [action] =
-    await w.owner`select account_binding, status from job_actions where job_id=${id} and effect_class='send'`;
-  expect(action).toMatchObject({ status: 'done', account_binding: { generation: 2 } });
-});
-
 describe('one at a time', () => {
   it('lets one of two workers claim an assignment', async () => {
     const w = await agentWorld(db);
@@ -1675,44 +1649,10 @@ it('skips watch delivery when the writer has agents disabled', async () => {
   expect((await w.inbox(id)).filter((e) => e.kind === 'watch')).toHaveLength(1);
 });
 
-it('keeps both messages when two mailboxes use the same provider message ID', async () => {
-  const w = await agentWorld(db, 'gmail');
-  const { id, agent, threadId } = await withThread(w);
-  const earlier = await w.deliver({ threadId, from: DANA, text: 'Message in the first mailbox' });
-  const accountId = randomUUID();
-  const eve = w.callerOf(w.eve);
-  await w.owner`insert into extension_connections(id,workspace_id,installation_id,owner,owner_id,state,settings)
-  values(${accountId},${w.workspaceId},${w.mail.account.installationId},${w.owner.json(eve.actor)},${w.eve.id},'active','{"gmailCompose":true}')`;
-  w.mail.account = { ...w.mail.account, connectionId: accountId, ownerId: w.eve.id };
-  await w.agents.saveVersion(eve, agent, {
-    definition: w.definition({ channels: { email: { provider: 'gmail', accountId } } }),
-  });
-  await w.run(id, [send('Message in the second mailbox'), waitFor('reply')]);
-  await w.owner`update job_actions set provider_message_id=${`in-${earlier.eventId}`}
-    where job_id=${id} and account_binding->>'connectionId'=${accountId}`;
-  await w.agents.messageAssignment(w.caller, id, {
-    text: 'Continue',
-    idempotencyKey: randomUUID(),
-  });
-  await w.run(id, [
-    (turn) => {
-      expect(turn.context).toContain('Message in the first mailbox');
-      expect(turn.context).toContain('Message in the second mailbox');
-      return finish();
-    },
-  ]);
-});
-
-it('refuses a changed owner and a revoked Gmail send permission at claim', async () => {
-  for (const change of ['owner', 'permission']) {
-    const w = await agentWorld(db, 'gmail');
-    const id = await w.start((await w.agent()).id, { about: await dana(w) });
-    if (change === 'owner') {
-      await w.owner`update extension_connections set owner=${w.owner.json({ type: 'user', id: w.eve.id })},owner_id=${w.eve.id} where id=${w.mail.account.connectionId}`;
-      w.mail.account = { ...w.mail.account, ownerId: w.eve.id };
-    } else
-      await w.owner`update extension_connections set settings='{"gmailCompose":false}' where id=${w.mail.account.connectionId}`;
-    expect(await w.claim(id)).toBeUndefined();
-    expect((await w.job(id)).runs_started).toBe(0);
-  }
+it('does not claim an assignment after its workspace inbox is disabled', async () => {
+  const w = await agentWorld(db);
+  const id = await w.start((await w.agent()).id, { about: await dana(w) });
+  await w.owner`update extension_installations set state='disabled' where id=${w.mail.account.installationId}`;
+  expect(await w.claim(id)).toBeUndefined();
+  expect((await w.job(id)).runs_started).toBe(0);
 });

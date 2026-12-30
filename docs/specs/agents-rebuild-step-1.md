@@ -142,7 +142,7 @@ run keeps its state and carries the error in `state_reason`.
 type AgentDefinition = {
   instructions: string;                 // up to 200,000 characters, as playbooks today
   tools: string[];                      // names from the catalog of §6
-  channels: { email?: { provider: 'gmail' | 'resend_inbox'; accountId: string } };  // a mailbox of an installed mail extension
+  channels: { email?: { provider: 'resend_inbox'; accountId: string } };  // a mailbox of an installed mail extension
   limits: { days: number; runs: number; sends: number; modelUsd: number };
   stop?: { objectTypeId: string; filter: RecordFilter };  // on the `about` record; ends the assignment
   sendGapHours?: number;                // between proactive sends
@@ -155,25 +155,17 @@ type AgentDefinition = {
 gap is in whole hours for the same reason. The agent's name and description
 are not in the definition. They are sent beside it (§9).
 
-**Email is a mailbox of a mail extension.** Step 1 supports the two the
-core already sends through: Gmail (`gmail_send_email`, through
-`jobs/gmail-actions.ts`) and the Resend inbox (`inbox_send_email` and
-`inbox_reply`, as extension tools). Both already reach a job's thread
-through `sources/job-messages.ts`, which is written for any threaded
-source. The agent sees one pair of tools, `email_send` and `email_reply`,
-whatever the provider. Behind them sits a small adapter per provider, the
-one place a provider's name appears:
+**One optional workspace inbox.** A workspace admin enables the
+[Resend Inbox extension](extensions-resend-inbox.md) and chooses the address.
+An Editor can then name that installation in the agent version. An agent
+without email needs no inbox. Creating a workspace or agent provisions nothing.
 
-| An adapter gives          | Used for                                              |
-| ------------------------- | ----------------------------------------------------- |
-| *resolve*                 | The account, recipients and targets, when the decision is saved |
-| *dispatch*                | Sending from a reserved action                        |
-| The thread ID of a send   | Claiming the address                                  |
-| Whether it can look a send up, and whether it recognizes a repeated key | Recovery (§5.3)        |
-| Who owns the mailbox      | A member, or the workspace                            |
-
-A third mail service later is one more adapter and one more value of
-`provider`. Do not branch on the provider outside the adapters.
+The extension already owns provisioning, inbound sync and sending. The
+adapter maps `email_send` and `email_reply` to `inbox_send_email` and
+`inbox_reply`. Step 1 excludes personal Gmail accounts. A reconnect can
+allocate a new connection ID, and the same member can connect a different
+Google account. Supporting that later requires a stable mailbox identity
+across sending, import and thread routing. Existing Jobs retain Gmail.
 
 `code` and `triggers` join this type in step 2 and `channels.whatsapp` and
 `channels.phone` in step 3. Leave room, add nothing now.
@@ -204,13 +196,11 @@ object type: the member's scopes and the definition's tool list decide. A
 version change builds the authority again and asks for no member approval
 (`needsMemberApproval` is not applied).
 
-**Whose mailbox.** The adapter says who owns a mailbox. A member's
-mailbox, such as a Gmail connection, can be named only by that member when
-they save the version, as a send from it needs that member today. A
-workspace mailbox, such as the Resend inbox, can be named by any Editor.
-An assignment uses the version's mailbox whoever starts it, and never the
-starter's own. The mailbox's owner and its send grant are checked again at
-dispatch.
+**Whose mailbox.** Every assignment inherits its version's workspace
+inbox. Resolve that installation and its send tools at each claim, including
+retries of a pinned version. Recheck access at dispatch. A disabled inbox
+does not fall back to another sender. Keep existing threads with their
+original installation.
 
 **States.** A new agent is `draft` until it is first turned on. On is
 `active` and paused is `paused`. There is no reversible "off": archiving
@@ -382,17 +372,13 @@ same validation and permissions apply. Extension tools join in step 2.
 Every write records the actor as the agent, with the assignment and run as
 its source.
 
-Both email tools take one input for every provider: `to`, `cc?`,
-`subject`, `text`, `html?`, and on `email_reply` the email event record
-being answered. The adapter maps it to the provider's own shape
-(`gmailComposeInputSchema`, the Resend inbox's input). `email_send` takes
-no reply target and `email_reply` requires one. Check ownership of the
-reply thread at reservation. Another live owner's thread returns
-`address_owned` with the owner's ID and goal. For new mail the address is
-unknown until the provider gives the send its thread ID: Gmail when it
-creates the draft (keep that claim in `api/routes/gmail.ts`, before
-sending), the Resend inbox when it accepts the send. The address is the
-mailbox and thread ID. Two threads to one recipient are distinct.
+`email_send` takes one address in `to`, a subject, text and optional HTML.
+`email_reply` takes the email event ID in `replyTo` and plain text. The inbox
+determines the recipient and keeps the subject. Check thread ownership at
+reservation. Another live owner's thread returns `address_owned` with the
+owner's ID and goal. New mail is tracked by message ID until the thread is
+known. An address is an installation and thread ID. Two threads to one
+recipient are distinct.
 
 ### 6.2 The assignment tools
 
@@ -469,7 +455,7 @@ An assignment's inbox rows use the kinds above. Jobs keep their existing kinds.
 
 Routing an incoming email, in one transaction with its receipt. Today
 `sources/job-messages.ts` finds a thread's owner for any threaded source,
-and `sources/job-gmail.ts` uses it for Gmail and appends a `reply`:
+including the workspace Resend inbox.
 
 1. A live assignment owns the thread: append a `message` event.
 2. Nobody owns it: step 1 has no incoming trigger, so the message is kept

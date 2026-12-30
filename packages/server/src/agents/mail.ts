@@ -1,4 +1,3 @@
-import { gmailRegistrationId } from '@retainer/extension/gmail-provider';
 import {
   type AgentMailProvider,
   type EmailReplyInput,
@@ -9,7 +8,6 @@ import type { Sql } from '../db/client.js';
 import { inWorkspace, type Tx } from '../db/tx.js';
 import { AppError } from '../errors.js';
 import type { RuntimeCatalog } from '../extension-runtime/availability.js';
-import type { StoredBindingPlan } from '../extension-runtime/bindings.js';
 import type { ExtensionQueue } from '../extension-runtime/queue.js';
 import { installedTools } from '../extensions/tools.js';
 import { readAction, refuseReserved } from '../job-runtime/actions.js';
@@ -28,8 +26,6 @@ import {
 import { jobExtensionTools } from '../jobs/extension-tools.js';
 import { jobToolBinding, jobToolGrant, jobToolReady } from '../jobs/tool-contracts.js';
 import { normalizeEmail } from '../records/derive.js';
-import { getSchema } from '../schema/compiled.js';
-import { gmailReplyTarget } from '../sources/gmail-compose.js';
 import { threadMessages } from '../sources/job-messages.js';
 
 /**
@@ -89,8 +85,6 @@ export type MailAdapter = {
   /** Provider name used by the extension when it differs from the definition. */
   accountProvider?: string;
   provider: AgentMailProvider;
-  /** A member's mailbox can be named only by that member. A workspace mailbox by any Editor. */
-  owner: 'member' | 'workspace';
   /** Whether a send can be looked up after its answer was lost (§5.3). */
   lookup: boolean;
   /** Whether the provider recognizes a repeated key, so a lost send may be repeated. */
@@ -207,112 +201,10 @@ export function extensionMailboxes(
         jobToolReady(tool),
     );
 
-  const gmail: MailAdapter = {
-    provider: 'gmail',
-    owner: 'member',
-    // Gmail has no lookup of a send in this code. The draft is its repeat key: Gmail
-    // removes a draft as it sends it, inside the queue's own attempt, never across runs.
-    lookup: false,
-    repeatKey: false,
-    async mailbox(tx, workspaceId, accountId) {
-      const [connection] = await tx<
-        {
-          id: string;
-          installation_id: string;
-          owner_id: string;
-          generation: number;
-          label: string | null;
-        }[]
-      >`select c.id,c.installation_id,c.owner_id,c.generation,
-          coalesce(c.settings->>'email',c.settings->>'address') as label
-        from extension_connections named
-        join extension_connections c on c.workspace_id=named.workspace_id
-          and c.installation_id=named.installation_id and c.owner_id=named.owner_id
-          and (named.state='disconnected' or c.id=named.id)
-        join extension_installations i on i.workspace_id=c.workspace_id and i.id=c.installation_id
-        where named.workspace_id=${workspaceId} and named.id=${accountId} and c.state='active'
-          and i.state='active' and i.registration_id=${gmailRegistrationId}`;
-      if (!connection) return;
-      const tools = await sendTools(tx, connection.installation_id, ['gmail_send_email']);
-      const [tool] = tools;
-      if (!tool) return;
-      return {
-        account: jobToolBinding(tool, connection, connection.owner_id),
-        tools: tools.map(jobToolGrant),
-        label: connection.label,
-      };
-    },
-    async resolve(tx, workspaceId, account, request) {
-      if (!account.connectionId) throw invalid('This agent has no Gmail mailbox.');
-      const { input } = request;
-      let to = input.to?.map(normalizeEmail) ?? [];
-      const cc = input.cc?.map(normalizeEmail) ?? [];
-      let reply: { messageId: string; threadId: string } | null = null;
-      if (request.tool === 'email_reply') {
-        const [installation] = await tx<{ bindings: StoredBindingPlan | null }[]>`
-          select bindings from extension_installations where id=${account.installationId}`;
-        reply = await gmailReplyTarget(
-          tx,
-          workspaceId,
-          await getSchema(tx, workspaceId),
-          installation?.bindings ?? null,
-          account.connectionId,
-          request.input.replyTo,
-        );
-        if (!to.length) {
-          const [delivery] = await tx<
-            { senders: string[] | null }[]
-          >`select senders from gmail_deliveries
-            where workspace_id=${workspaceId} and connection_id=${account.connectionId}
-              and message_id=${request.input.replyTo} order by provider_message_id limit 1`;
-          to = delivery?.senders ?? [];
-        }
-        if (!to.length)
-          throw invalid('Pass `to`: the sender of this email is not recorded on its event.');
-      }
-      const body = input.text;
-      const subject = input.subject;
-      return {
-        operation: 'gmail_send_email',
-        // Gmail sends plain text. `html` is left out.
-        input: {
-          to: to.map((email) => ({ email })),
-          ...(cc.length && { cc: cc.map((email) => ({ email })) }),
-          ...(subject !== undefined && { subject }),
-          body,
-          ...(request.tool === 'email_reply' && { replyTo: request.input.replyTo }),
-        },
-        resolvedInput: { to, cc, body, ...(subject !== undefined && { subject }), reply },
-        recipients: [...to, ...cc],
-        ...(reply && {
-          thread: {
-            identity: {
-              provider: account.provider,
-              accountId: jobThreadAccount(account),
-              providerThreadId: reply.threadId,
-            },
-            messageIds: [],
-          },
-        }),
-      };
-    },
-    conversation(tx, workspaceId, account, { threads }) {
-      return tx<MailMessage[]>`select d.provider_message_id as "providerMessageId",
-          d.message_id as "eventId",b.occurred_at as at,r.label as title,b.body as text
-        from gmail_deliveries d
-          join event_bodies b on b.workspace_id=d.workspace_id and b.event_id=d.message_id
-          join records r on r.workspace_id=d.workspace_id and r.id=d.message_id
-            and r.deleted_at is null
-        where d.workspace_id=${workspaceId} and d.connection_id=${account.connectionId}
-          and d.provider_thread_id=any(${threads}::text[]) order by b.occurred_at,d.message_id`;
-    },
-    service,
-  };
-
   const resendInbox: MailAdapter = {
     provider: 'resend_inbox',
     accountProvider: 'resend-inbox',
-    owner: 'workspace',
+
     lookup: false,
     // Resend recognizes a repeated idempotency key for 24 hours, and the inbox extension
     // sends every attempt of one tool job under one key. A new run cannot reuse it: the
@@ -335,9 +227,9 @@ export function extensionMailboxes(
     },
     async resolve(tx, workspaceId, account, request) {
       if (request.tool === 'email_send') {
-        const { to, cc, subject, text, html } = request.input;
+        const { to, subject, text, html } = request.input;
         const [address] = to;
-        if (!address || to.length > 1 || cc?.length)
+        if (!address || to.length > 1)
           throw invalid(
             'This mailbox sends to one recipient: pass one address in `to` and no `cc`.',
           );
@@ -349,11 +241,7 @@ export function extensionMailboxes(
         };
         return mail;
       }
-      const { replyTo, text, to, cc, subject } = request.input;
-      if (to || cc || subject)
-        throw invalid(
-          'A reply from this mailbox goes to the address the email names and keeps its subject: leave out `to`, `cc` and `subject`.',
-        );
+      const { replyTo, text } = request.input;
       const [target] = await tx<
         { item_id: string; account_id: string; thread_id: string | null; body: string }[]
       >`select i.id as item_id,i.account_id,i.thread_id,b.body from source_revisions r
@@ -403,5 +291,5 @@ export function extensionMailboxes(
     },
     service,
   };
-  return { gmail, resend_inbox: resendInbox };
+  return { resend_inbox: resendInbox };
 }

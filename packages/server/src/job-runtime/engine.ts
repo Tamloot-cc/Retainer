@@ -408,13 +408,6 @@ export class JobEngine {
       if (finalReason) job.final_run_id = run.id;
     }
     if (!run) throw new Error('job run claim returned no row');
-    // A submitted send keeps its evidence. Only unsubmitted calls follow a reconnect.
-    const account = binding?.accounts[0];
-    // Disconnect cancels the old queue child. Enqueue again under the new connection's dedupe scope.
-    if (account)
-      await tx`update job_actions set extension_job_id=null,account_binding=${tx.json(jsonValue(account))}
-      where workspace_id=${workspaceId} and job_id=${jobId} and status='pending'
-        and dispatch_state='reserved' and effect_class='send' and account_binding is distinct from ${tx.json(jsonValue(account))}::jsonb`;
     await tx`update jobs set ${binding ? tx`authority=${tx.json(jsonValue(job.authority))},` : tx``} state='running',next_run_at=null,urgent_at=null,runs_started=${job.runs_started},final_run_id=${job.final_run_id} where id=${jobId}`;
     return this.snapshot(
       tx,

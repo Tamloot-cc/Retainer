@@ -2842,8 +2842,6 @@ export const gmailDeliveries = pgTable(
     connectionId: uuid('connection_id').notNull(),
     messageId: uuid('message_id').notNull(),
     providerMessageId: text('provider_message_id').notNull(),
-    /** From addresses of this delivery, including senders without a CRM record. */
-    senders: text('senders').array(),
     providerThreadId: text('provider_thread_id').notNull(),
   },
   (t) => [

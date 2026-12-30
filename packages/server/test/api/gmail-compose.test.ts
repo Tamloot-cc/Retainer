@@ -4,7 +4,6 @@ import { executeGmail } from '@retainer/runner/gmail';
 import { GMAIL, gmailManifest } from '@retainer/runner/gmail-contract';
 import { generateKeyPair } from 'jose';
 import { afterEach, expect, it, vi } from 'vitest';
-import { extensionMailboxes } from '../../src/agents/mail.js';
 import { RUNTIME_ROLE } from '../../src/db/client.js';
 import { inWorkspace } from '../../src/db/tx.js';
 import { ExtensionQueue } from '../../src/extension-runtime/queue.js';
@@ -277,17 +276,6 @@ it('drafts and sends from a member mailbox that allowed it, once per tool call',
     select owner_id from extension_connections where id=${connectionId}`;
   const runtime = db.connect({ role: RUNTIME_ROLE });
   const toolQueue = new ExtensionQueue(runtime, catalog.runtime);
-  const gmail = extensionMailboxes(runtime, catalog.runtime, toolQueue).gmail;
-  if (!gmail) throw new Error('missing Gmail adapter');
-  await inWorkspace(runtime, workspace.id, async (tx) => {
-    const mailbox = await gmail.mailbox(tx, workspace.id, connectionId);
-    if (!mailbox) throw new Error('mailbox unavailable');
-    const resolved = await gmail.resolve(tx, workspace.id, mailbox.account, {
-      tool: 'email_reply',
-      input: { replyTo: inbound.id, text: 'Thanks' },
-    });
-    expect(resolved.recipients).toEqual(['dana@example.test']);
-  });
   const call = (functionId: string, input: Record<string, unknown>) =>
     inWorkspace(runtime, workspace.id, (tx) =>
       toolQueue.enqueueTool(tx, workspace.id, {
@@ -421,16 +409,6 @@ it('drafts and sends from a member mailbox that allowed it, once per tool call',
     code: 'gmail_send_not_allowed',
   });
   expect(drafts).toHaveLength(sent);
-
-  // Gmail authorization allocates a fresh connection ID for the same member.
-  const replacement = randomUUID();
-  await db.owner`update extension_connections set state='disconnected',generation=generation+1,disconnected_at=now() where id=${connectionId}`;
-  await db.owner`insert into extension_connections(id,workspace_id,installation_id,owner,owner_id,state,settings)
-    select ${replacement},workspace_id,installation_id,owner,owner_id,'active','{"gmailCompose":true}' from extension_connections where id=${connectionId}`;
-  const rebound = await inWorkspace(runtime, workspace.id, (tx) =>
-    gmail.mailbox(tx, workspace.id, connectionId),
-  );
-  expect(rebound?.account.connectionId).toBe(replacement);
 
   // An outbox row goes with its job when job retention deletes it.
   await db.owner`delete from extension_jobs where id=${reply}`;

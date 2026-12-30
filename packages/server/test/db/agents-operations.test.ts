@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { automationListInput } from '@retainer/shared';
+import { agentDefinitionSchema, automationListInput } from '@retainer/shared';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { extensionMailboxes } from '../../src/agents/mail.js';
 import { createApiKey } from '../../src/auth/keys.js';
@@ -188,8 +188,8 @@ describe('managing an agent', () => {
     ).toBe('agent_archived');
   });
 
-  it('refuses a definition whose email tools have no mailbox, or name another member’s', async () => {
-    const w = await agentWorld(db, 'gmail');
+  it('requires the workspace Resend inbox for email tools', async () => {
+    const w = await agentWorld(db);
     const { channels: _channels, ...withoutMailbox } = w.definition();
     expect(
       await refusal(
@@ -199,38 +199,19 @@ describe('managing an agent', () => {
         }),
       ),
     ).toBe('mailbox_required');
-    // Ada connected the Gmail account, so only Ada can give it to an agent.
     expect(
-      await refusal(
-        w.agents.create(w.callerOf(w.eve), { name: 'Not mine', definition: w.definition() }),
-      ),
-    ).toBe('mailbox_not_yours');
-    expect(
-      await w.agents.create(w.caller, { name: 'Mine', definition: w.definition() }),
-    ).toMatchObject({
-      mailbox: { provider: 'gmail' },
-    });
-  });
-
-  it('refuses to restore a version that gives the agent another member’s mailbox', async () => {
-    const w = await agentWorld(db, 'gmail');
-    const made = await w.agents.create(w.caller, { name: 'Mine', definition: w.definition() });
-    const withMail = required(made.versionId);
-    // Ada takes her mailbox back from the agent.
-    const { channels: _channels, ...rest } = w.definition();
+      agentDefinitionSchema.safeParse({
+        ...w.definition(),
+        channels: { email: { provider: 'gmail', accountId: randomUUID() } },
+      }).success,
+    ).toBe(false);
+    const made = await w.agents.create(w.caller, { name: 'Workspace', definition: w.definition() });
     await w.agents.saveVersion(w.caller, made.id, {
-      definition: { ...rest, channels: {}, tools: ['search'] },
+      definition: w.definition({ channels: {}, tools: ['search'] }),
     });
-    expect(await refusal(w.agents.restoreVersion(w.callerOf(w.eve), made.id, withMail))).toBe(
-      'mailbox_not_yours',
-    );
-    expect(await w.agents.restoreVersion(w.caller, made.id, withMail)).toMatchObject({
-      mailbox: { provider: 'gmail' },
-    });
-    const [grant] = await w.owner<{ generation: number }[]>`
-      select (grant_ceiling#>>'{triggerMember,accounts,0,generation}')::int as generation
-      from job_plan_versions where id=${withMail}`;
-    expect(grant?.generation).toBeNull();
+    expect(
+      await w.agents.restoreVersion(w.callerOf(w.eve), made.id, required(made.versionId)),
+    ).toMatchObject({ mailbox: { provider: 'resend_inbox' } });
   });
 });
 
@@ -486,7 +467,8 @@ describe('the production mail adapters', () => {
       ownerId: w.ada.id,
       generation: 1,
     };
-    for (const provider of ['gmail', 'resend_inbox'] as const) {
+    {
+      const provider = 'resend_inbox';
       const adapter = required(mailboxes[provider]);
       expect(adapter).toMatchObject({ provider, lookup: false, repeatKey: false });
       await inWorkspace(w.sql, w.workspaceId, async (tx) => {
@@ -543,23 +525,21 @@ describe('the production mail adapters', () => {
       ),
     ).toBe('invalid_input');
     const send = await inWorkspace(w.sql, w.workspaceId, (tx) =>
-      required(mailboxes.gmail).resolve(
+      required(mailboxes.resend_inbox).resolve(
         tx,
         w.workspaceId,
-        { ...account, provider: 'gmail' },
+        { ...account, provider: 'resend_inbox' },
         {
           tool: 'email_send',
           input: { to: ['Dana@Example.com'], subject: 'Hi', text: 'Hello', html: '<p>Hello</p>' },
         },
       ),
     );
-    // Gmail sends plain text: the html is left out.
     expect(send).toMatchObject({
-      operation: 'gmail_send_email',
-      input: { to: [{ email: 'dana@example.com' }], subject: 'Hi', body: 'Hello' },
+      operation: 'inbox_send_email',
+      input: { to: 'dana@example.com', subject: 'Hi', body: 'Hello', html: '<p>Hello</p>' },
       recipients: ['dana@example.com'],
     });
-    expect(JSON.stringify(send)).not.toContain('<p>');
   });
 });
 
