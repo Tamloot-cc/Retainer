@@ -230,9 +230,6 @@ export const checkCall = (sql: Sql, call: FunctionCall) =>
     return { ok: true as const };
   });
 
-const settledByHand = (result: unknown) =>
-  !!result && typeof result === 'object' && Object.keys(result).sort().join() === 'before,resolved';
-
 /** What the code reads for a step: its saved outcome. */
 export function stepResult(action: JobAction): AgentStepResult {
   if (action.status === 'pending') return { status: 'pending' };
@@ -244,7 +241,7 @@ export function stepResult(action: JobAction): AgentStepResult {
         'The result of this step is unknown. It may have happened, so the function stops here and goes on once it is settled.',
     };
   if (action.status === 'failed') return { status: 'failed', ...toolFailure(action) };
-  const result = settledByHand(action.result)
+  const result = (action.request as { settled?: true }).settled
     ? { settled: true }
     : action.tool === 'email_send' || action.tool === 'email_reply'
       ? {

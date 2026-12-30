@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import {
   type Actor,
   type AgentArtifact,
@@ -149,6 +150,7 @@ export type ClaimedCheck = {
   definition: AgentDefinition;
   code: string;
   attempt: number;
+  checkId: string;
 };
 
 /** Checks the code of saved versions, and compiles live code again for a newer runner. */
@@ -160,6 +162,7 @@ export class AgentChecks {
 
   /** Takes one version to check. Another worker looks again a minute later if this one dies. */
   async claim(workspaceId: string, versionId?: string): Promise<ClaimedCheck | null> {
+    const checkId = randomUUID();
     return inWorkspace(this.sql, workspaceId, async (tx) => {
       const [row] = await tx<
         { id: string; plan_id: string; definition: unknown; attempt: number }[]
@@ -172,7 +175,7 @@ export class AgentChecks {
             and coalesce((v.validation->>'nextCheckAt')::timestamptz,'-infinity')<=clock_timestamp()
           order by v.created_at,v.id limit 1 for update of v skip locked
         ) update job_plan_versions v set validation=jsonb_build_object('status','pending',
-          'attempt',coalesce((v.validation->>'attempt')::int,0)+1,
+          'checkId',${checkId}::text,'attempt',coalesce((v.validation->>'attempt')::int,0)+1,
           'nextCheckAt',clock_timestamp()+interval '1 minute')
         from candidate where v.id=candidate.id
         returning v.id,v.plan_id,v.definition,(v.validation->>'attempt')::int as attempt`;
@@ -185,6 +188,7 @@ export class AgentChecks {
         definition,
         code: definition.code ?? '',
         attempt: row.attempt,
+        checkId,
       };
     });
   }
@@ -203,15 +207,15 @@ export class AgentChecks {
             || jsonb_build_object('nextCheckAt',clock_timestamp()+interval '5 seconds')
           where workspace_id=${claimed.workspaceId} and id=${claimed.versionId}
             and validation->>'status'='pending'
-            and (validation->>'attempt')::int=${claimed.attempt}`;
+            and validation->>'checkId'=${claimed.checkId}`;
     });
   }
 
-  /** Only for the attempt that is current, so a slow worker overwrites nothing. */
+  /** Only for the check that is current, so a slow worker overwrites nothing. */
   private async settle(tx: Tx, claimed: ClaimedCheck, validation: AgentValidation) {
     const [row] = await tx`update job_plan_versions set validation=${tx.json(jsonValue(validation))}
       where workspace_id=${claimed.workspaceId} and id=${claimed.versionId}
-        and validation->>'status'='pending' and (validation->>'attempt')::int=${claimed.attempt}
+        and validation->>'status'='pending' and validation->>'checkId'=${claimed.checkId}
       returning id`;
     return !!row;
   }

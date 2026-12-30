@@ -4,7 +4,7 @@ import type { Tx } from '../db/tx.js';
 import { AppError } from '../errors.js';
 import { dispatchState } from './dispatch.js';
 import type { JobAction } from './types.js';
-import { type JobRun, type JobState, type JobView, liveJobStates } from './types.js';
+import { type JobLease, type JobRun, type JobState, type JobView, liveJobStates } from './types.js';
 
 export const isLiveJob = (state: JobState) => liveJobStates.some((live) => live === state);
 export const staleLease = () =>
@@ -56,6 +56,34 @@ export async function abandonDispatches(tx: Tx, run: JobRun) {
   if (unknown.length)
     await tx`update job_actions set status='unknown',error_code='dispatch_unconfirmed',finished_at=clock_timestamp()
     where id=any(${unknown}::uuid[])`;
+}
+
+/** What caused a run: everything that caused its deliveries, as deep as the deepest. */
+export const causeOf = (rows: readonly { cause: string[]; cause_depth: number }[]) => ({
+  cause: [...new Set(rows.flatMap((row) => row.cause))].sort(),
+  depth: Math.max(0, ...rows.map((row) => row.cause_depth)),
+});
+
+/**
+ * Adds to what caused a run under way: deliveries it took in, or the runs whose
+ * work it carries on. The caller admitted the lease in this transaction.
+ */
+export async function addRunCause(
+  tx: Tx,
+  { workspaceId, runId }: JobLease,
+  from: readonly { cause: string[]; cause_depth: number }[] | readonly (string | null)[],
+) {
+  const ids = from.filter((item) => typeof item === 'string');
+  const rows = await tx<{ id: string; cause: string[]; cause_depth: number }[]>`
+    select id,cause,cause_depth from job_runs where workspace_id=${workspaceId}
+      and id=any(${[runId, ...ids]}::uuid[])`;
+  const own = rows.find(({ id }) => id === runId);
+  if (!own) throw staleLease();
+  const given = from.filter((item) => item !== null && typeof item === 'object');
+  const { cause, depth } = causeOf([...rows, ...given]);
+  if (depth > own.cause_depth || cause.length > own.cause.length)
+    await tx`update job_runs set cause=${tx.json(cause)},cause_depth=${depth}
+      where workspace_id=${workspaceId} and id=${runId}`;
 }
 
 export async function closeQuestions(tx: Tx, jobId: string) {

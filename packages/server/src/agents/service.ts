@@ -67,6 +67,7 @@ import { builtInCodeTools, checkState, codeTypes, manifestOf } from './code.js';
 import { definitionMailbox } from './definition.js';
 import type { ExtensionTools } from './extension-tools.js';
 import type { Mailboxes } from './mail.js';
+import { lockAbout } from './start.js';
 import { toolOutput } from './tools.js';
 import {
   stopTriggers,
@@ -529,6 +530,7 @@ export class Agents {
     const receipt = await this.tx(caller, async (tx): Promise<AssignmentReceipt> => {
       const member = await this.member(tx, caller, 'start an assignment');
       await lockJobConfiguration(tx, ws);
+      const found = !input.about || (await lockAbout(tx, ws, input.about));
       await lockPlanRouting(tx, ws, uuid.parse(agentId));
       const agent = await this.row(tx, ws, agentId);
       const { idempotencyKey, ...request } = input;
@@ -551,11 +553,7 @@ export class Agents {
             : 'Turn the agent on before you start an assignment.',
           { actions: agent.status === 'archived' ? [] : ['turn_on'] },
         );
-      if (input.about) {
-        const [record] = await tx`select 1 from records where workspace_id=${ws}
-          and id=${input.about} and deleted_at is null`;
-        if (!record) throw refuse(422, 'invalid_input', 'There is no record with the ID in about.');
-      }
+      if (!found) throw refuse(422, 'invalid_input', 'There is no record with the ID in about.');
       const existing =
         input.key === 'record'
           ? await findLiveRecordJob(tx, ws, agent.id, input.about ?? null)

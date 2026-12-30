@@ -41,6 +41,10 @@ export async function setWakeup(
   const [job] = await tx<{ expires_at: Date; now: Date }[]>`select expires_at,
     clock_timestamp() as now from jobs where workspace_id=${lease.workspaceId} and id=${lease.jobId}`;
   if (!job) throw new Error('missing job for a wake-up');
+  // Also one that fired since, or whose time could not be asked for any more.
+  const [prior] = await tx<{ id: string; at: Date }[]>`select id,at from job_wakeups
+    where workspace_id=${lease.workspaceId} and action_id=${input.actionId}`;
+  if (prior) return prior;
   if (
     !Number.isFinite(input.at.getTime()) ||
     // A few seconds of slack: `inMinutes: 1` was added to an earlier reading of the clock.
@@ -59,7 +63,7 @@ export async function setWakeup(
   const [made] = await tx<{ id: string; at: Date }[]>`
     insert into job_wakeups(workspace_id,job_id,at,reason,action_id)
     values(${lease.workspaceId},${lease.jobId},${input.at},${input.reason},${input.actionId})
-    on conflict (workspace_id,action_id) do update set reason=job_wakeups.reason returning id,at`;
+    returning id,at`;
   if (!made) throw new Error('wake-up insert returned no row');
   await syncTimer(tx, lease.workspaceId, lease.jobId);
   return made;

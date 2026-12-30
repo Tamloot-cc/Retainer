@@ -20,6 +20,7 @@ import {
 } from '../job-runtime/decisions.js';
 import { dispatchState } from '../job-runtime/dispatch.js';
 import type { JobEngine } from '../job-runtime/engine.js';
+import { addRunCause } from '../job-runtime/state.js';
 import type {
   ClaimedJobRun,
   JobAction,
@@ -301,7 +302,12 @@ export class AgentRun {
       if (recovered.dispatch_state === 'submitted') return recovered;
       action = recovered;
     }
-    return action.kind === 'record_write' ? this.write(action) : this.dispatch(action);
+    if (action.kind === 'record_write') return this.write(action);
+    const sent = await this.dispatch(action);
+    // Its worker died within this attempt. A read is asked again, and is never unknown to anyone.
+    return sent.status === 'unknown' && dispatchState(sent, this.lease) === 'retry_local'
+      ? this.carry(sent.id)
+      : sent;
   }
 
   /** Holds the request a little longer, or ends it with `Pending`. */
@@ -470,6 +476,8 @@ export class AgentRun {
           select ${unknownStep(tx, tx`${action.id}::uuid`)} as unknown`;
         // It goes on once that step has a result.
         if (step?.unknown) return now;
+        // What it does from here on is still caused by what started it (§8.4).
+        await addRunCause(tx, this.lease, [now.first_run_id, now.dispatch_run_id]);
         await reopenAction(tx, this.lease, action.id);
       }
       return submitJobAction(tx, this.lease, action.id);

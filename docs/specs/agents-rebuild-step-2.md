@@ -503,7 +503,8 @@ made them, and capture skips a trigger whose agent is in the cause. Chains
 through other agents stop at depth 8. `assignment_start` is a deliberate start,
 so its own agent in the cause does not stop it. It adds one to the depth, is
 refused at 8, and cannot target the assignment that is running. A change that a
-run takes in while it is going adds its cause to the run.
+run takes in while it is going adds its cause to the run. So does the run that a call
+began in, when a later run carries the call on.
 
 ### 8.5 Why nothing started
 

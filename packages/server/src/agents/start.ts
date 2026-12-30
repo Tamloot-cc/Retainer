@@ -46,6 +46,17 @@ export const createAssignment = (tx: Tx, workspaceId: string, start: Start) =>
     startedBy: start.startedBy,
   });
 
+/**
+ * Whether the record work is about to start on is there, locked until the work
+ * exists: a deletion at the same time then finds the work and stops it. Taken
+ * before the agent's routing lock.
+ */
+export async function lockAbout(tx: Tx, workspaceId: string, recordId: string) {
+  const [record] = await tx`select 1 from records where workspace_id=${workspaceId}
+    and id=${recordId} and deleted_at is null for share`;
+  return !!record;
+}
+
 /** The live version of an agent that is on, or why nothing can be started on it. */
 export async function activeVersion(tx: Tx, workspaceId: string, planId: string) {
   const [version] = await tx<(JobVersion & { status: string })[]>`select v.*,p.status
@@ -86,11 +97,9 @@ export async function startFromStep(
       { limit: 'depth' },
     );
   const about = input.about ?? null;
-  if (about) {
-    const [record] = await tx`select 1 from records where workspace_id=${ws} and id=${about}
-      and deleted_at is null`;
-    if (!record) throw invalid('There is no record with the ID in about.');
-  }
+  // Locked since before routing.
+  if (about && !(await lockAbout(tx, ws, about)))
+    throw invalid('There is no record with the ID in about.');
   const live = input.key ? await findLiveRecordJob(tx, ws, me.plan_id, about) : undefined;
   if (live?.id === me.id)
     throw invalid('This assignment is the live one for that record. Do the work here.');

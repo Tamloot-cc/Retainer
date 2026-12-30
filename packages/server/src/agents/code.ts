@@ -35,7 +35,12 @@ const problem = z.object({
   column: z.number().optional(),
 });
 const validationSchema = z.discriminatedUnion('status', [
-  z.object({ status: z.literal('pending'), attempt: z.number().optional() }),
+  z.object({
+    status: z.literal('pending'),
+    attempt: z.number().optional(),
+    /** The check that is under way. A restore counts its attempts anew, so they do not tell. */
+    checkId: z.string().optional(),
+  }),
   z.object({
     status: z.literal('valid'),
     /** Unread here: one of an earlier protocol is compiled again before it runs. */

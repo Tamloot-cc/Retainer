@@ -1,12 +1,15 @@
 import type { AgentCheckProblem } from '@retainer/shared';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { builtInCodeTools, CTX_TOOLS } from '../../src/agents/code.js';
-import { FunctionQueue } from '../../src/agents/functions.js';
+import { FunctionQueue, stepResult } from '../../src/agents/functions.js';
 import { agentsGuide } from '../../src/agents/guide.js';
 import { inWorkspace, type Tx } from '../../src/db/tx.js';
 import { submitJobAction } from '../../src/job-runtime/actions.js';
+import { admitJob } from '../../src/job-runtime/authority.js';
 import { lockJobThread, lockPlanRouting } from '../../src/job-runtime/delivery.js';
 import { promptingDelivery } from '../../src/job-runtime/plan-rules.js';
+import type { JobAction } from '../../src/job-runtime/types.js';
+import { setWakeup } from '../../src/job-runtime/wakeups.js';
 import { createRecord } from '../../src/records/service.js';
 import { type CodeWorld, codeWorld } from '../helpers/agent-code.js';
 import { runnerFor } from '../helpers/agent-code-runner.js';
@@ -81,6 +84,24 @@ describe.concurrent('the check', () => {
     });
     expect(await w.worker.check(w.workspaceId, signal())).toBe(false);
   }, 30_000);
+
+  it('listens only to the check under way after a version was restored', async () => {
+    const w = await codeWorld(db);
+    const agent = await w.agent();
+    await w.agents.saveVersion(w.caller, agent.id, {
+      definition: w.definition({ code: act('return 1;') }),
+    });
+    const old = required(await w.checks.claim(w.workspaceId));
+    await w.agents.restoreVersion(w.caller, agent.id, old.versionId);
+    const current = required(await w.checks.claim(w.workspaceId));
+    expect(current.versionId).toBe(old.versionId);
+    await w.checks.unavailable(old, 'The old check gave up.', true);
+    expect((await w.agents.get(w.caller, agent.id)).pendingVersion).toMatchObject({
+      check: 'checking',
+    });
+    await w.checks.unavailable(current, 'This one did too.', true);
+    expect((await w.agents.get(w.caller, agent.id)).pendingVersion?.check).not.toBe('checking');
+  }, 60_000);
 
   it('changes nothing when a newer save, a restore or archiving came first', async () => {
     const w = await codeWorld(db);
@@ -826,6 +847,88 @@ it('starts more of its own work from code, once, for the same member and not wit
   const last = await w.run(deep, [call('more', { about: dana }), finish()]);
   expect(result(required(last.turns[1])).error).toMatchObject({ code: 'limit_reached' });
 }, 60_000);
+
+it('starts nothing about a record that is being deleted', async () => {
+  const w = await codeWorld(db);
+  w.work();
+  const agent = await w.codeAgent(
+    act(`try { await ctx.assignment_start('more', { goal: 'Call.', about: ctx.assignment.goal }); return 'started'; }
+      catch (error) { return (error as any).code; }`),
+  );
+  const person = async () =>
+    (await createRecord(w.sql, w.caller, 'person', { name: { first: 'Dana', last: 'L' } })).record
+      .id;
+  /** Deletes the record while the work is being started, as another session would. */
+  const deleting = async (record: string, start: () => Promise<unknown>) => {
+    let started: Promise<unknown> | undefined;
+    await inWorkspace(w.sql, w.workspaceId, async (tx) => {
+      await tx`update records set deleted_at=clock_timestamp() where id=${record}`;
+      started = start();
+      await blocks(w, tx);
+    });
+    return started;
+  };
+  const about = async (record: string) =>
+    w.owner`select 1 from jobs where workspace_id=${w.workspaceId} and focus_record_id=${record}`;
+  const one = await person();
+  const refused = await deleting(one, () =>
+    w.start(agent.id, { about: one }).catch((error: unknown) => error),
+  );
+  expect(refused).toMatchObject({ code: 'invalid_input' });
+  expect(await about(one)).toHaveLength(0);
+
+  const two = await person();
+  const id = await w.start(agent.id, { goal: two });
+  await deleting(two, () => w.run(id, [call('act', {}), finish()]));
+  expect((await w.callOf(id)).result).toBe('invalid_input');
+  expect(await about(two)).toHaveLength(0);
+}, 60_000);
+
+it('keeps the chain it is part of when a call is carried on in a later run', async () => {
+  const w = await codeWorld(db);
+  w.work();
+  const agent = await w.codeAgent(act(`${mail('invite')} ${task('after')} return 'both';`));
+  const other = await w.agent({}, 'Another');
+  const id = await w.start(agent.id);
+  await w.owner`update job_inbox set cause=${w.owner.json([other.id])},cause_depth=3
+    where job_id=${id}`;
+  w.mail.mode = 'lose';
+  const first = await w.run(id, [call('act', {}), ask]);
+  const step = required((await steps(w, id)).find((action) => action.effect_class === 'send'));
+  await w.agents.resolveAction(w.caller, id, step.id, { outcome: 'done' });
+  const { lease } = await w.run(id, [finish()]);
+  expect(lease.runId).not.toBe(first.lease.runId);
+  expect(await w.callOf(id)).toMatchObject({ status: 'done', result: 'both' });
+  expect(await w.owner`select cause,cause_depth from job_runs where id=${lease.runId}`).toEqual([
+    { cause: [other.id], cause_depth: 3 },
+  ]);
+}, 60_000);
+
+it('gives a call the wake-up it set, also when its time has passed since', async () => {
+  const w = await codeWorld(db);
+  const id = await w.start((await w.agent()).id);
+  const session = required(await w.claim(id));
+  await session.open();
+  const saved = await session.save(call('notes_update', { notes: 'One.' }));
+  if (saved.ended) throw new Error('the run ended');
+  const { actionId } = required(saved.calls[0]);
+  const set = (at: Date) =>
+    inWorkspace(w.sql, w.workspaceId, async (tx) => {
+      await admitJob(tx, session.lease);
+      return setWakeup(tx, session.lease, { at, reason: 'later', actionId });
+    });
+  const made = await set(new Date(Date.now() + 3_600_000));
+  await w.owner`update job_wakeups set fired_at=clock_timestamp() where id=${made.id}`;
+  expect(await set(new Date(Date.now() - 1000))).toEqual(made);
+}, 60_000);
+
+it('reads what a provider answered as it is, whatever its keys', () => {
+  const answered = { before: '09:00', resolved: false };
+  const step = (request: object) =>
+    stepResult({ status: 'done', result: answered, request } as unknown as JobAction);
+  expect(step({})).toEqual({ status: 'done', result: answered });
+  expect(step({ settled: true })).toEqual({ status: 'done', result: { settled: true } });
+});
 
 it('runs the code the guide shows', async () => {
   const w = await codeWorld(db);

@@ -25,7 +25,7 @@ import { recordMatchesFilter } from '../records/filter-match.js';
 import { getSchema } from '../schema/compiled.js';
 import { readHistory } from './context.js';
 import type { Mailboxes } from './mail.js';
-import { startFromStep } from './start.js';
+import { lockAbout, startFromStep } from './start.js';
 import { isAssignmentTool } from './tools.js';
 
 /** Notes in any script fit the run's report with an ending beside them. */
@@ -321,7 +321,11 @@ export function localTools(ports: LocalToolPorts) {
       lease,
       action,
       async (tx) => (await startFromStep(tx, lease, action.id, input)) as Json,
-      (tx) => lockJobAdmission(tx, lease, { settleChild: true }),
+      async (tx) => {
+        await lockJobAdmission(tx, lease);
+        if (input.about) await lockAbout(tx, lease.workspaceId, input.about);
+        await lockJobAdmission(tx, lease, { settleChild: true });
+      },
     );
   }
 

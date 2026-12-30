@@ -139,6 +139,7 @@ async function fixture() {
     asked,
     clinicId,
     diaryId,
+    queue,
     connect,
     /** Leaves the extension's queue alone for now. */
     pause: (next: boolean) => {
@@ -578,4 +579,103 @@ describe.concurrent('extension tools', () => {
     });
     expect(f.asked).toEqual([{ tool: 'book_slot', input: { at: 'nine' } }]);
   }, 60_000);
+
+  it.each(['queued', 'not queued yet'])(
+    'never carry a booking out on another member’s account, when it was %s',
+    async (at) => {
+      const f = await fixture();
+      const { w } = f;
+      w.work();
+      const on = (connectionId: string) => ({
+        extensionTools: [{ installationId: f.diaryId, name: 'diary_add', connectionId }],
+      });
+      const code = `export const tools = { act: tool({
+        description: 'Act.',
+        input: { type: 'object', properties: {}, additionalProperties: false },
+        async run(_input, ctx) {
+          try { await ctx.diary_add('note', { at: 'nine' }); return 'added'; }
+          catch (error) { return (error as any).code; }
+        },
+      }) };`;
+      const agent = await w.codeAgent(code, on(await f.connect(w.ada)));
+      const eves = await f.connect(w.eve);
+      const id = await w.start(agent.id);
+      f.pause(true);
+      const session = required(await w.claim(id));
+      await session.open();
+      const saved = await session.save(call('act', {}));
+      if (saved.ended) throw new Error('the run ended');
+      const carried = w.runtime
+        .carry(session.lease, required(saved.calls[0]).actionId)
+        .catch(() => {});
+      const step = await w.waitFor(async () =>
+        required(
+          (await w.actions(id)).find((action) => action.parent_id && action.extension_job_id),
+        ),
+      );
+      await w.engine.fail(session.lease, 'agent_runtime_unavailable');
+      await carried;
+      const due = () =>
+        w.owner`update jobs set next_run_at=clock_timestamp(),retry_after=null where id=${id}`;
+      for (let attempt = 2; attempt <= 3; attempt++) {
+        await due();
+        const { lease } = await w.waitFor(async () => required(await w.claim(id)));
+        await w.engine.fail(lease, 'agent_runtime_unavailable');
+      }
+      if (at === 'not queued yet') {
+        // As if the server had died between reserving the step and queueing it.
+        await w.owner`update job_actions set extension_job_id=null where id=${step.id}`;
+        await w.owner`delete from extension_jobs where id=${step.extension_job_id}`;
+      }
+      await w.agents.saveVersion(w.callerOf(w.eve), agent.id, {
+        definition: w.definition({ code, ...on(eves) }),
+      });
+      await w.waitFor(async () =>
+        expect((await w.agents.get(w.caller, agent.id)).versionNumber).toBe(2),
+      );
+      f.pause(false);
+      await due();
+      await w.run(id, [finish()]);
+      expect(await w.callOf(id)).toMatchObject({ status: 'done', result: 'account_unavailable' });
+      expect(f.asked).toEqual([]);
+    },
+    60_000,
+  );
+
+  it.each([0, 25_000])(
+    'ask a read again whose worker died while its caller went on, %d ms in',
+    async (after) => {
+      const f = await fixture();
+      const { w } = f;
+      const agent = await w.agent({
+        extensionTools: [{ installationId: f.clinicId, name: 'find_slots' }],
+      });
+      const id = await w.start(agent.id);
+      let release = () => {};
+      const held = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      f.answer(async () => held.then(() => ({ at: 'too late' })));
+      const running = w.run(id, [
+        call('find_slots', {}),
+        (turn) => {
+          expect(turn.results[0]).toEqual({ at: 'ten' });
+          return finish();
+        },
+      ]);
+      await w.waitFor(async () => expect(f.asked).toHaveLength(1));
+      // Past the first request for the result, or within it.
+      await new Promise((resolve) => setTimeout(resolve, after));
+      const [lost] = await w.owner<{ id: string }[]>`update extension_jobs
+        set lease_until=clock_timestamp()-interval '1 second',
+          run_until=clock_timestamp()-interval '1 second'
+        where workspace_id=${w.workspaceId} and status='running' returning id`;
+      expect(await f.queue.claim(w.workspaceId, required(lost).id, 'another')).toBeNull();
+      f.answer(async () => ({ at: 'ten' }));
+      release();
+      expect((await running).ended.state).toBe('done');
+      expect(f.asked).toHaveLength(2);
+    },
+    90_000,
+  );
 });

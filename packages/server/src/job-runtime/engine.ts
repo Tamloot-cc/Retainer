@@ -18,7 +18,9 @@ import {
 import { closeMissedStart, missedStart, startWindow } from './start-time.js';
 import {
   abandonDispatches,
+  addRunCause,
   assertJobPlanNotStopping,
+  causeOf,
   closeJob,
   closeQuestions,
   failureBackoff,
@@ -170,12 +172,6 @@ async function activeTarget(tx: Tx, workspaceId: string, job: JobView) {
       and v.approved_at is not null and v.withdrawn_at is null`;
   return version;
 }
-
-/** What caused a run: everything that caused its deliveries, as deep as the deepest. */
-const causeOf = (rows: readonly { cause: string[]; cause_depth: number }[]) => ({
-  cause: [...new Set(rows.flatMap((row) => row.cause))].sort(),
-  depth: Math.max(0, ...rows.map((row) => row.cause_depth)),
-});
 
 export class JobEngine {
   private readonly concurrency: number;
@@ -493,16 +489,8 @@ export class JobEngine {
         update job_inbox set run_id=${lease.runId} where workspace_id=${lease.workspaceId}
           and job_id=${lease.jobId} and handled_at is null and run_id is null
           and not payload ? 'routine' returning cause,cause_depth`;
-      if (claimed.some((row) => row.cause.length || row.cause_depth)) {
-        // What the run does from now on is also caused by these (§8.4).
-        const [run] = await tx<{ cause: string[]; cause_depth: number }[]>`
-          select cause,cause_depth from job_runs where workspace_id=${lease.workspaceId}
-            and id=${lease.runId} for update`;
-        if (!run) throw staleLease();
-        const { cause, depth } = causeOf([run, ...claimed]);
-        await tx`update job_runs set cause=${tx.json(cause)},cause_depth=${depth}
-          where workspace_id=${lease.workspaceId} and id=${lease.runId}`;
-      }
+      // What the run does from now on is also caused by these.
+      if (claimed.length) await addRunCause(tx, lease, claimed);
       // Claimed, so nothing is left to bring the job forward for. Settling looks for the rest.
       await tx`update jobs set urgent_at=null,next_run_at=null where workspace_id=${lease.workspaceId}
         and id=${lease.jobId}`;

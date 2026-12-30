@@ -727,6 +727,7 @@ export async function settleUnknownAction(
   const [saved] = await tx<JobAction[]>`update job_actions set status=${outcome.status},
     error_code=${outcome.status === 'failed' ? (outcome.errorCode ?? 'not_done') : null},
     result=${tx.json(jsonValue({ resolved: outcome.evidence, before: action.result }))},
+    request=request || '{"settled":true}'::jsonb,
     finished_at=clock_timestamp() where id=${actionId} returning *`;
   if (!saved) throw notFound('job action');
   // It did not go out after all, so its charge comes back.
