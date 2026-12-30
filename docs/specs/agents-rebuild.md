@@ -514,10 +514,17 @@ an agent or workflow so it suspends and resumes. We do not use that here:
 - It covers the smaller half. It has no inbox, no lease per assignment, no
   routing by address and no rule against repeating a send whose result is
   unknown.
-- Durable agents were in beta when checked on 2026-12-29, and the hosted
-  deployment already skips Mastra-only table changes.
+- Durable agents are in beta, and the hosted deployment already skips
+  Mastra-only table changes.
 
-Read Mastra's current durable-agent docs before step 1 to confirm this.
+The docs of `@mastra/core` 1.91.0 were read on 2026-12-30 and confirm it.
+Mastra's own text says a tool call whose result is not in the snapshot runs
+again after a crash, and its answer is to make tools idempotent, which is
+our action log. Three ideas are borrowed: save the model's response before
+any tool in it runs, never use the model's tool-call ID as an action's
+identity because providers reuse them, and check the lease in the same
+statement as each write. The loop hooks we use are in the
+[step 1 contract](agents-rebuild-step-1.md#54-the-mastra-hooks).
 
 ### 9.1 Where it runs
 
@@ -616,8 +623,9 @@ that moves from code to the model needs an eval run before the switch.
 
 Build it as a new feature beside today's, then delete the old one.
 
-1. **The loop.** Agent, assignment, events, runs, context, the saved
-   decision, the assignment tools, on Mastra's model loop. Email only.
+1. **The loop** ([build contract](agents-rebuild-step-1.md)). Agent,
+   assignment, events, runs, context, the saved decision, the assignment
+   tools, on Mastra's model loop. Email only.
    Start with the five crash cases of §9, on the real claim and settlement
    code. If they need a second engine, stop and try Absurd.
 2. **Code and triggers.** Tools, routines, the `context` function, record
@@ -648,7 +656,7 @@ Before step 1:
 | - | --------- | ---------------- |
 | 1 | **Recovery inside a function.** Does §9 hold when a tool dies between two of its steps? | Run the fifth crash case with the other four, first. If it needs a second engine, try Absurd |
 | 2 | **The code file's API.** What a tool or routine gets in `ctx`, and how a step is named | `ctx` offers the same operations the agent's tools do, with SDK shapes. The code names a step, and its position is the name when it gives none |
-| 3 | **Mastra's durable agents.** Not read in detail | Read the current docs for an hour. Expect §9 to stand |
+| 3 | **The step 1 contract.** [Written](agents-rebuild-step-1.md), waiting for the crash results and a review | Update its §5 from the experiment, then hand it over |
 
 With the step that needs them:
 
