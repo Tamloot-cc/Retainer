@@ -7,7 +7,7 @@ import { lockPlanRouting } from '../../src/job-runtime/delivery.js';
 import { createRecord, patchRecord } from '../../src/records/service.js';
 import { getSchema } from '../../src/schema/compiled.js';
 import { codeWorld } from '../helpers/agent-code.js';
-import { call, finish, repeated, required } from '../helpers/agents.js';
+import { call, finish, repeated, required, type ScriptedAnswer } from '../helpers/agents.js';
 import { useTestDatabase } from '../helpers/db.js';
 
 /** Routines in the real sandbox, started by triggers (docs/specs/agents-rebuild-step-2.md §7). */
@@ -79,6 +79,7 @@ async function world(options: Parameters<typeof codeWorld>[1] = {}) {
 }
 
 type World = Awaited<ReturnType<typeof world>>;
+type Session = NonNullable<Awaited<ReturnType<World['claim']>>>;
 
 describe.concurrent('a routine', () => {
   it('runs without a model and finishes the assignment', async () => {
@@ -576,6 +577,65 @@ describe.concurrent('a routine', () => {
     },
     60_000,
   );
+
+  /** The model's ending is saved, its run is lost for good, and the next run settles it. */
+  const endsLater = async (w: World, session: Session, id: string, answer: ScriptedAnswer) => {
+    await session.save(answer);
+    await w.engine.fail(session.lease, 'worker_lost');
+    for (let attempt = 2; attempt <= 3; attempt++)
+      await w.engine.fail(required(await w.claim(id)).lease, 'worker_lost');
+    return async () => {
+      await w.owner`update jobs set next_run_at=clock_timestamp(),retry_after=null where id=${id}`;
+      await required(await w.claim(id)).open();
+    };
+  };
+
+  it('ends an assignment whose finish only a later run could settle', async () => {
+    const w = await world();
+    const agent = await w.codeAgent(routine(task('Mine')), { triggers: [w.trigger()] });
+    w.work();
+    const id = await w.start(agent.id, { about: w.dana, key: 'record' });
+    await w.run(id, [
+      call('email_send', { to: [DANA], subject: 'Your visit', text: 'See you soon.' }),
+      call('wait', { for: 'reply', note: 'For Dana.' }),
+    ]);
+    await say(w, id);
+    const session = required(await w.claim(id));
+    await session.open();
+    const settle = await endsLater(w, session, id, finish('They cancelled.'));
+    await w.book(agent.id);
+    await settle();
+    expect(await w.runs(id)).toMatchObject({ state: 'done' });
+    expect(await w.agents.getAssignment(w.caller, id)).toMatchObject({
+      outcome: 'They cancelled.',
+    });
+  }, 60_000);
+
+  it('keeps an assignment whose wait after a finish only a later run could settle', async () => {
+    const w = await world();
+    const agent = await w.codeAgent(again, { triggers: [w.trigger()] });
+    w.work();
+    const id = await w.start(agent.id, { about: w.dana, key: 'record' });
+    const first = required(await w.claim(id));
+    await first.open();
+    await w.book(agent.id);
+    await first.answer(finish());
+    expect(await w.runs(id)).toMatchObject({ state: 'waiting' });
+    // The routine is called again in an hour. Until then a member takes it up once more.
+    await say(w, id);
+    const session = required(await w.claim(id));
+    await session.open();
+    await session.answer(
+      call('email_send', { to: [DANA], subject: 'Your visit', text: 'Shall we book again?' }),
+    );
+    // As if it had been sent before the finish, so only the newer wait keeps the assignment.
+    await w.owner`update job_actions set created_at=created_at-interval '1 day'
+      where job_id=${id} and effect_class='send'`;
+    await w.owner`update job_threads set created_at=created_at-interval '1 day' where job_id=${id}`;
+    await (await endsLater(w, session, id, call('wait', { for: 'reply', note: 'For Dana.' })))();
+    await wake(w, id);
+    expect(await w.runs(id)).toMatchObject({ state: 'waiting' });
+  }, 60_000);
 
   it('keeps an assignment the model finished for what the routine itself waits for', async () => {
     const w = await world();

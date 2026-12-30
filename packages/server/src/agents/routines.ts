@@ -123,13 +123,16 @@ async function callOf(run: AgentRun, delivery: JobDelivery, manifest: AgentManif
 
 /**
  * How the assignment ends if nothing is left to wake it. What the model waits for is one of
- * these. Once the model's latest run finished, only what came after that keeps it.
+ * these. Once the model's latest run finished, only what came after that keeps it. That run
+ * may have settled an answer saved by one that failed.
  */
 async function over(tx: Tx, { workspaceId, jobId }: JobLease, outcome: string) {
   const [model] = await tx<{ finished: boolean; at: string; outcome: string | null }[]>`
     select reported_ending->>'kind'='finish' as finished,finished_at::text as at,
-      reported_ending->>'outcome' as outcome from job_runs
-    where workspace_id=${workspaceId} and job_id=${jobId} and state='settled' and model_answers>0
+      reported_ending->>'outcome' as outcome from job_runs r
+    where workspace_id=${workspaceId} and job_id=${jobId} and state='settled'
+      and not exists(select 1 from job_inbox i where i.workspace_id=r.workspace_id
+        and i.run_id=r.id and i.payload ? 'routine')
     order by number desc limit 1`;
   const finish = model?.finished ? model : undefined;
   const since = finish ? tx`and created_at>${finish.at}::timestamptz` : tx``;
