@@ -1,3 +1,5 @@
+import { randomUUID } from 'node:crypto';
+import type { AgentDefinition } from '@retainer/shared';
 import { afterEach, describe, expect, it } from 'vitest';
 import { logQuietChats } from '../../src/agents/chat-log.js';
 import { setAgentWake } from '../../src/job-runtime/wake.js';
@@ -409,5 +411,42 @@ describe('the timeline', () => {
     await w.write(from, 'One more thing');
     expect(await logQuietChats(w.sql, w.workspaceId)).toBe(0);
     expect(await events(w.workspaceId)).toEqual([]);
+  });
+});
+
+describe('what a definition can name', () => {
+  it('refuses a number that cannot be used, and says how to go on', async () => {
+    const w = await whatsappWorld(db);
+    const save = (definition: Partial<AgentDefinition>) => w.agent(definition);
+    const refused = (code: string, message: string) =>
+      expect.objectContaining({ code, message: expect.stringContaining(message) });
+    await expect(save({ tools: ['whatsapp_send'], channels: {} })).rejects.toEqual(
+      refused('whatsapp_number_required', 'Set channels.whatsapp'),
+    );
+    await expect(save(w.channel(randomUUID()))).rejects.toEqual(
+      refused('channel_unavailable', 'no number with this ID'),
+    );
+    await db.owner`update customer_numbers set whatsapp=false where id=${w.line.id}`;
+    await expect(save(w.channel())).rejects.toEqual(
+      refused('channel_unavailable', `turned off on ${w.line.number}`),
+    );
+    expect(await w.agents.capabilities(w.caller)).toMatchObject({
+      numbers: [{ id: w.line.id, whatsapp: false }],
+      missing: [expect.stringContaining('None of the numbers has WhatsApp on')],
+    });
+  });
+
+  it('says what a workspace without a number or a conversation type still needs', async () => {
+    const w = await whatsappWorld(db);
+    await db.owner`update workspaces set workspace_bindings=null where id=${w.workspaceId}`;
+    await expect(w.agent(w.channel())).rejects.toMatchObject({
+      code: 'conversation_type_required',
+    });
+    await db.owner`delete from customer_numbers where id=${w.line.id}`;
+    const { missing } = await w.agents.capabilities(w.caller);
+    expect(missing).toEqual([
+      expect.stringContaining('no phone number'),
+      expect.stringContaining('No conversation event type'),
+    ]);
   });
 });
