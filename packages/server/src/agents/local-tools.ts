@@ -148,8 +148,8 @@ export function localTools(ports: LocalToolPorts) {
       case 'notes_update': {
         const { notes } = raw as Input<'notes_update'>;
         return settle(lease, action, async (tx) => {
-          // The notes travel in the run's report, which is limited in bytes.
-          const bytes = Buffer.byteLength(notes);
+          // The notes travel in the run's report as JSON, which is limited in bytes.
+          const bytes = Buffer.byteLength(JSON.stringify(notes));
           if (bytes > NOTES_MAX_BYTES)
             throw new AppError(
               422,

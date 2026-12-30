@@ -189,6 +189,9 @@ export const sameJobAccount = (a: JobAccountBinding, b: JobAccountBinding) =>
   a.registrationId === b.registrationId &&
   a.installationId === b.installationId &&
   a.ownerId === b.ownerId;
+/** What an unknown effect on an account holds. A new connection of its owner is the same account. */
+export const jobAccountTarget = (a: JobAccountBinding) =>
+  `account:${a.registrationId}:${a.installationId}:${a.ownerId ?? 'workspace'}`;
 export type JobThreadIdentity = {
   provider: string;
   /** `jobThreadAccount` of the account that holds the thread. */

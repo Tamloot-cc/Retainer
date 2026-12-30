@@ -72,7 +72,12 @@ async function world() {
   };
   const address = `${w.workspace.slug}@${DOMAIN}`;
   const inbox = required(await w.kvInbox()).id;
-  const receive = (text: string, thread?: string, direction: 'inbound' | 'outbound' = 'inbound') =>
+  const receive = (
+    text: string,
+    thread?: string,
+    direction: 'inbound' | 'outbound' = 'inbound',
+    at = new Date(),
+  ) =>
     d.resend.deliver(
       inbox,
       {
@@ -85,6 +90,7 @@ async function world() {
         text,
         html: null,
         attachments: [],
+        received_at: at.toISOString(),
       },
       thread,
     );
@@ -115,6 +121,7 @@ async function world() {
     definition,
     draft,
     turnOn,
+    address,
     receive,
     jobs,
     events,
@@ -208,6 +215,39 @@ describe('a new email', () => {
     await w.process();
     expect(await w.jobs(agent.id)).toEqual([]);
     w.receive('Now it is on');
+    await w.poll();
+    await w.process();
+    expect(await w.jobs(agent.id)).toHaveLength(1);
+  });
+});
+
+describe('an inbox that was uninstalled', () => {
+  it('starts nothing for what it received meanwhile, and works for what comes after', async () => {
+    const w = await world();
+    const agent = await w.turnOn(await w.draft(), new Date(Date.now() - 3_600_000));
+    expect((await w.change('uninstall')).status).toBe(200);
+    await w.drain();
+    // The mailbox's clock and the database's differ a little, so it came well before.
+    w.receive('While it was away', undefined, 'inbound', new Date(Date.now() - 600_000));
+    expect((await w.install(w.address)).status).toBe(201);
+    await w.drain();
+    await w.poll();
+    await w.process();
+    expect(await w.imported()).toHaveLength(1);
+    expect(await w.jobs(agent.id)).toEqual([]);
+    w.receive('Now it is back', undefined, 'inbound', new Date(Date.now() + 60_000));
+    await w.poll();
+    await w.process();
+    expect(await w.jobs(agent.id)).toHaveLength(1);
+  });
+
+  it('keeps what an inbox that was only disabled received', async () => {
+    const w = await world();
+    const agent = await w.turnOn(await w.draft(), new Date(Date.now() - 3_600_000));
+    expect((await w.change('disable')).status).toBe(200);
+    w.receive('While it was off', undefined, 'inbound', new Date(Date.now() - 600_000));
+    expect((await w.change('enable')).status).toBe(200);
+    await w.drain();
     await w.poll();
     await w.process();
     expect(await w.jobs(agent.id)).toHaveLength(1);

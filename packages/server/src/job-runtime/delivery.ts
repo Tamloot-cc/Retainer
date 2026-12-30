@@ -309,6 +309,12 @@ export async function captureIncomingEmail(
   return !!row;
 }
 
+/** An inbox installed again starts no work for what it received while it was not installed. */
+export const restartEmailTriggers = (tx: Tx, workspaceId: string, installationId: string) =>
+  tx`update job_triggers set enabled_at=clock_timestamp(),updated_at=clock_timestamp()
+    where workspace_id=${workspaceId} and source_kind='email' and status<>'disabled'
+      and source_spec->>'accountId'=${installationId}`;
+
 /** The scope of the receipt an occurrence gets, whose source is its ID. */
 export const OCCURRENCES = 'job_trigger_occurrences';
 

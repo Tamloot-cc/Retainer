@@ -49,10 +49,14 @@ function fakeResend() {
     // Deliberately ignores which inbox the path named.
     return threads.get(threadId)?.emails.find((e) => e.id === emailId);
   };
-  function deliver(inbox: string, email: Omit<Email, 'id' | 'received_at'>, thread?: string) {
+  function deliver(
+    inbox: string,
+    email: Omit<Email, 'id' | 'received_at'> & { received_at?: string },
+    thread?: string,
+  ) {
     const id = thread ?? randomUUID();
     const record = threads.get(id) ?? { inbox, emails: [] };
-    const stored = { ...email, id: randomUUID(), received_at: new Date().toISOString() };
+    const stored = { received_at: new Date().toISOString(), ...email, id: randomUUID() };
     record.emails.push(stored);
     threads.set(id, record);
     return { thread: id, email: stored.id };

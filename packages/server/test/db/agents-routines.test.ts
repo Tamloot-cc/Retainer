@@ -338,4 +338,45 @@ describe.concurrent('a routine', () => {
     // A model ran on it, so the routine does not end it.
     expect((await w.job(id)).state).not.toBe('done');
   }, 60_000);
+
+  it('is called again for a wake-up it set in a step', async () => {
+    const w = await world();
+    const agent = await w.codeAgent(
+      routine(`
+        if (event.wakeup) return { outcome: 'woke for ' + event.wakeup.reason };
+        await ctx.wakeup_set('later', { inMinutes: 60, reason: 'the visit' });`),
+      { triggers: [w.trigger()] },
+    );
+    w.work();
+    const id = await w.book(agent.id);
+    await w.runs(id);
+    expect(await w.job(id)).toMatchObject({ state: 'waiting' });
+    await w.owner`update job_wakeups set at=clock_timestamp()-interval '1 second'
+      where job_id=${id}`;
+    await w.owner`update jobs set timer_at=clock_timestamp()-interval '1 second' where id=${id}`;
+    await w.engine.tick(w.workspaceId, 50, 'agent');
+    await w.runs(id);
+    expect(await w.agents.getAssignment(w.caller, id)).toMatchObject({
+      state: 'done',
+      outcome: 'woke for the visit',
+    });
+    expect(await w.lastRun(id)).toMatchObject({ model_answers: 0 });
+  }, 60_000);
+
+  it('leaves no wake-up behind when what it returned cannot be saved', async () => {
+    const w = await world();
+    const agent = await w.codeAgent(
+      routine(
+        `return { wait: { at: new Date(Date.now() + 3_600_000).toISOString(), reason: 'x'.repeat(4000) } };`,
+      ),
+      { triggers: [w.trigger()] },
+    );
+    w.work();
+    const id = await w.book(agent.id);
+    await w.owner`update jobs set notes=${w.owner.json({ text: 'n'.repeat(62_000) })}
+      where id=${id}`;
+    await w.runs(id);
+    expect(await w.lastRun(id)).toMatchObject({ failure_code: 'routine_failed' });
+    expect(await w.owner`select 1 from job_wakeups where job_id=${id}`).toHaveLength(0);
+  }, 60_000);
 });

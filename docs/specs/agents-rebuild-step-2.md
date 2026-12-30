@@ -90,7 +90,10 @@ The runner stays MIT and knows nothing of the server.
 - Accounts are resolved again at each claim. An entry follows its owner's
   current connection to that installation, so a reconnect needs no new version.
   A missing extension account does not stop the assignment: its tools answer
-  `account_unavailable` and name the member who can reconnect it. A missing
+  `account_unavailable` and name the member who can reconnect it. `ctx` keeps
+  the method while the extension is off, so a call carried on still gets what
+  the step did before. An owner's new connection is the same account, so an
+  unknown booking holds the next one through it too. A missing
   mailbox does what it does in step 1.
 - `gmail_send_email` and the Resend Inbox's own tools are refused here. Email
   goes through `channels.email`.
@@ -346,7 +349,7 @@ not call it.
 a routine:
 
 - a `start` from a trigger that names one,
-- a wake-up a routine asked for,
+- a wake-up a routine asked for, in what it returned or with `ctx.wakeup_set`,
 - the settling of an unknown step in a routine's call.
 
 A claim looks at the oldest waiting delivery. If it belongs to a routine, the
@@ -467,7 +470,8 @@ also start from it. The worker starts the assignment.
 **New** means the inbox received it after the trigger was turned on, and this
 is the first time it is imported. An old email imported late, a reinstalled
 inbox and a corrected copy start nothing. The receipt is keyed by the source
-item, not by the event.
+item, not by the event. Installing an inbox again counts as turning its trigger
+on again. Disabling and enabling it does not: what came meanwhile starts work.
 
 The start locks in this order: workspace, member and extensions,
 configuration, **thread**, sender's record, routing, job. Under the thread's
@@ -498,7 +502,8 @@ Writes in a run carry the agent in their `cause`, whether the model or a step
 made them, and capture skips a trigger whose agent is in the cause. Chains
 through other agents stop at depth 8. `assignment_start` is a deliberate start,
 so its own agent in the cause does not stop it. It adds one to the depth, is
-refused at 8, and cannot target the assignment that is running.
+refused at 8, and cannot target the assignment that is running. A change that a
+run takes in while it is going adds its cause to the run.
 
 ### 8.5 Why nothing started
 
@@ -520,7 +525,9 @@ occurrence can be processed twice and starts once.
 
 `RETAINER_AGENTS` off also turns capture for agents off, for records and for
 email, so an inbox goes back to Jobs. What happened meanwhile is not processed
-when it is turned on again.
+when it is turned on again. Schedules pass without firing: the Jobs worker moves
+each one that comes due to its next time. A server that was down is different,
+and its latest missed time still fires.
 
 ## 9. Data model
 

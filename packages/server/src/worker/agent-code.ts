@@ -43,7 +43,7 @@ type Options = {
   /** The types and the `ctx` names of an agent's code, from what its definition lists now. */
   surface: {
     types(workspaceId: string, definition: AgentDefinition): Promise<string>;
-    names(workspaceId: string, definition: AgentDefinition): Promise<string[]>;
+    names(definition: AgentDefinition): string[];
   };
   /** Absent where this installation has no sandbox: then every check says so. */
   runner?: CodeRunner | undefined;
@@ -194,7 +194,7 @@ export class AgentCodeWorker {
         artifact,
         call: { kind: role, name: request.operation.operation, input: request.input },
         inputs: request.inputs,
-        tools: await surface.names(call.workspaceId, taken.definition),
+        tools: surface.names(taken.definition),
       };
       model = this.options
         .model?.({ lease, attempt: taken.attempt, effectsUntil: taken.effectsUntil }, signal)

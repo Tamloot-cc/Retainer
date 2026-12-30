@@ -1012,6 +1012,21 @@ describe('messaging', () => {
 });
 
 describe('continuity', () => {
+  it('measures the notes as they are saved', async () => {
+    const w = await agentWorld(db);
+    const id = await w.start((await w.agent()).id);
+    await w.run(id, [
+      call('notes_update', { notes: '\n'.repeat(20_000) }),
+      (turn) => {
+        expect(result(turn).error).toMatchObject({
+          code: 'invalid_input',
+          message: expect.stringContaining('40002 bytes'),
+        });
+        return finish();
+      },
+    ]);
+  });
+
   it('keeps a standing instruction in the prompt ninety days and many emails later', async () => {
     const w = await agentWorld(db);
     const agent = await w.agent({ limits: { days: 365, runs: 200, sends: 50, modelUsd: 50 } });

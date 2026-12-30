@@ -20,6 +20,7 @@ import {
 import { AGENT_CONVERSATION } from '../job-runtime/calls.js';
 import { nextInZone } from '../job-runtime/cron.js';
 import {
+  agentsOn,
   appendJobInbox,
   createJob,
   findLiveRecordJob,
@@ -37,6 +38,7 @@ import {
   inboundDispatchProblem,
   inboundLineProblem,
 } from '../job-runtime/inbound-calls.js';
+import { passAgentSchedules } from '../job-runtime/pause.js';
 import { jobScheduleDueAt, latestJobScheduleTick } from '../job-runtime/schedule.js';
 import { jobClock } from '../job-runtime/state.js';
 import {
@@ -319,6 +321,8 @@ export class JobSources {
 
   async process(workspaceId: string, limit = 50) {
     const count = Math.min(500, Math.max(1, limit));
+    if (!agentsOn())
+      await inWorkspace(this.sql, workspaceId, (tx) => passAgentSchedules(tx, workspaceId));
     const work = await inWorkspace(this.sql, workspaceId, async (tx) => ({
       occurrences: await tx<Occurrence[]>`select o.*,t.source_kind from job_trigger_occurrences o
         join job_triggers t on t.workspace_id=o.workspace_id and t.id=o.trigger_id

@@ -630,3 +630,63 @@ describe.concurrent('what a trigger says', () => {
     );
   });
 });
+
+describe.concurrent('a chain of agents', () => {
+  it('goes on through an assignment that reads the change in a run already going', async () => {
+    const w = await world();
+    // A value a person set would outrank the agents'.
+    const dana = await w.person(null);
+    const on = (name: string, enteredValue: string) =>
+      w.visited({
+        name,
+        on: {
+          kind: 'record_change',
+          objectTypeId: w.type.id,
+          operation: 'update',
+          fieldKey: w.title,
+          enteredValue,
+        },
+        key: 'record',
+      });
+    const first = await w.agent({ triggers: [on('seen', 'Seen')] });
+    const second = await w.agent({ triggers: [on('visited', 'Visited')] });
+    const write = (jobTitle: string) =>
+      call('upsert_record', { object: 'person', id: dana, values: { jobTitle } });
+    const running = await w.start(second.id, { about: dana, key: 'record' });
+    const session = required(await w.claim(running));
+    await session.open();
+
+    await w.run(await w.start(first.id), [write('Visited'), finish()]);
+    await w.process();
+    // The run under way takes the change in, and writes what the first agent watches for.
+    await session.answer(call('history_read', {}));
+    await session.answer(write('Seen'));
+    const [run] = await w.owner<{ cause: string[]; cause_depth: number }[]>`
+      select cause,cause_depth from job_runs where id=${session.lease.runId}`;
+    expect(run).toEqual({ cause: [first.id], cause_depth: 1 });
+    await w.process();
+    expect(await w.jobs(first.id)).toHaveLength(1);
+  });
+});
+
+/** Alone in the file: the flag is the whole process's. */
+describe('with the flag off', () => {
+  it('lets a schedule pass, and fires its next time once it is on again', async () => {
+    const w = await world();
+    const agent = await w.agent({ triggers: [w.daily()] });
+    await w.due(agent.id);
+    vi.stubEnv('RETAINER_AGENTS', 'false');
+    try {
+      await jobsWorker(w).process(w.workspaceId);
+    } finally {
+      vi.stubEnv('RETAINER_AGENTS', 'true');
+    }
+    await w.process();
+    expect(await w.jobs(agent.id)).toEqual([]);
+    // On, the Jobs worker leaves it alone.
+    await w.due(agent.id);
+    await jobsWorker(w).process(w.workspaceId);
+    await w.process();
+    expect(await w.jobs(agent.id)).toHaveLength(1);
+  });
+});

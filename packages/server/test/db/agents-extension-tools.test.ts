@@ -489,4 +489,93 @@ describe.concurrent('extension tools', () => {
       },
     ]);
   }, 40_000);
+
+  it('hold the next booking also after the member connected again', async () => {
+    const f = await fixture();
+    const { w } = f;
+    w.work();
+    const first = await f.connect(w.ada);
+    const agent = await w.codeAgent(
+      `export const tools = {
+        add: tool({
+          description: 'Add a visit.',
+          input: { type: 'object', properties: {}, additionalProperties: false },
+          async run(_input, ctx) {
+            await ctx.diary_add('visit', { at: 'eleven' });
+            return 'added';
+          },
+        }),
+      };`,
+      { extensionTools: [{ installationId: f.diaryId, name: 'diary_add', connectionId: first }] },
+    );
+    const id = await w.start(agent.id);
+    f.answer(async () => 'broken');
+    await w.run(id, [
+      call('diary_add', { at: 'nine' }),
+      (turn) => {
+        expect(result(turn).error?.code).toBe('effect_unresolved');
+        return call('ask', { question: 'Was nine added?' });
+      },
+    ]);
+    await w.owner`update extension_connections set state='disconnected' where id=${first}`;
+    await f.connect(w.ada);
+    f.answer(async (name) => ({ at: name }));
+    await w.agents.messageAssignment(w.caller, id, { text: 'Go on.', idempotencyKey: 'on' });
+    await w.run(id, [
+      call('diary_add', { at: 'ten' }),
+      (turn) => {
+        expect(result(turn).error?.code).toBe('effect_unresolved');
+        return call('add', {});
+      },
+      (turn) => {
+        expect(JSON.stringify(turn.results[0])).toContain('effect_unresolved');
+        return call('ask', { question: 'Was nine added?' });
+      },
+    ]);
+    expect(f.asked).toEqual([{ tool: 'diary_add', input: { at: 'nine' } }]);
+  }, 60_000);
+
+  it('give a call carried on what it already did, also once the extension is off', async () => {
+    const f = await fixture();
+    const { w } = f;
+    const agent = await w.codeAgent(
+      `export const tools = {
+        book: tool({
+          description: 'Book nine.',
+          input: { type: 'object', properties: {}, additionalProperties: false },
+          async run(_input, ctx) {
+            let booked;
+            try {
+              booked = await ctx.book_slot('book', { at: 'nine' });
+            } catch (error) {
+              return 'not booked: ' + String(error);
+            }
+            try {
+              await ctx.find_slots('more', {});
+              return 'both';
+            } catch (error) {
+              return ('at' in booked ? booked.at : 'settled') + ' ' + (error as any).code;
+            }
+          },
+        }),
+      };`,
+      { extensionTools: both(f.clinicId) },
+    );
+    const id = await w.start(agent.id);
+    let lost = false;
+    w.hooks.after = async () => {
+      if (lost) return;
+      lost = true;
+      await w.owner`update extension_installations set state='disabled' where id=${f.clinicId}`;
+      await w.expireLease(id);
+    };
+    w.work();
+    await w.run(id, [call('book', {})]).catch(() => {});
+    await w.run(id, [finish()]);
+    expect(await w.callOf(id)).toMatchObject({
+      status: 'done',
+      result: 'book_slot account_unavailable',
+    });
+    expect(f.asked).toEqual([{ tool: 'book_slot', input: { at: 'nine' } }]);
+  }, 60_000);
 });

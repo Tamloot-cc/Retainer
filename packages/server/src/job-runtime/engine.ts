@@ -171,6 +171,12 @@ async function activeTarget(tx: Tx, workspaceId: string, job: JobView) {
   return version;
 }
 
+/** What caused a run: everything that caused its deliveries, as deep as the deepest. */
+const causeOf = (rows: readonly { cause: string[]; cause_depth: number }[]) => ({
+  cause: [...new Set(rows.flatMap((row) => row.cause))].sort(),
+  depth: Math.max(0, ...rows.map((row) => row.cause_depth)),
+});
+
 export class JobEngine {
   private readonly concurrency: number;
   private readonly rules: JobRules | undefined;
@@ -423,8 +429,7 @@ export class JobEngine {
         await tx`update jobs set next_run_at=null,${noError(tx)} where id=${jobId}`;
         return null;
       }
-      const cause = [...new Set(pending.flatMap((row) => row.cause))].sort();
-      const depth = Math.max(0, ...pending.map((row) => row.cause_depth));
+      const { cause, depth } = causeOf(pending);
       // A scheduled first lease samples the clock in the insert itself, after validation.
       [run] = await tx<JobRun[]>`with lease as (
         select claimed_at,
@@ -484,8 +489,20 @@ export class JobEngine {
   async claimDeliveries(lease: JobLease, after: string): Promise<JobDelivery[]> {
     return inWorkspace(this.sql, lease.workspaceId, async (tx) => {
       await admitJob(tx, lease);
-      await tx`update job_inbox set run_id=${lease.runId} where workspace_id=${lease.workspaceId}
-        and job_id=${lease.jobId} and handled_at is null and run_id is null and not payload ? 'routine'`;
+      const claimed = await tx<{ cause: string[]; cause_depth: number }[]>`
+        update job_inbox set run_id=${lease.runId} where workspace_id=${lease.workspaceId}
+          and job_id=${lease.jobId} and handled_at is null and run_id is null
+          and not payload ? 'routine' returning cause,cause_depth`;
+      if (claimed.some((row) => row.cause.length || row.cause_depth)) {
+        // What the run does from now on is also caused by these (§8.4).
+        const [run] = await tx<{ cause: string[]; cause_depth: number }[]>`
+          select cause,cause_depth from job_runs where workspace_id=${lease.workspaceId}
+            and id=${lease.runId} for update`;
+        if (!run) throw staleLease();
+        const { cause, depth } = causeOf([run, ...claimed]);
+        await tx`update job_runs set cause=${tx.json(cause)},cause_depth=${depth}
+          where workspace_id=${lease.workspaceId} and id=${lease.runId}`;
+      }
       // Claimed, so nothing is left to bring the job forward for. Settling looks for the rest.
       await tx`update jobs set urgent_at=null,next_run_at=null where workspace_id=${lease.workspaceId}
         and id=${lease.jobId}`;

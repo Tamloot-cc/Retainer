@@ -451,6 +451,7 @@ describe.concurrent('a call and its steps', () => {
           ...real,
           invoke: async (target, invocation, signal) => {
             const running = real.invoke(target, invocation, signal);
+            if (invocation.kind !== 'agent_function') return running;
             await waiting;
             void running.catch(() => {});
             return {
@@ -734,6 +735,8 @@ describe.concurrent('who may go on with a call', () => {
   }, 30_000);
 
   it('finishes a call on the code it began with, and starts the next on the new version', async () => {
+    // Its own world: the worker below takes any call that waits in the workspace.
+    const w = await codeWorld(db);
     const agent = await w.codeAgent(act(`${task('old one')} return 'old';`));
     const id = await w.start(agent.id);
     w.hooks.after = async (step) => {

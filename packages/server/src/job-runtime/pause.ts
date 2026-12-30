@@ -53,6 +53,19 @@ async function stopPlanRuns(tx: Tx, workspaceId: string, planId: string) {
   for (const job of leased) await fenceJobRun(tx, job, 'plan_paused', true);
 }
 
+/**
+ * While agents are off for the whole server, their schedules pass without
+ * firing, so turning them on again starts nothing late (agents-rebuild-step-2 §8.6).
+ */
+export async function passAgentSchedules(tx: Tx, workspaceId: string) {
+  const plans = await tx<{ id: string }[]>`select distinct p.id from job_plans p
+    join job_triggers t on t.workspace_id=p.workspace_id and t.plan_id=p.id
+    where p.workspace_id=${workspaceId} and p.kind='agent' and p.status='active'
+      and t.status='enabled' and t.source_kind='schedule' and t.due_at<=clock_timestamp()
+    order by p.id`;
+  for (const { id } of plans) await skipMissedSchedules(tx, workspaceId, id);
+}
+
 /** A schedule that came due while paused waits for its next time. */
 async function skipMissedSchedules(tx: Tx, workspaceId: string, planId: string) {
   const [configuration] = await tx<{ time_zone: string }[]>`select

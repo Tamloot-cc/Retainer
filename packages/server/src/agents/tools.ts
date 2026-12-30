@@ -29,7 +29,7 @@ import {
   type JobAction,
   type JobThreadIdentity,
   type Json,
-  jobThreadAccount,
+  jobAccountTarget,
 } from '../job-runtime/types.js';
 import { jobRules } from '../jobs/rules.js';
 import { matchEmails } from '../records/participant-matches.js';
@@ -251,13 +251,21 @@ export async function decideCall(
         input: (input ?? {}) as Json,
         // An unknown booking holds the next one on the same account.
         ...(listed.tool.effect !== 'read' && {
-          targets: [`account:${account.provider}:${jobThreadAccount(account)}`],
+          targets: [jobAccountTarget(account)],
         }),
         ...(listed.tool.effect === 'send' && { rules: jobRules }),
         call,
       },
     };
   }
+  if (ctx.definition.extensionTools?.some((o) => o.name === tool && (ctx.code || !o.codeOnly)))
+    return refused(
+      tool,
+      id,
+      input,
+      'account_unavailable',
+      `The extension that provides ${tool} is turned off or not installed in this workspace.`,
+    );
   if (ctx.code ? !includes(AGENT_CATALOG_TOOLS, tool) : !includes(ctx.definition.tools, tool))
     return bad(ctx.code ? `ctx has no ${tool}.` : `This agent has no tool named ${tool}.`);
   if (includes(AGENT_READ_TOOLS, tool) || includes(AGENT_WRITE_TOOLS, tool))

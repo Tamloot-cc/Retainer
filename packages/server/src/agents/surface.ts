@@ -22,8 +22,9 @@ export function codeSurface(ports: {
       const own = await listed(workspaceId, definition);
       return codeTypes(await builtInCodeTools(ports.host, workspaceId), own.map(codeToolOf));
     },
-    async names(workspaceId: string, definition: AgentDefinition) {
-      return [...CTX_TOOLS, ...(await listed(workspaceId, definition)).map(({ name }) => name)];
+    /** Also a tool whose extension is off now: a call carried on may have used it already. */
+    names(definition: AgentDefinition) {
+      return [...CTX_TOOLS, ...(definition.extensionTools ?? []).map(({ name }) => name)];
     },
   };
 }

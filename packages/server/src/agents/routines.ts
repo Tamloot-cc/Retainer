@@ -192,18 +192,21 @@ export async function runRoutine(
       if (step.parent_id === call.id) await run.carryOut(step.id);
     call = await run.carryOut(call.id);
   }
-  const settle = async (report: Pick<JobReport, 'ending' | 'log'>) => {
-    const [job] = await run.tx(
-      (tx) => tx<{ notes: Record<string, Json> }[]>`select notes from jobs
-        where workspace_id=${lease.workspaceId} and id=${lease.jobId}`,
-    );
-    const whole = { ...report, notes: job?.notes ?? {}, changed: true };
-    if (Buffer.byteLength(JSON.stringify(whole)) > REPORT_BYTES)
-      throw new AppError(
-        422,
-        'invalid_input',
-        'What it returned does not fit beside the assignment’s notes. Return a shorter text.',
-      );
+  // In one transaction, so that a report that cannot be saved leaves no wake-up behind.
+  const settle = async (made: (tx: Tx) => Promise<Pick<JobReport, 'ending' | 'log'>>) => {
+    const whole = await run.tx(async (tx) => {
+      const report = await made(tx);
+      const [job] = await tx<{ notes: Record<string, Json> }[]>`select notes from jobs
+        where workspace_id=${lease.workspaceId} and id=${lease.jobId}`;
+      const all = { ...report, notes: job?.notes ?? {}, changed: true };
+      if (Buffer.byteLength(JSON.stringify(all)) > REPORT_BYTES)
+        throw new AppError(
+          422,
+          'invalid_input',
+          'What it returned does not fit beside the assignment’s notes. Return a shorter text.',
+        );
+      return all;
+    });
     return engine.settle(lease, whole);
   };
   if (call.status === 'done' || call.status === 'failed')
@@ -217,7 +220,7 @@ export async function runRoutine(
   if (call.status === 'done') {
     const done = call;
     try {
-      return await settle(await run.tx((tx) => ending(tx, lease, done)));
+      return await settle((tx) => ending(tx, lease, done));
     } catch (error) {
       if (!(error instanceof AppError) || error.status !== 422) throw error;
       return engine.failHandled(lease, 'routine_failed', `${call.operation}: ${error.message}`);
@@ -230,8 +233,6 @@ export async function runRoutine(
       `${call.operation}: ${toolFailure(call).message}`,
     );
   // Settling the step carries the call on, in a run of its own.
-  return settle({
-    ending: { kind: 'wait' },
-    log: `The routine ${call.operation} waits: the result of one of its steps is unknown.`,
-  });
+  const waiting = `The routine ${call.operation} waits: the result of one of its steps is unknown.`;
+  return settle(async () => ({ ending: { kind: 'wait' }, log: waiting }));
 }
