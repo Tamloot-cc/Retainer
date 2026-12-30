@@ -3,8 +3,10 @@
 **Status** · Draft, 2026-12-30. It is the contract a coding agent builds
 step 1 from. The design, and the reasons for it, are in
 [Agents, rebuilt](agents-rebuild.md). Where the two differ, this file wins
-for step 1 and the design is corrected. §5 waits for the results of the
-[crash experiment](persistent-agents-evaluation.md).
+for step 1 and the design is corrected. The
+[crash experiment](persistent-agents-evaluation-results.md) ran on
+2026-12-30: all five cases pass on today's runtime core, and its findings
+are written into §3 to §6.
 
 Step 1 is "the loop": one agent, working one assignment over email, that
 survives a crash and a month of waiting. Steps 2 to 5 get their own
@@ -24,15 +26,18 @@ contracts after this one lands.
 | REST and SDK operations for all of the above                     |                                                 |
 
 Everything ships behind `RETAINER_AGENTS`, off by default, in one pull
-request. Today's Jobs, Automations and voice agents keep working and are
-not edited, except where §3 says a shared file is extended.
+request. Today's Jobs, Automations and voice agents keep working. The
+runtime core they share with agents is extended, not forked (§3).
 
 ## 2. Decisions already made
 
 1. **Names.** Agent, assignment, run, routine, event, action. They are the
    table, route and tool names.
-2. **New tables and folders, beside today's.** Nothing is renamed in place.
-   The old ones are deleted in step 5. There is no migration of data.
+2. **One runtime core, shared with Jobs until step 5.** Agents run on
+   `job-runtime` and its tables. The experiment showed this needs one
+   branch in the core and no fake plan. The new names are used at every
+   interface now: routes, SDK, tool names, shared types. The tables and the
+   folder are renamed in step 5, when plans are deleted.
 3. **Postgres owns all state.** A run's progress, its usage, the events it
    handled and its actions commit together. No Mastra durability, no
    snapshot tables (§5.4).
@@ -46,77 +51,70 @@ not edited, except where §3 says a shared file is extended.
 
 | Layer      | Folder                                | Holds                                                    |
 | ---------- | ------------------------------------- | -------------------------------------------------------- |
-| Foundation | `packages/server/src/assignment-runtime` | Claim and lease, settlement, the inbox, receipts, addresses, the action log, wake-ups, watches |
-| Admin      | `packages/server/src/agents`          | Definitions and versions, starting and stopping, the context builder, tool dispatch, the operations |
+| Foundation | `packages/server/src/job-runtime`     | Today's core, extended: saved decisions, the two new action identities, the hold on unresolved actions, wake-ups and watches |
+| Admin      | `packages/server/src/agents`          | Definitions and versions, starting and stopping, the context builder, the run's server side, tool dispatch, the operations |
 | Interfaces | `api/routes/agents.ts`, `worker/agents.ts`, `lambda/agents.ts` | REST, the worker that starts runs, the Lambda entry |
 | Shared     | `packages/shared/src/agents.ts`       | Schemas for definitions, events, endings, tool inputs    |
-| Agent role | `packages/agent/src/assignment.ts`    | One run of the loop, with the hooks of §5                |
+| Agent role | `packages/agent/src/assignment.ts`    | One run of the loop, with the hooks of §5.4              |
 
-Add both server folders to `scripts/check-layers.mjs`. The workspace
-Assistant already uses `agent-runtime`, `agent-sessions` and the route
-`/agent`. They are a different feature and are not touched: keep the new
-names plural or prefixed with `assignment` so the two never read alike.
+Add `agents` to `scripts/check-layers.mjs`. The workspace Assistant already
+uses `agent-runtime`, `agent-sessions` and the route `/agent`. They are a
+different feature and are not touched.
 
-**The runtime core is a copy, cut down.** `assignment-runtime` starts as a
-copy of the parts of `job-runtime` that the design keeps, on the new
-tables, with everything about plans removed. For the length of the build
-two cores exist. This is the price of leaving the live clinic automation
-untouched, and step 5 deletes the old one. If the crash experiment shows
-the core can serve both without plans leaking in, share it instead and say
-so in the pull request.
+**Start from the prototype.** Branch `experiment/agent-crash-recovery`
+(local, commit `f9dfb878a`) holds the experiment's code and its 14 passing
+tests. It is a prototype: take its core changes and tests, and rebuild the
+rest to this contract.
 
-| From `job-runtime`                              | In `assignment-runtime`                                  |
-| ----------------------------------------------- | -------------------------------------------------------- |
-| `engine.ts`: claim, tick, validate ending, settle, fail | Kept. Plan and version approval checks go. The single timer becomes the wake-ups table |
-| `actions.ts`: reserve, submit, resolve, thread claim, replacement | Kept. The intent key is formed as §5.2 says   |
-| `delivery.ts`: receipts, inbox, routing, thread owner | Kept. Routing by plan becomes routing by agent    |
-| `state.ts`, `types.ts`, `review.ts` (questions), `pause.ts` | Kept, renamed                              |
-| `authority.ts`                                  | Reduced to: the agent is on, the account is connected, the limits and the stop rule hold |
-| `family-fence.ts`, `plan-rules.ts`, `voice-pins.ts` | Not copied                                           |
-| `calls.ts`, `inbound-calls.ts`, `whatsapp.ts`   | Not copied in step 1                                     |
-| `cron.ts`, `schedule.ts`, `start-time.ts`       | Not copied in step 1 (step 2, for schedule triggers)     |
+| From the prototype                                  | In step 1                                               |
+| --------------------------------------------------- | ------------------------------------------------------- |
+| `job-runtime/decisions.ts` (107 lines)              | Keep                                                    |
+| Changes to `actions.ts`, `types.ts`, `authority.ts`, `engine.ts` | Keep, and finish what its report lists (§5)  |
+| `jobs/agent-run.ts` (311 lines): the loop, with a scripted model | Rebuild as `agents/run.ts`, the server side of §5.1. The model moves to the agent role |
+| `test/db/agent-crash-recovery.test.ts` and its worker helper | Keep as the base of §11                        |
+| The nullable program columns on `job_plan_versions` | Keep until step 5                                       |
 
-This table comes from reading each file's exports, not every line. Where a
-file turns out to hold something else the design keeps, keep it.
-
-Nothing from `jobs/` is copied except the dispatch of an email send and of
-a record write, which move behind the tool dispatch of §6.
+The agent path does not pass through `jobs/agent-bridge.ts`, plan
+compilation, previews, the runner's `main()` or `agent-runtime/job-tasks.ts`.
+Do not edit them. `family-fence.ts` is not applied to agents.
 
 ## 4. Data model
 
-All tables are per workspace, under row-level security, as every table is.
-Column lists give what matters, not every timestamp.
+Agents use today's tables until step 5 renames them. Code outside
+`job-runtime` reads and writes them through the core's functions and uses
+the new names.
 
-| Table                  | One row per                    | Key columns                                                                 |
-| ---------------------- | ------------------------------ | --------------------------------------------------------------------------- |
-| `agents`               | Agent                          | `name`, `state` (`on`, `paused`, `off`), `active_version_id`                |
-| `agent_versions`       | Saved definition, never edited | `agent_id`, `number`, `definition` (json, §4.1), `created_by`               |
-| `assignments`          | Assignment                     | `agent_id`, `about_record_id` (nullable), `goal`, `instructions`, `notes` (text), `state`, `state_reason`, `limits`, usage counters, `expires_at`, `next_run_at`, `urgent_at`, `started_by`, `outcome` |
-| `assignment_events`    | Event in an inbox              | `assignment_id`, `seq`, `kind`, `payload`, `receipt_id`, `run_id`, `handled_at` |
-| `assignment_receipts`  | Delivery from outside, for de-duplication | `agent_id`, `source_kind`, `source_id`, `request_hash`, `disposition` |
-| `assignment_runs`      | Run                            | `assignment_id`, `number`, `version_id`, `state`, `attempt`, `lease_until`, `ending`, `failure_code` |
-| `assignment_run_steps` | Model step of a run            | `run_id`, `number`, `response` (the model's message with its tool calls), `saved_at` |
-| `assignment_actions`   | Tool call, or a step inside one | `assignment_id`, `run_id`, `step_number`, `call_index`, `parent_action_id`, `name`, `intent_key`, `request`, `request_hash`, `effect_class`, `status`, dispatch and provider columns as `job_actions` has, `result` |
-| `assignment_wakeups`   | Pending wake-up                | `assignment_id`, `at`, `reason`, `cancelled_at`, `fired_at`                 |
-| `assignment_watches`   | Pending watch                  | `assignment_id`, `record_id`, `condition`, `seen_change_id`, `cancelled_at`, `fired_at` |
-| `assignment_addresses` | Owned address                  | `provider`, `account_id`, `address` (thread ID or phone), `assignment_id`   |
-| `assignment_questions` | Question to a member           | `assignment_id`, `recipient_user_id`, `question`, `options`, `answer`, `closed_at` |
+| Concept      | Table today             | Step 1 change                                                    |
+| ------------ | ----------------------- | ---------------------------------------------------------------- |
+| Agent        | `job_plans`             | A new `kind`, `agent`. `status` holds on, paused and off         |
+| Version      | `job_plan_versions`     | `definition` (§4.1) in place of a program. A check allows one or the other, never both |
+| Assignment   | `jobs`                  | `input` holds the goal and added instructions. `notes` holds `{ text }` |
+| Event        | `job_inbox`             | New kinds (§7)                                                   |
+| Receipt      | `job_delivery_receipts` | None                                                             |
+| Run          | `job_runs`              | `model_answers`, counted across attempts                         |
+| Decision     | `job_decisions`, new    | One row per model answer: `run_id`, `number`, `message`, `ending`, `inbox_seq` |
+| Action       | `job_actions`           | `decision_id` and `position` for a call, `parent_id` and `step` for a step inside a function, `targets`. A new kind, `function` |
+| Wake-up      | `job_wakeups`, new      | `job_id`, `at`, `reason`, `cancelled_at`, `fired_at`             |
+| Watch        | `job_watches`, new      | `job_id`, `record_id`, `condition`, `seen_change_id`, `cancelled_at`, `fired_at` |
+| Address      | `job_threads`           | None in step 1                                                   |
+| Question     | `job_questions`         | None                                                             |
 
-Rules the schema must hold, each with a test (§11):
+Rules the schema and the core must hold, each with a test (§11):
 
-- One open run per assignment.
-- One live assignment per agent and `about` record, when the start asks for
-  that (`key: 'record'`). A second start returns the first.
-- One live owner per address. A finished assignment's address passes to the
-  next one that writes there.
-- `assignment_actions` is unique on (`assignment_id`, `intent_key`).
-- `next_run_at` is derived: the earliest of an unhandled event, a pending
-  wake-up and a retry time. Recompute it in the transaction that changes
-  any of them.
+- One open run per assignment. One live assignment per agent and `about`
+  record, when the start asks for that. One live owner per address. All
+  three exist today.
+- A model answer's calls **are** action rows. There is one log.
+- `jobs.timer_at` becomes derived: the earliest pending wake-up. The
+  existing scan and index keep working. A due wake-up is delivered through
+  `routeJobDelivery` with its row ID as the source ID, so the receipt
+  removes duplicates.
+- Every tool call is an action row, reads included, so the model sees the
+  same transcript after a crash.
 
 Assignment states are today's job states: `running`, `waiting`,
 `needs_you`, `done`, `stopped`, `expired`. A live assignment with a failing
-run keeps its state and carries the error in `state_reason`, as jobs do.
+run keeps its state and carries the error in `state_reason`.
 
 ### 4.1 The definition
 
@@ -155,53 +153,82 @@ worker: claim ──► agent role: load ──► model step ──► save ste
    of §8, the tool list, the limits left, and any steps already saved for
    this run.
 3. **Model step.** Mastra asks the model once.
-4. **Save the step.** Before any tool in the response runs, the role sends
-   the response to the server. In one transaction the server stores the
-   step and one `assignment_actions` row per tool call, each `pending`, and
-   returns their IDs.
+4. **Save the decision.** Before any tool in the answer runs, the role
+   sends the answer to the server. In one transaction the server resolves
+   each call's account and targets, stores the decision with the last
+   event the model had read, and reserves one action row per tool call.
+   Limits and the send charge are settled here. A call that cannot be
+   reserved keeps its place as failed. The server returns the action IDs.
 5. **Carry out.** For each call, in order, the role asks the server to
-   carry it out by action ID. The server checks the lease, the limits, the
-   stop rule and the account, then dispatches through the action log as
-   Jobs does: reserve, submit, resolve.
+   carry it out by action ID. The server checks the lease, the stop rule
+   and the channel again, because a saved send may go out in a later run,
+   then dispatches through the action log as Jobs does: submit, resolve.
 6. **Between steps** the role asks the server for events that arrived
    since the load and adds them to the next step's messages.
-7. **Ending.** `wait`, `ask` and `finish` are tools (§6.2). The server
-   validates the ending when it is called. A valid ending stops the loop.
+7. **Ending.** `wait`, `ask` and `finish` are tools (§6.2), saved with the
+   decision they came in. An ending stands only if every other call in the
+   same answer finished, and only if no event arrived after the one the
+   decision had read. Otherwise the model is asked again. A valid ending
+   stops the loop.
 8. **Settle.** One transaction: the ending, the handled events, the notes,
    usage, `next_run_at`, and the lease released. If events arrived that no
    step read, the assignment is due again at once.
 
 A run that reaches its step or time limit without an ending fails with
-`run_no_ending`. Three failed attempts flag the assignment; it stays live.
+`run_no_ending`. The limit on model answers is counted on the run, across
+attempts. Three failed attempts flag the assignment; it stays live.
 
 ### 5.2 Identity of an action
 
-- A model tool call: `intent_key = ['call', run_id, step_number, call_index]`.
-  The server assigns the action ID. The model's own tool-call ID is stored
-  and never used as identity: providers reuse them.
-- A step inside a function (step 2): `['step', parent_action_id, name]`,
-  where `name` is given by the code and is its position when none is given.
+- A model tool call: `["call", <action ID>]`. The server creates the ID
+  when it saves the decision. The model's own tool-call ID is stored and
+  never used as identity: providers reuse them.
+- A step inside a function (step 2): `["step", <the call's action ID>, <name>]`.
+  The code must name every step. A position is not a name: a branch that
+  adds a step before it would shift the rest.
+- Neither holds a run or a lease, so both survive a new run ID.
 - A repeated request under an existing key returns the saved action. A
-  different `request_hash` under the same key is `action_conflict`.
+  different request under the same key is `intent_conflict`, an error on
+  the assignment. The request hash leaves out the account binding, so
+  reconnecting an account does not turn a finished step into a conflict.
+- Only an agent's run may use these two identities. Plan code cannot.
 
 ### 5.3 Recovery
 
-A worker that claims a run with saved steps does not ask the model for
-those steps again.
+A run continues its own saved decisions, and those of runs that failed
+since the assignment last settled (`failedRuns` computes this today). It
+does not ask the model for them again, and it runs on the version those
+decisions were made for.
 
 | State of a saved call         | What the new worker does                                              |
 | ----------------------------- | --------------------------------------------------------------------- |
 | Finished                      | Uses the saved result                                                 |
-| Pending, never dispatched     | Carries it out now                                                    |
-| Dispatched, result unknown, a read or a record write | Looks it up by action ID and finishes it         |
-| Dispatched, result unknown, a send or a booking | Asks the provider by its idempotency key. If the provider cannot say, the action is `unknown`: the run gives the model that result, no other send to that address is dispatched until it is resolved, and it is listed in the open items of every later run |
+| Reserved, never dispatched    | Carries it out now                                                    |
+| Dispatched, result unknown    | Looks for a receipt, then asks the provider by key where the provider recognizes one. A lookup that finds nothing proves nothing: the action is `unknown` |
 
-Then the loop continues from the next model step. An `unknown` action is
-resolved by a provider receipt arriving later, by a member, or by the agent
-through `action_resolve` after it checked (§6.2).
+**The hold.** While an action is `unknown`, every send to the same person
+is refused with `effect_unresolved`, on any channel, in this run and later
+ones, however the model words it. "The same person" is the record the
+address belongs to, and the address itself when no record owns it. The
+server derives these targets when it saves the decision. The model never
+supplies them. The unknown action is listed in the open items of every run.
+
+It is resolved by a receipt arriving later, by a member, or by the agent
+through `action_resolve` after it checked (§6.2). A member can also drop a
+stuck call, and its finished steps stay in the log. Resolving delivers a
+`resolved` event, which wakes the assignment.
+
+A worker that dies between the grant and the request leaves `unknown`
+though nothing was sent. That is the safe side, and a person or a receipt
+settles it.
 
 A lease has a fencing number. Every write of a run carries it, and a write
-from a worker that lost the lease is refused, as `job_actions` does today.
+from a worker that lost the lease is refused with `stale_lease`.
+
+Each provider adapter is split in two: *resolve* (account, recipients,
+targets), which runs when the decision is saved, and *dispatch*, which
+runs from a reserved row. Each declares whether it can look a request up
+and whether it recognizes a repeated key.
 
 ### 5.4 The Mastra hooks
 
@@ -221,11 +248,20 @@ of the run in Mastra's own tables outside our transaction, and their docs
 say a tool call whose result is not in the snapshot runs again after a
 crash. Do not create Mastra's workflow tables.
 
-### 5.5 What the experiment may change
+### 5.5 For step 2, decided now
 
-§5.1 to §5.3 are written before the
-[crash experiment](persistent-agents-evaluation.md) reports. Its results
-replace this section. If a case fails, fix the contract before building.
+The experiment's fifth case exposed four rules for functions. They are
+built in step 2 and fixed here so step 1 leaves room:
+
+- One open call per function and assignment. A second call of a function
+  that has not finished continues the first, so finished steps are not
+  repeated.
+- After a step comes back unknown, the runtime refuses every later step of
+  that call itself. Code that catches the error cannot go on.
+- Reads made through `ctx` are saved as steps, so a function that finds a
+  free slot and then books it sees the same slot on a second run.
+- A function that finishes on a later wake reports its result to the model
+  as an event, because its decision is already settled history.
 
 ## 6. Tools
 
@@ -262,7 +298,7 @@ Every agent has these. They are not listed in the definition.
 | `watch_cancel`     | `{ id }`                                           | `{ cancelled: true }`                    |
 | `history_read`     | `{ before?: cursor, kinds?: [...], limit?: number }` | Older events, messages and actions of this assignment |
 | `assignment_message` | `{ assignmentId, text }`, same agent only        | `{ delivered: true }`                    |
-| `action_resolve`   | `{ actionId, outcome: 'done' or 'not_done', evidence }` | `{ resolved: true }`                |
+| `action_resolve`   | `{ actionId, outcome: 'done' or 'not_done', evidence }`, for an `unknown` action | `{ resolved: true }`    |
 | `wait`             | `{ for: 'wakeup' or 'watch' or 'reply' or 'answer', note }` | Ends the run                    |
 | `ask`              | `{ question, options?, to?: memberId }`            | Ends the run                             |
 | `finish`           | `{ outcome }`                                      | Ends the run                             |
@@ -277,8 +313,9 @@ Rules:
   pending wake-up, a pending watch, an owned address, or an open question.
 - `finish` cancels pending wake-ups and watches, closes open questions and
   releases the assignment's addresses.
-- An ending is refused with `unread_events` when events arrived that the
-  model has not been shown. The role loads them and the loop continues.
+- An ending is refused with `unread_events` when events arrived after the
+  last one its decision had read. The role loads them and the loop
+  continues.
 - `ask` without `to` goes to the member who started the assignment.
 
 ### 6.3 Errors a tool returns
@@ -286,8 +323,8 @@ Rules:
 A refused call returns `{ error: { code, message, fix } }` to the model and
 the loop goes on. Codes in step 1: `address_owned`, `limit_reached`
 (with which limit), `stopped`, `send_gap` (with the time it opens),
-`account_disconnected`, `action_conflict`, `action_unknown` (a send is
-blocked by an unresolved one), `wait_without_wake`, `unread_events`,
+`account_disconnected`, `intent_conflict`, `effect_unresolved` (a send is
+held by an unresolved one), `wait_without_wake`, `unread_events`,
 `invalid_input`.
 
 ## 7. Events and routing
@@ -359,7 +396,7 @@ the credential and return names beside IDs.
 | Read assignments        | `GET /agents/:id/assignments`, `GET /assignments/:id` |
 | Read runs and actions   | `GET /assignments/:id/runs`, `GET /assignments/:id/actions` |
 | Answer a question       | `POST /assignments/:id/questions/:qid/answer`     |
-| Resolve an unknown action | `POST /assignments/:id/actions/:aid/resolve`    |
+| Resolve or drop an unknown action | `POST /assignments/:id/actions/:aid/resolve` |
 | Stop an assignment      | `POST /assignments/:id/stop`                      |
 
 A message to the agent starts an assignment with the message as its goal.
@@ -387,7 +424,11 @@ a scripted model and a fake email provider that records what it accepted.
 
 | Guarantee                                   | Test                                                              |
 | ------------------------------------------- | ----------------------------------------------------------------- |
-| The five crash cases                        | As the [evaluation](persistent-agents-evaluation.md) lists them. The fifth uses a server-side function standing in for a code-file tool |
+| The five crash cases                        | The prototype's 14 tests, kept green: each worker is its own process, killed with `SIGKILL` at a named boundary |
+| The stop rule at dispatch                   | A send saved in one run is not dispatched in a later one after the stop rule matched. The experiment did not cover this |
+| A stale ending                              | A decision saved with `finish` is recovered by a run that also holds a new message. The ending is ignored |
+| An ending beside a failed call              | A call in the same answer fails. The ending does not stand and the model is asked again |
+| The hold across channels and wording        | With an `unknown` email to a person, a reworded email and a send to another address of the same record are both refused |
 | One run per assignment                      | Two workers claim the same assignment at once. One wins           |
 | One live assignment per record              | Two starts with `key: 'record'` at once return the same assignment |
 | One owner per address                       | Two assignments send to one thread at once. One gets `address_owned` |
@@ -417,8 +458,9 @@ conversation, the action log and that the wake-up was cancelled.
 - The end-to-end scenario also passes once against a real model and a real
   mailbox in a local workspace, and the pull request shows the run.
 - With `RETAINER_AGENTS` off, nothing in the product changes.
-- The pull request lists what was copied from `job-runtime`, what was cut,
-  and what step 5 will delete.
+- The Jobs tests the experiment ran still pass, and so does the full suite.
+- The pull request lists what changed in `job-runtime` and what step 5
+  will delete and rename.
 
 ## 13. Left to the implementer
 
@@ -426,8 +468,9 @@ conversation, the action log and that the wake-up was cancelled.
   `job_actions`.
 - How the agent role authenticates to the server for a run. Follow the
   Assistant's runtime token.
-- Whether `assignment_run_steps` stores the model's response whole or only
-  its tool calls and text.
+- Whether a decision stores the model's answer whole or only its text.
+- Whether a read's result is stored whole on its action row or cut to a
+  size.
 - The exact wording of the default instructions.
 
-Ask before changing anything in §2, §4's rules, §5.2, §5.3 or §6.2.
+Ask before changing anything in §2, §4's rules, §5.2, §5.3, §5.5 or §6.2.

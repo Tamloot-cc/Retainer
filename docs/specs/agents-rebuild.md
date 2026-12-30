@@ -474,11 +474,14 @@ Add two things:
 book, then send, then write. The saved decision covers the call to the
 function, not the steps inside it. So each `ctx` call that sends, books or
 writes is its own action, saved before it is carried out, under the calling
-action's ID and a name the code gives the step. After a crash the function
-runs again from its start:
+action's ID and a name the code must give the step. After a crash the
+function runs again from its start:
 
 - A step that finished returns its saved result and does not act again.
-- A step whose result is unknown blocks, as above.
+- A step whose result is unknown blocks, as above, and the runtime refuses
+  every later step of that call.
+- A read made through `ctx` is saved too, so "find a free slot, then book
+  it" sees the same slot the second time.
 - A step that comes back with a different request under the same name is an
   error on the assignment, not a second send.
 
@@ -486,9 +489,18 @@ Today's action log already keys actions by a name from the plan's code and
 refuses a changed request under the same name.
 
 The four crash cases are in the
-[evaluation](persistent-agents-evaluation.md). A fifth is added: a function
-that dies between its second and third step. All five run before the rest
-of step 1 (§13).
+[evaluation](persistent-agents-evaluation.md). A fifth was added: a function
+that dies between its second and third step. All five were run on
+2026-12-30 against today's claim, dispatch and settlement code, with each
+worker killed as a real process, and
+[all five pass](persistent-agents-evaluation-results.md). The core needed
+one new table and one branch, no fake plan and no second engine.
+
+The experiment also sharpened two rules. An unknown send holds back every
+send to the same person, on any channel and however it is worded, and the
+server works out who "the same person" is. An ending stands only if the
+other calls in the same answer finished and no event arrived after the
+model last read the inbox.
 
 No third-party engine owns this state.
 
@@ -626,8 +638,8 @@ Build it as a new feature beside today's, then delete the old one.
 1. **The loop** ([build contract](agents-rebuild-step-1.md)). Agent,
    assignment, events, runs, context, the saved decision, the assignment
    tools, on Mastra's model loop. Email only.
-   Start with the five crash cases of §9, on the real claim and settlement
-   code. If they need a second engine, stop and try Absurd.
+   The five crash cases of §9 passed on a prototype, which is the
+   starting point.
 2. **Code and triggers.** Tools, routines, the `context` function, record
    and schedule triggers.
 3. **Channels.** WhatsApp on the same loop, then voice as a transport.
@@ -654,9 +666,9 @@ Before step 1:
 
 | # | Open item | Suggested answer |
 | - | --------- | ---------------- |
-| 1 | **Recovery inside a function.** Does §9 hold when a tool dies between two of its steps? | Run the fifth crash case with the other four, first. If it needs a second engine, try Absurd |
-| 2 | **The code file's API.** What a tool or routine gets in `ctx`, and how a step is named | `ctx` offers the same operations the agent's tools do, with SDK shapes. The code names a step, and its position is the name when it gives none |
-| 3 | **The step 1 contract.** [Written](agents-rebuild-step-1.md), waiting for the crash results and a review | Update its §5 from the experiment, then hand it over |
+| 1 | **The step 1 contract.** [Written](agents-rebuild-step-1.md), with the crash results in it | One review round, then hand it over |
+| 2 | **The code file's API** (step 2). What a tool or routine gets in `ctx` | `ctx` offers the same operations the agent's tools do, with SDK shapes. The code names every step. The four rules for functions are in the [contract §5.5](agents-rebuild-step-1.md#55-for-step-2-decided-now) |
+| 3 | **Renaming the tables** (step 5). Agents run on the `job_*` tables until plans are deleted | Rename in one migration at step 5. Interfaces use the new names from step 1 |
 
 With the step that needs them:
 

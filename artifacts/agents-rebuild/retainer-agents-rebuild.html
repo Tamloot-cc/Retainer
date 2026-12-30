@@ -479,7 +479,7 @@ svg .off { opacity: 0.16; }
   <div class="rules">
     <div class="rule"><span class="mono">keep</span><h3>Today's runtime core</h3><p>Claim and lease, settlement, the inbox, thread ownership and the action log. Built, tested and model-checked.</p></div>
     <div class="rule"><span class="mono">add</span><h3>Several wake-ups</h3><p>Many reminders and watches per assignment, in place of one timer.</p></div>
-    <div class="rule"><span class="mono">add</span><h3>A saved decision</h3><p>The model's tool calls are saved before any runs. After a crash, the next worker continues from them without asking the model again. A send or booking with an unknown result blocks a repeat until it is resolved.</p></div>
+    <div class="rule"><span class="mono">add · tested</span><h3>A saved decision</h3><p>The model's tool calls are saved before any runs. After a crash, the next worker continues from them without asking the model again. A send with an unknown result holds back every send to that person until it is resolved. Five crash cases pass on today's core.</p></div>
   </div>
   <details class="more"><summary>More: what the core already guarantees</summary><div>
     <p><b>Conversations before bulk work.</b> A workspace has a limit on runs in progress, and a person's message is claimed before work a trigger started. An import of 5,000 companies does not delay a chat.</p>
@@ -498,7 +498,7 @@ svg .off { opacity: 0.16; }
     <p>The model loop runs on Mastra, as the Assistant does. Mastra can also save a snapshot of an agent so it suspends and resumes. That is not used here.</p>
     <p><b>Two copies of the state.</b> An assignment's state must commit together with its limits, its handled events and the action log. A snapshot would sit beside that, in Mastra's own tables.</p>
     <p><b>The smaller half.</b> It has no inbox, no lease per assignment, no routing by address and no rule against repeating a send.</p>
-    <p><b>Maturity.</b> Durable agents were in beta when checked. Read the current docs before step 1 to confirm.</p>
+    <p><b>Checked.</b> Mastra's docs were read on 2026-12-30. Durable agents are in beta, and a tool call whose result is not in the snapshot runs again after a crash.</p>
   </div></details>
   <h3>Where it runs</h3>
   <div class="two">
@@ -539,7 +539,7 @@ svg .off { opacity: 0.16; }
     <div class="panel"><h3>Stays</h3><ul><li>The runtime core and the action log</li><li>The sandbox</li><li>The voice container, as a transport</li><li>Email and WhatsApp adapters, templates, numbers</li><li>Trust, undo, the stop rule, limits</li></ul></div>
   </div>
   <div class="chain">
-    <div class="node t"><span class="k">1 · the loop</span>Agent, assignment, runs, context, the saved decision, on Mastra. Email only. Five crash cases first</div><span class="arr">→</span>
+    <div class="node t"><span class="k">1 · the loop</span>Agent, assignment, runs, context, the saved decision, on Mastra. Email only. The five crash cases passed on a prototype</div><span class="arr">→</span>
     <div class="node t"><span class="k">2 · code</span>Tools, routines, context, record and schedule triggers</div><span class="arr">→</span>
     <div class="node t"><span class="k">3 · channels</span>WhatsApp on the same loop, then voice. Measure chat speed</div><span class="arr">→</span>
     <div class="node t"><span class="k">4 · building</span>Guide, MCP, CLI, SDK, the list and the page</div><span class="arr">→</span>
@@ -553,9 +553,9 @@ svg .off { opacity: 0.16; }
   <div class="tablewrap"><table class="grid">
     <thead><tr><th>Item</th><th>The question</th><th>Suggested</th></tr></thead>
     <tbody>
-      <tr><td><b>Recovery inside a function</b></td><td>A tool dies between two of its steps</td><td>Run it as a fifth crash case, first. If it needs a second engine, try Absurd</td></tr>
-      <tr><td><b>The code file's API</b></td><td>What code gets to work with, and how a step is named</td><td>The same operations the agent's tools offer. The code names a step, or its position does</td></tr>
-      <tr><td><b>The step 1 contract</b></td><td>Written. Waits for the crash results and a review</td><td>Update it from the experiment, then hand it over</td></tr>
+      <tr><td><b>The step 1 contract</b></td><td>Written, with the crash results in it</td><td>One review round, then hand it over</td></tr>
+      <tr><td><b>The code file's API</b></td><td>What code gets to work with (step 2)</td><td>The same operations the agent's tools offer. The code names every step</td></tr>
+      <tr><td><b>Renaming the tables</b></td><td>Agents run on today's job tables until plans are deleted</td><td>Rename in one migration at the switch. Interfaces use the new names from step 1</td></tr>
     </tbody>
   </table></div>
   <h3>With the step that needs them</h3>

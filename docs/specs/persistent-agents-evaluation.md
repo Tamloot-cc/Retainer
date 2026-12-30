@@ -1,6 +1,7 @@
 # Can Jobs run persistent agents directly?
 
-**Status** · Proposed experiment, 2026-12-24. No results yet. It is the
+**Status** · Run on 2026-12-30:
+[all five cases pass](persistent-agents-evaluation-results.md). It is the
 first task of [Agents, rebuilt](agents-rebuild.md#13-delivery) step 1, which
 added the fifth case on 2026-12-30. The design it tests is in
 [Agents, rebuilt §9](agents-rebuild.md#9-durability).
