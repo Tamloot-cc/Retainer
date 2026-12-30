@@ -595,7 +595,8 @@ export class Jobs {
   ) {
     const [plan] = await tx<
       Plan[]
-    >`select * from job_plans where workspace_id=${caller.workspaceId} and id=${requireUuid.parse(planId)}`;
+    >`select * from job_plans where workspace_id=${caller.workspaceId} and id=${requireUuid.parse(planId)}
+      and kind<>'agent'`;
     if (!plan || (plan.kind === 'one_off' && userId !== plan.owner_user_id && !admin))
       throw notFound('job plan');
     return plan;
@@ -3870,7 +3871,8 @@ export class Jobs {
   ) {
     const [candidate] = await tx<
       JobView[]
-    >`select * from jobs where workspace_id=${caller.workspaceId} and id=${requireUuid.parse(jobId)}`;
+    >`select * from jobs where workspace_id=${caller.workspaceId} and id=${requireUuid.parse(jobId)}
+      and plan_kind<>'agent'`;
     if (!candidate) throw notFound('job');
     const error = jobControlError(
       { ...identity, canWrite: true },
@@ -4413,7 +4415,7 @@ export class Jobs {
       const rows = await tx<
         (Plan & { stamp: string })[]
       >`select id,kind,status,owner_user_id,active_version_id,created_at,created_at::text as stamp
-        from job_plans where workspace_id=${caller.workspaceId} and (kind='shared' or owner_user_id=${caller.userId ?? null} or ${this.humanAdmin(caller)})
+        from job_plans where workspace_id=${caller.workspaceId} and kind<>'agent' and (kind='shared' or owner_user_id=${caller.userId ?? null} or ${this.humanAdmin(caller)})
         and ${after(tx, tx`created_at`, tx`id`, options.cursor, true)} order by created_at desc,id desc limit ${n + 1}`;
       return page(rows, n);
     });
@@ -4463,7 +4465,7 @@ export class Jobs {
         > & { stamp: string })[]
       >`
         select id,plan_id,version_id,state,started_at,ended_at,focus_record_id,started_at::text as stamp from jobs
-        where workspace_id=${caller.workspaceId} and (${this.humanAdmin(caller)} or authority->>'principalUserId'=${caller.userId ?? null})
+        where workspace_id=${caller.workspaceId} and plan_kind<>'agent' and (${this.humanAdmin(caller)} or authority->>'principalUserId'=${caller.userId ?? null})
         and (${options.planId ?? null}::uuid is null or plan_id=${options.planId ?? null})
         and (${options.focusRecordId ?? null}::uuid is null or focus_record_id=${options.focusRecordId ?? null})
         and (${options.state ?? null}::text is null or state=${options.state ?? null})
@@ -4477,7 +4479,7 @@ export class Jobs {
       throw forbidden('read scope required');
     const [job] = await tx<
       JobView[]
-    >`select * from jobs where workspace_id=${caller.workspaceId} and id=${id}
+    >`select * from jobs where workspace_id=${caller.workspaceId} and id=${id} and plan_kind<>'agent'
       and (${this.humanAdmin(caller)} or authority->>'principalUserId'=${caller.userId ?? null})`;
     if (!job) throw notFound('job');
     return job;

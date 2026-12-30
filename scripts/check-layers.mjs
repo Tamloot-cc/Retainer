@@ -62,6 +62,7 @@ const LAYERS = [
       'workspaces',
       'extensions',
       'jobs',
+      'agents',
       'agent-sessions',
       'voice-agents',
       'builds',

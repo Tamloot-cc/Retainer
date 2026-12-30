@@ -32,7 +32,12 @@ import { inWorkspace, type Tx } from '../db/tx.js';
 import { AppError } from '../errors.js';
 import type { RuntimeCatalog } from '../extension-runtime/availability.js';
 import { type InstalledTool, installedTools } from '../extensions/tools.js';
-import { reserveJobAction, resolveJobAction, submitJobAction } from '../job-runtime/actions.js';
+import {
+  reopenAction,
+  reserveJobAction,
+  resolveJobAction,
+  submitJobAction,
+} from '../job-runtime/actions.js';
 import { admitJob } from '../job-runtime/authority.js';
 import type {
   IntentSteps,
@@ -109,14 +114,7 @@ export async function enqueueJobAgent(tx: Tx, lease: JobLease, request: JobEffec
   if (action.status === 'done' || action.status === 'failed') return action;
   if (action.dispatch_state === 'submitted' && action.dispatch_fence === lease.fence) return action;
   // Only the agent call can restart after fence loss. Its nested effects keep their ledger entries.
-  const [saved] = await tx<
-    JobAction[]
-  >`update job_actions set status='pending',dispatch_state='reserved',
-    dispatch_run_id=${lease.runId},dispatch_fence=${lease.fence}::bigint,dispatch_nonce=null,
-    dispatch_at=null,error_code=null,finished_at=null
-    where workspace_id=${lease.workspaceId} and id=${action.id} returning *`;
-  if (!saved) throw new Error('reserved agent call disappeared');
-  return saved;
+  return reopenAction(tx, lease, action.id);
 }
 
 /** What the agent behind an assignment can do everywhere it works (shared-agent-capabilities). */

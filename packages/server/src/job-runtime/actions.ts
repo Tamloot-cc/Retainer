@@ -6,11 +6,16 @@ import { jsonValue, type Tx } from '../db/tx.js';
 import { AppError, notFound } from '../errors.js';
 import { requestHash } from '../idempotency.js';
 import { admitJob, lockJobAdmission } from './authority.js';
-import { findJobThreadOwner, lockJobThread } from './delivery.js';
+import {
+  findJobThreadOwner,
+  lockJobThread,
+  lockPlanRouting,
+  routeJobDelivery,
+} from './delivery.js';
 import { checkFamilyTool } from './family-fence.js';
 import { sendRefusal } from './plan-rules.js';
 import { toolRole } from './review.js';
-import { lockJob } from './state.js';
+import { lockJob, staleLease } from './state.js';
 import {
   type IntentSteps,
   type JobAction,
@@ -18,6 +23,7 @@ import {
   type JobActionRequest,
   type JobAdmission,
   type JobDispatch,
+  type JobIntent,
   type JobLease,
   type JobOperation,
   type JobThreadIdentity,
@@ -30,6 +36,40 @@ import {
 
 /** The most effects one visit may have through capabilities, so a confused agent stops early. */
 const VISIT_EFFECTS = 20;
+/** The most writes and sends one run of an agent may ask for, over all its attempts. */
+export const RUN_EFFECTS = 20;
+
+/** The key that makes an action one of a kind in its job. */
+export function intentKeyOf(runId: string, intent: JobIntent) {
+  if (intent.scope === 'call') return JSON.stringify(['call', intent.actionId]);
+  if (intent.scope === 'step') return JSON.stringify(['step', intent.parentId, intent.step]);
+  return jobIntentKey(runId, intent);
+}
+
+/** Whether plan code declared this step for this operation. */
+function isDeclared(
+  steps: IntentSteps | null,
+  { intent, operation }: Pick<JobActionRequest, 'intent' | 'operation'>,
+) {
+  if (intent.scope === 'call' || intent.scope === 'step') return false;
+  if (!stepSchema.safeParse(intent.step).success) return false;
+  if (!intent.item || Buffer.byteLength(intent.item) > 160) return false;
+  // The server names a capability's intent itself, after the capability.
+  if (operation.capability) return intent.step === operation.capability.name;
+  const declared = steps?.[intent.step];
+  return declared?.scope === intent.scope && declared.operation === operation.operation;
+}
+
+/** Whether an agent may ask for this: its own call, or a step of a function this lease is running. */
+async function isAgentIntent(tx: Tx, lease: JobLease, intent: JobIntent) {
+  if (intent.scope === 'call') return true;
+  if (intent.scope !== 'step' || !stepSchema.safeParse(intent.step).success) return false;
+  const [parent] = await tx`select 1 from job_actions where workspace_id=${lease.workspaceId}
+    and job_id=${lease.jobId} and id=${intent.parentId} and kind='function' and status='pending'
+    and dispatch_state='submitted' and dispatch_run_id=${lease.runId}
+    and dispatch_fence=${lease.fence}::bigint`;
+  return !!parent;
+}
 
 const intentConflict = () =>
   new AppError(409, 'intent_conflict', 'this job intent is already bound to a different request');
@@ -62,38 +102,38 @@ export async function reserveJobAction(
   request: JobActionRequest,
 ): Promise<JobAction> {
   const admission = await admitJob(tx, lease, request.operation);
-  const [version] = await tx<{ intent_steps: IntentSteps; max_sends: number }[]>`
-    select v.intent_steps,(j.limits->>'maxSends')::integer as max_sends from jobs j join job_plan_versions v
+  const [version] = await tx<
+    { intent_steps: IntentSteps | null; agent: boolean; max_sends: number }[]
+  >`select v.intent_steps,v.definition is not null as agent,(j.limits->>'maxSends')::integer as max_sends from jobs j join job_plan_versions v
     on v.workspace_id=j.workspace_id and v.id=j.version_id where j.id=${lease.jobId}`;
   const { intent, operation, input } = request;
-  const declared = version?.intent_steps[intent.step];
   if (
     !version ||
-    !stepSchema.safeParse(intent.step).success ||
-    !intent.item ||
-    Buffer.byteLength(intent.item) > 160 ||
-    // The server names a capability's intent itself, after the capability.
-    (operation.capability
-      ? intent.step !== operation.capability.name
-      : declared?.scope !== intent.scope || declared.operation !== operation.operation) ||
-    operation.kind === 'record_read'
+    operation.kind === 'record_read' ||
+    // Only the model's own call can be one of the runtime's tools.
+    (operation.kind === 'agent_tool' && intent.scope !== 'call') ||
+    !(version.agent
+      ? await isAgentIntent(tx, lease, intent)
+      : isDeclared(version.intent_steps, request))
   ) {
     throw new AppError(422, 'invalid_intent', 'use a declared step, scope and stable item ID');
   }
   const effect =
-    operation.kind === 'tool'
-      ? admission.authority.tools.find((tool) => tool.operation === operation.operation)
-          ?.effectClass
-      : operation.kind === 'call' || operation.kind === 'whatsapp'
-        ? 'send'
-        : operation.kind === 'record_write' || operation.kind === 'page_link'
-          ? 'write'
-          : 'read';
-  if (!effect || (effect === 'send' && intent.scope !== 'job'))
+    operation.kind === 'agent_tool'
+      ? operation.effect
+      : operation.kind === 'tool'
+        ? admission.authority.tools.find((tool) => tool.operation === operation.operation)
+            ?.effectClass
+        : operation.kind === 'call' || operation.kind === 'whatsapp'
+          ? 'send'
+          : ['record_write', 'page_link', 'function'].includes(operation.kind)
+            ? 'write'
+            : 'read';
+  if (!effect || (effect === 'send' && intent.scope === 'batch'))
     throw new AppError(422, 'invalid_intent', 'send intents require job scope');
   if (request.account && requestHash(request.account) !== requestHash(admission.account))
     throw intentConflict();
-  const intentKey = jobIntentKey(lease.runId, intent);
+  const intentKey = intentKeyOf(lease.runId, intent);
   const body = { operation, input };
   const hash = actionHash(request, admission.account);
   const [prior] = await tx<
@@ -121,8 +161,28 @@ export async function reserveJobAction(
         'This visit has reached its limit of changes. End it now',
       );
   }
-  const refusal =
-    effect === 'send'
+  if (
+    !prior &&
+    intent.scope === 'call' &&
+    effect !== 'read' &&
+    // A tool that changes only the assignment's own state, such as its notes or an ending.
+    !(operation.kind === 'agent_tool' && operation.own) &&
+    (await runEffects(tx, lease)) >= RUN_EFFECTS
+  )
+    throw new AppError(
+      422,
+      'limit_reached',
+      `This run has reached its limit of ${RUN_EFFECTS} writes and sends. End it now`,
+      { limit: 'effects' },
+    );
+  const held =
+    effect === 'send' &&
+    intent.scope !== 'batch' &&
+    intent.scope !== 'job' &&
+    (await unresolvedPeer(tx, lease.jobId, prior?.id ?? null, request.targets ?? []));
+  const refusal = held
+    ? 'effect_unresolved'
+    : effect === 'send'
       ? ((await ruleRefusal(
           tx,
           lease,
@@ -162,13 +222,50 @@ export async function reserveJobAction(
         JobAction[]
       >`insert into job_actions(workspace_id,job_id,first_run_id,intent_key,kind,operation,
     request_hash,request,resolved_input,account_binding,effect_class,extension_job_id,created_by,
-    status,error_code,finished_at)
+    status,error_code,finished_at,targets,tool,tool_call_id,id,decision_id,position,parent_id,step)
     values(${lease.workspaceId},${lease.jobId},${lease.runId},${intentKey},${operation.kind},${operation.operation},
       ${values.hash},${values.body},${values.resolved},${values.account},${effect},
       ${request.extensionJobId ?? null},${values.actor},${refusal ? 'failed' : 'pending'},${refusal},
-      ${refusal ? tx`clock_timestamp()` : null}) returning *`;
+      ${refusal ? tx`clock_timestamp()` : null},${request.targets ?? []}::text[],
+      ${request.call?.tool ?? null},${request.call?.id ?? null},
+      ${intent.scope === 'call' ? intent.actionId : tx`uuidv7()`},
+      ${intent.scope === 'call' ? intent.decisionId : null},
+      ${intent.scope === 'call' ? intent.position : null},
+      ${intent.scope === 'step' ? intent.parentId : null},
+      ${intent.scope === 'step' ? intent.step : null}) returning *`;
   if (!action) throw new Error('job action insert returned no row');
   return action;
+}
+
+/** Keeps a call of the model that could not be reserved in its place, with the reason. */
+export async function saveRefusedCall(
+  tx: Tx,
+  lease: JobLease,
+  request: JobActionRequest & { intent: Extract<JobIntent, { scope: 'call' }> },
+  code: string,
+  /** What the model is told beside the code, such as which limit or who owns the thread. */
+  result: Json = null,
+) {
+  const { intent, operation, input } = request;
+  await tx`insert into job_actions(id,workspace_id,job_id,first_run_id,intent_key,kind,operation,
+      request_hash,request,effect_class,status,error_code,result,finished_at,decision_id,position,
+      tool,tool_call_id,created_by)
+    values(${intent.actionId},${lease.workspaceId},${lease.jobId},${lease.runId},
+      ${intentKeyOf(lease.runId, intent)},${operation.kind},${operation.operation},
+      ${actionHash(request, null)},${tx.json(jsonValue({ operation, input }))},'read','failed',${code},
+      ${tx.json(jsonValue(result))},clock_timestamp(),${intent.decisionId},${intent.position},
+      ${request.call?.tool ?? null},${request.call?.id ?? null},
+      ${tx.json({ type: 'agent', id: lease.jobId })})`;
+}
+
+/** The writes and sends this run's answers asked for, in any attempt. Refused ones are not counted. */
+async function runEffects(tx: Tx, lease: JobLease) {
+  const [used] = await tx<{ count: number }[]>`select count(*)::int as count from job_actions
+    where workspace_id=${lease.workspaceId} and job_id=${lease.jobId} and first_run_id=${lease.runId}
+      and decision_id is not null and effect_class in ('write','send')
+      and not (kind='agent_tool' and request->'operation' ? 'own')
+      and not (status='failed' and dispatch_state='reserved')`;
+  return used?.count ?? 0;
 }
 
 /** A newer agent version with the same capability asks for the same thing. */
@@ -205,19 +302,23 @@ async function failedRunWrite(
   if (!runs.length) return undefined;
   const [action] = await tx<
     JobAction[]
-  >`update job_actions set intent_key=${jobIntentKey(lease.runId, intent)}
+  >`update job_actions set intent_key=${intentKeyOf(lease.runId, intent)}
     where id=(select id from job_actions
       where workspace_id=${lease.workspaceId} and job_id=${lease.jobId} and request_hash=${hash}
-        and intent_key=any(${runs.map(({ id }) => jobIntentKey(id, intent))}::text[]) and status<>'failed'
+        and intent_key=any(${runs.map(({ id }) => intentKeyOf(id, intent))}::text[]) and status<>'failed'
       order by created_at desc limit 1 for update) returning *`;
   return action;
 }
 
-/** Whether a record write already has its entry in this run, taking over one a failed run left. */
+/**
+ * Whether a record write was already made in this run, taking over one a failed
+ * run left. An agent's call is reserved before it is made, so a reserved entry is not one.
+ */
 export async function hasRecordAction(tx: Tx, lease: JobLease, request: JobActionRequest) {
   const { intent } = request;
   const [own] = await tx`select 1 from job_actions where workspace_id=${lease.workspaceId}
-    and job_id=${lease.jobId} and intent_key=${jobIntentKey(lease.runId, intent)}`;
+    and job_id=${lease.jobId} and intent_key=${intentKeyOf(lease.runId, intent)}
+    and not (status='pending' and dispatch_state='reserved')`;
   if (own) return true;
   return (
     intent.scope === 'batch' &&
@@ -272,10 +373,56 @@ export function isRuleRefusal(action: Pick<JobAction, 'status' | 'error_code' | 
 
 /** Refuses a send already charged and reserved, but never dispatched, and gives its charge back. */
 export async function refuseReservedSend(tx: Tx, action: JobAction, code: SendRefusal) {
-  await tx`update jobs set send_count=greatest(send_count-1,0) where id=${action.job_id}`;
+  return refuseReserved(tx, action, code);
+}
+
+/** Ends an action that was reserved and never dispatched. A send gives its charge back. */
+export async function refuseReserved(tx: Tx, action: JobAction, code: string) {
+  if (action.effect_class === 'send')
+    await tx`update jobs set send_count=greatest(send_count-1,0) where id=${action.job_id}`;
   const [refused] = await tx<JobAction[]>`update job_actions set status='failed',
-    error_code=${code},finished_at=clock_timestamp() where id=${action.id} returning *`;
+    error_code=${code},finished_at=clock_timestamp() where id=${action.id} and status='pending'
+    and dispatch_state='reserved' returning *`;
   return refused ?? action;
+}
+
+/**
+ * Lets this lease dispatch an action again after another lost it. Only for what
+ * is safe to repeat: an agent's turn, a function whose steps keep their own
+ * entries, and a request the provider recognizes by the action's ID.
+ */
+export async function reopenAction(tx: Tx, lease: JobLease, actionId: string) {
+  await admitJob(tx, lease);
+  const [saved] = await tx<
+    JobAction[]
+  >`update job_actions set status='pending',dispatch_state='reserved',
+    dispatch_run_id=${lease.runId},dispatch_fence=${lease.fence}::bigint,dispatch_nonce=null,
+    dispatch_at=null,error_code=null,finished_at=null
+    where workspace_id=${lease.workspaceId} and job_id=${lease.jobId} and id=${actionId} returning *`;
+  if (!saved) throw notFound('job action');
+  return saved;
+}
+
+/**
+ * Another action of this job that may have happened and reaches the same person
+ * or thing. It holds this one back whatever its wording or the run it came from,
+ * until evidence settles it or a person authorizes a retry that arrives.
+ */
+async function unresolvedPeer(
+  tx: Tx,
+  jobId: string,
+  actionId: string | null,
+  targets: readonly string[],
+) {
+  if (!targets.length) return undefined;
+  const [peer] = await tx<{ id: string }[]>`select a.id from job_actions a
+    where a.job_id=${jobId} and (${actionId}::uuid is null or a.id<>${actionId}::uuid)
+      and a.targets && ${[...targets]}::text[]
+      and (a.status='unknown' or (a.status='pending' and a.dispatch_state='submitted'))
+      and not exists(select 1 from job_actions r where r.workspace_id=a.workspace_id
+        and r.job_id=a.job_id and r.retry_of=a.id and r.status='done')
+    order by a.id limit 1`;
+  return peer;
 }
 
 export async function chargeSend(tx: Tx, jobId: string, ceiling: number) {
@@ -330,6 +477,8 @@ export async function submitJobAction(
         'this batch did not claim the authorized retry',
       );
   }
+  if (await unresolvedPeer(tx, action.job_id, action.id, action.targets))
+    return { ...(await refuseReserved(tx, action, 'effect_unresolved')), dispatchGranted: false };
   if (action.effect_class === 'send') {
     // Turned off while it waited to go out: nothing has left yet, so it never does.
     const off = await channelRefusal(tx, lease, action);
@@ -376,11 +525,18 @@ export async function resolveJobAction(
   actionId: string,
   nonce: string,
   outcome: JobActionOutcome,
+  /** False when the run that settles it shows the result to its own model. */
+  tell = true,
 ): Promise<JobAction> {
   const [ref] = await tx<
-    { job_id: string }[]
-  >`select job_id from job_actions where workspace_id=${workspaceId} and id=${actionId}`;
+    { job_id: string; plan_id: string; agent: boolean; status: string }[]
+  >`select a.job_id,j.plan_id,j.plan_kind='agent' as agent,a.status from job_actions a
+    join jobs j on j.workspace_id=a.workspace_id and j.id=a.job_id
+    where a.workspace_id=${workspaceId} and a.id=${actionId}`;
   if (!ref) throw notFound('job action');
+  // Telling an assignment takes its agent's routing lock, which comes before the job's.
+  const tells = tell && ref.agent && ref.status === 'unknown' && outcome.status !== 'unknown';
+  if (tells) await lockPlanRouting(tx, workspaceId, ref.plan_id);
   await lockJob(tx, workspaceId, ref.job_id);
   const action = await readAction(tx, workspaceId, ref.job_id, actionId, true);
   if (action.dispatch_nonce !== nonce || action.dispatch_state !== 'submitted')
@@ -411,6 +567,125 @@ export async function resolveJobAction(
     if (retry)
       await tx`update jobs set send_count=greatest(send_count-1,0) where id=${action.job_id}`;
   }
+  // A provider that names the thread as it accepts the send: the thread is the assignment's
+  // from here on, so a reply on it reaches the assignment (agents-rebuild-step-1 §6.1).
+  const account = saved.account_binding;
+  if (
+    ref.agent &&
+    saved.status === 'done' &&
+    saved.effect_class === 'send' &&
+    saved.provider_thread_id &&
+    account
+  )
+    await tx`insert into job_threads(workspace_id,provider,account_id,provider_thread_id,job_id,first_action_id)
+      values(${workspaceId},${account.provider},${jobThreadAccount(account)},${saved.provider_thread_id},
+        ${saved.job_id},${saved.id}) on conflict do nothing`;
+  if (tells && action.status === 'unknown') await tellResolved(tx, workspaceId, ref.plan_id, saved);
+  return saved;
+}
+
+/** An assignment learns once that an action it could not account for has a result. */
+async function tellResolved(tx: Tx, workspaceId: string, planId: string, action: JobAction) {
+  await routeJobDelivery(tx, workspaceId, {
+    planId,
+    sourceKind: 'resolved',
+    sourceScope: action.job_id,
+    sourceId: action.id,
+    kind: 'resolved',
+    payload: {
+      actionId: action.id,
+      status: action.status,
+      result: action.result,
+      ...(action.error_code && { errorCode: action.error_code }),
+    },
+    jobIds: [action.job_id],
+  });
+}
+
+/**
+ * Settles an action nobody could account for, on a person's word or the agent's
+ * own check: it arrived, it did not, or it is dropped. No dispatch is behind it,
+ * so no nonce is asked for. The assignment is told unless it settled it itself.
+ */
+export async function settleUnknownAction(
+  tx: Tx,
+  workspaceId: string,
+  jobId: string,
+  actionId: string,
+  outcome: { status: 'done' | 'failed'; errorCode?: string; evidence: Json },
+  tell = true,
+): Promise<JobAction> {
+  const [job] = await tx<{ plan_id: string }[]>`select plan_id from jobs
+    where workspace_id=${workspaceId} and id=${jobId}`;
+  if (!job) throw notFound('job action');
+  if (tell) await lockPlanRouting(tx, workspaceId, job.plan_id);
+  await lockJob(tx, workspaceId, jobId);
+  const action = await readAction(tx, workspaceId, jobId, actionId, true);
+  // A request the worker lost is unknown too, even before its run is fenced. One a live
+  // lease is still waiting on is not: its result is on the way.
+  const [inFlight] =
+    action.status === 'pending' && action.dispatch_state === 'submitted'
+      ? await tx`select 1 from job_runs where workspace_id=${workspaceId} and job_id=${jobId}
+          and id=${action.dispatch_run_id} and fence=${action.dispatch_fence}::bigint
+          and state='leased' and lease_until>clock_timestamp()`
+      : [];
+  const unknown =
+    action.status === 'unknown' ||
+    (action.status === 'pending' && action.dispatch_state === 'submitted' && !inFlight);
+  if (!unknown)
+    throw new AppError(
+      409,
+      'action_not_unknown',
+      'only an action with an unknown result can be resolved',
+      {
+        status: action.status,
+        ...(inFlight && {
+          hint: 'It is still being carried out. Try again when its run has ended.',
+        }),
+      },
+    );
+  const [saved] = await tx<JobAction[]>`update job_actions set status=${outcome.status},
+    error_code=${outcome.status === 'failed' ? (outcome.errorCode ?? 'not_done') : null},
+    result=${tx.json(jsonValue({ resolved: outcome.evidence, before: action.result }))},
+    finished_at=clock_timestamp() where id=${actionId} returning *`;
+  if (!saved) throw notFound('job action');
+  // It did not go out after all, so its charge comes back.
+  if (saved.status === 'failed' && saved.effect_class === 'send')
+    await tx`update jobs set send_count=greatest(send_count-1,0) where id=${jobId}`;
+  if (tell) await tellResolved(tx, workspaceId, job.plan_id, saved);
+  return saved;
+}
+
+/**
+ * Finishes a write to Retainer's own data in the transaction that makes it, so a
+ * worker that dies after the commit can never repeat the write. What the model
+ * is shown is saved after, by `saveWriteResult`.
+ */
+export async function completeLocalWrite(tx: Tx, lease: JobLease, actionId: string, nonce: string) {
+  // The write may fire a watch of another assignment of this agent as it commits.
+  // That takes the agent's routing lock, which comes before any job's.
+  const [job] = await tx<{ plan_id: string }[]>`select plan_id from jobs
+    where workspace_id=${lease.workspaceId} and id=${lease.jobId}`;
+  if (!job) throw staleLease();
+  await lockPlanRouting(tx, lease.workspaceId, job.plan_id);
+  await admitJob(tx, lease);
+  const [action] = await tx<{ status: string }[]>`select status from job_actions
+    where workspace_id=${lease.workspaceId} and job_id=${lease.jobId} and id=${actionId}
+      and dispatch_state='submitted' and dispatch_run_id=${lease.runId}
+      and dispatch_fence=${lease.fence}::bigint and dispatch_nonce=${nonce} for update`;
+  if (!action || action.status === 'failed' || action.status === 'unknown') throw staleLease();
+  if (action.status === 'pending')
+    await tx`update job_actions set status='done',result='{"written":true}'::jsonb,
+      finished_at=clock_timestamp() where id=${actionId}`;
+}
+
+/** Saves what a finished local write answered, as the model is about to see it. */
+export async function saveWriteResult(tx: Tx, lease: JobLease, actionId: string, result: Json) {
+  const [saved] = await tx<JobAction[]>`update job_actions set result=${tx.json(jsonValue(result))}
+    where workspace_id=${lease.workspaceId} and job_id=${lease.jobId} and id=${actionId}
+      and status='done' and dispatch_run_id=${lease.runId}
+      and dispatch_fence=${lease.fence}::bigint returning *`;
+  if (!saved) throw notFound('job action');
   return saved;
 }
 

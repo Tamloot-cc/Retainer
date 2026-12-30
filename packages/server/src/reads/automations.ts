@@ -936,6 +936,8 @@ function jobCandidates(
     select distinct on (q.job_id) q.id,q.job_id,q.created_at from job_questions q
     where q.workspace_id=${caller.workspaceId} and q.recipient_user_id=${member(caller)}
       and q.closed_at is null and ${available}
+      and not exists (select 1 from jobs j where j.workspace_id=q.workspace_id and j.id=q.job_id
+        and j.plan_kind='agent')
     order by q.job_id,q.created_at desc,q.id desc
   ),
   job_candidates as materialized (

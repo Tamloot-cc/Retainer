@@ -438,7 +438,8 @@ export function jobRows(tx: Tx, caller: Caller) {
 }
 
 export function jobVisible(tx: Tx, caller: Caller) {
-  return tx`(${admin(caller)} or j.authority->>'principalUserId'=${member(caller)})`;
+  // An agent's assignments are read through the agents' own operations.
+  return tx`(j.plan_kind<>'agent' and (${admin(caller)} or j.authority->>'principalUserId'=${member(caller)}))`;
 }
 
 export function planRows(tx: Tx, caller: Caller) {
@@ -463,7 +464,8 @@ export function planRows(tx: Tx, caller: Caller) {
 /** Plan `p` is visible to admins, its owner, and its trigger member. Shared plans are also visible to the drafting editor or once active. */
 function planVisible(tx: Tx, caller: Caller) {
   const draftMember = editor(caller) ? member(caller) : null;
-  return tx`(${admin(caller)} or p.owner_user_id=${member(caller)} or p.active_version_id is not null and p.kind='shared'
+  // A plan of kind `agent` is an agent of the rebuild, read through its own operations.
+  return tx`(p.kind<>'agent') and (${admin(caller)} or p.owner_user_id=${member(caller)} or p.active_version_id is not null and p.kind='shared'
     or p.kind='shared' and exists (select 1 from job_drafts draft where draft.workspace_id=p.workspace_id
       and draft.plan_id=p.id and draft.member_id=${draftMember})
     or exists (select 1 from job_plan_versions candidate where candidate.workspace_id=p.workspace_id
@@ -477,15 +479,18 @@ function questions(tx: Tx, caller: Caller, visibleObjects: string[]) {
     join job_plan_versions v on v.workspace_id=j.workspace_id and v.id=j.version_id
     left join records d on d.workspace_id=q.workspace_id and d.id=q.record_id
       and d.deleted_at is null and d.object_type_id=any(${visibleObjects}::uuid[])
-    where q.workspace_id=${caller.workspaceId} and q.recipient_user_id=${member(caller)} and q.closed_at is null`;
+    where q.workspace_id=${caller.workspaceId} and q.recipient_user_id=${member(caller)} and q.closed_at is null
+      and j.plan_kind<>'agent'`;
 }
 
 export function getAssignedQuestion(sql: Sql, caller: Caller, id: string) {
   return inWorkspace(sql, caller.workspaceId, async (tx) => {
     await admitCaller(tx, caller);
     const [row] = await tx<Pick<JobQuestion, 'id' | 'question' | 'options'>[]>`
-      select id,question,options from job_questions where workspace_id=${caller.workspaceId}
-        and id=${id} and recipient_user_id=${member(caller)} and closed_at is null`;
+      select id,question,options from job_questions q where workspace_id=${caller.workspaceId}
+        and id=${id} and recipient_user_id=${member(caller)} and closed_at is null
+        and not exists (select 1 from jobs j where j.workspace_id=q.workspace_id and j.id=q.job_id
+          and j.plan_kind='agent')`;
     if (!row) throw new AppError(404, 'not_found', 'question not found');
     return { ...row, options: row.options ?? [] };
   });
@@ -501,8 +506,10 @@ export async function jobQuestionsPage(
     tx<QuestionRow[]>`${questions(tx, caller, visibleObjects)}
       and ${after(tx, tx`q.created_at`, tx`q.id`, cursor)}
       order by q.created_at,q.id limit ${limit + 1}`,
-    tx<{ total: number }[]>`select count(*)::int as total from job_questions
-      where workspace_id=${caller.workspaceId} and recipient_user_id=${member(caller)} and closed_at is null`,
+    tx<{ total: number }[]>`select count(*)::int as total from job_questions q
+      where workspace_id=${caller.workspaceId} and recipient_user_id=${member(caller)} and closed_at is null
+        and not exists (select 1 from jobs j where j.workspace_id=q.workspace_id and j.id=q.job_id
+          and j.plan_kind='agent')`,
   ]);
   const result = page(rows, limit);
   return { ...result, items: result.items.map(presentQuestion), total: count?.total ?? 0 };

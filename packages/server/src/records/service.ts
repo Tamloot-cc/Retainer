@@ -5,6 +5,7 @@ import type {
   DeleteImpact,
   DeleteRecordResult,
   EventPage,
+  JobRecordFilter,
   MergeResult,
   MergeSuggestionDecision,
   RecordPage,
@@ -21,9 +22,11 @@ import { inWorkspace, lockSchemaExclusive, lockSchemaShared, type Tx } from '../
 import { AppError, notFound } from '../errors.js';
 import { admitCaller } from '../extension-runtime/admission.js';
 import { claimIdempotencyKey, requestHash, storeIdempotentResult } from '../idempotency.js';
+import { completeLocalWrite } from '../job-runtime/actions.js';
 import { lockJobAdmission } from '../job-runtime/authority.js';
 import { extensionJobAction } from '../job-runtime/extension-tools.js';
 import type { JobLease } from '../job-runtime/types.js';
+import { registerWatchMatcher } from '../job-runtime/watches.js';
 import { lockSource, retractEventClaims } from '../memory/events.js';
 import { lockPerson } from '../memory/profiles.js';
 import {
@@ -36,6 +39,7 @@ import type { FieldState } from '../schema/types.js';
 import { decideAs } from '../trust.js';
 import { type AggregateInput, aggregateRecords } from './aggregate.js';
 import { identifiersFor, lookupValue } from './derive.js';
+import { recordMatchesFilter } from './filter-match.js';
 import {
   dismissMergeSuggestion,
   type MergeInput,
@@ -117,6 +121,9 @@ export async function withWrite<T>(
     notice,
   }: TransactionOptions = {},
 ): Promise<T> {
+  // A tool call of an agent's run: the write commits with its action's result.
+  const assignment = caller.assignment;
+  if (assignment && !jobLease) jobLease = assignment.lease;
   const person =
     !jobLease && !caller.run && !caller.installation && asPerson ? caller.person : undefined;
   for (let attempt = 0; ; attempt++) {
@@ -168,6 +175,8 @@ export async function withWrite<T>(
               notice,
             );
           }
+          if (assignment)
+            await completeLocalWrite(tx, assignment.lease, assignment.actionId, assignment.nonce);
           return result;
         },
         person?.id,
@@ -828,3 +837,14 @@ export async function dismissSuggestion(
     decision: { role: 'editor', what: 'dismiss this duplicate' },
   });
 }
+
+// A watch's condition is a record filter, checked by the writer that fires the watch.
+registerWatchMatcher(async (tx, workspaceId, watch) =>
+  recordMatchesFilter(
+    tx,
+    workspaceId,
+    await getSchema(tx, workspaceId),
+    watch.record_id,
+    watch.condition as JobRecordFilter,
+  ),
+);

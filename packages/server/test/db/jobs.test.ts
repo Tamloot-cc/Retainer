@@ -1275,7 +1275,7 @@ describe('Jobs transaction engine', () => {
     const refused = await inWorkspace(f.sql, f.workspaceId, (tx) =>
       reserveJobAction(tx, run.lease, {
         ...modelAction,
-        intent: { ...modelAction.intent, step: 'undeclared' },
+        intent: { scope: 'batch', step: 'undeclared', item: 'first' },
       }),
     ).catch((error: unknown) => error);
     expect(refused).toMatchObject({ code: 'invalid_intent' });

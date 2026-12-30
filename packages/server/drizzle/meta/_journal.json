@@ -2283,6 +2283,27 @@
       "when": 1798468305726,
       "tag": "0325_page_chats",
       "breakpoints": true
+    },
+    {
+      "idx": 326,
+      "version": "7",
+      "when": 1798604250986,
+      "tag": "0326_agents_step_1",
+      "breakpoints": true
+    },
+    {
+      "idx": 327,
+      "version": "7",
+      "when": 1798604259607,
+      "tag": "0327_agents_step_1_access",
+      "breakpoints": true
+    },
+    {
+      "idx": 328,
+      "version": "7",
+      "when": 1798608688019,
+      "tag": "0328_agents_step_1_watch_index",
+      "breakpoints": true
     }
   ]
 }

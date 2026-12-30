@@ -22,6 +22,8 @@ export const liveJobStates = ['running', 'waiting', 'needs_you'] as const;
 export type JobState = (typeof liveJobStates)[number] | 'done' | 'stopped' | 'expired';
 export type KeyMode = 'record' | 'occurrence';
 export type PlanKind = 'shared' | 'one_off';
+/** What the core runs. `agent` is an agent of the rebuild: its jobs are assignments and its version holds a definition. */
+export type RuntimePlanKind = PlanKind | 'agent';
 export type Json = z.infer<typeof jsonSchema>;
 export const jsonSchema = z.json();
 export const objectSchema = z.record(z.string(), jsonSchema);
@@ -75,6 +77,8 @@ export const ceilingSchema = z.strictObject({
   /** Published pages it may make links to. */
   pages: z.array(z.uuid()).min(1).max(20).optional(),
   tools: z.array(toolSchema).max(20),
+  /** Functions of an agent's own code that its model may call. */
+  functions: z.array(z.string().min(1)).max(50).optional(),
   triggerMember: z
     .strictObject({ userId: z.uuid(), accounts: z.array(bindingSchema).max(20) })
     .optional(),
@@ -95,6 +99,7 @@ export type JobAuthority = {
   messages?: NonNullable<JobGrantCeiling['messages']>;
   pages?: NonNullable<JobGrantCeiling['pages']>;
   tools: JobGrantCeiling['tools'];
+  functions?: string[];
   accounts: JobAccountBinding[];
 };
 export const stepSchema = z.string().regex(/^[A-Za-z0-9_-]{1,64}$/);
@@ -106,7 +111,17 @@ export const intentStepsSchema = z.record(
   }),
 );
 export type IntentSteps = z.infer<typeof intentStepsSchema>;
-export type JobIntent = { scope: 'batch' | 'job'; step: string; item: string };
+/** What plan code names: a step it declared, and an item. */
+export type JobPlanIntent = { scope: 'batch' | 'job'; step: string; item: string };
+/**
+ * What an agent does has no declared step. Its identity is the row: a call by
+ * the ID the server gave it when the model's answer was saved, a step of a
+ * function by that call's ID and the name the code gives the step.
+ */
+export type JobAgentIntent =
+  | { scope: 'call'; actionId: string; decisionId: string; position: number }
+  | { scope: 'step'; parentId: string; step: string };
+export type JobIntent = JobPlanIntent | JobAgentIntent;
 export type JobLease = { workspaceId: string; jobId: string; runId: string; fence: string };
 /**
  * What one capability of the job's agent allows, built by the server from the
@@ -140,14 +155,22 @@ type JobOperationKind =
   | { kind: 'whatsapp'; operation: typeof JOB_WHATSAPP_OPERATION }
   | { kind: 'call'; operation: typeof JOB_CALL_OPERATION }
   | { kind: 'page_link'; operation: typeof JOB_PAGE_LINK_OPERATION; page: string }
-  | { kind: 'tool'; operation: string };
+  | { kind: 'tool'; operation: string }
+  | { kind: 'function'; operation: string }
+  /** A tool of the agent runtime itself: a read, an assignment tool or an ending. */
+  | { kind: 'agent_tool'; operation: string; effect: 'read' | 'write'; own?: true };
 /** An effect to perform. Only the server adds a capability, for its agent's own turn. */
-export type JobEffect = JobEffectRequest & { capability?: JobCapability };
+export type JobEffect = Omit<JobEffectRequest, 'intent'> & {
+  intent: JobIntent;
+  capability?: JobCapability;
+};
 export type JobAdmission = {
   actor: Actor;
   authority: JobAuthority;
   account: JobAccountBinding | null;
   scopes: readonly ('read' | 'write')[];
+  /** The job is an agent's assignment. */
+  agent?: true;
 };
 /** The connected account a job writes from: the member's connection, or the workspace's installation. */
 export const jobThreadAccount = (
@@ -170,7 +193,8 @@ export type RecordTransition = {
 };
 export const triggerSourceSchema = jobTriggerSource;
 export type TriggerSource = z.infer<typeof triggerSourceSchema>;
-export type DeliveryKind = JobDeliveryKind;
+/** A job's deliveries, and an assignment's events (agents-rebuild-step-1 §7). */
+export type DeliveryKind = JobDeliveryKind | 'message' | 'wakeup' | 'watch' | 'peer' | 'resolved';
 export type DeliveryReceipt = {
   id: string;
   planId: string;
@@ -190,7 +214,11 @@ export type JobDeliverySource = {
     | 'note'
     | 'action_retry'
     | 'customer_call'
-    | 'whatsapp_failure';
+    | 'whatsapp_failure'
+    | 'wakeup'
+    | 'watch'
+    | 'peer'
+    | 'resolved';
   sourceScope: string;
   sourceId: string;
   kind: Exclude<DeliveryKind, 'start'>;
@@ -212,7 +240,7 @@ export type JobView = {
   id: string;
   workspace_id: string;
   plan_id: string;
-  plan_kind: PlanKind;
+  plan_kind: RuntimePlanKind;
   version_id: string;
   key_mode: KeyMode;
   focus_record_id: string | null;
@@ -269,6 +297,9 @@ export type JobRun = {
   cause_depth: number;
   report_hash: string | null;
   settlement_result: JobSettlement | null;
+  model_answers: number;
+  model_usd: string;
+  seen_changes: Record<string, string>;
 };
 export type ClaimedJobRun = {
   lease: JobLease;
@@ -325,6 +356,10 @@ export type JobActionRequest = {
   operation: JobOperation;
   input: Json;
   resolvedInput?: Json;
+  /** Whom or what an agent's action reaches outside, such as `email:dana@example.com`. */
+  targets?: string[];
+  /** The agent tool the model called and the provider's ID for the call. Stored, never an identity. */
+  call?: { tool: string; id?: string };
   extensionJobId?: string;
   account?: JobAccountBinding;
   /** Checked once the plan's rules allow a new send: a code refuses it uncharged. */
@@ -337,6 +372,7 @@ export type JobActionRequest = {
  * and the same intent may ask again later.
  */
 export const SEND_REFUSALS = [
+  'effect_unresolved',
   'stop_rule',
   'send_gap',
   'channel_off',
@@ -395,6 +431,13 @@ export type JobAction = {
   result: Json | null;
   error_code: string | null;
   retry_of: string | null;
+  decision_id: string | null;
+  position: number | null;
+  parent_id: string | null;
+  step: string | null;
+  targets: string[];
+  tool: string | null;
+  tool_call_id: string | null;
   dispatchGranted?: boolean;
 };
 export type PrepareJobStart = {
@@ -451,6 +494,8 @@ export type JobVersion = {
   intent_steps: IntentSteps;
   grant_ceiling: JobGrantCeiling;
   limits: JobLimits;
+  /** An agent's instructions and functions. Null for a plan, whose program is `source`. */
+  definition: Json | null;
   record_action: JobRecordActionConfig | null;
   rules: JobPlanRules | null;
   validation: JobValidation;

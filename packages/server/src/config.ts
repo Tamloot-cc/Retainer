@@ -253,6 +253,21 @@ const configSchema = z
     /** Self-hosted: the agent container the server forwards a chat's stream to (agent spec §13). */
     RETAINER_AGENT_UPSTREAM: z.preprocess(emptyToUndefined, z.url().optional()),
     /**
+     * Hosted: the `agents` function's name or ARN (`lambda/agents.ts`), invoked
+     * asynchronously for one assignment when it is started or told something
+     * (agents-rebuild-step-1 §10). Without it the function's schedule finds the
+     * assignment. Self-hosted, the worker does.
+     */
+    RETAINER_AGENTS_FUNCTION: z.preprocess(
+      emptyToUndefined,
+      z
+        .string()
+        .regex(
+          /^(arn:aws:lambda:[a-z0-9-]+:\d{12}:function:)?[A-Za-z0-9_-]{1,64}(:[A-Za-z0-9_$-]+)?$/,
+        )
+        .optional(),
+    ),
+    /**
      * Hosted: the `agent` function's name or ARN, invoked asynchronously with
      * each task job (agent spec §9.3, §13). Self-hosted, task jobs go to
      * RETAINER_AGENT_UPSTREAM.
@@ -322,6 +337,13 @@ const configSchema = z
     RETAINER_AGENT_WORKSPACE_DAILY_STEPS: z.coerce.number().int().min(1).default(20000),
     RETAINER_EXECUTOR_CONCURRENCY: z.coerce.number().int().min(1).max(32).default(8),
     RETAINER_JOB_ENDING_SECRET: z.preprocess(emptyToUndefined, z.string().min(32).optional()),
+    /**
+     * Agents of the rebuild (docs/specs/agents-rebuild-step-1.md). Off by
+     * default: with it off no route, worker or tool of theirs exists.
+     */
+    RETAINER_AGENTS: z
+      .preprocess(emptyToUndefined, z.enum(['true', 'false']).default('false'))
+      .transform((value) => value === 'true'),
     /** Live job runs at a time in one workspace (jobs-upgrade §11.4). Raise it only on a measurement. */
     RETAINER_JOBS_CONCURRENCY: z.coerce.number().int().min(1).max(32).default(4),
     RETAINER_EXTENSION_DRIVER: z.enum(['launcher', 'lambda']).default('launcher'),

@@ -24,6 +24,7 @@ import {
   type Sql,
 } from './db/client.js';
 import { applyLogins } from './db/logins.js';
+import { agentsFrom, agentWorkerFrom } from './extension-control/agents.js';
 import { createExtensionControlApp } from './extension-control/app.js';
 import { extensionServices } from './extension-control/configuration.js';
 import {
@@ -146,6 +147,7 @@ if (role === 'api' || role === 'all' || role === 'control' || role === 'extensio
           webhooks: extensions.webhooks,
           ...(extensions.tokens ? { runTokens: extensions.tokens } : {}),
           jobRuntime: jobRuntimeFrom(config, extensionApiSql as Sql, extensions.catalog.runtime),
+          agents: agentsFrom(config, extensionApiSql as Sql, extensions.catalog.runtime),
           ...(extensions.broker ? { extensionSecrets: extensions.broker } : {}),
           extensionOAuthClients: extensions.oauthClients,
           webDir: config.RETAINER_WEB_DIR,
@@ -352,6 +354,27 @@ if ((role === 'worker' || role === 'all') && extensionWorkerSql && jobExecutable
     stop.abort();
     await running;
   });
+}
+
+if ((role === 'worker' || role === 'all') && extensionWorkerSql && extensions.tokens) {
+  // Off unless RETAINER_AGENTS is set and the agent role is reachable.
+  const agents = agentWorkerFrom(
+    config,
+    extensionWorkerSql,
+    pool(jobDiscoverySql(config)),
+    extensions.catalog.runtime,
+    extensions.tokens,
+  );
+  if (agents) {
+    const stop = new AbortController();
+    const running = agents
+      .run({ signal: stop.signal })
+      .catch(() => log.error('Agent worker stopped unexpectedly'));
+    stops.push(async () => {
+      stop.abort();
+      await running;
+    });
+  }
 }
 
 if (extensions.changeMaintenance) {

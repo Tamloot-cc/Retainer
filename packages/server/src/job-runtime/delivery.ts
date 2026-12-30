@@ -16,8 +16,8 @@ import {
   type JobView,
   type KeyMode,
   liveJobStates,
-  type PlanKind,
   type RecordTransition,
+  type RuntimePlanKind,
   type TriggerSource,
 } from './types.js';
 
@@ -228,7 +228,7 @@ export async function createJob(
   workspaceId: string,
   input: {
     planId: string;
-    planKind: PlanKind;
+    planKind: RuntimePlanKind;
     versionId: string;
     keyMode: KeyMode;
     focusRecordId: string | null;
@@ -380,6 +380,8 @@ type JobThreadOwner = {
   live: boolean;
   focusRecordId: string | null;
   outside: boolean;
+  /** The owner is an agent's assignment, which reads incoming mail as a `message`. */
+  agent: boolean;
 };
 
 /**
@@ -395,7 +397,7 @@ export async function findJobThreadOwner(
 ) {
   const [row] = await tx<JobThreadOwner[]>`
     select j.id as "jobId",j.plan_id as "planId",j.state=any(${[...liveJobStates]}::text[]) as live,
-      j.focus_record_id as "focusRecordId",
+      j.focus_record_id as "focusRecordId",j.plan_kind='agent' as agent,
       bool_or(a.request ? 'outsideEmails') over (partition by j.id) as outside
     from (
       select job_id,0 as rank,first_action_id as action_id from job_threads

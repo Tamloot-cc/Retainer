@@ -1,5 +1,17 @@
 import type {
   AgentChanges,
+  AgentDetail,
+  AgentMessageInput,
+  AgentPage,
+  AgentState,
+  AgentSummary,
+  AgentVersionSaved,
+  AnswerQuestionInput,
+  AssignmentAction,
+  AssignmentDetail,
+  AssignmentReceipt,
+  AssignmentRun,
+  AssignmentSummary,
   AutomationCapabilities,
   AutomationChangeDecision,
   AutomationChangeInput,
@@ -12,6 +24,10 @@ import type {
   AutomationSetupDecision,
   AutomationStatus,
   AutomationVoiceTest,
+  CreateAgentInput,
+  ResolveActionInput,
+  SaveAgentVersionInput,
+  StartAssignmentInput,
   Undone,
 } from '@retainer/shared';
 
@@ -2597,6 +2613,106 @@ export class RetainerClient {
       `/v1/job-plans/${encodeURIComponent(planId)}/versions/${encodeURIComponent(versionId)}/preview/${encodeURIComponent(previewId)}`,
       {},
       signal,
+    );
+  }
+  // Agents (agents-rebuild-step-1 §9). The server has these only with `RETAINER_AGENTS` on.
+  agents({ signal, ...params }: PageOptions = {}) {
+    return this.get<AgentPage<AgentSummary>>('/v1/agents', params, signal);
+  }
+  /** One agent, with the definition that runs and what the caller may do next. */
+  agent(agentId: string, signal?: AbortSignal) {
+    return this.get<AgentDetail>(`/v1/agents/${encodeURIComponent(agentId)}`, {}, signal);
+  }
+  /** A new agent is a draft until `setAgentState(id, 'on')`. */
+  createAgent(input: CreateAgentInput) {
+    return this.post<AgentDetail>('/v1/agents', input);
+  }
+  /** Saves a version and runs it from the next run. `undo.versionId` is the version to restore. */
+  saveAgentVersion(agentId: string, input: SaveAgentVersionInput) {
+    return this.post<AgentVersionSaved>(
+      `/v1/agents/${encodeURIComponent(agentId)}/versions`,
+      input,
+    );
+  }
+  /** The undo of `saveAgentVersion`: an earlier version runs again. */
+  restoreAgentVersion(agentId: string, versionId: string) {
+    return this.post<AgentDetail>(
+      `/v1/agents/${encodeURIComponent(agentId)}/versions/${encodeURIComponent(versionId)}/restore`,
+      {},
+    );
+  }
+  /** Turns an agent on, pauses it or archives it. Archiving stops its assignments for good. */
+  setAgentState(agentId: string, state: Exclude<AgentState, 'draft'>) {
+    return this.post<AgentDetail>(`/v1/agents/${encodeURIComponent(agentId)}/state`, { state });
+  }
+  /** Starts an assignment. The same `idempotencyKey` returns the assignment it started. */
+  startAssignment(agentId: string, input: StartAssignmentInput) {
+    return this.post<AssignmentReceipt>(
+      `/v1/agents/${encodeURIComponent(agentId)}/assignments`,
+      input,
+    );
+  }
+  /** A message to the agent starts an assignment with the message as its goal. */
+  messageAgent(agentId: string, input: AgentMessageInput) {
+    return this.post<AssignmentReceipt>(
+      `/v1/agents/${encodeURIComponent(agentId)}/messages`,
+      input,
+    );
+  }
+  assignments(agentId: string, { signal, ...params }: PageOptions = {}) {
+    return this.get<AgentPage<AssignmentSummary>>(
+      `/v1/agents/${encodeURIComponent(agentId)}/assignments`,
+      params,
+      signal,
+    );
+  }
+  /** One assignment, with its notes, open questions and what the caller may do next. */
+  assignment(assignmentId: string, signal?: AbortSignal) {
+    return this.get<AssignmentDetail>(
+      `/v1/assignments/${encodeURIComponent(assignmentId)}`,
+      {},
+      signal,
+    );
+  }
+  assignmentRuns(assignmentId: string, { signal, ...params }: PageOptions = {}) {
+    return this.get<AgentPage<AssignmentRun>>(
+      `/v1/assignments/${encodeURIComponent(assignmentId)}/runs`,
+      params,
+      signal,
+    );
+  }
+  assignmentActions(assignmentId: string, { signal, ...params }: PageOptions = {}) {
+    return this.get<AgentPage<AssignmentAction>>(
+      `/v1/assignments/${encodeURIComponent(assignmentId)}/actions`,
+      params,
+      signal,
+    );
+  }
+  /** Tells a live assignment something. It reads the message in its next run. */
+  messageAssignment(assignmentId: string, input: AgentMessageInput) {
+    return this.post<{ delivered: true; assignment: AssignmentSummary }>(
+      `/v1/assignments/${encodeURIComponent(assignmentId)}/messages`,
+      input,
+    );
+  }
+  /** Answers a question the assignment asked, with text or one of its options. */
+  answerAssignmentQuestion(assignmentId: string, questionId: string, input: AnswerQuestionInput) {
+    return this.post<{ answered: true }>(
+      `/v1/assignments/${encodeURIComponent(assignmentId)}/questions/${encodeURIComponent(questionId)}/answer`,
+      input,
+    );
+  }
+  /** Says whether an action with an unknown result happened, or drops it. */
+  resolveAssignmentAction(assignmentId: string, actionId: string, input: ResolveActionInput) {
+    return this.post<{ actionId: string; status: string }>(
+      `/v1/assignments/${encodeURIComponent(assignmentId)}/actions/${encodeURIComponent(actionId)}/resolve`,
+      input,
+    );
+  }
+  stopAssignment(assignmentId: string) {
+    return this.post<AssignmentSummary>(
+      `/v1/assignments/${encodeURIComponent(assignmentId)}/stop`,
+      {},
     );
   }
   startJob(planId: string, input: JobStartInput, idempotencyKey: string) {

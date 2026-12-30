@@ -35,6 +35,7 @@ import {
   index,
   integer,
   jsonb,
+  numeric,
   type PgTableExtraConfigValue,
   pgPolicy,
   pgTable,
@@ -5393,13 +5394,13 @@ export const jobPlans = pgTable(
       .where(sql`${t.activeVersionId} is not null`),
     check(
       'job_plans_kind',
-      sql`${t.kind} in ('shared','one_off') and (${t.kind}='one_off')=(${t.ownerUserId} is not null)`,
+      sql`${t.kind} in ('shared','one_off','agent') and (${t.kind}='one_off')=(${t.ownerUserId} is not null)`,
     ),
     check(
       'job_plans_status',
       sql`${t.status} in ('draft','active','paused','archived')
         and (${t.status} not in ('active','paused') or ${t.activeVersionId} is not null)
-        and (${t.status}<>'paused' or ${t.kind}='shared')`,
+        and (${t.status}<>'paused' or ${t.kind} in ('shared','agent'))`,
     ),
     check(
       'job_plans_paused_reason',
@@ -5426,11 +5427,14 @@ export const jobPlanVersions = pgTable(
     description: text('description'),
     goal: text('goal').notNull(),
     completionCriteria: text('completion_criteria').notNull(),
-    source: text('source').notNull(),
-    sourceDigest: text('source_digest').notNull(),
-    sdkVersion: text('sdk_version').notNull(),
+    /** A plan's program, whole or absent: an agent's version has `definition` in its place. */
+    source: text('source'),
+    sourceDigest: text('source_digest'),
+    sdkVersion: text('sdk_version'),
     inputSchema: jsonb('input_schema').notNull(),
-    intentSteps: jsonb('intent_steps').notNull(),
+    intentSteps: jsonb('intent_steps'),
+    /** What an agent's version runs: instructions and the names of its functions. */
+    definition: jsonb('definition'),
     grantCeiling: jsonb('grant_ceiling').notNull(),
     limits: jsonb('limits').notNull(),
     recordAction: jsonb('record_action').$type<JobRecordActionConfig>(),
@@ -5462,6 +5466,11 @@ export const jobPlanVersions = pgTable(
       [jobPlans.workspaceId, jobPlans.id],
     ),
     check('job_version_number', sql`${t.number}>0`),
+    check(
+      'job_version_runs',
+      sql`num_nonnulls(${t.source},${t.sourceDigest},${t.sdkVersion},${t.intentSteps})
+        =case when ${t.definition} is null then 4 else 0 end`,
+    ),
     check('job_version_name', sql`char_length(${t.name}) between 1 and 60`),
     tenantPolicy('job_versions_workspace', t.workspaceId),
   ],
@@ -6012,6 +6021,12 @@ export const jobRuns = pgTable(
     logLine: text('log_line'),
     changed: boolean('changed'),
     failureCode: text('failure_code'),
+    /** Model answers an agent's run saved, over all its attempts. */
+    modelAnswers: integer('model_answers').notNull().default(0),
+    /** What those answers cost, in US dollars. */
+    modelUsd: numeric('model_usd', { precision: 12, scale: 6 }).notNull().default('0'),
+    /** The feed position up to which this run was shown each record, by record ID. */
+    seenChanges: jsonb('seen_changes').$type<Record<string, string>>().notNull().default({}),
   },
   (t) => [
     unique().on(t.workspaceId, t.jobId, t.id),
@@ -6029,7 +6044,48 @@ export const jobRuns = pgTable(
       sql`(${t.state}='leased')=(${t.leaseUntil} is not null and ${t.effectsUntil} is not null)`,
     ),
     check('job_run_reason', sql`${t.finalReason} in ('time_limit','run_limit')`),
+    check('job_run_model', sql`${t.modelAnswers}>=0 and ${t.modelUsd}>=0`),
     tenantPolicy('job_runs_workspace', t.workspaceId),
+  ],
+).enableRLS();
+
+/**
+ * One answer of an agent's model, saved before anything it asked for is
+ * carried out (agents-rebuild §9). Its tool calls are `job_actions` rows,
+ * reserved in the same transaction, so there is no second log of effects.
+ */
+export const jobDecisions = pgTable(
+  'job_decisions',
+  {
+    id: id(),
+    workspaceId: workspaceId(),
+    jobId: uuid('job_id').notNull(),
+    runId: uuid('run_id').notNull(),
+    number: integer('number').notNull(),
+    message: text('message'),
+    /** The ending tool's input, when the model ended the run with this answer. */
+    ending: jsonb('ending'),
+    /** The last delivery the model had read. A later one needs another answer. */
+    inboxSeq: bigint('inbox_seq', { mode: 'bigint' }).notNull(),
+    /** What was saved, so a retry of a lost response is told from a different answer. */
+    requestHash: text('request_hash').notNull(),
+    /** The tokens the model reported for this answer, and what they cost. */
+    usage: jsonb('usage'),
+    modelUsd: numeric('model_usd', { precision: 12, scale: 6 }).notNull().default('0'),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    unique().on(t.workspaceId, t.jobId, t.id),
+    // An answer is one of its run: a retried save finds the first by this key.
+    unique().on(t.workspaceId, t.runId, t.number),
+    check('job_decision_number', sql`${t.number}>0 and ${t.modelUsd}>=0`),
+    foreignKey({
+      name: 'job_decisions_run_fk',
+      columns: [t.workspaceId, t.jobId, t.runId],
+      foreignColumns: [jobRuns.workspaceId, jobRuns.jobId, jobRuns.id],
+    }).onDelete('cascade'),
+    index('job_decisions_run_idx').on(t.runId),
+    tenantPolicy('job_decisions_workspace', t.workspaceId),
   ],
 ).enableRLS();
 
@@ -6062,6 +6118,17 @@ export const jobActions = pgTable(
     result: jsonb('result'),
     errorCode: text('error_code'),
     retryOf: uuid('retry_of'),
+    /** The model's answer that asked for this, and its place in it. */
+    decisionId: uuid('decision_id'),
+    position: integer('position'),
+    /** The function call this is a step of, and the name its code gives the step. */
+    parentId: uuid('parent_id'),
+    step: text('step'),
+    /** Whom or what it reaches outside. An unresolved action holds back others that share one. */
+    targets: text('targets').array().notNull().default(sql`'{}'::text[]`),
+    /** The agent tool the model called, and the ID its provider gave the call. Never an identity. */
+    tool: text('tool'),
+    toolCallId: text('tool_call_id'),
     createdBy: jsonb('created_by').$type<Actor>().notNull(),
     createdAt: createdAt(),
     finishedAt: timestamptz('finished_at'),
@@ -6082,13 +6149,33 @@ export const jobActions = pgTable(
       columns: [t.workspaceId, t.jobId, t.retryOf],
       foreignColumns: [t.workspaceId, t.jobId, t.id],
     }),
+    foreignKey({
+      name: 'job_actions_decision_fk',
+      columns: [t.workspaceId, t.jobId, t.decisionId],
+      foreignColumns: [jobDecisions.workspaceId, jobDecisions.jobId, jobDecisions.id],
+    }).onDelete('cascade'),
+    foreignKey({
+      name: 'job_actions_parent_fk',
+      columns: [t.workspaceId, t.jobId, t.parentId],
+      foreignColumns: [t.workspaceId, t.jobId, t.id],
+    }).onDelete('cascade'),
+    index('job_actions_decision_idx')
+      .on(t.decisionId, t.position)
+      .where(sql`${t.decisionId} is not null`),
+    index('job_actions_parent_idx').on(t.parentId).where(sql`${t.parentId} is not null`),
+    check(
+      'job_action_origin',
+      sql`(${t.decisionId} is null)=(${t.position} is null) and
+        (${t.parentId} is null)=(${t.step} is null) and
+        num_nonnulls(${t.decisionId},${t.parentId},${t.retryOf})<=1`,
+    ),
     index('job_actions_first_run_idx').on(t.firstRunId),
     index('job_actions_provider_message_idx')
       .on(t.workspaceId, t.providerMessageId)
       .where(sql`${t.providerMessageId} is not null`),
     check(
       'job_action_kind',
-      sql`${t.kind} in ('record_write','model','tool','agent_call','call','whatsapp','page_link')`,
+      sql`${t.kind} in ('record_write','model','tool','agent_call','call','whatsapp','page_link','function','agent_tool')`,
     ),
     check('job_action_status', sql`${t.status} in ('pending','done','failed','unknown')`),
     check(
@@ -6222,6 +6309,70 @@ export const jobThreads = pgTable(
     }).onDelete('cascade'),
     index('job_threads_first_action_idx').on(t.firstActionId),
     tenantPolicy('job_threads_workspace', t.workspaceId),
+  ],
+).enableRLS();
+
+/** A time an assignment asked to be woken at. `jobs.timer_at` is the earliest pending one. */
+export const jobWakeups = pgTable(
+  'job_wakeups',
+  {
+    id: id(),
+    workspaceId: workspaceId(),
+    jobId: uuid('job_id').notNull(),
+    at: timestamptz('at').notNull(),
+    reason: text('reason').notNull(),
+    /** The call that set it: the same call asked again gets the same wake-up. */
+    actionId: uuid('action_id'),
+    createdAt: createdAt(),
+    cancelledAt: timestamptz('cancelled_at'),
+    firedAt: timestamptz('fired_at'),
+  },
+  (t) => [
+    unique().on(t.workspaceId, t.jobId, t.id),
+    unique().on(t.workspaceId, t.actionId),
+    tenantFk('job_wakeups_job_fk', [t.workspaceId, t.jobId], [jobs.workspaceId, jobs.id]),
+    index('job_wakeups_pending_idx')
+      .on(t.workspaceId, t.jobId, t.at)
+      .where(sql`${t.cancelledAt} is null and ${t.firedAt} is null`),
+    check('job_wakeup_end', sql`${t.cancelledAt} is null or ${t.firedAt} is null`),
+    check('job_wakeup_reason', sql`char_length(${t.reason}) between 1 and 4000`),
+    tenantPolicy('job_wakeups_workspace', t.workspaceId),
+  ],
+).enableRLS();
+
+/** A record an assignment asked to be told about when it changes, or comes to match a condition. */
+export const jobWatches = pgTable(
+  'job_watches',
+  {
+    id: id(),
+    workspaceId: workspaceId(),
+    jobId: uuid('job_id').notNull(),
+    recordId: uuid('record_id').notNull(),
+    /** A filter on the record, keyed by field key. Null fires on any change. */
+    condition: jsonb('condition'),
+    /** The feed position the watch starts after. */
+    seenChangeId: bigint('seen_change_id', { mode: 'bigint' }).notNull(),
+    reason: text('reason').notNull(),
+    actionId: uuid('action_id'),
+    createdAt: createdAt(),
+    cancelledAt: timestamptz('cancelled_at'),
+    firedAt: timestamptz('fired_at'),
+  },
+  (t) => [
+    unique().on(t.workspaceId, t.jobId, t.id),
+    unique().on(t.workspaceId, t.actionId),
+    tenantFk('job_watches_job_fk', [t.workspaceId, t.jobId], [jobs.workspaceId, jobs.id]),
+    foreignKey({
+      name: 'job_watches_record_fk',
+      columns: [t.workspaceId, t.recordId],
+      foreignColumns: [records.workspaceId, records.id],
+    }).onDelete('cascade'),
+    index('job_watches_job_idx').on(t.workspaceId, t.jobId),
+    // Whole, not only the pending ones: deleting a record looks its watches up here too.
+    index('job_watches_record_idx').on(t.workspaceId, t.recordId),
+    check('job_watch_end', sql`${t.cancelledAt} is null or ${t.firedAt} is null`),
+    check('job_watch_reason', sql`char_length(${t.reason}) between 1 and 4000`),
+    tenantPolicy('job_watches_workspace', t.workspaceId),
   ],
 ).enableRLS();
 

@@ -87,7 +87,10 @@ export async function checkLiveAuthority(
   workspaceId: string,
   job: Pick<JobView, 'plan_id' | 'version_id' | 'authority' | 'id'>,
 ): Promise<JobAdmission> {
-  const [version] = await tx<{ available: boolean }[]>`select v.withdrawn_at is null
+  const [version] = await tx<{ available: boolean; agent: string | null }[]>`select
+    case when v.definition is not null and exists(select 1 from job_plans p
+      where p.workspace_id=v.workspace_id and p.id=v.plan_id and p.kind='agent') then v.name end as agent,
+    v.withdrawn_at is null
     and v.approved_at is not null and w.deletion_scheduled_at is null
     and (not ${job.authority.trigger} or (v.consented_by=${job.authority.principalUserId} and v.consented_at is not null and v.consent_withdrawn_at is null)) as available
     from job_plan_versions v join workspaces w on w.id=v.workspace_id
@@ -113,10 +116,12 @@ export async function checkLiveAuthority(
       throw accessLost('an approved account or tool release is unavailable');
   }
   return {
-    actor: { type: 'agent', id: job.id, name: `Job for ${member.user_name}` },
+    // An assignment writes under its agent's name. The ID is the assignment's, as a job's is.
+    actor: { type: 'agent', id: job.id, name: version.agent ?? `Job for ${member.user_name}` },
     authority: job.authority,
     account: null,
     scopes,
+    ...(version.agent !== null && { agent: true as const }),
   };
 }
 
@@ -192,11 +197,15 @@ export async function checkOperation(
     if (
       object &&
       scopes.includes(op.kind === 'record_write' ? 'write' : 'read') &&
-      authority.records.some(
-        (grant) => grant.operation === op.operation && grant.objectTypeId === op.objectTypeId,
-      )
+      // An agent has no grant per object type: its member's scopes and its tool list decide.
+      (admission.agent ||
+        authority.records.some(
+          (grant) => grant.operation === op.operation && grant.objectTypeId === op.objectTypeId,
+        ))
     )
       return admission;
+  } else if (op.kind === 'agent_tool') {
+    if (admission.agent && scopes.includes(op.effect)) return admission;
   } else if (op.kind === 'calendar_read') {
     if (authority.calendar === true && scopes.includes('read')) return admission;
   } else if (op.kind === 'whatsapp') {
@@ -211,6 +220,8 @@ export async function checkOperation(
       tool && authority.accounts.find((binding) => binding.registrationId === tool.registrationId);
     if (tool && account && scopes.includes(tool.effectClass === 'read' ? 'read' : 'write'))
       return { ...admission, account };
+  } else if (op.kind === 'function') {
+    if (authority.functions?.includes(op.operation)) return admission;
   } else if (
     (op.kind === 'model' || (op.kind === 'agent_call' && op.operation === 'agent.turn')) &&
     authority.model &&

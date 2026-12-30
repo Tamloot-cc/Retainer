@@ -1,10 +1,12 @@
 import { streamHandle } from '@hono/aws-lambda';
 import {
   anthropicCustomerModel,
+  assignmentApi,
   createAgentApp,
   loadAgentRuntimeConfig,
   quietMastra,
   RuntimeApi,
+  runAssignment,
   runCustomerLine,
   runCustomerPreview,
   runTask,
@@ -76,6 +78,14 @@ function taskEvent(event: unknown): { sessionId: string; job: string } | undefin
   if (kind !== 'agent-task' || typeof sessionId !== 'string' || typeof job !== 'string')
     return undefined;
   return { sessionId, job };
+}
+
+/** One run of an assignment, sent by the agents worker's asynchronous invoke (agents-rebuild-step-1 §5.1). */
+function agentRunEvent(event: unknown): { runToken: string } | undefined {
+  if (!event || typeof event !== 'object') return undefined;
+  const { kind, runToken } = event as Record<string, unknown>;
+  if (kind !== 'agent-run' || typeof runToken !== 'string') return undefined;
+  return { runToken };
 }
 
 /** A WhatsApp message or close job, sent by the API's or the worker's asynchronous invoke. */
@@ -165,6 +175,17 @@ export const handler =
               id: line.conversationId,
               admission: line.admission,
               model: customerModel,
+            });
+          } finally {
+            responseStream.end();
+          }
+          return;
+        }
+        const run = agentRunEvent(event);
+        if (run) {
+          try {
+            await runAssignment({
+              api: assignmentApi({ origin: config.apiOrigin, runToken: run.runToken }),
             });
           } finally {
             responseStream.end();

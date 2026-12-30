@@ -1,0 +1,373 @@
+import { z } from 'zod';
+import { reviewAnswerOptionSchema } from './job-answers.js';
+import { JOB_NAME_MAX, JOB_SEND_GAP_HOURS_MAX, jobRecordFilter } from './jobs-api.js';
+
+/**
+ * Agents of the rebuild (docs/specs/agents-rebuild-step-1.md): an agent is
+ * instructions, tools and a mailbox; an assignment is one piece of work it
+ * carries until it finishes; a run is one bounded turn of the model.
+ */
+
+export const AGENT_INSTRUCTIONS_MAX = 200_000;
+export const AGENT_NOTES_MAX = 20_000;
+export const AGENT_TEXT_MAX = 8000;
+
+/** Tools a definition can list. Every agent also has the assignment tools below. */
+export const AGENT_READ_TOOLS = ['search', 'query_records', 'get_context', 'get_timeline'] as const;
+export const AGENT_WRITE_TOOLS = ['upsert_record', 'remember', 'log_event'] as const;
+export const AGENT_EMAIL_TOOLS = ['email_send', 'email_reply'] as const;
+export const AGENT_CATALOG_TOOLS = [
+  ...AGENT_READ_TOOLS,
+  ...AGENT_WRITE_TOOLS,
+  ...AGENT_EMAIL_TOOLS,
+] as const;
+export type AgentCatalogTool = (typeof AGENT_CATALOG_TOOLS)[number];
+
+export const AGENT_ENDING_TOOLS = ['wait', 'ask', 'finish'] as const;
+export type AgentEndingTool = (typeof AGENT_ENDING_TOOLS)[number];
+export const AGENT_ASSIGNMENT_TOOLS = [
+  'notes_update',
+  'wakeup_set',
+  'wakeup_cancel',
+  'watch_set',
+  'watch_cancel',
+  'history_read',
+  'assignment_message',
+  'action_resolve',
+  ...AGENT_ENDING_TOOLS,
+] as const;
+export type AgentAssignmentTool = (typeof AGENT_ASSIGNMENT_TOOLS)[number];
+
+export const AGENT_MAIL_PROVIDERS = ['gmail', 'resend_inbox'] as const;
+export type AgentMailProvider = (typeof AGENT_MAIL_PROVIDERS)[number];
+
+export const agentLimitsSchema = z.strictObject({
+  days: z.int().positive().max(36500).describe('How many days an assignment may stay open.'),
+  runs: z.int().positive().max(100_000).describe('How many runs an assignment may take.'),
+  sends: z.int().nonnegative().max(100_000).describe('How many messages an assignment may send.'),
+  modelUsd: z
+    .number()
+    .positive()
+    .max(10_000)
+    .describe('What the model may cost over one assignment, in US dollars.'),
+});
+export type AgentLimits = z.infer<typeof agentLimitsSchema>;
+
+export const agentDefinitionSchema = z.strictObject({
+  instructions: z.string().trim().min(1).max(AGENT_INSTRUCTIONS_MAX),
+  tools: z
+    .array(z.enum(AGENT_CATALOG_TOOLS))
+    .max(AGENT_CATALOG_TOOLS.length)
+    .refine((tools) => new Set(tools).size === tools.length, 'list each tool once'),
+  channels: z.strictObject({
+    email: z
+      .strictObject({
+        provider: z.enum(AGENT_MAIL_PROVIDERS),
+        accountId: z
+          .uuid()
+          .describe(
+            'The mailbox: a Gmail connection, or the installation of the Resend inbox extension.',
+          ),
+      })
+      .optional(),
+  }),
+  limits: agentLimitsSchema,
+  stop: z
+    .strictObject({ objectTypeId: z.uuid(), filter: jobRecordFilter })
+    .optional()
+    .describe('An assignment stops when its `about` record matches this filter.'),
+  sendGapHours: z.int().min(1).max(JOB_SEND_GAP_HOURS_MAX).optional(),
+  model: z.string().trim().min(1).max(200).optional(),
+});
+export type AgentDefinition = z.infer<typeof agentDefinitionSchema>;
+
+const agentName = z.string().trim().min(1).max(JOB_NAME_MAX);
+const agentDescription = z.string().trim().max(1000);
+const idempotencyKey = z.string().trim().min(1).max(200);
+const text = z.string().trim().min(1).max(AGENT_TEXT_MAX);
+
+export const createAgentSchema = z.strictObject({
+  name: agentName,
+  description: agentDescription.optional(),
+  definition: agentDefinitionSchema,
+});
+export type CreateAgentInput = z.infer<typeof createAgentSchema>;
+
+export const saveAgentVersionSchema = z.strictObject({
+  name: agentName.optional(),
+  description: agentDescription.optional(),
+  definition: agentDefinitionSchema,
+});
+export type SaveAgentVersionInput = z.infer<typeof saveAgentVersionSchema>;
+
+export const agentStateSchema = z.strictObject({ state: z.enum(['on', 'paused', 'archived']) });
+export type AgentState = 'draft' | z.infer<typeof agentStateSchema>['state'];
+
+export const startAssignmentSchema = z.strictObject({
+  goal: text,
+  instructions: text.optional(),
+  about: z.uuid().optional().describe('The record the assignment is about.'),
+  key: z
+    .literal('record')
+    .optional()
+    .describe('Keeps one live assignment per agent and `about` record.'),
+  idempotencyKey,
+});
+export type StartAssignmentInput = z.infer<typeof startAssignmentSchema>;
+
+export const agentMessageSchema = z.strictObject({ text, idempotencyKey });
+export type AgentMessageInput = z.infer<typeof agentMessageSchema>;
+
+export const answerQuestionSchema = z.union([
+  z.strictObject({ text }),
+  z.strictObject({ option: z.string().min(1).max(1000) }),
+]);
+export type AnswerQuestionInput = z.infer<typeof answerQuestionSchema>;
+
+export const resolveActionSchema = z.strictObject({
+  outcome: z
+    .enum(['done', 'not_done', 'dropped'])
+    .describe('It arrived, it did not, or the stuck call is dropped.'),
+  note: z.string().trim().max(2000).optional(),
+});
+export type ResolveActionInput = z.infer<typeof resolveActionSchema>;
+
+// The tools every assignment has (§6.2).
+
+const reason = z.string().trim().min(1).max(500);
+const email = z.email().max(320);
+
+export const emailSendInputSchema = z.strictObject({
+  to: z.array(email).min(1).max(50),
+  cc: z.array(email).max(50).optional(),
+  subject: z
+    .string()
+    .min(1)
+    .max(500)
+    .regex(/^[^\r\n]*$/),
+  text: z.string().min(1).max(50_000),
+  html: z.string().min(1).max(200_000).optional(),
+});
+export type EmailSendInput = z.infer<typeof emailSendInputSchema>;
+
+export const emailReplyInputSchema = z.strictObject({
+  replyTo: z.uuid().describe('The email event record being answered.'),
+  text: z.string().min(1).max(50_000),
+  html: z.string().min(1).max(200_000).optional(),
+  to: z.array(email).min(1).max(50).optional(),
+  cc: z.array(email).max(50).optional(),
+  subject: z
+    .string()
+    .min(1)
+    .max(500)
+    .regex(/^[^\r\n]*$/)
+    .optional(),
+});
+export type EmailReplyInput = z.infer<typeof emailReplyInputSchema>;
+
+export const AGENT_HISTORY_KINDS = ['event', 'message', 'action'] as const;
+
+export const assignmentToolInputs = {
+  notes_update: z.strictObject({
+    notes: z.string().max(AGENT_NOTES_MAX).describe('The whole text of the notes.'),
+  }),
+  wakeup_set: z.union([
+    z.strictObject({ at: z.iso.datetime({ offset: true }), reason }),
+    z.strictObject({ inMinutes: z.int().min(1).max(525_600), reason }),
+  ]),
+  wakeup_cancel: z.strictObject({ id: z.uuid() }),
+  watch_set: z.strictObject({
+    recordId: z.uuid(),
+    condition: jobRecordFilter.optional(),
+    reason,
+  }),
+  watch_cancel: z.strictObject({ id: z.uuid() }),
+  history_read: z.strictObject({
+    before: z.string().min(1).max(200).optional(),
+    kinds: z.array(z.enum(AGENT_HISTORY_KINDS)).min(1).max(3).optional(),
+    limit: z.int().min(1).max(100).optional(),
+  }),
+  assignment_message: z.strictObject({ assignmentId: z.uuid(), text }),
+  action_resolve: z.strictObject({
+    actionId: z.uuid(),
+    outcome: z.enum(['done', 'not_done']),
+    evidence: z.string().trim().min(1).max(2000),
+  }),
+  wait: z.strictObject({
+    for: z.enum(['wakeup', 'watch', 'reply', 'answer']),
+    note: z.string().trim().min(1).max(4000),
+  }),
+  ask: z.strictObject({
+    question: z.string().trim().min(1).max(4000),
+    options: z.array(reviewAnswerOptionSchema).min(1).max(20).optional(),
+    to: z.uuid().optional().describe('A workspace member. Default: who started the assignment.'),
+  }),
+  finish: z.strictObject({ outcome: z.string().trim().min(1).max(4000) }),
+} as const satisfies Record<AgentAssignmentTool, z.ZodType>;
+
+export type AgentEnding =
+  | ({ kind: 'wait' } & z.infer<(typeof assignmentToolInputs)['wait']>)
+  | ({ kind: 'ask' } & z.infer<(typeof assignmentToolInputs)['ask']>)
+  | ({ kind: 'finish' } & z.infer<(typeof assignmentToolInputs)['finish']>);
+
+/** What a refused tool call returns to the model (§6.3). The loop goes on. */
+export type AgentToolError = { code: string; message: string; fix: string };
+
+// What the web app, the SDK and an agent read.
+
+export type AgentSummary = {
+  id: string;
+  name: string;
+  description: string | null;
+  state: AgentState;
+  pausedReason: string | null;
+  versionId: string | null;
+  versionNumber: number | null;
+  createdAt: string;
+  updatedAt: string;
+};
+export type AgentDetail = AgentSummary & {
+  definition: AgentDefinition | null;
+  mailbox: { provider: AgentMailProvider; accountId: string; label: string | null } | null;
+  /** What the caller may do next. */
+  actions: ('turn_on' | 'pause' | 'archive' | 'save_version' | 'start_assignment')[];
+};
+export type AssignmentState = 'running' | 'waiting' | 'needs_you' | 'done' | 'stopped' | 'expired';
+export type AssignmentSummary = {
+  id: string;
+  agentId: string;
+  agentName: string;
+  goal: string;
+  about: { id: string; label: string | null } | null;
+  state: AssignmentState;
+  /** Why it ended, or the error a live assignment's last run failed with. */
+  reason: string | null;
+  outcome: string | null;
+  startedBy: { type: string; id: string; name?: string };
+  startedAt: string;
+  endedAt: string | null;
+  expiresAt: string;
+  nextWakeupAt: string | null;
+};
+export type AssignmentOpenItems = {
+  questions: {
+    id: string;
+    question: string;
+    options: string[];
+    recipient: { id: string; name: string | null };
+    askedAt: string;
+  }[];
+  wakeups: { id: string; at: string; reason: string }[];
+  watches: { id: string; record: { id: string; label: string | null }; reason: string }[];
+  unknownActions: { id: string; tool: string; summary: string; since: string }[];
+};
+export type AssignmentDetail = AssignmentSummary & {
+  instructions: string | null;
+  notes: string;
+  limits: AgentLimits & { runsUsed: number; sendsUsed: number; modelUsdUsed: number };
+  openItems: AssignmentOpenItems;
+  actions: ('message' | 'stop' | 'answer' | 'resolve_action')[];
+};
+export type AssignmentRun = {
+  id: string;
+  number: number;
+  state: string;
+  attempt: number;
+  startedAt: string;
+  finishedAt: string | null;
+  ending: { kind: string; text: string } | null;
+  failure: string | null;
+  modelAnswers: number;
+  modelUsd: number;
+};
+export type AssignmentAction = {
+  id: string;
+  runId: string;
+  tool: string;
+  effect: 'read' | 'write' | 'send';
+  status: 'pending' | 'done' | 'failed' | 'unknown';
+  error: string | null;
+  input: unknown;
+  result: unknown;
+  createdAt: string;
+  finishedAt: string | null;
+};
+export type AgentPage<T> = { items: T[]; nextCursor: string | null };
+export type AssignmentReceipt = { assignment: AssignmentSummary; created: boolean };
+export type AgentVersionSaved = { agent: AgentDetail; undo: { versionId: string } | null };
+
+// Between the agent role and the server, for one run (§5.1).
+
+export const agentRunStepSchema = z.strictObject({
+  /** The answer's number within the run, from 1. */
+  number: z.int().positive().max(1000),
+  message: z.string().max(100_000).optional(),
+  calls: z
+    .array(
+      z.strictObject({
+        id: z.string().max(200).optional(),
+        tool: z.string().min(1).max(100),
+        input: z.unknown(),
+      }),
+    )
+    .max(50),
+  /** The last event the model had been shown. */
+  seq: z.string().regex(/^\d+$/),
+  usage: z
+    .strictObject({
+      model: z.string().max(200).optional(),
+      inputTokens: z.number().nonnegative().optional(),
+      outputTokens: z.number().nonnegative().optional(),
+      cacheReadTokens: z.number().nonnegative().optional(),
+      cacheWriteTokens: z.number().nonnegative().optional(),
+    })
+    .optional(),
+});
+export type AgentRunStep = z.infer<typeof agentRunStepSchema>;
+
+export type AgentRunTool = {
+  name: string;
+  description: string;
+  inputSchema: Record<string, unknown>;
+};
+export type AgentRunSettlement = { state: string; retrying: boolean };
+export type AgentRunLoad =
+  | { ended: AgentRunSettlement }
+  | {
+      ended?: undefined;
+      model: string;
+      /** Part 1: the cached prefix. */
+      system: string;
+      /** Parts 2 to 7. */
+      context: string;
+      tools: AgentRunTool[];
+      /** The last event in the context. */
+      seq: string;
+      /** The number the run's next answer is saved under. */
+      nextNumber: number;
+      /** When the run must have ended. */
+      deadline: string;
+    };
+export type AgentRunSaved =
+  | { ended: AgentRunSettlement }
+  | { ended?: undefined; calls: { actionId: string; tool: string; id: string | null }[] };
+export type AgentRunResult = {
+  /** What the model is shown for the call. */
+  output: unknown;
+  /** Set when the call ended the run. */
+  ended?: AgentRunSettlement;
+};
+export type AgentRunNext =
+  { ended: AgentRunSettlement } | { ended?: undefined; events: string | null; seq: string };
+
+/** Where the agent role reaches the server for one run, with the run's own credential. */
+export const AGENT_RUN_PREFIX = '/v1/assignments/runtime/';
+export const agentRunFailSchema = z.strictObject({
+  code: z.string().regex(/^[a-z0-9_]{1,64}$/),
+  message: z.string().max(1000).optional(),
+});
+/** What the worker hands the agent role to start a run. */
+export const agentRunDeliverySchema = z.strictObject({
+  runToken: z.string().min(1).max(4000),
+});
+export type AgentRunDelivery = z.infer<typeof agentRunDeliverySchema>;

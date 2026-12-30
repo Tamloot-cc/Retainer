@@ -13,6 +13,7 @@ import {
   rateLimitPerMinute,
 } from '../config.js';
 import { createApiSql, type Sql } from '../db/client.js';
+import { agentsFrom } from '../extension-control/agents.js';
 import { extensionServices } from '../extension-control/configuration.js';
 import { jobRuntimeFrom } from '../extension-control/job-runtime.js';
 import { setLogLevel } from '../log.js';
@@ -68,6 +69,9 @@ export function createApiHandler(
           wakeExecutor,
           hostedCustomerEgress(config.RETAINER_CUSTOMER_EGRESS_FUNCTION),
         )
+      : undefined,
+    agents: extensions.extensionCatalog
+      ? agentsFrom(config, sql, extensions.extensionCatalog.runtime, wakeExecutor)
       : undefined,
     ...(restricted ? { restricted } : {}),
     webDir: config.RETAINER_WEB_DIR,
