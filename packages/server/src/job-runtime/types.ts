@@ -1,5 +1,6 @@
 import {
   type Actor,
+  type AgentWhatsAppTool,
   type JOB_CALL_OPERATION,
   type JOB_PAGE_LINK_OPERATION,
   JOB_RUNTIME_LIMITS,
@@ -159,7 +160,7 @@ type JobOperationKind =
   | { kind: 'record_read' | 'record_write'; operation: string; objectTypeId: string }
   | { kind: 'model' | 'agent_call'; operation: string }
   | { kind: 'calendar_read'; operation: 'calendar.get' }
-  | { kind: 'whatsapp'; operation: typeof JOB_WHATSAPP_OPERATION }
+  | { kind: 'whatsapp'; operation: typeof JOB_WHATSAPP_OPERATION | AgentWhatsAppTool }
   | { kind: 'call'; operation: typeof JOB_CALL_OPERATION }
   | { kind: 'page_link'; operation: typeof JOB_PAGE_LINK_OPERATION; page: string }
   | { kind: 'tool'; operation: string }

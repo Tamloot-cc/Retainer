@@ -5,9 +5,10 @@ import { log } from '../log.js';
 import { normalizePhone } from '../records/derive.js';
 
 /**
- * Copies of the messages on a workspace's WhatsApp numbers, for the WhatsApp
- * page (docs/specs/whatsapp-page-v0.md §3). Saving one never throws and never
- * takes long: receiving and answering messages doesn't depend on it.
+ * The messages on a workspace's WhatsApp numbers. For automations they are
+ * copies for the WhatsApp page (docs/specs/whatsapp-page-v0.md §3): saving one
+ * never throws and never takes long. For agents they are the record itself
+ * (docs/specs/agents-rebuild-step-3.md §5.2), saved in the caller's transaction.
  */
 
 /** Past this, a sender's messages in one hour are only counted. */
@@ -60,15 +61,74 @@ export function saveReceived(sql: Sql, message: ReceivedMessage): Promise<void> 
   );
 }
 
-async function receive(tx: Tx, workspace: string, number: string, message: ReceivedMessage) {
-  const contact = address(message.from);
-  await tx`insert into whatsapp_number_chats (workspace_id, number, contact, last_message_at)
-    values (${workspace}, ${number}, ${contact}, ${message.at})
-    on conflict (workspace_id, number, contact) do nothing`;
-  const [chat] = await tx<{ id: string }[]>`select id from whatsapp_number_chats
-    where workspace_id = ${workspace} and number = ${number} and contact = ${contact} for update`;
+/** One chat, locked until the transaction ends. Its messages are written under this lock. */
+export type LockedChat = {
+  id: string;
+  /** The lock made it: nothing was ever said in it. */
+  created: boolean;
+  lastInboundAt: Date | null;
+};
+
+export async function lockChat(
+  tx: Tx,
+  workspace: string,
+  { number, contact, at }: { number: string; contact: string; at: Date },
+): Promise<LockedChat> {
+  const [made] = await tx`insert into whatsapp_number_chats
+      (workspace_id, number, contact, last_message_at)
+    values (${workspace}, ${address(number)}, ${address(contact)}, ${at})
+    on conflict (workspace_id, number, contact) do nothing returning id`;
+  const [chat] = await tx<{ id: string; at: Date | null }[]>`
+    select id, last_inbound_at as at from whatsapp_number_chats
+    where workspace_id = ${workspace} and number = ${address(number)}
+      and contact = ${address(contact)} for update`;
   if (!chat) throw new Error('WhatsApp chat insertion returned no row');
-  // The provider may deliver a message again. The chat's lock makes this check final.
+  return { id: chat.id, created: !!made, lastInboundAt: chat.at };
+}
+
+/** Takes back a chat that was made for a message that is not sent after all. */
+export async function dropEmptyChat(tx: Tx, workspace: string, chatId: string) {
+  await tx`delete from whatsapp_number_chats c where c.workspace_id = ${workspace}
+    and c.id = ${chatId} and c.last_inbound_at is null and c.unsaved_messages = 0
+    and not exists (select 1 from whatsapp_number_messages m
+      where m.workspace_id = c.workspace_id and m.chat_id = c.id)`;
+}
+
+async function insertReceived(
+  tx: Tx,
+  workspace: string,
+  chatId: string,
+  message: ReceivedMessage,
+  awaitsLog: boolean,
+) {
+  // The provider may deliver a message again: it keeps its first row.
+  const [saved] = await tx`insert into whatsapp_number_messages
+      (workspace_id, chat_id, key, direction, kind, text, media_id, media_type,
+        provider_message_id, sent_at, awaits_log)
+    values (${workspace}, ${chatId}, ${message.sid}, 'in',
+      ${message.attachment ? 'attachment' : 'text'}, ${message.body.trim() || null},
+      ${message.attachment?.id ?? null}, ${message.attachment?.type ?? null},
+      ${message.sid}, ${message.at}, ${awaitsLog})
+    on conflict (workspace_id, key) do nothing returning id`;
+  return !!saved;
+}
+
+const noteReceived = (
+  tx: Tx,
+  workspace: string,
+  chatId: string,
+  message: ReceivedMessage,
+  saved: boolean,
+) => tx`update whatsapp_number_chats set
+    last_message_at = greatest(last_message_at, ${message.at}),
+    last_inbound_at = greatest(last_inbound_at, ${message.at}),
+    contact_name = coalesce(${message.profileName ?? null}, contact_name),
+    unsaved_messages = unsaved_messages + ${saved ? 0 : 1}
+  where workspace_id = ${workspace} and id = ${chatId}`;
+
+async function receive(tx: Tx, workspace: string, number: string, message: ReceivedMessage) {
+  const chat = await lockChat(tx, workspace, { number, contact: message.from, at: message.at });
+  // The chat's lock makes this check final.
   const [prior] = await tx<{ seen: boolean; recent: number }[]>`select
     exists(select 1 from whatsapp_number_messages
       where workspace_id = ${workspace} and key = ${message.sid}) as seen,
@@ -77,20 +137,65 @@ async function receive(tx: Tx, workspace: string, number: string, message: Recei
         and sent_at > ${message.at}::timestamptz - interval '1 hour') as recent`;
   if (prior?.seen) return;
   const saved = (prior?.recent ?? 0) < SAVED_PER_HOUR;
-  if (saved)
-    await tx`insert into whatsapp_number_messages
-      (workspace_id, chat_id, key, direction, kind, text, media_id, media_type,
-        provider_message_id, sent_at)
-      values (${workspace}, ${chat.id}, ${message.sid}, 'in',
-        ${message.attachment ? 'attachment' : 'text'}, ${message.body.trim() || null},
-        ${message.attachment?.id ?? null}, ${message.attachment?.type ?? null},
-        ${message.sid}, ${message.at})`;
-  await tx`update whatsapp_number_chats set
-      last_message_at = greatest(last_message_at, ${message.at}),
-      last_inbound_at = greatest(last_inbound_at, ${message.at}),
-      contact_name = coalesce(${message.profileName ?? null}, contact_name),
-      unsaved_messages = unsaved_messages + ${saved ? 0 : 1}
-    where workspace_id = ${workspace} and id = ${chat.id}`;
+  if (saved) await insertReceived(tx, workspace, chat.id, message, false);
+  await noteReceived(tx, workspace, chat.id, message, saved);
+}
+
+/** How long an agent's chat must be quiet before the timeline gets its messages. */
+const QUIET_MINUTES = 10;
+const logLater = (tx: Tx, workspace: string, chatId: string) =>
+  tx`update whatsapp_number_chats
+    set log_at = clock_timestamp() + ${QUIET_MINUTES} * interval '1 minute'
+    where workspace_id = ${workspace} and id = ${chatId}`;
+
+/** Saves a message to an agent's number. False for one that was saved before. */
+export async function keepReceived(
+  tx: Tx,
+  workspace: string,
+  chatId: string,
+  message: ReceivedMessage,
+): Promise<boolean> {
+  if (!(await insertReceived(tx, workspace, chatId, message, true))) return false;
+  await noteReceived(tx, workspace, chatId, message, true);
+  await logLater(tx, workspace, chatId);
+  return true;
+}
+
+/** Saves a message an agent is about to send, as one that may or may not go out. */
+export async function keepSending(
+  tx: Tx,
+  workspace: string,
+  chatId: string,
+  message: Pick<SentMessage, 'key' | 'author' | 'kind' | 'text' | 'buttons'>,
+) {
+  await tx`insert into whatsapp_number_messages
+      (workspace_id, chat_id, key, direction, author, kind, text, buttons, status, sent_at,
+        awaits_log)
+    values (${workspace}, ${chatId}, ${message.key}, 'out',
+      ${tx.json(jsonValue(message.author))}, ${message.kind}, ${message.text},
+      ${message.buttons ?? []}, 'uncertain', clock_timestamp(), true)`;
+  await tx`update whatsapp_number_chats set last_message_at = clock_timestamp()
+    where workspace_id = ${workspace} and id = ${chatId}`;
+  await logLater(tx, workspace, chatId);
+}
+
+/**
+ * What came of an agent's message. Its time becomes the moment we saw the
+ * provider accept it. A later failure to deliver marks a sent one failed, and
+ * nothing makes a failed one sent.
+ */
+export async function keepSendResult(
+  tx: Tx,
+  workspace: string,
+  key: string,
+  result: { status: 'sent' | 'failed'; providerMessageId?: string | undefined },
+) {
+  await tx`update whatsapp_number_messages set
+      sent_at = case when status = 'uncertain' and ${result.status === 'sent'}
+        then clock_timestamp() else sent_at end,
+      status = ${result.status},
+      provider_message_id = coalesce(${result.providerMessageId ?? null}, provider_message_id)
+    where workspace_id = ${workspace} and key = ${key} and status <> 'failed'`;
 }
 
 export function saveSent(sql: Sql, message: SentMessage): Promise<void> {

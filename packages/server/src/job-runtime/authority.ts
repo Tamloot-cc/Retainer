@@ -220,7 +220,7 @@ export async function checkOperation(
   } else if (op.kind === 'calendar_read') {
     if (authority.calendar === true && scopes.includes('read')) return admission;
   } else if (op.kind === 'whatsapp') {
-    if (authority.messages && scopes.includes('write')) return admission;
+    if ((admission.agent || authority.messages) && scopes.includes('write')) return admission;
   } else if (op.kind === 'call') {
     if (authority.calls && scopes.includes('write')) return admission;
   } else if (op.kind === 'page_link') {
