@@ -142,7 +142,7 @@ run keeps its state and carries the error in `state_reason`.
 type AgentDefinition = {
   instructions: string;                 // up to 200,000 characters, as playbooks today
   tools: string[];                      // names from the catalog of §6
-  channels: { email?: { accountId: string } };  // a connected Gmail account: its connection ID
+  channels: { email?: { provider: 'gmail' | 'resend_inbox'; accountId: string } };  // a mailbox of an installed mail extension
   limits: { days: number; runs: number; sends: number; modelUsd: number };
   stop?: { objectTypeId: string; filter: RecordFilter };  // on the `about` record; ends the assignment
   sendGapHours?: number;                // between proactive sends
@@ -152,10 +152,28 @@ type AgentDefinition = {
 
 `stop` and `sendGapHours` have the shape of `jobPlanRules` today
 (`stopWhen`, `sendGapHours`), because the core checks them from there. The
-gap is in whole hours for the same reason. Gmail is the one email adapter
-in step 1: sends go through `jobs/gmail-actions.ts` and incoming mail
-arrives through `sources/job-gmail.ts`. The agent's name and description
+gap is in whole hours for the same reason. The agent's name and description
 are not in the definition. They are sent beside it (§9).
+
+**Email is a mailbox of a mail extension.** Step 1 supports the two the
+core already sends through: Gmail (`gmail_send_email`, through
+`jobs/gmail-actions.ts`) and the Resend inbox (`inbox_send_email` and
+`inbox_reply`, as extension tools). Both already reach a job's thread
+through `sources/job-messages.ts`, which is written for any threaded
+source. The agent sees one pair of tools, `email_send` and `email_reply`,
+whatever the provider. Behind them sits a small adapter per provider, the
+one place a provider's name appears:
+
+| An adapter gives          | Used for                                              |
+| ------------------------- | ----------------------------------------------------- |
+| *resolve*                 | The account, recipients and targets, when the decision is saved |
+| *dispatch*                | Sending from a reserved action                        |
+| The thread ID of a send   | Claiming the address                                  |
+| Whether it can look a send up, and whether it recognizes a repeated key | Recovery (§5.3)        |
+| Who owns the mailbox      | A member, or the workspace                            |
+
+A third mail service later is one more adapter and one more value of
+`provider`. Do not branch on the provider outside the adapters.
 
 `code` and `triggers` join this type in step 2 and `channels.whatsapp` and
 `channels.phone` in step 3. Leave room, add nothing now.
@@ -180,17 +198,19 @@ inserts them by hand, because no service creates an agent yet.
 **Authority.** At start the server writes `jobs.authority`. The principal
 and the question recipient are the member who started the assignment, or
 the member whose agent did. Scopes are read and write. `tools` and
-`accounts` hold the Gmail send tool and the definition's account. For a
+`accounts` hold the mailbox's send tools and the definition's account. For a
 plan of kind `agent`, `checkOperation` does not look for a grant per
 object type: the member's scopes and the definition's tool list decide. A
 version change builds the authority again and asks for no member approval
 (`needsMemberApproval` is not applied).
 
-**Whose mailbox.** A definition may name only a Gmail connection of the
-member who saves the version, as a send from a member's mailbox needs that
-member today. An assignment uses the version's mailbox whoever starts it,
-and never the starter's own. The mailbox's owner and compose grant are
-checked again at dispatch.
+**Whose mailbox.** The adapter says who owns a mailbox. A member's
+mailbox, such as a Gmail connection, can be named only by that member when
+they save the version, as a send from it needs that member today. A
+workspace mailbox, such as the Resend inbox, can be named by any Editor.
+An assignment uses the version's mailbox whoever starts it, and never the
+starter's own. The mailbox's owner and its send grant are checked again at
+dispatch.
 
 **States.** A new agent is `draft` until it is first turned on. On is
 `active` and paused is `paused`. There is no reversible "off": archiving
@@ -362,13 +382,17 @@ same validation and permissions apply. Extension tools join in step 2.
 Every write records the actor as the agent, with the assignment and run as
 its source.
 
-Both email tools take `gmailComposeInputSchema`. Forbid `replyTo` on
-`email_send` and require it on `email_reply` (the email event record ID).
-Check ownership of the reply thread at reservation. Another live owner's
-thread returns `address_owned` with the owner's ID and goal. For new mail
-the address is unknown until Gmail creates the draft. Keep the claim in
-`api/routes/gmail.ts` when saving that draft, before sending. The address
-is the mailbox and thread ID. Two threads to one recipient are distinct.
+Both email tools take one input for every provider: `to`, `cc?`,
+`subject`, `text`, `html?`, and on `email_reply` the email event record
+being answered. The adapter maps it to the provider's own shape
+(`gmailComposeInputSchema`, the Resend inbox's input). `email_send` takes
+no reply target and `email_reply` requires one. Check ownership of the
+reply thread at reservation. Another live owner's thread returns
+`address_owned` with the owner's ID and goal. For new mail the address is
+unknown until the provider gives the send its thread ID: Gmail when it
+creates the draft (keep that claim in `api/routes/gmail.ts`, before
+sending), the Resend inbox when it accepts the send. The address is the
+mailbox and thread ID. Two threads to one recipient are distinct.
 
 ### 6.2 The assignment tools
 
@@ -444,7 +468,8 @@ as it does for Jobs.
 An assignment's inbox rows use the kinds above. Jobs keep their existing kinds.
 
 Routing an incoming email, in one transaction with its receipt. Today
-`sources/job-gmail.ts` does this for jobs and appends a `reply`:
+`sources/job-messages.ts` finds a thread's owner for any threaded source,
+and `sources/job-gmail.ts` uses it for Gmail and appends a `reply`:
 
 1. A live assignment owns the thread: append a `message` event.
 2. Nobody owns it: step 1 has no incoming trigger, so the message is kept
@@ -537,6 +562,7 @@ and stop; trust given to a member's agent at connect covers the same
 
 Integration tests run on real Postgres, one fresh database per file, with
 a scripted model and a fake email provider that records what it accepted.
+The send, reply, address and recovery tests run once per adapter.
 
 | Guarantee                                   | Test                                                              |
 | ------------------------------------------- | ----------------------------------------------------------------- |
