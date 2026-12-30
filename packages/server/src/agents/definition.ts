@@ -36,7 +36,10 @@ export const PLAN_ERA = {
 export type VersionPorts = {
   mailboxes: Mailboxes;
   extensions?: ExtensionTools | undefined;
-  /** The voices agents can speak with. Absent where the installation has no voice runtime. */
+  /**
+   * The voices agents can speak with, none without a voice runtime. Absent where
+   * a process cannot tell: whoever saved the version did.
+   */
   voices?: readonly string[] | undefined;
 };
 
@@ -115,7 +118,7 @@ export async function checkPhone(
   const phone = definition.channels.phone;
   if (!phone) return;
   const { numberId, voice, tools = [] } = phone;
-  if (!voices)
+  if (voices && !voices.length)
     throw phoneRefused(
       'channel_unavailable',
       'This installation has no voice runtime, so its agents cannot take or place calls. An operator sets it up. Take channels.phone out until then.',
@@ -126,7 +129,7 @@ export async function checkPhone(
       'The workspace has no number with this ID. The agent capabilities list its numbers, and an operator assigns them.',
       { numberId },
     );
-  if (voice && !voices.includes(voice))
+  if (voice && voices && !voices.includes(voice))
     throw phoneRefused('voice_unavailable', `There is no voice named ${voice}.`, { voices });
   if (!(await conversationType(tx, workspaceId)))
     throw phoneRefused(

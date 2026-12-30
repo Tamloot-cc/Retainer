@@ -1,12 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import type {
-  AgentDefinition,
-  AgentPhone,
-  CustomerFinish,
-  CustomerModel,
-  CustomerOutcome,
-  CustomerTranscript,
-} from '@retainer/shared';
+import type { AgentDefinition, AgentPhone, CustomerModel, CustomerOutcome } from '@retainer/shared';
 import type { Sql } from '../db/client.js';
 import { inWorkspace, jsonValue, lockSchemaShared, type Tx } from '../db/tx.js';
 import { AppError } from '../errors.js';
@@ -14,12 +7,7 @@ import { requestHash } from '../idempotency.js';
 import { readAction, resolveJobAction, submitJobAction } from '../job-runtime/actions.js';
 import { lockJobAdmission } from '../job-runtime/authority.js';
 import { endCallLease, openCallLease } from '../job-runtime/call-lease.js';
-import {
-  lockJobConfiguration,
-  lockPlanRouting,
-  routeJobDelivery,
-  saveReceipt,
-} from '../job-runtime/delivery.js';
+import { lockJobConfiguration, lockPlanRouting, saveReceipt } from '../job-runtime/delivery.js';
 import type { EngineOptions } from '../job-runtime/engine.js';
 import { isLiveJob, isOnCall, lockJob } from '../job-runtime/state.js';
 import type {
@@ -36,8 +24,7 @@ import { log } from '../log.js';
 import { cutoffs, phoneBudgetLeft, type RuntimeLimits } from '../voice-agent-runtime/budget.js';
 import { mintAdmission, phoneAdmission } from '../voice-agent-runtime/credentials.js';
 import { lockPhoneBudget } from '../voice-agent-runtime/phone-lock.js';
-import { type CallStatus, discardCallAudio, forgetMailbox } from '../voice-agents/outbound.js';
-import { recordUsage } from '../voice-agents/row.js';
+import { type CallStatus, discardCallAudio } from '../voice-agents/outbound.js';
 import { customerNumber } from '../voice-agents/scope.js';
 import { type CustomerDialer, CustomerSendRefused } from '../voice-agents/service.js';
 import {
@@ -50,8 +37,7 @@ import {
   SendRefused,
   takeAddress,
 } from './addresses.js';
-import { logCall } from './call-log.js';
-import { type AgentCallRow, isAgentCall } from './call-view.js';
+import { closeCall, expireCall, lockCall, settleDial } from './call-end.js';
 import { answeringTrigger } from './inbound.js';
 import type { OutsideService } from './mail.js';
 import { callAddress, lostNumber, type PhoneEnvelope, phoneEnvelope } from './phone.js';
@@ -100,9 +86,6 @@ const STATUS_OUTCOME: Record<CallStatus, CustomerOutcome> = {
   // The phone was answered and no stream came.
   completed: 'failed',
 };
-/** Why Retainer hung up says more than what Twilio or the runtime report. */
-const HANGUP_OUTCOME = { machine: 'voicemail', stopped: 'canceled' } as const;
-
 /** Calls one person may make to a workspace's agents within an hour. */
 const CALLS_PER_HOUR = 6;
 /** How long an answered call may go unclaimed by the voice runtime. */
@@ -111,19 +94,6 @@ const ADMISSION_SECONDS = 60;
 export const phoneVoice = (options: Pick<AgentCallOptions, 'voice'>, phone: AgentPhone) => {
   const { model, voices } = options.voice;
   return phone.voice && voices?.includes(phone.voice) ? { ...model, voice: phone.voice } : model;
-};
-
-/** The call under its own lock, which comes before the assignment's everywhere. */
-export async function lockCall(tx: Tx, workspaceId: string, id: string) {
-  const [row] = await tx<AgentCallRow[]>`select * from customer_conversations
-    where workspace_id=${workspaceId} and id=${id} and ${isAgentCall(tx)} for no key update`;
-  return row;
-}
-
-type Ending = {
-  outcome: CustomerOutcome;
-  reason?: string;
-  finish?: CustomerFinish;
 };
 
 /** The minutes and the places of the installation and the workspace. Taken last of all locks. */
@@ -281,8 +251,8 @@ export class AgentCalls implements OutsideService {
       if (answer && row) {
         await tx`update customer_conversations
           set provider_call_sid=coalesce(provider_call_sid,${answer.callSid}) where id=${call.id}`;
-        await this.settle(tx, { ...row, provider_call_sid: answer.callSid });
-      } else if (row) await this.settle(tx, row);
+        await settleDial(tx, { ...row, provider_call_sid: answer.callSid });
+      } else if (row) await settleDial(tx, row);
       const [job] = await tx<{ state: string }[]>`select state from jobs
         where workspace_id=${ws} and id=${call.jobId}`;
       return {
@@ -343,137 +313,6 @@ export class AgentCalls implements OutsideService {
       );
   }
 
-  /**
-   * What is known of the dial, on its action: that Twilio took it, or that
-   * nobody knows. The caller holds the call. Its own event tells the assignment.
-   */
-  private async settle(
-    tx: Tx,
-    call: Pick<
-      AgentCallRow,
-      'id' | 'workspace_id' | 'job_action_id' | 'provider_call_sid' | 'started_at'
-    >,
-  ) {
-    if (!call.job_action_id) return;
-    const [action] = await tx<
-      Pick<JobAction, 'dispatch_nonce' | 'dispatch_state' | 'status'>[]
-    >`select dispatch_nonce,dispatch_state,status from job_actions
-      where workspace_id=${call.workspace_id} and id=${call.job_action_id}`;
-    const rang = !!(call.provider_call_sid || call.started_at);
-    if (
-      !action?.dispatch_nonce ||
-      action.dispatch_state !== 'submitted' ||
-      !(action.status === 'pending' || (rang && action.status === 'unknown'))
-    )
-      return;
-    await resolveJobAction(
-      tx,
-      call.workspace_id,
-      call.job_action_id,
-      action.dispatch_nonce,
-      rang
-        ? {
-            status: 'done',
-            result: { callId: call.id },
-            ...(call.provider_call_sid && { providerMessageId: call.provider_call_sid }),
-          }
-        : { status: 'unknown', errorCode: 'dispatch_unconfirmed' },
-      false,
-    );
-  }
-
-  /**
-   * The one way a call ends (§6.5): its row, its lease, its action, its place on
-   * the timeline and its event, together. The caller holds the row. Whoever
-   * comes second finds it ended.
-   */
-  async close(tx: Tx, row: AgentCallRow, ending: Ending): Promise<AgentCallRow | undefined> {
-    if (row.status === 'ended') return;
-    const ws = row.workspace_id;
-    let { outcome } = ending;
-    if (row.hangup_reason && !(row.hangup_reason === 'stopped' && outcome === 'answered'))
-      outcome = HANGUP_OUTCOME[row.hangup_reason];
-    const heard = outcome !== 'voicemail';
-    if (!heard) await forgetMailbox(tx, row.id);
-    const finish: CustomerFinish = {
-      ...ending.finish,
-      outcome,
-      summary: heard ? (ending.finish?.summary ?? '') : '',
-      transcript: heard ? (ending.finish?.transcript ?? []) : [],
-    };
-    // The voice's model may have repeated what it heard of the mailbox.
-    if (!heard) delete finish.trace;
-    const [ended] = await tx<AgentCallRow[]>`update customer_conversations
-      set status='ended',outcome=${outcome},finish=${tx.json(jsonValue(finish))},admission_hash=null,
-        ended_at=clock_timestamp()
-      where workspace_id=${ws} and id=${row.id} and status<>'ended' returning *`;
-    if (!ended) return;
-    await recordUsage(tx, ended, ending.finish?.usage, {
-      partial: outcome === 'failed',
-      seconds: seconds(ended),
-    });
-    // Before the assignment's locks, and by itself: what the agent hears does not depend on it.
-    ended.event_id = await tx
-      .savepoint((sp) => logCall(sp as unknown as Tx, ended))
-      .catch((error: unknown) => {
-        log.warn('Could not log a call on the timeline.', { call: row.id, error: String(error) });
-        return null;
-      });
-    if (ended.event_id)
-      await tx`update customer_conversations set event_id=${ended.event_id} where id=${row.id}`;
-    if (!row.job_id || !row.plan_id) return ended;
-    await lockPlanRouting(tx, ws, row.plan_id);
-    const job = await lockJob(tx, ws, row.job_id);
-    if (!job) return ended;
-    if (row.run_id) await endCallLease(tx, job, row.run_id);
-    await this.settle(tx, ended);
-    await routeJobDelivery(tx, ws, {
-      planId: row.plan_id,
-      sourceKind: 'customer_call',
-      sourceScope: 'agent',
-      sourceId: row.id,
-      kind: 'call',
-      payload: await this.event(tx, ended, finish, ending.reason),
-      jobIds: [row.job_id],
-    });
-    return ended;
-  }
-
-  private async event(
-    tx: Tx,
-    row: AgentCallRow,
-    { outcome, summary, transcript }: CustomerFinish,
-    reason: string | undefined,
-  ): Promise<JobInput> {
-    const [number] = await tx<{ number: string }[]>`select number from customer_numbers
-      where workspace_id=${row.workspace_id} and id=${row.from_number_id}`;
-    const ours = number?.number ?? '';
-    const actions = row.run_id
-      ? await tx<{ actionId: string; tool: string; status: string }[]>`
-          select id as "actionId",coalesce(tool,operation) as tool,status from job_actions
-          where workspace_id=${row.workspace_id} and job_id=${row.job_id}
-            and first_run_id=${row.run_id} and decision_id is not null order by id`
-      : [];
-    const said = bounded(transcript);
-    return jsonValue({
-      channel: 'phone',
-      callId: row.id,
-      actionId: row.job_action_id,
-      direction: row.direction,
-      from: row.direction === 'inbound' ? row.caller_number : ours,
-      to: row.direction === 'inbound' ? ours : row.caller_number,
-      outcome,
-      reason: reason ?? null,
-      startedAt: row.started_at?.toISOString() ?? null,
-      endedAt: (row.ended_at ?? new Date()).toISOString(),
-      summary: summary || null,
-      transcript: said,
-      truncated: said.length < transcript.length,
-      actions: actions.map((action) => ({ ...action })),
-      eventId: row.event_id,
-    }) as JobInput;
-  }
-
   /** The call a callback names, with its SID kept if the dial's answer was lost. */
   private async called(tx: Tx, ws: string, id: string, callSid: string) {
     await lockSchemaShared(tx, ws);
@@ -492,11 +331,11 @@ export class AgentCalls implements OutsideService {
       const row = await this.called(tx, ws, id, callSid);
       if (!row) return;
       if (row.status === 'ringing')
-        await this.close(tx, row, {
+        await closeCall(tx, row, {
           outcome: STATUS_OUTCOME[status],
           ...(status === 'completed' && { reason: 'stream_lost' }),
         });
-      else await this.settle(tx, row);
+      else await settleDial(tx, row);
     });
   }
 
@@ -505,7 +344,7 @@ export class AgentCalls implements OutsideService {
     const live = await inWorkspace(this.sql, ws, async (tx) => {
       const row = await this.called(tx, ws, id, callSid);
       if (!row || row.status === 'ended') return false;
-      await this.settle(tx, row);
+      await settleDial(tx, row);
       await tx`update customer_conversations set hangup_reason=coalesce(hangup_reason,'machine')
         where id=${id}`;
       await discardCallAudio(tx, id);
@@ -557,7 +396,7 @@ export class AgentCalls implements OutsideService {
     if (!row) return null;
     if ('missed' in row) {
       // The sweep closes it if this process dies here.
-      await this.expire(ws, row.missed).catch((error: unknown) =>
+      await expireCall(this.sql, ws, row.missed).catch((error: unknown) =>
         log.warn('A missed call is closed later.', { call: row.missed, error: String(error) }),
       );
       return null;
@@ -686,44 +525,4 @@ export class AgentCalls implements OutsideService {
         ${tx.json(jsonValue(phoneVoice(this.options, phone)))})`;
     return { id };
   }
-
-  /** Ends a call whose time is up: a ring nobody took, or a stream that was lost. */
-  expire(ws: string, id: string) {
-    return inWorkspace(this.sql, ws, async (tx) => {
-      await lockSchemaShared(tx, ws);
-      await lockJobConfiguration(tx, ws);
-      const row = await lockCall(tx, ws, id);
-      if (!row) return;
-      const [due] = await tx`select 1 from customer_conversations where id=${id}
-        and ((status='ringing' and admission_expires_at<=now())
-          or (status='open' and deadline+interval '1 minute'<=now()))`;
-      if (!due) return;
-      if (row.status === 'open')
-        await this.close(tx, row, { outcome: 'failed', reason: 'stream_lost' });
-      else if (row.direction === 'inbound') await this.close(tx, row, { outcome: 'missed' });
-      else
-        await this.close(tx, row, {
-          outcome: 'failed',
-          reason: row.provider_call_sid ? 'stream_lost' : 'dispatch_unconfirmed',
-        });
-    });
-  }
-}
-
-const seconds = (row: AgentCallRow) =>
-  row.started_at && row.ended_at
-    ? Math.max(0, Math.round((+row.ended_at - +row.started_at) / 1000))
-    : 0;
-
-/** What an event keeps of a transcript. The call itself keeps all of it, for `history_read`. */
-const EVENT_TRANSCRIPT_CHARS = 200_000;
-function bounded(transcript: CustomerTranscript) {
-  let left = EVENT_TRANSCRIPT_CHARS;
-  const kept: { role: string; text: string; at: string }[] = [];
-  for (const { role, text, at } of transcript.toReversed()) {
-    left -= text.length;
-    if (left < 0) break;
-    kept.unshift({ role, text, at });
-  }
-  return kept;
 }

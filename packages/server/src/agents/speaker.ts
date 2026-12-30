@@ -176,19 +176,23 @@ export async function knownOnCall(
   if (!job) return [];
   const values = () => personValues(tx, workspaceId, person, job.focus);
   if (job.fresh) return values();
-  const said = await tx<{ kind: string; payload: Record<string, unknown> }[]>`
-    select kind,payload from job_inbox where workspace_id=${workspaceId} and job_id=${jobId}
-      and handled_at is null and kind in ('answer','note') order by seq desc limit 5`;
+  const said = await tx<
+    { kind: string; payload: Record<string, unknown>; question: string | null }[]
+  >`select i.kind,i.payload,q.question from job_inbox i
+      left join job_questions q on q.workspace_id=i.workspace_id and q.job_id=i.job_id
+        and q.id::text=i.payload->>'questionId'
+    where i.workspace_id=${workspaceId} and i.job_id=${jobId}
+      and i.handled_at is null and i.kind in ('answer','note') order by i.seq desc limit 5`;
   const questions = await tx<{ question: string }[]>`select question from job_questions
     where workspace_id=${workspaceId} and job_id=${jobId} and closed_at is null
     order by created_at desc limit 5`;
   const coming = await comingWakes(tx, workspaceId, jobId);
   return [
     ...(job.brief ? [{ whereThingsStand: job.brief }] : []),
-    ...said.map(({ kind, payload }) => ({
+    ...said.map(({ kind, payload, question }) => ({
       new:
         kind === 'answer'
-          ? { answerFromTheTeam: payload.answer, to: payload.question }
+          ? { answerFromTheTeam: payload.answer, to: question }
           : { noteFromTheTeam: payload.text },
     })),
     ...questions.map(({ question }) => ({ waitingForTheTeam: question })),

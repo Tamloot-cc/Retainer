@@ -16,8 +16,6 @@ import { lockJobConfiguration, lockPlanRouting } from '../job-runtime/delivery.j
 import { wakeFailingJobs } from '../job-runtime/state.js';
 import { type AgentValidation, codeDigest, exportProblems, hasPassed } from './code.js';
 import { PLAN_ERA, type VersionPorts, versionColumns } from './definition.js';
-import type { ExtensionTools } from './extension-tools.js';
-import type { Mailboxes } from './mail.js';
 import { checkEmailTrigger, checkTriggers, syncTriggers } from './triggers.js';
 
 /**

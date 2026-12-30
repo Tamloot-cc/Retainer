@@ -1,4 +1,9 @@
-import type { AgentDefinition, CustomerActionResult, CustomerFinish } from '@retainer/shared';
+import type {
+  Actor,
+  AgentDefinition,
+  CustomerActionResult,
+  CustomerFinish,
+} from '@retainer/shared';
 import { isRuntimeCredential } from '../agent-runtime/tokens.js';
 import type { Sql } from '../db/client.js';
 import { inWorkspace, lockSchemaShared, type Tx } from '../db/tx.js';
@@ -14,8 +19,10 @@ import {
   verifyCustomerSecret,
 } from '../voice-agent-runtime/credentials.js';
 import { workspaceZone } from '../voice-agents/times.js';
+import { closeCall, lockCall } from './call-end.js';
+import { callActor } from './call-log.js';
 import { type AgentCallRow, isAgentCall } from './call-view.js';
-import { type AgentCalls, lockCall } from './calls.js';
+import type { AgentCalls } from './calls.js';
 import type { AgentRuntime } from './runtime.js';
 import { knownOnCall, PHONE_SECONDS, speakerSession } from './speaker.js';
 
@@ -213,7 +220,7 @@ export class PhoneLine {
     token: string,
     keep: (
       tx: Tx,
-      call: { id: string; workspace: string; startedAt: Date; name: string; actorId: string },
+      call: { id: string; workspace: string; startedAt: Date; actor: Actor },
     ) => Promise<T>,
   ) {
     return this.withToken(
@@ -230,8 +237,7 @@ export class PhoneLine {
           id: row.id,
           workspace: row.workspace_id,
           startedAt: row.started_at,
-          name: version.name,
-          actorId: row.job_id ?? row.id,
+          actor: callActor(row, version.name),
         });
       },
       true,
@@ -246,7 +252,7 @@ export class PhoneLine {
       async (tx, row) => {
         const ended = row.finish
           ? row
-          : await this.calls.close(tx, row, { outcome: finish.outcome, finish });
+          : await closeCall(tx, row, { outcome: finish.outcome, finish });
         if (!ended?.finish) throw customerUnauthorized();
         return { outcome: ended.finish.outcome, eventId: ended.event_id };
       },

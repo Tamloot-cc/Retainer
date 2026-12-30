@@ -1,5 +1,6 @@
 import { invokeEvent, type LambdaEventInvoke, wakeFunction } from '../agent-sessions/dispatch.js';
 import type { RetainerToolHost } from '../agent-sessions/tools.js';
+import { AgentCalls } from '../agents/calls.js';
 import { logQuietChats } from '../agents/chat-log.js';
 import { bindAgentAccounts } from '../agents/definition.js';
 import { ExtensionTools } from '../agents/extension-tools.js';
@@ -12,7 +13,7 @@ import { codeSurface } from '../agents/surface.js';
 import { AgentTriggers } from '../agents/triggers.js';
 import { AgentChecks } from '../agents/versions.js';
 import { AgentWhatsApp, type AgentWhatsAppProvider } from '../agents/whatsapp-send.js';
-import { accountsMode, accountsOrigin, type Config } from '../config.js';
+import { accountsMode, accountsOrigin, type Config, customerApiConfig } from '../config.js';
 import type { Sql } from '../db/client.js';
 import type { RuntimeCatalog } from '../extension-runtime/availability.js';
 import { ExtensionQueue } from '../extension-runtime/queue.js';
@@ -22,7 +23,8 @@ import { jobModelWorker } from '../jobs/model-actions.js';
 import { jobRules } from '../jobs/rules.js';
 import { log } from '../log.js';
 import { agentToolHost } from '../mcp/agent-tools.js';
-import { twilioTyping } from '../voice-agents/twilio.js';
+import type { CustomerDialer } from '../voice-agents/service.js';
+import { twilioDialer, twilioTyping } from '../voice-agents/twilio.js';
 import { twilioTemplates, twilioTexts } from '../voice-agents/whatsapp-provider.js';
 import { AgentCodeWorker } from '../worker/agent-code.js';
 import {
@@ -40,13 +42,17 @@ import {
   runnerModelOrigin,
 } from './job-runner.js';
 
-function directTwilio(config: Config): AgentWhatsAppProvider | undefined {
+/** What reaches Twilio: messages, and calls. */
+type AgentPhoneProvider = AgentWhatsAppProvider & { dialer: CustomerDialer };
+
+function directTwilio(config: Config): AgentPhoneProvider | undefined {
   const { RETAINER_TWILIO_ACCOUNT_SID: account, RETAINER_TWILIO_AUTH_TOKEN: token } = config;
   return account && token
     ? {
         text: twilioTexts(account, token),
         templates: twilioTemplates(account, token),
         typing: twilioTyping(account, token),
+        dialer: twilioDialer(account, token),
       }
     : undefined;
 }
@@ -62,16 +68,17 @@ export function agentsFrom(
   wakeTools?: () => Promise<void>,
   invoke: LambdaEventInvoke = invokeEvent,
   /** Hosted, what reaches Twilio for a function that cannot. */
-  provider: AgentWhatsAppProvider | undefined = directTwilio(config),
+  provider: AgentPhoneProvider | undefined = directTwilio(config),
 ) {
   const secret = config.RETAINER_JOB_ENDING_SECRET;
   if (!config.RETAINER_AGENTS || !secret) return undefined;
   const queue = new ExtensionQueue(sql, catalog);
   const mailboxes = extensionMailboxes(sql, catalog, queue, wakeTools);
   const extensions = new ExtensionTools(sql, catalog, queue, wakeTools);
+  const bind = bindAgentAccounts(mailboxes, extensions);
   const engine = new JobEngine(sql, secret, {
     concurrency: config.RETAINER_JOBS_CONCURRENCY,
-    bindMailbox: bindAgentAccounts(mailboxes, extensions),
+    bindMailbox: bind,
     rules: jobRules,
   });
 
@@ -81,19 +88,39 @@ export function agentsFrom(
     ? (what: string, event: Record<string, string>) => wakeFunction(what, target, event, invoke)
     : undefined;
   const origin = accountsMode(config) ? accountsOrigin(config) : config.RETAINER_PUBLIC_ORIGIN;
-  // Twilio reports on a message only to an https address.
-  const whatsapp =
-    provider && origin && new URL(origin).protocol === 'https:'
-      ? new AgentWhatsApp(sql, provider, origin)
+  // Twilio reports on a message or a call only to an https address.
+  const reached = provider && origin && new URL(origin).protocol === 'https:' ? origin : undefined;
+  const whatsapp = provider && reached ? new AgentWhatsApp(sql, provider, reached) : undefined;
+  const { voice, twilio, outbound, limits } = customerApiConfig(config);
+  const calls =
+    provider && reached && twilio && voice?.origin.startsWith('https://')
+      ? new AgentCalls(sql, {
+          voice,
+          dialer: provider.dialer,
+          authToken: twilio.authToken,
+          publicOrigin: reached,
+          ...outbound,
+          limits,
+          bind,
+        })
       : undefined;
   return {
     engine,
     whatsapp,
+    calls,
     mailboxes,
     extensions,
     service: new Agents(sql, mailboxes, {
       extensions,
       host: agentToolHost(sql),
+      ...(calls && {
+        voices: [
+          ...new Set(
+            [calls.options.voice.model.voice ?? [], calls.options.voice.voices ?? []].flat(),
+          ),
+        ],
+        hangUp: (workspaceId, stopped) => calls.hangUp(workspaceId, stopped),
+      }),
       ...(send && {
         wakeCheck: (workspaceId, versionId) =>
           send('a check', { task: 'check-version', workspaceId, versionId }),
@@ -108,6 +135,7 @@ export function agentsFrom(
         extensions,
         host,
         whatsapp,
+        calls,
         ...(send && {
           wakeFunction: (workspaceId, actionId) =>
             send('a function', { task: 'run-function', workspaceId, actionId }),

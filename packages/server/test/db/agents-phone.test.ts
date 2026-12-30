@@ -1,0 +1,550 @@
+import { randomUUID } from 'node:crypto';
+import { describe, expect, it } from 'vitest';
+import { callTo, phoneWorld } from '../helpers/agent-calls.js';
+import { newCallSid, newPhone } from '../helpers/agent-whatsapp.js';
+import { call, expectError, finish, required, result } from '../helpers/agents.js';
+import { useTestDatabase } from '../helpers/db.js';
+
+/** An agent's phone calls, out and in (agents-rebuild-step-3 §6.1 to §6.3, §6.5). */
+const db = useTestDatabase();
+const waits = call('wait', { for: 'reply', note: 'Waiting for them.' });
+const onCall = call('wait', { for: 'call', note: 'They are on the phone.' });
+const rests = [
+  call('wakeup_set', { inMinutes: 60, reason: 'Look again.' }),
+  call('wait', { for: 'wakeup', note: 'Resting.' }),
+];
+type World = Awaited<ReturnType<typeof phoneWorld>>;
+/** An assignment that owns this person's address, after a call that ended. */
+async function owned(w: World, options: Parameters<World['dialed']>[0] = {}) {
+  const placed = await w.dialed(options);
+  await (await w.pickUp().claim()).finish();
+  return placed;
+}
+
+describe('a call an agent places', () => {
+  it('ends the run, rings, and wakes the assignment with what was said', async () => {
+    const w = await phoneWorld(db);
+    const { id, to, ended } = await w.dialed();
+    expect(ended).toMatchObject({ state: 'waiting' });
+    expect(w.twilio.placed).toEqual([
+      expect.objectContaining({ from: w.line.number, to, maxSeconds: 600 }),
+    ]);
+    expect(await w.actions(id)).toMatchObject([{ kind: 'call', status: 'done' }]);
+    expect((await w.job(id)).send_count).toBe(1);
+    // Nothing runs while it lasts.
+    expect(await w.claim(id)).toBeUndefined();
+
+    const speaker = await w.pickUp().claim();
+    expect(speaker.session.opening).toMatchObject({ greeting: 'Hi, it is the clinic.' });
+    expect(speaker.session.instructions).toContain('Offer Tuesday at ten.');
+    expect(speaker.session.instructions).toContain('Speak warmly and briefly.');
+    // Only what ends a call that a mailbox answered.
+    expect(speaker.session.tools.map(({ name }) => name)).toEqual(['voicemail']);
+    const { outcome, eventId } = await speaker.finish();
+    expect(outcome).toBe('answered');
+    expect(await w.onCall(id)).toBe(false);
+    const [event] = await w.callEvents(id);
+    expect(event).toMatchObject({
+      callId: speaker.id,
+      direction: 'outbound',
+      from: w.line.number,
+      to,
+      outcome: 'answered',
+      reason: null,
+      summary: 'They spoke.',
+      truncated: false,
+      eventId,
+    });
+    expect(eventId).toEqual(expect.any(String));
+    // The same finish again is the same answer.
+    expect(await speaker.finish()).toEqual({ outcome, eventId });
+    expect(await w.callEvents(id)).toHaveLength(1);
+
+    const next = await w.run(id, [finish()]);
+    expect(next.turns[0]?.context).toContain('They: Hello. Tuesday works.');
+    expect(next.turns[0]?.context).toContain(`Your call to ${to}: answered`);
+    const logged = await w.owner`select b.body,r.label from event_bodies b
+      join records r on r.id=b.event_id where b.event_id=${required(eventId)}`;
+    expect(logged[0]?.body).toContain('Tuesday works');
+  });
+
+  it.each([
+    ['busy', 'busy'],
+    ['no-answer', 'no_answer'],
+    ['failed', 'failed'],
+    ['canceled', 'canceled'],
+  ])('tells of a call that ended as %s', async (status, outcome) => {
+    const w = await phoneWorld(db);
+    const { id } = await w.dialed();
+    expect((await w.reportCall(status)).status).toBe(204);
+    expect((await w.reportCall(status)).status).toBe(204);
+    expect(await w.callEvents(id)).toMatchObject([{ outcome, transcript: [] }]);
+    const next = await w.run(id, rests);
+    expect(next.turns[0]?.context).toContain('Nothing was said.');
+  });
+
+  it('hangs up on a mailbox and keeps nothing of it', async () => {
+    const w = await phoneWorld(db);
+    const { id } = await w.dialed();
+    const speaker = await w.pickUp().claim();
+    expect((await w.detect('machine_start')).status).toBe(204);
+    expect(w.twilio.ended).toEqual([w.twilio.placed[0]?.sid]);
+    expect((await speaker.finish()).outcome).toBe('voicemail');
+    expect(await w.callEvents(id)).toMatchObject([
+      { outcome: 'voicemail', transcript: [], summary: null },
+    ]);
+  });
+
+  it('is refused by Twilio, and the model is told in the same run', async () => {
+    const w = await phoneWorld(db);
+    const to = newPhone();
+    const id = await w.start((await w.agent(w.calling())).id);
+    w.twilio.mode = 'refuse';
+    await w.run(id, [
+      callTo(to),
+      (turn) => {
+        expectError(turn, 'twilio_21211');
+        return finish();
+      },
+    ]);
+    expect(await w.phoneCalls(id)).toEqual([]);
+    expect(await w.callEvents(id)).toEqual([]);
+    expect(await w.onCall(id)).toBe(false);
+  });
+
+  it('is proved by its stream when the answer of Twilio was lost', async () => {
+    const w = await phoneWorld(db);
+    w.twilio.mode = 'lose';
+    const { id, ended } = await w.dialed();
+    expect(ended).toMatchObject({ state: 'waiting' });
+    expect(await w.actions(id)).toMatchObject([
+      { status: 'unknown', error_code: 'dispatch_unconfirmed' },
+    ]);
+    await (await w.pickUp().claim()).finish();
+    expect(await w.actions(id)).toMatchObject([{ status: 'done' }]);
+    expect(await w.callEvents(id)).toMatchObject([{ outcome: 'answered', reason: null }]);
+    expect((await w.inbox(id)).map(({ kind }) => kind)).toEqual(['start', 'call']);
+  });
+
+  it('stays unknown when nothing proves it, and is never placed again', async () => {
+    const w = await phoneWorld(db);
+    w.twilio.mode = 'lose';
+    const { id } = await w.dialed();
+    const [placed] = await w.phoneCalls(id);
+    await w.expire(required(placed).id);
+    expect(await w.callEvents(id)).toEqual([]);
+    await w.lapse(required(placed).id);
+    await w.sweep();
+    await w.sweep();
+    expect(await w.callEvents(id)).toMatchObject([
+      { outcome: 'failed', reason: 'dispatch_unconfirmed' },
+    ]);
+    expect(await w.actions(id)).toMatchObject([{ status: 'unknown' }]);
+    const next = await w.run(id, rests);
+    expect(next.turns[0]?.context).toContain('It is not known whether their phone rang.');
+    expect(w.twilio.requests).toBe(1);
+  });
+
+  it('can end before Twilio answers the dial', async () => {
+    const w = await phoneWorld(db);
+    w.twilio.beforeCall = () => w.reportCall('busy');
+    const { id } = await w.dialed();
+    expect(await w.callEvents(id)).toMatchObject([{ outcome: 'busy' }]);
+    expect(await w.actions(id)).toMatchObject([{ status: 'done' }]);
+    // The event is due for the next run, whichever ended first.
+    await w.run(id, [finish()]);
+    expect((await w.inbox(id)).every(({ consumed }) => consumed)).toBe(true);
+  });
+
+  it('is settled by its evidence when the worker that dialed died', async () => {
+    const w = await phoneWorld(db);
+    const id = await w.start((await w.agent(w.calling())).id);
+    const session = required(await w.claim(id));
+    await session.open();
+    const saved = await session.save(callTo(newPhone()));
+    if (saved.ended) throw new Error('not saved');
+    // Twilio placed it, and the worker never heard so.
+    let died!: () => void;
+    const dead = new Promise<void>((resolve) => {
+      died = resolve;
+    });
+    w.twilio.beforeCall = async () => {
+      died();
+      await new Promise(() => {});
+    };
+    void w.runtime.carry(session.lease, required(saved.calls[0]).actionId).catch(() => {});
+    await dead;
+    await w.owner`update job_runs set lease_until=clock_timestamp()-interval '1 second',
+      effects_until=clock_timestamp()-interval '1 second' where id=${session.lease.runId}`;
+    expect(await w.claim(id)).toBeUndefined();
+    await (await w.pickUp().claim()).finish();
+    expect(await w.actions(id)).toMatchObject([{ status: 'done' }]);
+    // The run that dialed is taken up only to end as the wait it was. The next one reads the call.
+    expect(await required(await w.claim(id)).open()).toBeDefined();
+    const next = await w.run(id, [finish()]);
+    expect(next.turns[0]?.context).toContain('Tuesday works');
+    expect(w.twilio.requests).toBe(1);
+  });
+
+  it('has to be alone in its answer, and to be a number', async () => {
+    const w = await phoneWorld(db);
+    const id = await w.start((await w.agent(w.calling())).id);
+    await w.run(id, [
+      { calls: [...callTo(newPhone()).calls, ...callTo(newPhone()).calls] },
+      callTo('not a number'),
+      (turn) => {
+        expect(result(turn).error).toBeDefined();
+        return finish();
+      },
+    ]);
+    expect(w.twilio.requests).toBe(0);
+  });
+
+  it('ends once, whoever says so first', async () => {
+    const w = await phoneWorld(db);
+    const { id } = await w.dialed();
+    const speaker = await w.pickUp().claim();
+    await w.owner`update customer_conversations set deadline=now()-interval '61 seconds'
+      where id=${speaker.id}`;
+    const answers = await Promise.allSettled([
+      w.sweep(),
+      w.reportCall('completed'),
+      speaker.tryFinish(),
+      w.expire(speaker.id),
+      w.reportCall('completed'),
+    ]);
+    expect(answers.every(({ status }) => status === 'fulfilled')).toBe(true);
+    expect(await w.callEvents(id)).toHaveLength(1);
+    expect(await w.onCall(id)).toBe(false);
+  });
+
+  it('does not end on a status callback while its transcript is on its way', async () => {
+    const w = await phoneWorld(db);
+    const { id } = await w.dialed();
+    const speaker = await w.pickUp().claim();
+    await w.reportCall('completed');
+    expect(await w.callEvents(id)).toEqual([]);
+    expect((await speaker.finish()).outcome).toBe('answered');
+    expect(await w.callEvents(id)).toMatchObject([{ outcome: 'answered' }]);
+  });
+
+  it('ends as failed a minute after the time limit of a lost stream', async () => {
+    const w = await phoneWorld(db);
+    const { id } = await w.dialed();
+    const speaker = await w.pickUp().claim();
+    await w.lapse(speaker.id);
+    await w.sweep();
+    expect(await w.callEvents(id)).toMatchObject([{ outcome: 'failed', reason: 'stream_lost' }]);
+    expect((await speaker.tryFinish()).status).toBe(401);
+  });
+
+  it('is hung up when the assignment is stopped', async () => {
+    const w = await phoneWorld(db);
+    const { id } = await w.dialed();
+    const speaker = w.pickUp();
+    await w.agents.stop(w.caller, id);
+    expect(w.twilio.ended).toEqual([w.twilio.placed[0]?.sid]);
+    expect((await speaker.tryClaim()).status).toBe(401);
+    await w.reportCall('completed');
+    expect(await w.onCall(id)).toBe(false);
+    expect(await w.phoneCalls(id)).toMatchObject([{ status: 'ended', outcome: 'canceled' }]);
+  });
+});
+
+describe('a call that comes in', () => {
+  it('starts an assignment, which hears of it once it is over', async () => {
+    const w = await phoneWorld(db);
+    const agent = await w.agent(w.answers());
+    const from = newPhone();
+    const sid = newCallSid();
+    const speaker = required(await w.ring(from, { sid }));
+    // Twilio asks again and gets the same call.
+    expect(await w.ring(from, { sid })).toMatchObject({
+      id: speaker.id,
+      admission: speaker.admission,
+    });
+    const [job] = await w.jobs(agent.id);
+    const id = required(job).id;
+    expect(await w.claim(id)).toBeUndefined();
+    await speaker.claim();
+    expect(speaker.session.opening).toMatchObject({ greeting: 'Hello, this is the clinic.' });
+    await speaker.finish();
+    expect((await w.inbox(id)).map(({ kind }) => kind)).toEqual(['start', 'call']);
+    expect(await w.callEvents(id)).toMatchObject([
+      { direction: 'inbound', from, to: w.line.number, outcome: 'answered', actionId: null },
+    ]);
+    const next = await w.run(id, [waits]);
+    expect(next.turns[0]?.context).toContain(`A phone call from ${from}`);
+    // They call again, and it is the same assignment.
+    await required(await w.ring(from)).claim();
+    expect(await w.jobs(agent.id)).toHaveLength(1);
+    expect(await w.onCall(id)).toBe(true);
+  });
+
+  it('is told where things stand when the person has a live assignment', async () => {
+    const w = await phoneWorld(db);
+    const to = newPhone();
+    await w.person(to, 'Dana Levi');
+    const { id } = await owned(w, { to });
+    await w.run(id, [
+      call('call_brief_update', { text: 'Dana wants Tuesday. Confirm ten in the morning.' }),
+      call('ask', { question: 'Is Tuesday at ten free?', options: ['Yes', 'No'] }),
+    ]);
+    const [question] = (await w.agents.getAssignment(w.caller, id)).openItems.questions;
+    await w.agents.answer(w.caller, id, required(question).id, { option: 'Yes' });
+    const speaker = await required(await w.ring(to)).claim();
+    expect(speaker.session.instructions).toContain('Confirm ten in the morning.');
+    expect(speaker.session.instructions).toContain('Is Tuesday at ten free?');
+    expect(speaker.session.instructions).toMatch(/Yes/);
+    expect(speaker.session.instructions).toContain('Dana');
+  });
+
+  it('knows a new caller only by the one record with their number', async () => {
+    const w = await phoneWorld(db);
+    await w.agent(w.answers());
+    const [one, two] = [newPhone(), newPhone()];
+    await w.person(one, 'Noa Single');
+    await w.person(two, 'Rina Double');
+    await w.person(two, 'Tal Double');
+    const told = async (from?: string) =>
+      (await required(await w.ring(from)).claim()).session.instructions;
+    expect(await told(one)).toContain('Noa');
+    expect(await told(two)).not.toMatch(/Rina|Tal/);
+    expect(await told(newPhone())).not.toMatch(/Noa|Rina|Tal/);
+  });
+
+  it('from a hidden number starts an assignment that cannot call back', async () => {
+    const w = await phoneWorld(db);
+    const agent = await w.agent(w.answers());
+    const speaker = await required(await w.ring('anonymous')).claim();
+    await speaker.finish();
+    const [job] = await w.jobs(agent.id);
+    const id = required(job).id;
+    expect(await w.callEvents(id)).toMatchObject([{ from: null, outcome: 'answered' }]);
+    expect((await w.agents.getAssignment(w.caller, id)).addresses).toEqual([]);
+  });
+
+  it('answers even when what is known of the person cannot be read in time', async () => {
+    const w = await phoneWorld(db);
+    const to = newPhone();
+    const { id } = await owned(w, { to });
+    await w.run(id, [call('call_brief_update', { text: 'Where things stand.' }), waits]);
+    const speaker = required(await w.ring(to));
+    let release!: () => void;
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    let locked!: () => void;
+    const lock = new Promise<void>((resolve) => {
+      locked = resolve;
+    });
+    const holding = w.owner.begin(async (tx) => {
+      await tx`lock table job_questions in access exclusive mode`;
+      locked();
+      await held;
+    });
+    await lock;
+    try {
+      await speaker.claim();
+      expect(speaker.session.opening).toMatchObject({ greeting: 'Hello, this is the clinic.' });
+    } finally {
+      release();
+      await holding;
+    }
+  });
+
+  it('hears unavailable with nobody to answer, and is kept as missed', async () => {
+    const w = await phoneWorld(db);
+    await w.agent(w.calling());
+    const from = newPhone();
+    expect(await w.ring(from)).toBeNull();
+    const calls = await w.owner`select status,outcome,job_id,event_id from customer_conversations
+      where caller_number=${from}`;
+    expect(calls).toMatchObject([
+      { status: 'ended', outcome: 'missed', job_id: null, event_id: expect.any(String) },
+    ]);
+  });
+
+  it('hears unavailable while the owner is on the line, which is told of it after', async () => {
+    const w = await phoneWorld(db);
+    const { id, to } = await w.dialed();
+    const speaker = await w.pickUp().claim();
+    expect(await w.ring(to)).toBeNull();
+    await speaker.finish();
+    expect(await w.callEvents(id)).toMatchObject([
+      { direction: 'inbound', outcome: 'missed' },
+      { direction: 'outbound', outcome: 'answered' },
+    ]);
+  });
+
+  it('waits for a paused agent, as the call of its owner or as a start', async () => {
+    const w = await phoneWorld(db);
+    const agent = await w.agent(w.answers());
+    const known = newPhone();
+    await (await required(await w.ring(known)).claim()).finish();
+    const [first] = await w.jobs(agent.id);
+    await w.run(required(first).id, [waits]);
+    await w.agents.setState(w.caller, agent.id, { state: 'paused' });
+    expect(await w.ring(known)).toBeNull();
+    const stranger = newPhone();
+    expect(await w.ring(stranger)).toBeNull();
+    const jobs = await w.jobs(agent.id);
+    expect(jobs).toHaveLength(2);
+    for (const { id } of jobs) {
+      expect((await w.callEvents(id)).at(-1)).toMatchObject({ outcome: 'missed' });
+      expect(await w.claim(id)).toBeUndefined();
+    }
+    await w.agents.setState(w.caller, agent.id, { state: 'on' });
+    for (const { id } of jobs) await w.run(id, [waits]);
+  });
+
+  it('that nobody picked up ends as missed when its admission does', async () => {
+    const w = await phoneWorld(db);
+    const agent = await w.agent(w.answers());
+    const speaker = required(await w.ring(newPhone()));
+    await w.lapse(speaker.id);
+    await w.sweep();
+    const id = required((await w.jobs(agent.id))[0]).id;
+    expect(await w.callEvents(id)).toMatchObject([{ outcome: 'missed' }]);
+    expect((await speaker.tryClaim()).status).toBe(401);
+  });
+
+  it('is refused to a forged webhook, a wrong secret and another call', async () => {
+    const w = await phoneWorld(db);
+    await w.agent(w.answers());
+    const forged = await w.post(
+      '/agents/hooks/twilio/call',
+      { CallSid: newCallSid(), Direction: 'inbound', To: w.line.number, From: newPhone() },
+      'another token',
+    );
+    expect(forged.status).toBe(403);
+    const speaker = required(await w.ring(newPhone()));
+    const other = required(await w.ring(newPhone()));
+    const claim = (body: object, token: string) =>
+      w.app.request(`/v1/voice-agents/runtime/conversations/${speaker.id}/claim`, {
+        method: 'POST',
+        headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
+        body: JSON.stringify(body),
+      });
+    expect((await claim({ admission: speaker.admission }, 'wrong')).status).toBe(401);
+    await speaker.claim();
+    expect((await speaker.tryClaim()).status).toBe(401);
+    other.token = speaker.token;
+    expect((await other.tryFinish()).status).toBe(401);
+  });
+
+  it('that two people make at once are two assignments, and one person makes twice is one', async () => {
+    const w = await phoneWorld(db);
+    const agent = await w.agent(w.answers());
+    const [a, b] = [newPhone(), newPhone()];
+    const rings = await Promise.all([w.ring(a), w.ring(a), w.ring(b)]);
+    expect(rings.filter(Boolean)).toHaveLength(2);
+    expect(await w.jobs(agent.id)).toHaveLength(2);
+  });
+});
+
+describe('a call during a run', () => {
+  /** An assignment in the middle of a run as its person calls. */
+  async function during(changes: Parameters<World['agent']>[0] = {}) {
+    const w = await phoneWorld(db);
+    const { id, to } = await owned(w, { definition: changes });
+    const session = required(await w.claim(id));
+    await session.open();
+    return { w, id, to, session };
+  }
+
+  it('is told to the run, which can only wait for it', async () => {
+    const { w, id, to, session } = await during();
+    expect(await session.answer(onCall)).toBeUndefined();
+    expectError(required(session.turns.at(-1)), 'wait_without_wake');
+    const speaker = await required(await w.ring(to)).claim();
+    // The next step tells of it, outside the inbox.
+    expect(await session.answer(call('notes_update', { text: 'Nearly done.' }))).toBeUndefined();
+    expect(session.turns.at(-1)?.events).toContain('[live call]');
+    expect(session.turns.at(-1)?.events).toContain(to);
+    await w.agents.messageAssignment(w.caller, id, { text: 'Hi', idempotencyKey: randomUUID() });
+    expect(await session.answer(finish())).toBeUndefined();
+    expect(result(required(session.turns.at(-1))).error).toBeDefined();
+    expect(await session.answer(callTo(to))).toBeUndefined();
+    expectError(required(session.turns.at(-1)), 'call_in_progress');
+    expect(await session.answer(onCall)).toMatchObject({
+      state: 'waiting',
+    });
+    expect((await w.inbox(id)).at(-1)).toMatchObject({ kind: 'note', consumed: false });
+    await speaker.finish();
+    const next = await w.run(id, [finish()]);
+    expect(next.turns[0]?.context).toContain('Tuesday works');
+    expect(next.turns[0]?.context).toContain('A note from');
+  });
+
+  it('keeps a finish that was already saved from closing the assignment', async () => {
+    const { w, id, to, session } = await during();
+    const saved = await session.save(finish());
+    if (saved.ended) throw new Error('ended early');
+    const speaker = await required(await w.ring(to)).claim();
+    const carried = await w.runtime.carry(session.lease, required(saved.calls[0]).actionId);
+    expect(carried).toMatchObject({ output: { error: { code: 'call_in_progress' } } });
+    session.number++;
+    expect(await session.answer(onCall)).toMatchObject({ state: 'waiting' });
+    await speaker.finish();
+    await w.run(id, [finish()]);
+    expect((await w.job(id)).state).toBe('done');
+  });
+
+  it('puts off the retry of a run that failed', async () => {
+    const { w, id, to, session } = await during();
+    await w.engine.fail(session.lease, 'agent_failed', 'the model did not answer');
+    await w.owner`update job_runs set available_at=now() where id=${session.lease.runId}`;
+    const speaker = await required(await w.ring(to)).claim();
+    expect(await w.claim(id)).toBeUndefined();
+    await speaker.finish();
+    const next = await w.run(id, [finish()]);
+    expect(next.turns[0]?.context).toContain('Tuesday works');
+  });
+
+  it('puts off the last day of the assignment', async () => {
+    const w = await phoneWorld(db);
+    const { id } = await w.dialed();
+    const speaker = await w.pickUp().claim();
+    await w.owner`update jobs set expires_at=now()-interval '1 minute' where id=${id}`;
+    await w.engine.tick(w.workspaceId);
+    expect(await w.claim(id)).toBeUndefined();
+    expect((await w.inbox(id)).map(({ kind }) => kind)).not.toContain('expiry');
+    await speaker.finish();
+    await w.engine.tick(w.workspaceId);
+    const last = await w.run(id, [finish()]);
+    expect(last.turns[0]?.context).toContain('last day');
+    expect(last.turns[0]?.context).toContain('Tuesday works');
+  });
+
+  it('holds what an unknown result holds, across the channels', async () => {
+    const w = await phoneWorld(db);
+    const template = await w.template({ body: 'Hello there', variables: [] });
+    const to = newPhone();
+    w.twilio.mode = 'lose';
+    const { id } = await w.dialed({
+      to,
+      definition: {
+        ...w.calling(),
+        tools: ['whatsapp_template_send'],
+        channels: { ...w.calling().channels, whatsapp: { numberId: w.line.id } },
+      },
+    });
+    const [placed] = await w.phoneCalls(id);
+    await w.lapse(required(placed).id);
+    await w.sweep();
+    w.twilio.mode = 'accept';
+    await w.run(id, [
+      call('whatsapp_template_send', { to, templateId: template.id, variables: {} }),
+      (turn) => {
+        expectError(turn, 'effect_unresolved');
+        return callTo(to);
+      },
+      (turn) => {
+        expectError(turn, 'effect_unresolved');
+        return waits;
+      },
+    ]);
+    expect(w.twilio.requests).toBe(1);
+  });
+});

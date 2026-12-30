@@ -12,7 +12,7 @@ import { type CallForJobs, deliverJobCall, deliverToAssignments } from '../job-r
 import { withoutPageAddresses } from '../page-address.js';
 import { configuredNotesField, readNotesSettings } from '../recordings/notes-settings.js';
 import type { WriteContext } from '../records/write.js';
-import { getSchema } from '../schema/compiled.js';
+import { type CompiledSchema, getSchema } from '../schema/compiled.js';
 import { readWorkspaceBindings } from '../schema/workspace-bindings.js';
 import { storeEventBody } from './event-bodies.js';
 import { logEvent, mediumFields, VOICE_AGENT_CHANNEL } from './events.js';
@@ -73,6 +73,27 @@ async function saveFacts(
       set result = result || ${tx.json({ output: { fact: fact.id } })}
       where workspace_id = ${row.workspace_id} and conversation_id = ${row.id} and key = ${key}`;
   }
+}
+
+/** The field the notes of a call's recording go to, kept as its event is logged. */
+export async function placeCallNotes(
+  tx: Tx,
+  workspaceId: string,
+  callId: string,
+  schema: CompiledSchema,
+  eventTypeId: string,
+) {
+  const [recording] = await tx`select id from recordings
+    where id = ${callId} and source = 'call' and event_id is null for update`;
+  if (!recording) return;
+  const [settings, readOnly, bindings] = await Promise.all([
+    readNotesSettings(tx),
+    readOnlyFieldsFor(tx, { workspaceId }),
+    readWorkspaceBindings(tx, workspaceId),
+  ]);
+  const field = configuredNotesField(schema, settings, eventTypeId, bindings, readOnly);
+  await tx`update recordings set notes_field_id=${field?.id ?? null}
+    where id=${callId} and source='call'`;
 }
 
 export async function logCustomerEvent(
@@ -205,17 +226,7 @@ export async function logCustomerEvent(
     ? ''
     : (bodyOverride ?? transcriptText(finish.transcript)).slice(0, EVENT_CONTENT_MAX);
   if (body) await storeEventBody(tx, workspace, { eventId: id, threadId: null, occurredAt, body });
-  const [recording] = await tx`select id from recordings
-    where id = ${row.id} and source = 'call' and event_id is null for update`;
-  if (recording) {
-    const [settings, readOnly] = await Promise.all([
-      readNotesSettings(tx),
-      readOnlyFieldsFor(tx, { workspaceId: workspace }),
-    ]);
-    const field = configuredNotesField(schema, settings, object.id, bindings, readOnly);
-    await tx`update recordings set notes_field_id=${field?.id ?? null}
-      where id=${row.id} and source='call'`;
-  }
+  await placeCallNotes(tx, workspace, row.id, schema, object.id);
   // Save the identity of the resolved link, so linking an unresolved caller later
   // or replacing the participant cannot create eligibility for an old call.
   await tx`update customer_conversations set status = 'logged', event_id = ${id},

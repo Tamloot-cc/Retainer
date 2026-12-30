@@ -6,6 +6,7 @@ import {
   type AgentStepRequest,
   type AgentStepResult,
   agentFunctionInputsSchema,
+  JOB_RUNTIME_LIMITS,
   jobModelRequestSchema,
 } from '@retainer/shared';
 import { z } from 'zod';
@@ -138,7 +139,13 @@ export class FunctionQueue {
                   row.created_at.getTime() + AGENT_CODE_LIMITS.contextSeconds * 1000,
                 ),
               )
-            : row.effects_until,
+            : // A phone call can last longer than one invocation may, which rounds up to seconds.
+              new Date(
+                Math.min(
+                  row.effects_until.getTime(),
+                  Date.now() + (JOB_RUNTIME_LIMITS.maxRunSeconds - 5) * 1000,
+                ),
+              ),
       };
     });
   }

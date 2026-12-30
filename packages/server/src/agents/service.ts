@@ -160,7 +160,7 @@ export class Agents {
   ) {}
 
   private get ports() {
-    const { extensions, voices } = this.options;
+    const { extensions, voices = [] } = this.options;
     return { mailboxes: this.mailboxes, extensions, voices };
   }
 

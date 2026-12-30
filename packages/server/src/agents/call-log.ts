@@ -1,7 +1,8 @@
 import type { Actor, CustomerOutcome } from '@retainer/shared';
 import { ChangeCollector } from '../changes/collect.js';
 import type { Tx } from '../db/tx.js';
-import { transcriptText } from '../memory/customer-event.js';
+import { log } from '../log.js';
+import { placeCallNotes, transcriptText } from '../memory/customer-event.js';
 import { storeEventBody } from '../memory/event-bodies.js';
 import { logEvent, mediumFields } from '../memory/events.js';
 import { withoutPageAddresses } from '../page-address.js';
@@ -23,53 +24,63 @@ const UNANSWERED: Partial<Record<CustomerOutcome, string>> = {
   failed: 'The call failed.',
 };
 
-/** The caller holds the call, and no assignment yet. Null when the workspace logs no conversations. */
+/** Who a call's records are from: the assignment, under its agent's name. */
+export const callActor = ({ job_id }: Pick<AgentCallRow, 'job_id'>, name = 'Agent'): Actor =>
+  job_id ? { type: 'agent', id: job_id, name } : { type: 'system', id: 'agents', name: 'Agents' };
+
+/**
+ * The caller holds the call, and no assignment yet. Null when the workspace logs
+ * no conversations, or when it could not be logged: the call ends all the same.
+ */
 export async function logCall(tx: Tx, row: AgentCallRow): Promise<string | null> {
   const ws = row.workspace_id;
   const type = await conversationType(tx, ws);
   if (!type || !row.finish || !row.outcome) return null;
+  const { outcome } = row;
   const schema = await getSchema(tx, ws);
   const [agent] = await tx<{ name: string }[]>`select name from job_plan_versions
     where workspace_id=${ws} and id=${row.plan_version_id}`;
-  const actor: Actor = row.job_id
-    ? { type: 'agent', id: row.job_id, name: agent?.name ?? 'Agent' }
-    : { type: 'system', id: 'agents', name: 'Agents' };
+  const actor = callActor(row, agent?.name);
   const phone = row.caller_number;
   const people = phone ? ((await matchPeople(tx, ws, schema, [phone])).get(phone) ?? []) : [];
   const person = people.length === 1 ? people[0] : undefined;
   const name = person?.label ?? phone ?? 'someone who hides their number';
   const { summary, transcript } = row.finish;
   const occurredAt = row.started_at ?? row.created_at;
-  const { id } = await logEvent(
-    tx,
-    {
-      workspaceId: ws,
-      actor,
-      schema,
-      changes: await ChangeCollector.forOutboundEvent(tx, ws, schema),
-      confidenceThreshold: 0.5,
-    },
-    {
-      type: type.name,
-      channel: CHANNEL,
-      externalId: row.id,
-      title: `${row.direction === 'inbound' ? 'Call from' : 'Call to'} ${name}`.slice(0, 200),
-      summary: summary || UNANSWERED[row.outcome] || 'A phone call.',
-      occurredAt: occurredAt.toISOString(),
-      fields: mediumFields(type, 'call'),
-      participants: phone
-        ? [{ handle: phone, ...(person && { recordId: person.id }), role: 'customer' }]
-        : [],
-      about: [],
-    },
-    { resolveHandles: false },
-  );
-  if (transcript.length)
-    await storeEventBody(tx, ws, {
-      eventId: id,
-      threadId: null,
-      occurredAt,
-      body: withoutPageAddresses(transcriptText(transcript)),
+  const changes = await ChangeCollector.forOutboundEvent(tx, ws, schema);
+  const write = async (tx: Tx) => {
+    const { id } = await logEvent(
+      tx,
+      { workspaceId: ws, actor, schema, changes, confidenceThreshold: 0.5 },
+      {
+        type: type.name,
+        channel: CHANNEL,
+        externalId: row.id,
+        title: `${row.direction === 'inbound' ? 'Call from' : 'Call to'} ${name}`.slice(0, 200),
+        summary: summary || UNANSWERED[outcome] || 'A phone call.',
+        occurredAt: occurredAt.toISOString(),
+        fields: mediumFields(type, 'call'),
+        participants: phone
+          ? [{ handle: phone, ...(person && { recordId: person.id }), role: 'customer' }]
+          : [],
+        about: [],
+      },
+      { resolveHandles: false },
+    );
+    if (transcript.length)
+      await storeEventBody(tx, ws, {
+        eventId: id,
+        threadId: null,
+        occurredAt,
+        body: withoutPageAddresses(transcriptText(transcript)),
+      });
+    await placeCallNotes(tx, ws, row.id, schema, type.id);
+    return id;
+  };
+  return tx
+    .savepoint((sp) => write(sp as unknown as Tx))
+    .catch((error: unknown) => {
+      log.warn('Could not log a call on the timeline.', { call: row.id, error: String(error) });
+      return null;
     });
-  return id;
 }
