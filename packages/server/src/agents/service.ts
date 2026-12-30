@@ -104,7 +104,10 @@ export class Agents {
     private readonly sql: Sql,
     private readonly mailboxes: Mailboxes,
     /** Called after a commit left an assignment due, so a hosted run starts at once. */
-    private readonly wake: (workspaceId: string, assignmentId: string) => void = () => {},
+    private readonly wake: (
+      workspaceId: string,
+      assignmentId: string,
+    ) => Promise<void> = async () => {},
   ) {}
 
   private tx<T>(caller: Caller, fn: (tx: Tx) => Promise<T>) {
@@ -436,7 +439,7 @@ export class Agents {
       });
       return { assignment: await this.assignmentSummary(tx, ws, job.id), created: true };
     });
-    if (receipt.created) this.wake(ws, receipt.assignment.id);
+    if (receipt.created) await this.wake(ws, receipt.assignment.id);
     return receipt;
   }
 
@@ -480,7 +483,7 @@ export class Agents {
       if (receipt.disposition === 'ignored') throw ended();
       return { delivered: true, assignment: await this.assignmentSummary(tx, ws, job.id) };
     });
-    this.wake(ws, id);
+    await this.wake(ws, id);
     return result;
   }
 
@@ -548,7 +551,7 @@ export class Agents {
       await routeJobDelivery(tx, ws, { ...key, kind: 'answer', payload, jobIds: [job.id] });
       return { answered: true };
     });
-    this.wake(ws, id);
+    await this.wake(ws, id);
     return result;
   }
 
@@ -591,7 +594,7 @@ export class Agents {
       );
       return { actionId: settled.id, status: settled.status };
     });
-    this.wake(ws, id);
+    await this.wake(ws, id);
     return result;
   }
 

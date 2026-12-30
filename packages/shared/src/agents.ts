@@ -150,7 +150,9 @@ export const emailSendInputSchema = z.strictObject({
 export type EmailSendInput = z.infer<typeof emailSendInputSchema>;
 
 export const emailReplyInputSchema = z.strictObject({
-  replyTo: z.uuid().describe('The email event record being answered.'),
+  replyTo: z
+    .uuid()
+    .describe('The email being answered: its event ID, or the reply reference in its text.'),
   text: z.string().min(1).max(50_000),
 });
 export type EmailReplyInput = z.infer<typeof emailReplyInputSchema>;

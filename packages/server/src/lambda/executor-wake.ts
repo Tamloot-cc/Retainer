@@ -1,8 +1,6 @@
-import { invokeEvent, type LambdaEventInvoke } from '../agent-sessions/dispatch.js';
-import { log } from '../log.js';
+import { type LambdaEventInvoke, wakeFunction } from '../agent-sessions/dispatch.js';
 
-/** How long a request waits on the wake before it answers anyway. */
-const WAKE_WAIT_MS = 2000;
+type ExecutorWakeOptions = { waitMs?: number; everyMs?: number; now?: () => number };
 /**
  * A woken pass polls for extension jobs every second and stays up for 15 idle
  * seconds, so wakes this close together reach the same pass: skipping them
@@ -23,32 +21,19 @@ const WAKE_EVERY_MS = 3000;
  */
 export function executorWake(
   functionName: string,
-  invoke: LambdaEventInvoke = invokeEvent,
-  { waitMs = WAKE_WAIT_MS, everyMs = WAKE_EVERY_MS, now = Date.now } = {},
+  invoke?: LambdaEventInvoke,
+  { waitMs, everyMs = WAKE_EVERY_MS, now = Date.now }: ExecutorWakeOptions = {},
 ): () => Promise<void> {
-  const payload = new TextEncoder().encode(JSON.stringify({ task: 'execute-extension-jobs' }));
   let last = Number.NEGATIVE_INFINITY;
   return async () => {
     if (now() - last < everyMs) return;
     last = now();
-    let timer: NodeJS.Timeout | undefined;
-    try {
-      const status = await Promise.race([
-        invoke(functionName, payload),
-        new Promise<'timeout'>((resolve) => {
-          timer = setTimeout(() => resolve('timeout'), waitMs);
-        }),
-      ]);
-      if (status !== 202)
-        log.warn(
-          `Waking the extension executor answered ${status}; the next scheduled pass runs it.`,
-        );
-    } catch (error) {
-      log.warn(
-        `Waking the extension executor failed (${error instanceof Error ? error.message : String(error)}); the next scheduled pass runs it.`,
-      );
-    } finally {
-      clearTimeout(timer);
-    }
+    await wakeFunction(
+      'the extension executor',
+      functionName,
+      { task: 'execute-extension-jobs' },
+      invoke,
+      waitMs,
+    );
   };
 }

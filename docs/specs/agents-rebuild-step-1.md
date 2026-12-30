@@ -258,9 +258,9 @@ worker: claim ──► agent role: load ──► model step ──► save ste
    `timer_at` from wake-ups even on `ask`.
 
 A model turn that stops without a tool call, or a run that reaches its
-step or time limit without an ending, fails with `run_no_ending`. Keep
-the prototype's ten answers per run, counted across attempts. Three failed
-attempts flag the assignment. It stays live.
+step or time limit without an ending, fails with `run_no_ending`. A run
+takes 20 answers, counted across attempts, and the model is told when three
+are left. Three failed attempts flag the assignment. It stays live.
 
 The core's limit of 20 effects per run applies to new write and send calls,
 counted across attempts. Reads, endings and the replay of saved actions use
@@ -373,7 +373,8 @@ Every write records the actor as the agent, with the assignment and run as
 its source.
 
 `email_send` takes one address in `to`, a subject, text and optional HTML.
-`email_reply` takes the email event ID in `replyTo` and plain text. The inbox
+`email_reply` takes plain text and `replyTo`: the email's event ID, or the
+reply reference its text shows. The inbox
 determines the recipient and keeps the subject. Check thread ownership at
 reservation. Another live owner's thread returns `address_owned` with the
 owner's ID and goal. New mail is tracked by message ID until the thread is
@@ -497,9 +498,11 @@ Mark part 1 as the cached prefix.
 
 A short fixed text, the same for every agent, placed after the builder's
 instructions. It says: end every run with `wait`, `ask` or `finish`; write
-promises and standing instructions into the notes before ending; a `note`
-is a member's word and a `message` is the customer's; check the open items
-first; do not repeat a send marked unknown. Keep it under 1,500 characters.
+promises and what members said into the notes before ending, but do not
+copy the builder's instructions there, because a new version replaces them;
+a `note` is a member's word and a `message` is the customer's; check the open
+items first; do not repeat a send marked unknown. Keep it under 1,500
+characters.
 
 ## 9. Operations
 

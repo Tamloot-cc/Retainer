@@ -591,6 +591,8 @@ describe('RETAINER_AGENTS', () => {
         catalog,
         undefined,
         async (target, payload) => {
+          // The answer waits for the wake: Lambda freezes a process that has answered.
+          await new Promise((resolve) => setTimeout(resolve, 50));
           invoked.push([target, JSON.parse(new TextDecoder().decode(payload))]);
           return 202;
         },

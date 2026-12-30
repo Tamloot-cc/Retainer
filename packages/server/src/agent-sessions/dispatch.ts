@@ -62,6 +62,41 @@ export const invokeEvent: LambdaEventInvoke = async (target, payload) => {
   return (await lambdaClient)(target, payload);
 };
 
+/** How long a request waits on a wake before it answers anyway. */
+const WAKE_WAIT_MS = 2000;
+
+/**
+ * Wakes a hosted function whose schedule would find the work anyway. Await it
+ * before answering: Lambda freezes a process once it has answered, so a wake
+ * left in the background is sent late or never. It waits at most `waitMs`, and
+ * a failure is logged, never thrown.
+ */
+export async function wakeFunction(
+  what: string,
+  target: string,
+  payload: unknown,
+  invoke: LambdaEventInvoke = invokeEvent,
+  waitMs = WAKE_WAIT_MS,
+): Promise<void> {
+  let timer: NodeJS.Timeout | undefined;
+  try {
+    const status = await Promise.race([
+      invoke(target, new TextEncoder().encode(JSON.stringify(payload))),
+      new Promise<'timeout'>((resolve) => {
+        timer = setTimeout(() => resolve('timeout'), waitMs);
+      }),
+    ]);
+    if (status !== 202)
+      log.warn(`Waking ${what} answered ${status}; the next scheduled pass runs it.`);
+  } catch (error) {
+    log.warn(
+      `Waking ${what} failed (${error instanceof Error ? error.message : String(error)}); the next scheduled pass runs it.`,
+    );
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 /**
  * The hosted `agent` function: invoked asynchronously with its native
  * payload, under this function's own IAM role (the launcher's credential).

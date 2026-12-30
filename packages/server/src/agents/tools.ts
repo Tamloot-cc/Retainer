@@ -44,7 +44,7 @@ export const isAssignmentTool = (tool: string): tool is AgentAssignmentTool =>
 
 const ASSIGNMENT_TOOL_DESCRIPTIONS: Record<AgentAssignmentTool, string> = {
   notes_update:
-    'Replace your notes with this whole text. The notes are in the prompt of every later run, however long the wait: write promises you made and standing instructions you were given here.',
+    'Replace your notes with this whole text. The notes are in the prompt of every later run, however long the wait: write here promises you made and what members told you, not the agent’s instructions.',
   wakeup_set:
     'Wake this assignment at a time, with the reason you will read then. Pass `at` (a timestamp with its offset) or `inMinutes`.',
   wakeup_cancel: 'Cancel a pending wake-up by its ID.',
@@ -67,7 +67,7 @@ const EMAIL_TOOL_DESCRIPTIONS = {
   email_send:
     'Send a new email from this agent’s mailbox. It starts a new thread, which this assignment then owns: replies to it wake you as `message` events.',
   email_reply:
-    'Reply in an email thread this assignment owns. `replyTo` is the ID of the email event being answered.',
+    'Reply in an email thread this assignment owns. `replyTo` is the event ID or the reply reference of the email being answered.',
 };
 
 const jsonSchema = (schema: z.ZodType) =>

@@ -37,7 +37,9 @@ import type { OutsideService } from './mail.js';
 import { isEndingTool } from './tools.js';
 
 /** The answers a run may take from the model, counted over its attempts (§5.1). */
-export const RUN_ANSWERS = 10;
+export const RUN_ANSWERS = 20;
+/** The model is told once so few are left, so it ends the run in time. */
+export const RUN_ANSWERS_WARNING = 3;
 
 export type StepRequest = Pick<JobEffect, 'input'> & {
   operation: Parameters<typeof reserveJobAction>[2]['operation'];

@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { describe, expect, it, vi } from 'vitest';
+import { RUN_ANSWERS } from '../../src/agents/run.js';
 import type { Caller } from '../../src/caller.js';
 import type { Sql } from '../../src/db/client.js';
 import { inWorkspace } from '../../src/db/tx.js';
@@ -554,7 +555,8 @@ describe('endings', () => {
       await w.owner`select failure_code from job_runs where id=${silent.lease.runId}`;
     expect(failed?.failure_code).toBe('run_no_ending');
 
-    // Ten answers is a run's most. The retry has what the failed attempt decided.
+    // A run has a most, and the model is told when it comes near. The retry has what the
+    // failed attempt decided.
     await w.owner`update job_runs set available_at=clock_timestamp() where id=${silent.lease.runId}`;
     const busy = required(await w.claim(id));
     await busy.open();
@@ -564,9 +566,19 @@ describe('endings', () => {
     do {
       ended = await busy.answer(call('notes_update', { notes: `Note ${answers}` }));
       answers++;
-    } while (!ended && answers < 20);
+    } while (!ended && answers < 2 * RUN_ANSWERS);
     expect(ended).toMatchObject({ state: 'running', retrying: true });
-    expect(answers).toBeLessThanOrEqual(10);
+    // The silent attempt's answer counts too.
+    expect(answers).toBe(RUN_ANSWERS - 1);
+    const told = busy.turns.map((turn) =>
+      /This run has (\d+) answers? left/.exec(turn.events ?? ''),
+    );
+    expect(told.map((found) => (found ? Number(found[1]) : null))).toEqual([
+      ...Array(RUN_ANSWERS - 4).fill(null),
+      3,
+      2,
+      1,
+    ]);
   });
 });
 
