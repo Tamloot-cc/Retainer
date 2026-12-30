@@ -338,9 +338,9 @@ loading each plan's code does by hand.
 ### 7.2 Channels
 
 Text needs no engine of its own. An email and a WhatsApp message are both
-events, and both wake a run. Email is a mailbox of a mail extension, Gmail
-or the Resend inbox today, behind one small adapter per provider, so
-another mail service is one more adapter. Today a separate live conversation answers
+events, and both wake a run. Agents can use the workspace’s single Resend
+inbox once an admin enables the extension. Each assignment inherits its
+agent’s inbox. Personal mailboxes are outside step 1. Today a separate live conversation answers
 WhatsApp and reports back afterwards.
 
 People send several short messages in a row: "Can you book me", "Thursday",
@@ -639,8 +639,8 @@ Build it as a new feature beside today's, then delete the old one.
 
 1. **The loop** ([build contract](agents-rebuild-step-1.md)). Agent,
    assignment, events, runs, context, the saved decision, the assignment
-   tools, on Mastra's model loop. Email only, through Gmail or the Resend
-   inbox.
+   tools, on Mastra's model loop. Email only, through the admin-enabled
+   workspace Resend inbox.
    The five crash cases of §9 passed on a prototype, which is the
    starting point.
 2. **Code and triggers.** Tools, routines, the `context` function, record

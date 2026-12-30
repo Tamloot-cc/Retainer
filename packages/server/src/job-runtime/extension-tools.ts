@@ -29,7 +29,7 @@ export async function extensionJobAction(tx: Tx, workspaceId: string, extensionJ
 }
 
 export async function lockExtensionJobParent(tx: Tx, lease: JobLease) {
-  await lockJobAdmission(tx, lease);
+  await lockJobAdmission(tx, lease, { settleChild: true });
   await lockJob(tx, lease.workspaceId, lease.jobId);
 }
 

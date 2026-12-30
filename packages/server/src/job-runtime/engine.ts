@@ -40,6 +40,7 @@ import {
   type ClaimedJobRun,
   endingSchema,
   type FinalReason,
+  type JobAuthority,
   type JobDelivery,
   type JobLease,
   type JobReport,
@@ -110,6 +111,11 @@ async function planHoldsExecution(tx: Tx, workspaceId: string, planId: string) {
 }
 
 type EngineOptions = {
+  bindMailbox?: (
+    tx: Tx,
+    workspaceId: string,
+    version: JobVersion,
+  ) => Promise<Pick<JobAuthority, 'tools' | 'accounts'> | null>;
   /** Live runs at a time in one workspace. */
   concurrency?: number;
   /** The stop-rule check (jobs-upgrade §10.1). Without it, no job stops by rule. */
@@ -136,7 +142,7 @@ export class JobEngine {
   constructor(
     private readonly sql: Sql,
     private readonly endingSecret: string | Buffer = randomBytes(32),
-    options: EngineOptions = {},
+    private readonly options: EngineOptions = {},
   ) {
     this.concurrency = Math.max(1, options.concurrency ?? DEFAULT_JOBS_CONCURRENCY);
     this.rules = options.rules;
@@ -197,15 +203,29 @@ export class JobEngine {
     >`select * from jobs where workspace_id=${workspaceId} and id=${jobId}`;
     if (!candidate) return null;
     // A move to the active version may bind accounts of other releases: lock both grants first.
+    const agent = candidate.plan_kind === 'agent';
     const planned = await activeTarget(tx, workspaceId, candidate);
+    // A retry keeps its pinned version even when a newer one is available.
+    const [pinned] = agent
+      ? await tx<JobVersion[]>`select v.* from job_plan_versions v
+      where v.workspace_id=${workspaceId} and v.id=${candidate.version_id}
+        and (${!planned} or exists(select 1 from job_runs where job_id=${jobId} and state in ('leased','retry_due')))`
+      : [];
+    const bindingVersion = pinned ?? planned;
+    const binding =
+      agent && bindingVersion && this.options.bindMailbox
+        ? await this.options.bindMailbox(tx, workspaceId, bindingVersion)
+        : null;
     const plannedAuthority =
       planned &&
       (candidate.plan_kind === 'agent'
-        ? agentAuthority(candidate.authority, planned)
+        ? agentAuthority(candidate.authority)
         : movedAuthority(candidate.authority, planned));
     await lockAuthority(tx, workspaceId, {
       ...candidate.authority,
-      accounts: [...candidate.authority.accounts, ...(plannedAuthority?.accounts ?? [])],
+      accounts: agent
+        ? (binding?.accounts ?? [])
+        : [...candidate.authority.accounts, ...(plannedAuthority?.accounts ?? [])],
     });
     await lockJobConfiguration(tx, workspaceId);
     if (await planHoldsExecution(tx, workspaceId, candidate.plan_id)) return null;
@@ -235,11 +255,6 @@ export class JobEngine {
           job.authority.principalUserId !== candidate.authority.principalUserId
         )
           return null;
-        if (job.plan_kind === 'agent' && !plannedAuthority) {
-          // The new version names a mailbox this assignment cannot be bound to.
-          await loseAccess(tx, job, 'job_authority_lost');
-          return null;
-        }
         if (!plannedAuthority || (plannedAuthority.fence && !job.focus_record_id)) {
           await loseAccess(
             tx,
@@ -297,6 +312,15 @@ export class JobEngine {
     const windowMs = job.limits.runSeconds * 1000;
     const finalWindowMs = windowMs + REPORT_GRACE_MS;
     if (!run && job.final_due_at && shifted(job.final_due_at, finalWindowMs) <= now) return null;
+    if (agent && this.options.bindMailbox) {
+      if (bindingVersion?.id !== job.version_id) return null;
+      if (!binding) {
+        await loseAccess(tx, job);
+        return null;
+      }
+      // The assignment carries the claim's live authority for admission and dispatch.
+      job.authority = { ...job.authority, ...binding };
+    }
     let actor: ClaimedJobRun['actor'];
     try {
       ({ actor } = await checkLiveAuthority(tx, workspaceId, job));
@@ -384,7 +408,7 @@ export class JobEngine {
       if (finalReason) job.final_run_id = run.id;
     }
     if (!run) throw new Error('job run claim returned no row');
-    await tx`update jobs set state='running',next_run_at=null,urgent_at=null,runs_started=${job.runs_started},final_run_id=${job.final_run_id} where id=${jobId}`;
+    await tx`update jobs set ${binding ? tx`authority=${tx.json(jsonValue(job.authority))},` : tx``} state='running',next_run_at=null,urgent_at=null,runs_started=${job.runs_started},final_run_id=${job.final_run_id} where id=${jobId}`;
     return this.snapshot(
       tx,
       { workspaceId, jobId, runId: run.id, fence: run.fence },
@@ -467,11 +491,14 @@ export class JobEngine {
     };
   }
 
-  async tick(workspaceId: string, limit = 50): Promise<number> {
-    const stopped = await inWorkspace(this.sql, workspaceId, async (tx) => {
-      await lockJobConfiguration(tx, workspaceId);
-      return stopRetiredJobs(tx, workspaceId, limit);
-    });
+  async tick(workspaceId: string, limit = 50, kind?: 'plan' | 'agent'): Promise<number> {
+    const stopped =
+      kind === 'agent'
+        ? 0
+        : await inWorkspace(this.sql, workspaceId, async (tx) => {
+            await lockJobConfiguration(tx, workspaceId);
+            return stopRetiredJobs(tx, workspaceId, limit);
+          });
     const candidates = await inWorkspace(
       this.sql,
       workspaceId,
@@ -480,6 +507,7 @@ export class JobEngine {
         on p.workspace_id=j.workspace_id and p.id=j.plan_id
       left join job_runs r on r.workspace_id=j.workspace_id and r.id=j.final_run_id
       where j.workspace_id=${workspaceId} and not p.stop_on_retirement
+      ${kind ? tx`and (j.plan_kind='agent')=${kind === 'agent'}` : tx``}
       and j.state in ('running','waiting','needs_you')
       and ((j.final_due_at is null and j.expires_at<=clock_timestamp())
         or (j.runs_started=0 and j.start_at<=statement_timestamp()-${startWindow(tx)})

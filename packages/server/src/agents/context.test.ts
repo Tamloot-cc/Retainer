@@ -181,9 +181,30 @@ describe('what a model answer costs', () => {
     expect(modelUsd(undefined, 'anthropic/claude-sonnet-5-6')).toBe(0);
   });
 
+  it('counts cache reads and writes toward the Haiku long prompt threshold', () => {
+    const model = 'anthropic/claude-haiku-5-5';
+    const usage = {
+      inputTokens: 80_000,
+      cacheReadTokens: 10_000,
+      cacheWriteTokens: 10_000,
+      outputTokens: 10_000,
+    };
+    expect(modelUsd(usage, model)).toBe(0.01435);
+    expect(modelUsd({ ...usage, inputTokens: 82_000 }, model)).toBe(0.07275);
+    expect(modelUsd({ inputTokens: 150_000, outputTokens: 10_000 }, model)).toBe(0.1);
+  });
+
+  it('charges only the one-hour share of cache writes at double the input price', () => {
+    expect(
+      modelUsd(
+        { cacheWriteTokens: 30_000, cacheWrite1hTokens: 20_000 },
+        'anthropic/claude-sonnet-5-6',
+      ),
+    ).toBe(0.105);
+  });
+
   it('prices a model it does not know as the dearest', () => {
     const usage = { inputTokens: 1_000_000, outputTokens: 0 };
     expect(modelUsd({ ...usage, model: 'anthropic/some-new-model' }, 'x')).toBe(8);
-    expect(modelUsd(usage, 'anthropic/claude-haiku-5-5')).toBe(0.1);
   });
 });

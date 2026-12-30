@@ -3,10 +3,12 @@ import { isUuid } from '../db/ids.js';
 import type { Tx } from '../db/tx.js';
 import type { SavedDecision } from '../job-runtime/decisions.js';
 import { unknownActions } from '../job-runtime/decisions.js';
+import { runsUsed } from '../job-runtime/state.js';
 import type { JobAccountBinding, JobAction, JobDelivery, JobView } from '../job-runtime/types.js';
+import { jobThreadAccount } from '../job-runtime/types.js';
 import { pendingWakeups } from '../job-runtime/wakeups.js';
 import { pendingWatches } from '../job-runtime/watches.js';
-import type { MailAdapter } from './mail.js';
+import { adapterFor, type Mailboxes } from './mail.js';
 import { toolOutput } from './tools.js';
 
 /** An action row with the times the log keeps. */
@@ -243,7 +245,7 @@ export async function gatherContext(
   input: {
     job: JobView;
     timeZone: string;
-    mail?: { adapter: MailAdapter; account: JobAccountBinding } | undefined;
+    mailboxes: Mailboxes;
   },
 ) {
   const { job, timeZone } = input;
@@ -251,7 +253,7 @@ export async function gatherContext(
   const [last] = await tx<{ ending: { kind: string } | null; log: string | null; at: Date }[]>`
     select reported_ending as ending,log_line as log,finished_at as at from job_runs
     where workspace_id=${ws} and job_id=${job.id} and state='settled' order by number desc limit 1`;
-  const [used] = await tx<{ runs: number; usd: string }[]>`select count(*)::int as runs,
+  const [used] = await tx<{ runs: number; usd: string }[]>`select ${runsUsed(tx, job.id)} as runs,
     coalesce(sum(model_usd),0)::text as usd from job_runs where workspace_id=${ws} and job_id=${job.id}`;
   const questions = await tx<QuestionRow[]>`select q.id,q.question,q.options,q.answer,q.created_at,
       q.closed_at,u.name as recipient
@@ -293,51 +295,74 @@ export async function gatherContext(
   // Part 6: the synced messages on the owned threads, plus finished sends the sync has not written yet.
   const sends = await tx<LoggedAction[]>`select * from job_actions where workspace_id=${ws}
     and job_id=${job.id} and effect_class='send' and status='done' order by finished_at,id`;
-  const threads = await tx<{ id: string }[]>`select provider_thread_id as id from job_threads
-    where workspace_id=${ws} and job_id=${job.id}`;
-  const address = {
-    threads: [
-      ...new Set([
-        ...threads.map(({ id }) => id),
-        ...sends.flatMap((a) => (a.provider_thread_id ? [a.provider_thread_id] : [])),
-      ]),
-    ],
-    messageIds: sends.flatMap((a) => (a.provider_message_id ? [a.provider_message_id] : [])),
-  };
-  const synced =
-    input.mail && (address.threads.length || address.messageIds.length)
-      ? await input.mail.adapter.conversation(tx, ws, input.mail.account, address)
-      : [];
-  const seen = new Set(synced.flatMap((m) => (m.providerMessageId ? [m.providerMessageId] : [])));
-  const mine = new Set(address.messageIds);
-  const conversation: ContextMessage[] = [
-    ...synced.map((m) => ({
-      at: m.at,
-      from:
-        m.providerMessageId && mine.has(m.providerMessageId)
-          ? ('agent' as const)
-          : ('thread' as const),
-      title: m.title,
-      text: m.text,
-    })),
-    ...sends
-      .filter((a) => !a.provider_message_id || !seen.has(a.provider_message_id))
-      .map((a) => {
-        const sent = ((a.request as { input?: Record<string, unknown> } | null)?.input ?? {}) as {
-          subject?: string;
-          body?: string;
-          to?: unknown;
-        };
-        return {
-          at: a.finished_at ?? a.created_at,
-          from: 'agent' as const,
-          title:
-            [sent.subject, sent.to ? `to ${text(sent.to, 300)}` : ''].filter(Boolean).join(' ') ||
-            null,
-          text: sent.body ?? '',
-        };
-      }),
-  ].sort((a, b) => a.at.getTime() - b.at.getTime());
+  const threads = await tx<
+    { id: string; account: JobAccountBinding }[]
+  >`select t.provider_thread_id as id,a.account_binding as account
+     from job_threads t join job_actions a on a.workspace_id=t.workspace_id and a.id=t.first_action_id
+     where t.workspace_id=${ws} and t.job_id=${job.id}`;
+  // Provider message and thread IDs are only unique within one mailbox.
+  const groups = new Map<
+    string,
+    { account: JobAccountBinding; threads: string[]; sends: LoggedAction[] }
+  >();
+  function group(account: JobAccountBinding) {
+    const key = JSON.stringify([account.provider, jobThreadAccount(account)]);
+    const existing = groups.get(key);
+    if (existing) return existing;
+    const created = { account, threads: [] as string[], sends: [] as LoggedAction[] };
+    groups.set(key, created);
+    return created;
+  }
+  for (const thread of threads) group(thread.account).threads.push(thread.id);
+  for (const send of sends) if (send.account_binding) group(send.account_binding).sends.push(send);
+  const conversation: ContextMessage[] = [];
+  for (const { account, threads, sends } of groups.values()) {
+    const adapter = adapterFor(input.mailboxes, account);
+    const address = {
+      threads: [
+        ...new Set([
+          ...threads,
+          ...sends.flatMap((a) => (a.provider_thread_id ? [a.provider_thread_id] : [])),
+        ]),
+      ],
+      messageIds: sends.flatMap((a) => (a.provider_message_id ? [a.provider_message_id] : [])),
+    };
+    const synced =
+      adapter && (address.threads.length || address.messageIds.length)
+        ? await adapter.conversation(tx, ws, account, address)
+        : [];
+    const seen = new Set(synced.flatMap((m) => (m.providerMessageId ? [m.providerMessageId] : [])));
+    const mine = new Set(address.messageIds);
+    conversation.push(
+      ...synced.map((m) => ({
+        at: m.at,
+        from:
+          m.providerMessageId && mine.has(m.providerMessageId)
+            ? ('agent' as const)
+            : ('thread' as const),
+        title: m.title,
+        text: m.text,
+      })),
+      ...sends
+        .filter((a) => !a.provider_message_id || !seen.has(a.provider_message_id))
+        .map((a) => {
+          const sent = ((a.request as { input?: Record<string, unknown> } | null)?.input ?? {}) as {
+            subject?: string;
+            body?: string;
+            to?: unknown;
+          };
+          return {
+            at: a.finished_at ?? a.created_at,
+            from: 'agent' as const,
+            title:
+              [sent.subject, sent.to ? `to ${text(sent.to, 300)}` : ''].filter(Boolean).join(' ') ||
+              null,
+            text: sent.body ?? '',
+          };
+        }),
+    );
+  }
+  conversation.sort((a, b) => a.at.getTime() - b.at.getTime());
 
   // The record that owns each address: whom the sends reached.
   const linked = [
@@ -388,7 +413,7 @@ export async function readHistory(
   input: {
     job: JobView;
     timeZone: string;
-    mail?: { adapter: MailAdapter; account: JobAccountBinding } | undefined;
+    mailboxes: Mailboxes;
     before?: string | undefined;
     kinds?: readonly HistoryItem['kind'][] | undefined;
     limit?: number | undefined;
@@ -410,7 +435,7 @@ export async function readHistory(
     >`select id,seq::text,kind,payload,received_at,cause,cause_depth
       from job_inbox where workspace_id=${job.workspace_id} and job_id=${job.id}
         and (${before}::timestamptz is null or date_trunc('milliseconds',received_at)<=${before})
-      order by job_inbox.seq desc limit ${fetch}`;
+      order by date_trunc('milliseconds',received_at) desc,job_inbox.seq desc limit ${fetch}`;
     for (const row of rows)
       items.push({
         at: row.received_at.toISOString(),
@@ -425,7 +450,7 @@ export async function readHistory(
       LoggedAction[]
     >`select * from job_actions where workspace_id=${job.workspace_id}
       and job_id=${job.id} and decision_id is not null
-      and (${before}::timestamptz is null or date_trunc('milliseconds',created_at)<=${before}) order by created_at desc,id desc limit ${fetch}`;
+      and (${before}::timestamptz is null or date_trunc('milliseconds',created_at)<=${before}) order by date_trunc('milliseconds',created_at) desc,id desc limit ${fetch}`;
     for (const a of rows)
       items.push({
         at: a.created_at.toISOString(),

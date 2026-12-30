@@ -82,7 +82,7 @@ export class AgentWorker {
       const until = claimed.run.lease_until ?? claimed.run.effects_until;
       try {
         if (!until) throw new Error('a claimed run has no deadline');
-        await driver.deliver({ runToken: await tokens.issueJob(claimed.lease, until) });
+        await driver.deliver({ runToken: await tokens.issueJob(claimed.lease, until, 'agent') });
         started++;
       } catch (error) {
         this.options.onError(error);
@@ -108,7 +108,7 @@ export class AgentWorker {
     for (const workspaceId of workspaces) {
       if (Date.now() >= deadline || Date.now() < this.pausedUntil) break;
       try {
-        await this.options.engine.tick(workspaceId);
+        await this.options.engine.tick(workspaceId, 50, 'agent');
         started += await this.start(workspaceId, undefined, deadline);
       } catch (error) {
         this.options.onError(error);

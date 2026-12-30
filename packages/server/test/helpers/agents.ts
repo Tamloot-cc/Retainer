@@ -6,6 +6,7 @@ import type {
   AgentRunSettlement,
 } from '@retainer/shared';
 import { expect } from 'vitest';
+import { bindAgentMailbox } from '../../src/agents/definition.js';
 import type {
   MailAdapter,
   Mailbox,
@@ -20,7 +21,7 @@ import type { Caller } from '../../src/caller.js';
 import { RUNTIME_ROLE } from '../../src/db/client.js';
 import { inWorkspace } from '../../src/db/tx.js';
 import { AppError } from '../../src/errors.js';
-import { claimJobThread } from '../../src/job-runtime/actions.js';
+
 import { JobEngine } from '../../src/job-runtime/engine.js';
 import {
   type JobAccountBinding,
@@ -42,13 +43,11 @@ export function required<T>(value: T | null | undefined): T {
   return value;
 }
 
-export const MAIL_PROVIDERS: AgentMailProvider[] = ['gmail', 'resend_inbox'];
+export const MAIL_PROVIDERS: AgentMailProvider[] = ['resend_inbox'];
 const SEND: Record<AgentMailProvider, string> = {
-  gmail: 'gmail_send_email',
   resend_inbox: 'inbox_send_email',
 };
 const REPLY: Record<AgentMailProvider, string> = {
-  gmail: 'gmail_send_email',
   resend_inbox: 'inbox_reply',
 };
 
@@ -71,10 +70,7 @@ type Incoming = {
 };
 
 /**
- * A mail provider that records what it accepted. It takes each provider's
- * shape: Gmail is a member's account and names the thread before it sends (its
- * draft); the Resend inbox is the workspace's, sends to one address and names
- * the thread as it accepts.
+ * Workspace inbox that records accepted sends.
  */
 export class FakeMail {
   /** Every request that reached the provider, accepted or not. */
@@ -127,13 +123,6 @@ export class FakeMail {
   private service(): OutsideService {
     const refuse = this.refuse;
     return {
-      prepare: async (tx, lease: JobLease, action: JobAction) => {
-        const reply = (action.resolved_input as { threadId?: string } | null)?.threadId;
-        // Gmail knows the thread of new mail when it creates the draft.
-        if (this.provider === 'gmail' && !reply)
-          await claimJobThread(tx, lease, action.id, this.identity(`thread-${action.id}`));
-        return this.provider === 'gmail' ? { providerDraftId: `draft-${action.id}` } : {};
-      },
       // A provider that sends through a queue refuses there, before the request leaves.
       get dispatch() {
         return refuse();
@@ -177,7 +166,7 @@ export class FakeMail {
     const provider = this.provider;
     return {
       provider,
-      owner: provider === 'gmail' ? 'member' : 'workspace',
+
       lookup: this.can.lookup,
       repeatKey: this.can.repeatKey,
       mailbox: async (_tx, _ws, accountId) =>
@@ -187,10 +176,9 @@ export class FakeMail {
       resolve: async (_tx, _ws, _account, request): Promise<ResolvedMail> => {
         const invalid = (message: string) => new AppError(422, 'invalid_input', message);
         if (request.tool === 'email_send') {
-          const { to, cc, subject, text } = request.input;
-          if (provider === 'resend_inbox' && (to.length > 1 || cc?.length))
-            throw invalid('This mailbox sends to one recipient.');
-          const recipients = [...to, ...(cc ?? [])].map(normalizeEmail);
+          const { to, subject, text } = request.input;
+          if (to.length !== 1) throw invalid('This mailbox sends to one recipient.');
+          const recipients = to.map(normalizeEmail);
           return {
             operation: SEND[provider],
             input: { to: recipients, subject, body: text },
@@ -200,7 +188,7 @@ export class FakeMail {
         }
         const target = this.incoming.find((mail) => mail.eventId === request.input.replyTo);
         if (!target) throw invalid('`replyTo` must be an email in this agent’s mailbox.');
-        const recipients = (request.input.to ?? [target.from]).map(normalizeEmail);
+        const recipients = [target.from].map(normalizeEmail);
         return {
           operation: REPLY[provider],
           input: { replyTo: target.eventId, body: request.input.text },
@@ -279,31 +267,25 @@ export async function agentWorld(
   const mail = new FakeMail(provider, can);
   const installationId = randomUUID();
   const registrationId = randomUUID();
-  const connectionId = provider === 'gmail' ? randomUUID() : undefined;
   const actor = owner.json(caller.actor);
   await owner`insert into extension_installations(id,workspace_id,registration_id,version,
       release_digest,state,connection_health,granted_actor,granted_scopes,created_by)
     values(${installationId},${workspaceId},${registrationId},'1.0.0','test','active','ok','agent',
       '["read","write"]',${actor})`;
-  if (connectionId)
-    await owner`insert into extension_connections(id,workspace_id,installation_id,owner,owner_id,
-        state,settings)
-      values(${connectionId},${workspaceId},${installationId},${actor},${ada.id},'active',
-        '{"gmailCompose":true}')`;
   mail.account = {
     provider,
     installationId,
     registrationId,
-    connectionId: connectionId ?? null,
-    ownerId: connectionId ? ada.id : null,
-    generation: connectionId ? 1 : null,
+    connectionId: null,
+    ownerId: null,
+    generation: null,
   };
   const tool = (operation: string) => ({
     operation,
     effectClass: 'send' as const,
     registrationId,
     functionId: randomUUID(),
-    connection: provider === 'gmail' ? ('member' as const) : ('workspace' as const),
+    connection: 'workspace' as const,
     inputDigest: 'test',
     outputDigest: 'test',
     model: false,
@@ -312,7 +294,10 @@ export async function agentWorld(
     [provider]: mail.adapter([...new Set([SEND[provider], REPLY[provider]])].map(tool)),
   };
 
-  const engine = new JobEngine(sql, 'agents-test-ending-secret-0123456789', { rules: jobRules });
+  const engine = new JobEngine(sql, 'agents-test-ending-secret-0123456789', {
+    bindMailbox: bindAgentMailbox(mailboxes),
+    rules: jobRules,
+  });
   const agents = new Agents(sql, mailboxes);
   const host = agentToolHost(sql, {});
   const runtime = new AgentRuntime({ sql, engine, mailboxes, host });
@@ -475,7 +460,7 @@ export async function agentWorld(
       const thread = await claimedMessageThread(tx, workspaceId, {
         provider,
         installationId,
-        connectionId: connectionId ?? null,
+        connectionId: null,
         sourceAccountId: installationId,
         threadId: input.threadId,
         outbound: false,

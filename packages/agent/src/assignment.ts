@@ -99,7 +99,15 @@ type StepUsage = {
 };
 
 /** A step's usage as the server prices it: plain input apart from cache reads and writes. */
-export function runUsage(model: string, usage: StepUsage | undefined): AgentRunStep['usage'] {
+export function runUsage(
+  model: string,
+  usage: StepUsage | undefined,
+  anthropic?: unknown,
+): AgentRunStep['usage'] {
+  const metadata = anthropic as
+    | { usage?: { cache_creation?: { ephemeral_1h_input_tokens?: number } } }
+    | undefined;
+  const hour = metadata?.usage?.cache_creation?.ephemeral_1h_input_tokens;
   const cacheReadTokens = usage?.cachedInputTokens ?? 0;
   const cacheWriteTokens = usage?.cacheCreationInputTokens ?? 0;
   return {
@@ -108,6 +116,7 @@ export function runUsage(model: string, usage: StepUsage | undefined): AgentRunS
     outputTokens: usage?.outputTokens ?? 0,
     cacheReadTokens,
     cacheWriteTokens,
+    ...(hour !== undefined && { cacheWrite1hTokens: hour }),
   };
 }
 
@@ -154,7 +163,15 @@ export async function runAssignment(options: {
   /** Saves the answer before any tool runs, then carries its calls out in order. */
   const saveStep: Required<Pick<Processor, 'id' | 'processOutputStep'>> = {
     id: 'retainer-assignment-step',
-    async processOutputStep({ stepNumber, text, toolCalls, usage, messages, finishReason }) {
+    async processOutputStep({
+      stepNumber,
+      text,
+      toolCalls,
+      usage,
+      providerMetadata,
+      messages,
+      finishReason,
+    }) {
       // A request that failed gave no answer to save: the run reports the failure itself.
       if (!finishReason || finishReason === 'error' || signal.aborted) return messages;
       try {
@@ -168,7 +185,7 @@ export async function runAssignment(options: {
             input: call.args,
           })),
           seq,
-          usage: runUsage(load.model, usage as StepUsage),
+          usage: runUsage(load.model, usage as StepUsage, providerMetadata?.anthropic),
         });
         if (saved.ended) {
           end(saved.ended);

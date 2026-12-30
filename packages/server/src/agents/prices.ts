@@ -12,8 +12,7 @@ const PRICES: Record<string, Price> = {
 };
 /** A model this table does not know is priced as the dearest, so the limit errs toward stopping. */
 const UNKNOWN: Price = { input: 8, output: 40, cacheRead: 0.8 };
-/** A cache write costs this many times the input price. */
-const CACHE_WRITE = 1.25;
+const LONG_HAIKU: Price = { input: 0.5, output: 2.5, cacheRead: 0.05 };
 
 export type ModelUsage = {
   model?: string | undefined;
@@ -21,18 +20,24 @@ export type ModelUsage = {
   outputTokens?: number | undefined;
   cacheReadTokens?: number | undefined;
   cacheWriteTokens?: number | undefined;
+  /** Subset of cacheWriteTokens billed at the one-hour rate. */
+  cacheWrite1hTokens?: number | undefined;
 };
 
 /** `inputTokens` counts the tokens that were neither read from nor written to the cache. */
 export function modelUsd(usage: ModelUsage | undefined, fallbackModel: string): number {
   if (!usage) return 0;
   const name = (usage.model ?? fallbackModel).split('/').at(-1) ?? '';
-  const price = PRICES[name] ?? UNKNOWN;
+  const writes = usage.cacheWriteTokens ?? 0;
+  const hour = Math.min(writes, usage.cacheWrite1hTokens ?? 0);
+  const prompt = (usage.inputTokens ?? 0) + (usage.cacheReadTokens ?? 0) + writes;
+  const price =
+    name === 'claude-haiku-5-5' && prompt > 100_000 ? LONG_HAIKU : (PRICES[name] ?? UNKNOWN);
   const usd =
     ((usage.inputTokens ?? 0) * price.input +
       (usage.outputTokens ?? 0) * price.output +
       (usage.cacheReadTokens ?? 0) * price.cacheRead +
-      (usage.cacheWriteTokens ?? 0) * price.input * CACHE_WRITE) /
+      ((writes - hour) * 1.25 + hour * 2) * price.input) /
     1_000_000;
   return Math.round(usd * 1_000_000) / 1_000_000;
 }

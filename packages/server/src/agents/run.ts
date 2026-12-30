@@ -12,12 +12,14 @@ import {
 } from '../job-runtime/actions.js';
 import { admitJob, lockJobAdmission } from '../job-runtime/authority.js';
 import {
+  endsRun,
   type NewDecision,
   openDecisions,
   type SavedDecision,
   saveDecision,
   unresolvedActions,
 } from '../job-runtime/decisions.js';
+import { dispatchState } from '../job-runtime/dispatch.js';
 import type { JobEngine } from '../job-runtime/engine.js';
 import type {
   ClaimedJobRun,
@@ -75,11 +77,6 @@ class RunError extends Error {
     super('the run cannot go on');
   }
 }
-/** The run itself can't go on: not a refusal of one call. */
-export const endsRun = (error: unknown) =>
-  !(error instanceof AppError) ||
-  error.status >= 500 ||
-  ['stale_lease', 'job_authority_lost', 'intent_conflict'].includes(error.code);
 
 /**
  * The server side of one run of an agent (agents-rebuild-step-1 §5): continue
@@ -159,10 +156,15 @@ export class AgentRun {
 
   /** Carries out every saved call that has not been, in order. Endings are left to `end`. */
   async finishDecided(): Promise<SavedDecision[]> {
-    for (const { calls } of await this.decisions())
+    const decisions = await this.decisions();
+    let changed = false;
+    for (const { calls } of decisions)
       for (const call of calls)
-        if (call.status === 'pending' && !isEndingTool(call.tool)) await this.carryOut(call.id);
-    return this.decisions();
+        if (call.status === 'pending' && !isEndingTool(call.tool)) {
+          await this.carryOut(call.id);
+          changed = true;
+        }
+    return changed ? this.decisions() : decisions;
   }
 
   /** Every event this run holds, after claiming those that arrived since. */
@@ -175,8 +177,8 @@ export class AgentRun {
    * answer had read every event, and every other call in it succeeded (§5.1
    * step 7). An ending that does not stand is refused, and the model is asked again.
    */
-  async end(): Promise<JobSettlement | undefined> {
-    const decisions = await this.finishDecided();
+  async end(finished?: SavedDecision[]): Promise<JobSettlement | undefined> {
+    const decisions = finished ?? (await this.finishDecided());
     const last = decisions.at(-1);
     if (!last || last.ending === null) return;
     const call = last.calls.find(({ tool }) => isEndingTool(tool));
@@ -229,27 +231,18 @@ export class AgentRun {
     let action = await this.tx((tx) =>
       readAction(tx, this.lease.workspaceId, this.lease.jobId, actionId),
     );
-    if (action.status === 'done' || action.status === 'failed') return action;
-    if (action.kind === 'function') return this.callFunction(action);
+    if (dispatchState(action, this.lease) === 'finished') return action;
     if (action.kind === 'agent_tool') return this.local(action);
     // A retried request while this same lease is still sending: wait for the result.
-    if (action.status === 'pending' && action.dispatch_state === 'submitted' && this.mine(action))
-      action = await this.awaited(action);
+    if (dispatchState(action, this.lease) === 'in_flight') action = await this.awaited(action);
     if (action.status === 'done' || action.status === 'failed') return action;
-    if (action.dispatch_state === 'submitted') {
+    if (action.kind === 'function') return this.callFunction(action);
+    if (dispatchState(action, this.lease) === 'unknown') {
       const recovered = await this.reconcile(action);
       if (recovered.dispatch_state === 'submitted') return recovered;
       action = recovered;
     }
     return action.kind === 'record_write' ? this.write(action) : this.dispatch(action);
-  }
-
-  /** Whether this lease made the grant an action holds. */
-  private mine(action: JobAction) {
-    return (
-      action.dispatch_run_id === this.lease.runId &&
-      String(action.dispatch_fence) === String(this.lease.fence)
-    );
   }
 
   /** Waits for the request of this lease that is carrying an action out. */
@@ -260,7 +253,7 @@ export class AgentRun {
         await admitJob(tx, this.lease);
         return readAction(tx, this.lease.workspaceId, this.lease.jobId, action.id);
       });
-      if (now.status !== 'pending' || !this.mine(now)) return now;
+      if (dispatchState(now, this.lease) !== 'in_flight') return now;
     }
     throw new AppError(409, 'action_in_progress', `${action.operation} is still being carried out`);
   }
@@ -278,13 +271,10 @@ export class AgentRun {
         // Under the job's lock: a retried request finds what the first one saved.
         await admitJob(tx, this.lease);
         const now = await readAction(tx, this.lease.workspaceId, this.lease.jobId, action.id, true);
-        if (now.status === 'done' || now.status === 'failed') return now;
-        if (now.status === 'pending' && now.dispatch_state !== 'submitted')
-          return submitJobAction(tx, this.lease, action.id);
-        // Another request of this same lease is carrying it out: wait for what it saves.
-        if (now.status === 'pending' && this.mine(now)) return undefined;
-        // A grant another lease left, pending or abandoned as unknown: the effect and the
-        // result commit together, so it did not happen.
+        const state = dispatchState(now, this.lease);
+        if (state === 'finished') return now;
+        if (state === 'ready') return submitJobAction(tx, this.lease, action.id);
+        if (state === 'in_flight') return undefined;
         await reopenAction(tx, this.lease, action.id);
         return submitJobAction(tx, this.lease, action.id);
       });

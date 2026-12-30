@@ -3,7 +3,7 @@ import { ownerConsents } from '../db/agent-work.js';
 import { lockExtension, lockSchemaShared, lockWhatsAppAuthorization, type Tx } from '../db/tx.js';
 import { AppError } from '../errors.js';
 import { getSchema } from '../schema/compiled.js';
-import { lockJobConfiguration } from './delivery.js';
+import { lockJobConfiguration, lockPlanRouting } from './delivery.js';
 import { assertJobPlanNotStopping, isLiveJob, lockJob, staleLease } from './state.js';
 import type {
   JobAccountBinding,
@@ -237,14 +237,21 @@ export async function checkOperation(
 }
 
 /** Lock grant dependencies before callers take CRM locks. The final gate must run after them. */
-export async function lockJobAdmission(tx: Tx, lease: JobLease) {
+export async function lockJobAdmission(
+  tx: Tx,
+  lease: JobLease,
+  options?: { settleChild: boolean },
+) {
   await lockSchemaShared(tx, lease.workspaceId);
   const [candidate] = await tx<
-    { authority: JobAuthority }[]
-  >`select authority from jobs where workspace_id=${lease.workspaceId} and id=${lease.jobId}`;
+    { authority: JobAuthority; agent_id: string | null }[]
+  >`select authority,case when plan_kind='agent' then plan_id end as agent_id from jobs where workspace_id=${lease.workspaceId} and id=${lease.jobId}`;
   if (!candidate) throw staleLease();
   await lockAuthority(tx, lease.workspaceId, candidate.authority);
   await lockJobConfiguration(tx, lease.workspaceId);
+  // A child receipt may wake the assignment. Take routing before the parent job.
+  if (options?.settleChild && candidate.agent_id)
+    await lockPlanRouting(tx, lease.workspaceId, candidate.agent_id);
 }
 
 export async function admitJob(

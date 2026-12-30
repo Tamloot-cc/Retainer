@@ -1,3 +1,4 @@
+import type { JobRecordFilter } from '@retainer/shared';
 import type { Caller } from '../caller.js';
 import { jsonValue, publishAtCommit, type Tx } from '../db/tx.js';
 import { AppError } from '../errors.js';
@@ -5,20 +6,12 @@ import { captureJobTransitions, lockJobConfiguration } from '../job-runtime/deli
 import { staleLease } from '../job-runtime/state.js';
 import type { JobInput, JobLease, RecordTransition } from '../job-runtime/types.js';
 import { fireRecordWatches } from '../job-runtime/watches.js';
+import { recordMatchesFilter } from '../records/filter-match.js';
 import type { CompiledSchema } from '../schema/compiled.js';
 import { stableJson } from '../stable-json.js';
 
-export type ChangeOperation =
-  | 'create'
-  | 'update'
-  | 'links'
-  | 'delete'
-  | 'merge'
-  | 'retract'
-  | 'supersede'
-  | 'review'
-  /** Schema-level: no record; the object type and the field keys it affected. */
-  | 'schema';
+import type { ChangeOperation } from './types.js';
+
 type Snapshot = {
   id: string;
   object_type_id: string;
@@ -373,7 +366,7 @@ export class ChangeCollector {
     }
     if (this.captureJobs) await captureJobTransitions(tx, this.workspace, jobChanges);
     // Watches of assignments, fired while this transaction still holds the records.
-    if (this.captureJobs)
+    if (this.captureJobs && process.env.RETAINER_AGENTS === 'true')
       await fireRecordWatches(
         tx,
         this.workspace,
@@ -382,6 +375,7 @@ export class ChangeCollector {
             ? [
                 {
                   recordId: change.record_id,
+                  mergedInto: change.merged_into_id,
                   operation: change.operation,
                   fieldKeys: change.field_keys,
                 },
@@ -389,6 +383,14 @@ export class ChangeCollector {
             : [],
         ),
         this.writerJobId,
+        (sp, ws, watch) =>
+          recordMatchesFilter(
+            sp,
+            ws,
+            this.schema,
+            watch.record_id,
+            watch.condition as JobRecordFilter,
+          ),
       );
     if (!changes.length) return;
     const candidates = [...new Set(changes.flatMap((change) => change.related_record_ids))];
@@ -426,8 +428,8 @@ export class ChangeCollector {
       merged_into_id: change.merged_into_id,
       merged_from_id: change.merged_from_id,
     }));
-    await tx`insert into record_changes(workspace_id,position,record_id,object_type_id,operation,field_keys,related_record_ids,origin_installation_id,cause,cause_depth,merged_into_id,merged_from_id)
-      select ${this.workspace}::uuid,r.position,r.record_id,r.object_type_id,r.operation,r.field_keys,r.related_record_ids,r.origin_installation_id,r.cause,r.cause_depth,r.merged_into_id,r.merged_from_id
+    await tx`insert into record_changes(workspace_id,position,record_id,object_type_id,operation,field_keys,related_record_ids,origin_installation_id,cause,cause_depth,merged_into_id,merged_from_id,writer_job_id)
+      select ${this.workspace}::uuid,r.position,r.record_id,r.object_type_id,r.operation,r.field_keys,r.related_record_ids,r.origin_installation_id,r.cause,r.cause_depth,r.merged_into_id,r.merged_from_id,${this.writerJobId}::uuid
       from jsonb_to_recordset(${tx.json(rows)}::jsonb) as r(position bigint,record_id uuid,object_type_id uuid,operation text,
         field_keys jsonb,related_record_ids jsonb,origin_installation_id uuid,cause jsonb,cause_depth int,merged_into_id uuid,merged_from_id uuid)`;
   }

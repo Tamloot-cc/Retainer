@@ -5,7 +5,6 @@ import type {
   DeleteImpact,
   DeleteRecordResult,
   EventPage,
-  JobRecordFilter,
   MergeResult,
   MergeSuggestionDecision,
   RecordPage,
@@ -26,7 +25,7 @@ import { completeLocalWrite } from '../job-runtime/actions.js';
 import { lockJobAdmission } from '../job-runtime/authority.js';
 import { extensionJobAction } from '../job-runtime/extension-tools.js';
 import type { JobLease } from '../job-runtime/types.js';
-import { registerWatchMatcher } from '../job-runtime/watches.js';
+import { markSeen } from '../job-runtime/watches.js';
 import { lockSource, retractEventClaims } from '../memory/events.js';
 import { lockPerson } from '../memory/profiles.js';
 import {
@@ -39,7 +38,6 @@ import type { FieldState } from '../schema/types.js';
 import { decideAs } from '../trust.js';
 import { type AggregateInput, aggregateRecords } from './aggregate.js';
 import { identifiersFor, lookupValue } from './derive.js';
-import { recordMatchesFilter } from './filter-match.js';
 import {
   dismissMergeSuggestion,
   type MergeInput,
@@ -144,8 +142,9 @@ export async function withWrite<T>(
             ? (await decideAs(tx, caller, decision.role, decision.what)).actor
             : caller.actor;
           const schema = await getSchema(tx, caller.workspaceId);
-          const [workspace] = await tx<{ settings: WorkspaceSettings }[]>`
-            select settings from workspaces where id = ${caller.workspaceId}`;
+          const [workspace] = await tx<{ settings: WorkspaceSettings; position: string }[]>`
+            select settings ${assignment ? tx`, (select position::text from change_counters where workspace_id=${caller.workspaceId}) as position` : tx``}
+            from workspaces where id = ${caller.workspaceId}`;
           const changes = await ChangeCollector.forCaller(tx, caller, schema, jobLease);
           const result = await fn(tx, {
             ...(caller.cli ? { cli: caller.cli } : {}),
@@ -175,8 +174,23 @@ export async function withWrite<T>(
               notice,
             );
           }
-          if (assignment)
-            await completeLocalWrite(tx, assignment.lease, assignment.actionId, assignment.nonce);
+          if (assignment) {
+            await completeLocalWrite(
+              tx,
+              assignment.lease,
+              assignment.actionId,
+              assignment.nonce,
+              assignment.result(result),
+            );
+            // A no-op upsert still shows the record. Keep an earlier observation across writes.
+            await markSeen(
+              tx,
+              assignment.lease,
+              assignment.recordIds(result),
+              workspace?.position ?? '0',
+              'first',
+            );
+          }
           return result;
         },
         person?.id,
@@ -837,14 +851,3 @@ export async function dismissSuggestion(
     decision: { role: 'editor', what: 'dismiss this duplicate' },
   });
 }
-
-// A watch's condition is a record filter, checked by the writer that fires the watch.
-registerWatchMatcher(async (tx, workspaceId, watch) =>
-  recordMatchesFilter(
-    tx,
-    workspaceId,
-    await getSchema(tx, workspaceId),
-    watch.record_id,
-    watch.condition as JobRecordFilter,
-  ),
-);

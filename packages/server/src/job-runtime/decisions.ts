@@ -2,6 +2,7 @@ import { jsonValue, type Tx } from '../db/tx.js';
 import { AppError } from '../errors.js';
 import { failedRuns, reserveJobAction, saveRefusedCall } from './actions.js';
 import { admitJob } from './authority.js';
+import { dispatchState } from './dispatch.js';
 import type { JobAction, JobActionRequest, JobLease, Json } from './types.js';
 
 /** One tool call of the model, with its operation, account and targets resolved by the server. */
@@ -34,9 +35,10 @@ export type SavedDecision = {
 };
 
 /** The run itself can't go on: not a refusal of one call. */
-const endsRun = (error: AppError) =>
-  ['stale_lease', 'job_authority_lost', 'intent_conflict'].includes(error.code) ||
-  ![403, 409, 422].includes(error.status);
+export const endsRun = (error: unknown) =>
+  !(error instanceof AppError) ||
+  error.status >= 500 ||
+  ['stale_lease', 'job_authority_lost', 'intent_conflict'].includes(error.code);
 
 type Row = Omit<SavedDecision, 'calls'> & { request_hash: string };
 const columns = (tx: Tx) =>
@@ -185,11 +187,15 @@ export async function unresolvedActions(tx: Tx, lease: JobLease): Promise<JobAct
 }
 
 /** The same list without a lease, for the open items a person or the prompt is shown. */
-export function unknownActions(tx: Tx, workspaceId: string, jobId: string) {
-  return tx<JobAction[]>`select * from job_actions where workspace_id=${workspaceId}
+export async function unknownActions(tx: Tx, workspaceId: string, jobId: string) {
+  const actions = await tx<(JobAction & { live: boolean })[]>`select a.*,exists(
+    select 1 from job_runs r where r.id=a.dispatch_run_id and r.fence=a.dispatch_fence
+      and r.state='leased' and r.lease_until>clock_timestamp()) as live
+    from job_actions a where workspace_id=${workspaceId}
     and job_id=${jobId} and (decision_id is not null or parent_id is not null)
     and (status='unknown' or (status='pending' and dispatch_state='submitted'))
     order by parent_id is null,id`;
+  return actions.filter((a) => dispatchState(a, a.live) === 'unknown');
 }
 
 /** What an assignment's model answers have cost so far, over all its runs. */
