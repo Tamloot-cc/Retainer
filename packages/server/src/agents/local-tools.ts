@@ -8,6 +8,7 @@ import type { z } from 'zod';
 import type { RetainerToolHost } from '../agent-sessions/tools.js';
 import type { Caller } from '../caller.js';
 import type { Sql } from '../db/client.js';
+import { isUuid } from '../db/ids.js';
 import { inWorkspace, type Tx } from '../db/tx.js';
 import { AppError } from '../errors.js';
 import {
@@ -44,8 +45,6 @@ import { isAssignmentTool } from './tools.js';
 /** A tool result larger than this is cut, and says so (§6.2). */
 export const TOOL_RESULT_MAX = 60_000;
 
-const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-
 async function matches(tx: Tx, workspaceId: string, recordId: string, condition: unknown) {
   const [record] = await tx<{ object_type_id: string }[]>`select object_type_id from records
     where workspace_id=${workspaceId} and id=${recordId} and deleted_at is null`;
@@ -80,7 +79,7 @@ function capped(output: unknown): Json {
 function recordsRead(input: unknown, output: unknown): string[] {
   const ids = new Set<string>();
   const take = (value: unknown) => {
-    if (typeof value === 'string' && uuid.test(value)) ids.add(value);
+    if (typeof value === 'string' && isUuid(value)) ids.add(value);
   };
   if (input && typeof input === 'object') {
     const asked = input as Record<string, unknown>;

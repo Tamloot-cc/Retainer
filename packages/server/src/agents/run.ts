@@ -148,7 +148,7 @@ export class AgentRun {
       // A call may lock a mail thread, which comes before the job's own lock.
       await lockJobAdmission(tx, this.lease);
       const decided = await decide(tx);
-      await admitJob(tx, this.lease);
+      // `saveDecision` admits the lease, and locks the job, as its first step.
       const stored = await saveDecision(tx, this.lease, { ...decision, ...decided });
       await saved?.(tx, stored);
       return stored;

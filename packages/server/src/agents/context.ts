@@ -1,4 +1,5 @@
 import type { AgentDefinition, AgentRunTool } from '@retainer/shared';
+import { isUuid } from '../db/ids.js';
 import type { Tx } from '../db/tx.js';
 import type { SavedDecision } from '../job-runtime/decisions.js';
 import { unknownActions } from '../job-runtime/decisions.js';
@@ -370,7 +371,7 @@ export async function eventBodies(tx: Tx, workspaceId: string, deliveries: reado
   const ids = deliveries
     .filter((d) => d.kind === 'message')
     .map((d) => String((d.payload as { eventId?: unknown }).eventId))
-    .filter((id) => /^[0-9a-f-]{36}$/i.test(id));
+    .filter(isUuid);
   if (!ids.length) return new Map<string, { title: string | null; text: string }>();
   const rows = await tx<{ id: string; title: string | null; text: string }[]>`
     select b.event_id as id,r.label as title,b.body as text from event_bodies b

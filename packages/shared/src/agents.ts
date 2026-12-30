@@ -211,31 +211,7 @@ export type AgentEnding =
   | ({ kind: 'finish' } & z.infer<(typeof assignmentToolInputs)['finish']>);
 
 /** What a refused tool call returns to the model (§6.3). The loop goes on. */
-export const AGENT_TOOL_ERRORS = [
-  'address_owned',
-  'limit_reached',
-  'stopped',
-  'send_gap',
-  'intent_conflict',
-  'effect_unresolved',
-  'wait_without_wake',
-  'unread_events',
-  'invalid_input',
-] as const;
 export type AgentToolError = { code: string; message: string; fix: string };
-
-export const AGENT_EVENT_KINDS = [
-  'start',
-  'message',
-  'wakeup',
-  'watch',
-  'answer',
-  'note',
-  'peer',
-  'expiry',
-  'resolved',
-] as const;
-export type AgentEventKind = (typeof AGENT_EVENT_KINDS)[number];
 
 // What the web app, the SDK and an agent read.
 

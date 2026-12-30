@@ -44,13 +44,7 @@ import { DEFAULT_AGENT_MODEL } from './definition.js';
 import { localTools } from './local-tools.js';
 import type { MailAdapter, Mailboxes } from './mail.js';
 import { modelUsd } from './prices.js';
-import {
-  type AgentFunction,
-  AgentRun,
-  type EndingRefusal,
-  RUN_ANSWERS,
-  type RunPorts,
-} from './run.js';
+import { AgentRun, type EndingRefusal, RUN_ANSWERS, type RunPorts } from './run.js';
 import { type Decided, decideCall, isEndingTool, toolList, toolOutput } from './tools.js';
 
 /** A record in the prompt takes at most this many characters. */
@@ -62,11 +56,6 @@ export type AgentRuntimeOptions = {
   mailboxes: Mailboxes;
   /** Retainer's own tools. Without it an agent has only its assignment tools and its mail. */
   host?: RetainerToolHost | undefined;
-  /** Code an agent may call (step 2). Step 1 gives it none outside the crash tests. */
-  functions?: Record<string, AgentFunction> | undefined;
-  recordWrite?: RunPorts['recordWrite'];
-  /** Test hook: called as each boundary a worker may die at is passed. */
-  passed?: RunPorts['passed'];
 };
 
 type Mail = { adapter: MailAdapter; account: JobAccountBinding };
@@ -143,9 +132,6 @@ export class AgentRuntime {
         engine,
         service: (action) => (action.kind === 'tool' ? mail?.adapter.service : undefined),
         local: this.local,
-        ...(this.options.recordWrite && { recordWrite: this.options.recordWrite }),
-        ...(this.options.functions && { functions: this.options.functions }),
-        ...(this.options.passed && { passed: this.options.passed }),
         refuseEnding: (held, decision) => this.refuseEnding(held, decision),
         report: (held, decision) => this.report(held, decision),
       },
@@ -483,5 +469,3 @@ export class AgentRuntime {
     return view(await this.options.engine.fail(lease, code, message));
   }
 }
-
-export type { JobAction };

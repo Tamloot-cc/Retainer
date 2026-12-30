@@ -34,7 +34,7 @@ import { AppError, forbidden, notFound } from '../errors.js';
 import { requestHash } from '../idempotency.js';
 import { refuseReserved, settleUnknownAction } from '../job-runtime/actions.js';
 import { liveJobMember, lockJobMember } from '../job-runtime/authority.js';
-import { unknownActions } from '../job-runtime/decisions.js';
+import { modelSpend, unknownActions } from '../job-runtime/decisions.js';
 import {
   appendJobInbox,
   createJob,
@@ -70,6 +70,12 @@ type AgentRow = {
 type Member = { userId: string; name: string };
 
 const uuid = z.uuid();
+/** The person a message, an answer or a decision is from, as the assignment is told. */
+const who = (caller: Caller, member: Member) => ({
+  type: caller.actor.type,
+  id: caller.actor.id,
+  name: caller.actor.name ?? member.name,
+});
 const pageInput = z.strictObject({
   cursor: z.string().max(500).optional(),
   limit: z.coerce.number().int().min(1).max(200).default(50),
@@ -413,11 +419,7 @@ export class Agents {
       await appendJobInbox(tx, ws, job, accepted, 'start', {
         goal: input.goal,
         ...(input.instructions && { instructions: input.instructions }),
-        by: {
-          type: caller.actor.type,
-          id: caller.actor.id,
-          name: caller.actor.name ?? member.name,
-        },
+        by: who(caller, member),
       });
       return { assignment: await this.assignmentSummary(tx, ws, job.id), created: true };
     });
@@ -432,15 +434,10 @@ export class Agents {
   }
 
   private async assignment(tx: Tx, workspaceId: string, id: string, lock = false) {
-    const [found] = await tx<{ plan_id: string }[]>`select plan_id from jobs
+    const [found] = await tx<JobView[]>`select * from jobs
       where workspace_id=${workspaceId} and id=${uuid.parse(id)} and plan_kind='agent'`;
     if (!found) throw notFound('assignment');
-    if (!lock) {
-      const [job] = await tx<JobView[]>`select * from jobs where workspace_id=${workspaceId}
-        and id=${id}`;
-      if (!job) throw notFound('assignment');
-      return job;
-    }
+    if (!lock) return found;
     await lockPlanRouting(tx, workspaceId, found.plan_id);
     const job = await lockJob(tx, workspaceId, id);
     if (!job) throw notFound('assignment');
@@ -463,11 +460,7 @@ export class Agents {
         kind: 'note',
         payload: {
           text,
-          author: {
-            type: caller.actor.type,
-            id: caller.actor.id,
-            name: caller.actor.name ?? member.name,
-          },
+          author: who(caller, member),
         },
         jobIds: [job.id],
       });
@@ -501,11 +494,7 @@ export class Agents {
       const payload = {
         questionId,
         answer: 'text' in answer ? answer.text : answer.option,
-        by: {
-          type: caller.actor.type,
-          id: caller.actor.id,
-          name: caller.actor.name ?? member.name,
-        },
+        by: who(caller, member),
       };
       const key = {
         planId: job.plan_id,
@@ -562,11 +551,7 @@ export class Agents {
       await lockJobConfiguration(tx, ws);
       const job = await this.assignment(tx, ws, id, true);
       const evidence = {
-        by: {
-          type: caller.actor.type,
-          id: caller.actor.id,
-          name: caller.actor.name ?? member.name,
-        },
+        by: who(caller, member),
         ...(input.note && { note: input.note }),
       };
       const [action] = await tx<JobAction[]>`select * from job_actions where workspace_id=${ws}
@@ -660,8 +645,7 @@ export class Agents {
       const [version] = await tx<{ definition: AgentDefinition | null }[]>`
         select definition from job_plan_versions where workspace_id=${ws} and id=${row.version_id}`;
       const limits = agentDefinitionSchema.shape.limits.parse(version?.definition?.limits);
-      const [spent] = await tx<{ usd: string }[]>`select coalesce(sum(model_usd),0)::text as usd
-        from job_runs where workspace_id=${ws} and job_id=${row.id}`;
+      const spent = await modelSpend(tx, ws, row.id);
       const questions = await tx<
         {
           id: string;
@@ -695,7 +679,7 @@ export class Agents {
           ...limits,
           runsUsed: row.runs_started,
           sendsUsed: row.send_count,
-          modelUsdUsed: Number(spent?.usd ?? 0),
+          modelUsdUsed: spent,
         },
         openItems: {
           questions: questions.map((q) => ({
