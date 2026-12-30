@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import type { Caller } from '../../src/caller.js';
 import type { Sql } from '../../src/db/client.js';
@@ -16,6 +17,7 @@ import {
   result,
 } from '../helpers/agents.js';
 import { useTestDatabase } from '../helpers/db.js';
+import { addMember } from '../helpers/members.js';
 
 /**
  * What a run guarantees (agents-rebuild-step-1 §11), with a scripted model
@@ -1171,5 +1173,100 @@ describe('what a retry, a race or a late change must not break', () => {
     expect(event?.payload).toMatchObject({ recordId: person, conditionInvalid: true });
     const [saved] = await w.owner`select data from records where id=${person}`;
     expect(JSON.stringify(saved?.data)).toContain('Thinking');
+  });
+
+  it('carries out one of its own tools again when the lease was lost after the grant', async () => {
+    const w = await agentWorld(db);
+    const id = await w.start((await w.agent()).id, { goal: 'Remember.' });
+    const first = required(await w.claim(id));
+    await first.open();
+    const saved = await first.save(call('notes_update', { notes: 'Keep emails short.' }));
+    if (saved.ended) throw new Error('the answer was not saved');
+    const actionId = required(saved.calls[0]).actionId;
+    // The worker was granted the call and died before its effect.
+    await w.owner`update job_actions set dispatch_state='submitted',dispatch_nonce=${randomUUID()},
+      dispatch_run_id=${first.lease.runId},dispatch_fence=${first.lease.fence}::bigint,
+      dispatch_at=clock_timestamp() where id=${actionId}`;
+    await loseWorker(w, first.lease.runId);
+    const second = required(await w.claim(id));
+    await second.open();
+    const [action] = (await w.actions(id)).filter((one) => one.id === actionId);
+    expect(action?.status).toBe('done');
+    expect((await w.job(id)).notes.text).toBe('Keep emails short.');
+  });
+
+  it('shows the agent the whole of a long note', async () => {
+    const w = await agentWorld(db);
+    const id = await w.start((await w.agent()).id, { goal: 'Listen.' });
+    await w.run(id, [call('ask', { question: 'Anything to know?' })]);
+    const note = `${'Do not call before noon. '.repeat(200)}Never email Dana at home.`;
+    await w.agents.messageAssignment(w.caller, id, { text: note, idempotencyKey: randomUUID() });
+    const next = required(await w.claim(id));
+    await next.open();
+    expect(required(next.turns[0]).context).toContain('Never email Dana at home.');
+  });
+
+  it('refuses a question put to a Viewer, who could not answer it', async () => {
+    const w = await agentWorld(db);
+    const viewer = await addMember(w.owner, w.workspaceId, 'Vic Viewer', 'viewer');
+    const id = await w.start((await w.agent()).id, { goal: 'Ask.' });
+    const run = await w.run(id, [
+      call('ask', { question: 'Go ahead?', to: viewer.id }),
+      (turn) => {
+        expectError(turn, 'invalid_input');
+        return call('ask', { question: 'Go ahead?' });
+      },
+    ]);
+    expect(run.ended.state).toBe('needs_you');
+  });
+
+  it('fires a conditional watch when its record is deleted', async () => {
+    const w = await agentWorld(db);
+    const person = await dana(w);
+    const schema = await inWorkspace(w.sql, w.workspaceId, (tx) => getSchema(tx, w.workspaceId));
+    const key = required(
+      required(schema.objectsByName.get('person')).fieldsByName.get('jobTitle'),
+    ).key;
+    const id = await w.start((await w.agent()).id, { goal: 'Watch Dana.' });
+    await w.run(id, [
+      call('watch_set', {
+        recordId: person,
+        condition: { [key]: { eq: 'Booked' } },
+        reason: 'Dana booked.',
+      }),
+      waitFor('watch'),
+    ]);
+    await deleteRecord(w.sql, w.caller, person);
+    const [event] = (await w.inbox(id)).filter((one) => one.kind === 'watch');
+    expect(event?.payload).toMatchObject({ recordId: person, change: { operation: 'delete' } });
+  });
+
+  it('answers a retried request with the result of the send still in flight', async () => {
+    const w = await agentWorld(db);
+    const id = await w.start((await w.agent()).id, { about: await dana(w) });
+    const session = required(await w.claim(id));
+    await session.open();
+    const saved = await session.save(send('How did it go?'));
+    if (saved.ended) throw new Error('the answer was not saved');
+    const actionId = required(saved.calls[0]).actionId;
+    let entered = () => {};
+    const waiting = new Promise<void>((resolve) => {
+      entered = resolve;
+    });
+    let release = () => {};
+    w.mail.gate = () => {
+      entered();
+      return new Promise<void>((resolve) => {
+        release = resolve;
+      });
+    };
+    const first = w.runtime.carry(session.lease, actionId);
+    await waiting;
+    const retried = w.runtime.carry(session.lease, actionId);
+    w.mail.gate = undefined;
+    setTimeout(release, 300);
+    expect((await first).output).toMatchObject({ sent: true });
+    expect((await retried).output).toMatchObject({ sent: true });
+    expect(w.mail.requests).toEqual([actionId]);
   });
 });

@@ -170,6 +170,23 @@ describe('managing an agent', () => {
       mailbox: { provider: 'gmail' },
     });
   });
+
+  it('refuses to restore a version that gives the agent another member’s mailbox', async () => {
+    const w = await agentWorld(db, 'gmail');
+    const made = await w.agents.create(w.caller, { name: 'Mine', definition: w.definition() });
+    const withMail = required(made.versionId);
+    // Ada takes her mailbox back from the agent.
+    const { channels: _channels, ...rest } = w.definition();
+    await w.agents.saveVersion(w.caller, made.id, {
+      definition: { ...rest, channels: {}, tools: ['search'] },
+    });
+    expect(await refusal(w.agents.restoreVersion(w.callerOf(w.eve), made.id, withMail))).toBe(
+      'mailbox_not_yours',
+    );
+    expect(await w.agents.restoreVersion(w.caller, made.id, withMail)).toMatchObject({
+      mailbox: { provider: 'gmail' },
+    });
+  });
 });
 
 describe('who may do what', () => {

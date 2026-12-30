@@ -225,12 +225,37 @@ export class AgentRun {
     if (action.status === 'done' || action.status === 'failed') return action;
     if (action.kind === 'function') return this.callFunction(action);
     if (action.kind === 'agent_tool') return this.local(action);
+    // A retried request while this same lease is still sending: wait for the result.
+    if (action.status === 'pending' && action.dispatch_state === 'submitted' && this.mine(action))
+      action = await this.awaited(action);
+    if (action.status === 'done' || action.status === 'failed') return action;
     if (action.dispatch_state === 'submitted') {
       const recovered = await this.reconcile(action);
       if (recovered.dispatch_state === 'submitted') return recovered;
       action = recovered;
     }
     return action.kind === 'record_write' ? this.write(action) : this.dispatch(action);
+  }
+
+  /** Whether this lease made the grant an action holds. */
+  private mine(action: JobAction) {
+    return (
+      action.dispatch_run_id === this.lease.runId &&
+      String(action.dispatch_fence) === String(this.lease.fence)
+    );
+  }
+
+  /** Waits for the request of this lease that is carrying an action out. */
+  private async awaited(action: JobAction) {
+    for (let waited = 0; waited < 100_000; waited += 500) {
+      await new Promise((resolve) => setTimeout(resolve, 500));
+      const now = await this.tx(async (tx) => {
+        await admitJob(tx, this.lease);
+        return readAction(tx, this.lease.workspaceId, this.lease.jobId, action.id);
+      });
+      if (now.status !== 'pending' || !this.mine(now)) return now;
+    }
+    throw new AppError(409, 'action_in_progress', `${action.operation} is still being carried out`);
   }
 
   /**
@@ -246,11 +271,13 @@ export class AgentRun {
         // Under the job's lock: a retried request finds what the first one saved.
         await admitJob(tx, this.lease);
         const now = await readAction(tx, this.lease.workspaceId, this.lease.jobId, action.id, true);
-        if (now.status !== 'pending') return now;
-        if (now.dispatch_state !== 'submitted') return submitJobAction(tx, this.lease, action.id);
+        if (now.status === 'done' || now.status === 'failed') return now;
+        if (now.status === 'pending' && now.dispatch_state !== 'submitted')
+          return submitJobAction(tx, this.lease, action.id);
         // Another request of this same lease is carrying it out: wait for what it saves.
-        if (now.dispatch_run_id === this.lease.runId && now.dispatch_fence === this.lease.fence)
-          return undefined;
+        if (now.status === 'pending' && this.mine(now)) return undefined;
+        // A grant another lease left, pending or abandoned as unknown: the effect and the
+        // result commit together, so it did not happen.
         await reopenAction(tx, this.lease, action.id);
         return submitJobAction(tx, this.lease, action.id);
       });

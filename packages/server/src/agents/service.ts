@@ -291,11 +291,17 @@ export class Agents {
   /** The undo of a saved version: an earlier version runs again. */
   async restoreVersion(caller: Caller, id: string, versionId: string): Promise<AgentDetail> {
     return this.tx(caller, async (tx) => {
-      await this.member(tx, caller, 'change an agent');
+      const member = await this.member(tx, caller, 'change an agent');
       await lockJobConfiguration(tx, caller.workspaceId, true);
       await lockPlanRouting(tx, caller.workspaceId, uuid.parse(id));
       const before = await this.row(tx, caller.workspaceId, id, true);
       if (before.status === 'archived') throw archived();
+      // The same checks as saving it: only the member who connected a mailbox gives it to an agent.
+      const [version] = await tx<{ definition: AgentDefinition | null }[]>`
+        select definition from job_plan_versions where workspace_id=${caller.workspaceId}
+          and plan_id=${before.id} and id=${uuid.parse(versionId)}`;
+      if (!version?.definition) throw notFound('agent version');
+      await versionColumns(tx, caller.workspaceId, this.mailboxes, version.definition, member);
       const [restored] = await tx`update job_plans p set active_version_id=v.id,
           updated_at=clock_timestamp() from job_plan_versions v
         where p.workspace_id=${caller.workspaceId} and p.id=${before.id}

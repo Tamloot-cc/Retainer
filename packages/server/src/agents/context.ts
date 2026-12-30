@@ -1,4 +1,4 @@
-import type { AgentDefinition, AgentRunTool } from '@retainer/shared';
+import { AGENT_TEXT_MAX, type AgentDefinition, type AgentRunTool } from '@retainer/shared';
 import { isUuid } from '../db/ids.js';
 import type { Tx } from '../db/tx.js';
 import type { SavedDecision } from '../job-runtime/decisions.js';
@@ -190,7 +190,7 @@ export function renderEvent(
   const head = `[event ${delivery.seq}, ${delivery.kind}, ${stamp(new Date(delivery.received_at), timeZone)}]`;
   switch (delivery.kind) {
     case 'start':
-      return `${head} ${who(payload.by)} started this assignment.\nGoal: ${text(payload.goal)}${payload.instructions ? `\nInstructions: ${text(payload.instructions)}` : ''}`;
+      return `${head} ${who(payload.by)} started this assignment.\nGoal: ${text(payload.goal, AGENT_TEXT_MAX)}${payload.instructions ? `\nInstructions: ${text(payload.instructions, AGENT_TEXT_MAX)}` : ''}`;
     case 'message': {
       const body = bodies.get(String(payload.eventId));
       return `${head} An email arrived on a thread you own (event record ${String(payload.eventId)}).${body ? `\n${body.title ? `${body.title}\n` : ''}${text(body.text, 20_000)}` : '\nRead it with get_context or history_read.'}`;
@@ -200,11 +200,11 @@ export function renderEvent(
     case 'watch':
       return `${head} A record you watch changed (watch ${String(payload.watchId)}, record ${String(payload.recordId)}): ${text(payload.reason)}\nChange: ${text(payload.change)}`;
     case 'answer':
-      return `${head} ${who(payload.by ?? payload.author)} answered your question (${String(payload.questionId)}): ${text(payload.answer)}`;
+      return `${head} ${who(payload.by ?? payload.author)} answered your question (${String(payload.questionId)}): ${text(payload.answer, AGENT_TEXT_MAX)}`;
     case 'note':
-      return `${head} A note from ${who(payload.author ?? payload.by)}, a workspace member: ${text(payload.text)}`;
+      return `${head} A note from ${who(payload.author ?? payload.by)}, a workspace member: ${text(payload.text, AGENT_TEXT_MAX)}`;
     case 'peer':
-      return `${head} A message from another assignment of yours (${String(payload.assignmentId)}, goal: ${text(payload.goal, 300)}): ${text(payload.text)}`;
+      return `${head} A message from another assignment of yours (${String(payload.assignmentId)}, goal: ${text(payload.goal, 300)}): ${text(payload.text, AGENT_TEXT_MAX)}`;
     case 'expiry':
       return `${head} This is the assignment's last day. This is your last run: wrap up and finish.`;
     case 'resolved':

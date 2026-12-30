@@ -152,11 +152,12 @@ export class AgentRuntime {
     return this.tx(lease, async (tx): Promise<EndingRefusal | null> => {
       if (ending.kind === 'ask' && ending.to) {
         const member = await liveJobMember(tx, ws, ending.to);
-        return member
+        // A Viewer cannot answer, and nobody else may answer for them.
+        return member && member.role !== 'viewer'
           ? null
           : {
               code: 'invalid_input',
-              details: { message: '`to` is not a member of this workspace.' },
+              details: { message: '`to` must be an Editor or Admin of this workspace.' },
             };
       }
       if (ending.kind !== 'wait') return null;
