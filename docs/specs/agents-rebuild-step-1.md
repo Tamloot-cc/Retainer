@@ -20,11 +20,11 @@ contracts after this one lands.
 | Agent definitions and versions: instructions, tools, limits, one email account | The code file: tools, routines, `context` (step 2) |
 | Assignments, with and without an `about` record                  | Record and schedule triggers (step 2)           |
 | Events, the inbox, routing an email reply by address             | WhatsApp, the chat pause, voice (step 3)        |
-| The run: claim, context, model loop, ending, settlement          | MCP tools, the CLI, the guide, screens (step 4) |
+| The run: claim, context, model loop, ending, settlement          | Screens (step 4)                                |
 | The saved decision and recovery after a crash                    | Moving the clinic, deleting Jobs (step 5)       |
 | The assignment tools: notes, wake-ups, watches, history, messages | Summaries of long conversations, reports, the fence |
 | Starting an assignment by hand, messaging it, pausing, stopping  | A test run that holds sends back (step 4)       |
-| REST and SDK operations for all of the above                     |                                                 |
+| REST, SDK, MCP and CLI operations for all of the above, and the `agents` guide |                                   |
 
 Everything ships behind `RETAINER_AGENTS`, off by default, in one pull
 request. Today's Jobs, Automations and voice agents keep working. The
@@ -591,6 +591,28 @@ conversation, the action log and that the wake-up was cancelled.
 - The Jobs tests the experiment ran still pass, and so does the full suite.
 - The pull request lists what changed in `job-runtime` and what step 5
   will delete and rename.
+
+### The run on a real mailbox
+
+Run three times on 2026-12-30 with `test/db/agents-mailbox-live.test.ts`: a
+Resend inbox, Claude Sonnet 5.6, and an MCP client that built the agent. The
+person who replied was another address on the mailbox's own domain, and the
+reply was a real email. Each time run 1 sent the email and waited, the minute
+poll imported the reply, and run 2 answered in the thread and finished.
+In the first two runs the first `email_reply` was refused and the agent then
+corrected it. The second run recorded why: the `replyTo` it passed was not the
+email's event ID. The email's text opens with a `Reply reference`, which is
+another ID. The event now says which one to use, and the third run had no
+failed call.
+
+| Observed                                  | Resend inbox                                      |
+| ----------------------------------------- | ------------------------------------------------- |
+| The same request again with the same key  | `200` with the first email's ID, and no second email, for a new email and for a reply |
+| Finding a send without its answer         | A new email: yes. The draft still answers after it was sent, and its `email_id` is the sent email. A reply has no draft, so no |
+
+The adapter still says no to both, which is safe: a lost send stays `unknown`.
+To use the lookup, the extension would have to save the draft's ID before it
+sends. The keys were repeated within about a minute, not after hours.
 
 ## 13. Left to the implementer
 

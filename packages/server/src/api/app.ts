@@ -386,6 +386,7 @@ export function createApp(deps: AppDeps) {
     jobs,
     automationAvailability,
     automations,
+    agents: deps.restricted ? undefined : deps.agents?.service,
     accounts: !!deps.accountsSecret,
   };
 

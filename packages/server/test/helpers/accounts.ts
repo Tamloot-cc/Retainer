@@ -92,11 +92,15 @@ export function startAccountsApp(
     agent?: AppDeps['agent'];
     agentWhatsApp?: AppDeps['agentWhatsApp'];
     jobs?: AppDeps['jobs'];
+    /** Agents of the rebuild, as RETAINER_AGENTS turns them on. */
+    agents?: AppDeps['agents'];
     voiceAgents?: AppDeps['voiceAgents'];
     runTokens?: AppDeps['runTokens'];
     extensionActivation?: AppDeps['extensionActivation'];
     extensionSecrets?: AppDeps['extensionSecrets'];
     webhooks?: AppDeps['webhooks'];
+    /** The domain of workspace email addresses, for a run on a real one. */
+    inboxDomain?: string;
     /** Sets the Pages address, which turns publishing and links on. */
     pagesOrigin?: string;
   } = {},
@@ -161,7 +165,7 @@ export function startAccountsApp(
     sql: db.connect({ role: RUNTIME_ROLE, max: 4 }),
     publicOrigin: ORIGIN,
     accountsSecret: AUTH_SECRET,
-    inboxDomain: 'inbox.example.com',
+    inboxDomain: options.inboxDomain ?? 'inbox.example.com',
     ...(options.platformAdmin ? { platformAdmin: true } : {}),
     ...(options.extensionCatalog ? { extensionCatalog: options.extensionCatalog } : {}),
     ...(options.fileStorage ? { fileStorage: options.fileStorage } : {}),
@@ -169,6 +173,7 @@ export function startAccountsApp(
     ...(options.agent ? { agent: options.agent } : {}),
     agentWhatsApp: options.agentWhatsApp,
     ...(options.jobs ? { jobs: options.jobs } : {}),
+    ...(options.agents ? { agents: options.agents } : {}),
     ...(options.voiceAgents ? { voiceAgents: options.voiceAgents } : {}),
     ...(options.extensionActivation ? { extensionActivation: options.extensionActivation } : {}),
     ...(options.extensionSecrets ? { extensionSecrets: options.extensionSecrets } : {}),

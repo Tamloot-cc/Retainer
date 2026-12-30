@@ -14,6 +14,8 @@ const eventLabels = {
   changed_job_plans: msg`Changed job plans`,
   changed_jobs: msg`Changed jobs`,
   prepared_job_plans: msg`Prepared job plans`,
+  changed_agents: msg`Changed agents`,
+  changed_assignments: msg`Changed assignments`,
   changed_views: msg`Changed views`,
   changed_dashboards: msg`Changed dashboards`,
   undid_change: msg`Undid a change`,

@@ -597,6 +597,29 @@ the single-recording response. Anyone with read access to the live event can rea
 its notes from the recording's notes route. The transcript route continues
 to return timed turns and speaker names.
 
+## Agents
+
+Agents work on assignments over email ([Agents guide](guides/agents.md)). The routes exist
+only where the server sets `RETAINER_AGENTS=true`. Changes need a member, or a connection
+that member lets act for them (`403 trust_required`). Lists take `?limit=` (up to 200) and
+`?cursor=`. Bodies are the schemas in `@retainer/shared` (`createAgentSchema` and the ones beside it).
+
+| Route                                                   | Scope   | What it does                                                    |
+| ------------------------------------------------------- | ------- | --------------------------------------------------------------- |
+| `GET /v1/agents` · `/:id`                               | `read`  | Agents, or one with the definition that runs                    |
+| `POST /v1/agents`                                       | `write` | Create a draft (`{ name, description?, definition }`)           |
+| `POST /v1/agents/:id/versions`                          | `write` | Save a new version and run it; `undo.versionId` is the one before |
+| `POST /v1/agents/:id/versions/:versionId/restore`       | `write` | Run an earlier version again                                    |
+| `POST /v1/agents/:id/state`                             | `write` | Turn on, pause or archive (`{ state: "on" }`, `paused`, `archived`) |
+| `GET /v1/agents/:id/assignments`                        | `read`  | Its assignments, newest first                                   |
+| `POST /v1/agents/:id/assignments`                       | `write` | Start one (`{ goal, instructions?, about?, key?, idempotencyKey }`) |
+| `POST /v1/agents/:id/messages`                          | `write` | Start one with a message as its goal (`{ text, idempotencyKey }`) |
+| `GET /v1/assignments/:id` · `/runs` · `/actions`        | `read`  | Its state and open items; its runs; every tool call it made     |
+| `POST /v1/assignments/:id/messages`                     | `write` | Tell it something (`{ text, idempotencyKey }`)                  |
+| `POST /v1/assignments/:id/questions/:questionId/answer` | `write` | Answer its question (`{ option }` or `{ text }`)                |
+| `POST /v1/assignments/:id/actions/:actionId/resolve`    | `write` | Settle an unknown send (`{ outcome, note? }`)                   |
+| `POST /v1/assignments/:id/stop`                         | `write` | End it for good                                                 |
+
 ## Jobs authoring
 
 Jobs authoring requires an enabled workspace in accounts mode. REST authors

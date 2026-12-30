@@ -114,6 +114,22 @@ after a lost response. The same authorized member can resume the request from
 another client. Read the [automation guide](../guides/automations.mdx) for
 working with combined setup and live edits.
 
+### Agents
+
+`retainer guide agents` explains how to build an agent, with a complete definition to
+start from. Save it to a file, then:
+
+```sh
+retainer agent create --file agent.json
+retainer agent on <agent>
+retainer agent start <agent> --file assignment.json --idempotency-key visit-1
+retainer assignment show <assignment>
+```
+
+The changes need a login that can act for you, or an unattended window. On a server
+without agents the commands answer `unsupported_feature`. `retainer agent chat` is
+something else: it talks to Retainer's own Assistant.
+
 ### Jobs authoring
 
 Use `retainer agent chat` to draft conversationally. For a JSON workflow,

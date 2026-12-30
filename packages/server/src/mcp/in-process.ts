@@ -1,4 +1,5 @@
 import { type AuthInfo, createMcpHandler } from '@modelcontextprotocol/server';
+import type { Agents } from '../agents/service.js';
 import type { Automations } from '../automations/service.js';
 import type { BuildSurface } from '../builds/service.js';
 import type { Caller } from '../caller.js';
@@ -20,6 +21,8 @@ export type InProcessMcpOptions = {
   jobs?: JobDraftTools | undefined;
   automationAvailability?: AutomationAvailability | undefined;
   automations?: Automations | undefined;
+  /** Agents of the rebuild, when `RETAINER_AGENTS` is on. */
+  agents?: Agents | undefined;
   publicOrigin?: string | undefined;
   pagesOrigin?: string | undefined;
   buildSurface?: BuildSurface | undefined;
