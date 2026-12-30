@@ -4,6 +4,7 @@ import { AppError } from '../errors.js';
 import { captureJobTransitions, lockJobConfiguration } from '../job-runtime/delivery.js';
 import { staleLease } from '../job-runtime/state.js';
 import type { JobInput, JobLease, RecordTransition } from '../job-runtime/types.js';
+import { fireRecordWatches } from '../job-runtime/watches.js';
 import type { CompiledSchema } from '../schema/compiled.js';
 import { stableJson } from '../stable-json.js';
 
@@ -72,6 +73,8 @@ export class ChangeCollector {
     /** Server-derived trigger hops behind these writes (extensions spec §9.4). */
     private readonly depth = cause.length,
     private readonly captureJobs = true,
+    /** The assignment whose run is writing. Its own watches do not fire on its writes. */
+    private readonly writerJobId: string | null = null,
   ) {}
   static async forCaller(tx: Tx, caller: Caller, schema: CompiledSchema, jobLease?: JobLease) {
     const existing = ChangeCollector.transactions.get(tx);
@@ -88,7 +91,15 @@ export class ChangeCollector {
       const cause = [...new Set([...run.cause, run.plan_id])];
       return ChangeCollector.attach(
         tx,
-        new ChangeCollector(caller.workspaceId, schema, null, cause, run.cause_depth + 1),
+        new ChangeCollector(
+          caller.workspaceId,
+          schema,
+          null,
+          cause,
+          run.cause_depth + 1,
+          true,
+          jobLease.jobId,
+        ),
       );
     }
     const [job] = caller.run
@@ -361,6 +372,8 @@ export class ChangeCollector {
       });
     }
     if (this.captureJobs) await captureJobTransitions(tx, this.workspace, jobChanges);
+    // Watches of assignments, fired while this transaction still holds the records.
+    if (this.captureJobs) await fireRecordWatches(tx, this.workspace, jobChanges, this.writerJobId);
     if (!changes.length) return;
     const candidates = [...new Set(changes.flatMap((change) => change.related_record_ids))];
     const authorized = candidates.length

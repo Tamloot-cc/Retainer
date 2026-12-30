@@ -1,5 +1,5 @@
 import { gmailRegistrationId } from '@retainer/extension/gmail-provider';
-import { gmailComposeInputSchema, type JobEffectRequest, jobIntentKey } from '@retainer/shared';
+import { gmailComposeInputSchema } from '@retainer/shared';
 import { z } from 'zod';
 import type { Tx } from '../db/tx.js';
 import { AppError } from '../errors.js';
@@ -7,7 +7,7 @@ import type { RuntimeCatalog } from '../extension-runtime/availability.js';
 import type { StoredBindingPlan } from '../extension-runtime/bindings.js';
 import type { ExtensionQueue } from '../extension-runtime/queue.js';
 import { installedTools } from '../extensions/tools.js';
-import { reserveJobAction } from '../job-runtime/actions.js';
+import { intentKeyOf, reserveJobAction } from '../job-runtime/actions.js';
 import { admitJob, lockJobAdmission } from '../job-runtime/authority.js';
 import { findJobThreadOwner, lockJobThread } from '../job-runtime/delivery.js';
 import {
@@ -19,6 +19,7 @@ import {
 import {
   type JobAction,
   type JobAuthority,
+  type JobEffect,
   type JobLease,
   type JobRun,
   SEND_REFUSALS,
@@ -124,14 +125,14 @@ export function jobGmailActions(catalog: RuntimeCatalog, queue: ExtensionQueue) 
   }
 
   return {
-    async enqueue(tx: Tx, lease: JobLease, request: JobEffectRequest, guard?: JobActionGuard) {
+    async enqueue(tx: Tx, lease: JobLease, request: JobEffect, guard?: JobActionGuard) {
       if (request.operation !== send)
         throw new AppError(403, 'job_tool_unavailable', 'this tool has no approved jobs adapter');
       const input = gmailComposeInputSchema.parse(request.input);
       await lockJobAdmission(tx, lease);
       // A send a plan rule refused resolves its envelope again, as a new one does.
       const [existing] = await tx`select 1 from job_actions where workspace_id=${lease.workspaceId}
-        and job_id=${lease.jobId} and intent_key=${jobIntentKey(lease.runId, request.intent)}
+        and job_id=${lease.jobId} and intent_key=${intentKeyOf(lease.runId, request.intent)}
         and not (status='failed' and dispatch_state='reserved' and error_code=any(${SEND_REFUSALS}::text[]))`;
       const operation = { kind: 'tool', operation: send } as const;
       if (existing)

@@ -33,6 +33,15 @@ export type Caller = {
   installation?: InstallationBinding;
   /** A workspace agent turn's credential (agent spec §7.3): writes re-check the turn. */
   agent?: AgentBinding;
+  /**
+   * A tool call of an agent's run (agents-rebuild-step-1 §4): a write made with
+   * it commits together with the result of the action it carries out, under the
+   * run's lease.
+   */
+  assignment?: {
+    lease: { workspaceId: string; jobId: string; runId: string; fence: string };
+    actionId: string;
+  };
   /** Browser authority, or the internal reference carried by a staff chat turn. */
   staff?: StaffBinding;
   /** The API key the request came with, by its hash: a chat minted from it re-checks it (agent spec §7.3). */

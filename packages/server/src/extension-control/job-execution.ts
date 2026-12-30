@@ -231,7 +231,8 @@ export function createJobExecutor(config: Config, sql: Sql, discovery: Sql, toke
     claim: async (workspaceId) => {
       await sources.process(workspaceId, 10);
       await engine.tick(workspaceId, 10);
-      const claimed = await engine.claim(workspaceId);
+      // Assignments of agents are claimed by their own worker.
+      const claimed = await engine.claim(workspaceId, undefined, 'plan');
       if (!claimed) return null;
       const { lease, run, version } = claimed;
       const validation = version.validation;

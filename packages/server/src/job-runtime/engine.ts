@@ -7,8 +7,14 @@ import { inWorkspace, jsonValue, lockSchemaShared, type Tx } from '../db/tx.js';
 import { AppError } from '../errors.js';
 import { requestHash } from '../idempotency.js';
 import { admitJob, checkLiveAuthority, lockAuthority, lockJobAdmission } from './authority.js';
+import { hasDecisionsToRecover } from './decisions.js';
 import { lockJobConfiguration, lockPlanRouting, routeJobDelivery } from './delivery.js';
-import { movedAuthority, needsMemberApproval, PLAN_FAILURE_PAUSE } from './plan-rules.js';
+import {
+  agentAuthority,
+  movedAuthority,
+  needsMemberApproval,
+  PLAN_FAILURE_PAUSE,
+} from './plan-rules.js';
 import { closeMissedStart, missedStart, startWindow } from './start-time.js';
 import {
   abandonDispatches,
@@ -45,6 +51,7 @@ import {
   type JobView,
   reportSchema,
 } from './types.js';
+import { fireDueWakeups, syncTimer } from './wakeups.js';
 
 const REPORT_GRACE_MS = 15_000;
 const MAX_ATTEMPTS = 3;
@@ -111,7 +118,10 @@ type EngineOptions = {
 
 /** The plan's active version when a live job should move to it (jobs-upgrade §11.1). */
 async function activeTarget(tx: Tx, workspaceId: string, job: JobView) {
-  if (job.plan_kind !== 'shared') return undefined;
+  if (job.plan_kind === 'one_off') return undefined;
+  // An assignment first finishes what failed runs decided, on the version they decided it for.
+  if (job.plan_kind === 'agent' && (await hasDecisionsToRecover(tx, workspaceId, job.id)))
+    return undefined;
   const [version] = await tx<JobVersion[]>`select v.* from job_plans p join job_plan_versions v
     on v.workspace_id=p.workspace_id and v.id=p.active_version_id
     where p.workspace_id=${workspaceId} and p.id=${job.plan_id} and v.id<>${job.version_id}
@@ -142,7 +152,16 @@ export class JobEngine {
     return this.rules.stopMatches(tx, workspaceId, version.rules, job.focus_record_id);
   }
 
-  async claim(workspaceId: string, jobId?: string): Promise<ClaimedJobRun | null> {
+  /**
+   * `kind` keeps the two workers apart: the Jobs worker asks for `plan` and
+   * never claims an assignment, the agents worker asks for `agent` and never
+   * claims a job. Without it any due job of the workspace is taken.
+   */
+  async claim(
+    workspaceId: string,
+    jobId?: string,
+    kind?: 'plan' | 'agent',
+  ): Promise<ClaimedJobRun | null> {
     const candidates = await inWorkspace(
       this.sql,
       workspaceId,
@@ -150,6 +169,7 @@ export class JobEngine {
       select j.id from jobs j join job_plans p on p.workspace_id=j.workspace_id and p.id=j.plan_id
       left join job_runs r on r.job_id=j.id and r.state in ('leased','retry_due')
       where j.workspace_id=${workspaceId} and (${jobId ?? null}::uuid is null or j.id=${jobId ?? null})
+      and (${kind ?? null}::text is null or (p.kind='agent')=(${kind ?? null}::text='agent'))
       and not p.stop_on_retirement and not ${planWaits(tx, tx`p`)} and j.state in ('running','waiting','needs_you')
       and (j.start_at is null or j.runs_started>0 or
         (j.start_at<=statement_timestamp() and j.start_at>statement_timestamp()-${startWindow(tx)}))
@@ -178,7 +198,11 @@ export class JobEngine {
     if (!candidate) return null;
     // A move to the active version may bind accounts of other releases: lock both grants first.
     const planned = await activeTarget(tx, workspaceId, candidate);
-    const plannedAuthority = planned && movedAuthority(candidate.authority, planned);
+    const plannedAuthority =
+      planned &&
+      (candidate.plan_kind === 'agent'
+        ? agentAuthority(candidate.authority, planned)
+        : movedAuthority(candidate.authority, planned));
     await lockAuthority(tx, workspaceId, {
       ...candidate.authority,
       accounts: [...candidate.authority.accounts, ...(plannedAuthority?.accounts ?? [])],
@@ -211,6 +235,11 @@ export class JobEngine {
           job.authority.principalUserId !== candidate.authority.principalUserId
         )
           return null;
+        if (job.plan_kind === 'agent' && !plannedAuthority) {
+          // The new version names a mailbox this assignment cannot be bound to.
+          await loseAccess(tx, job, 'job_authority_lost');
+          return null;
+        }
         if (!plannedAuthority || (plannedAuthority.fence && !job.focus_record_id)) {
           await loseAccess(
             tx,
@@ -222,6 +251,7 @@ export class JobEngine {
           return null;
         }
         if (
+          job.plan_kind !== 'agent' &&
           !job.authority.trigger &&
           target.approved_by?.id !== job.authority.principalUserId &&
           (plannedAuthority.calls ||
@@ -230,13 +260,17 @@ export class JobEngine {
             plannedAuthority.accounts.some(({ ownerId }) => ownerId))
         ) {
           const [prior] = await tx<
-            Pick<JobVersion, 'source_digest' | 'goal' | 'completion_criteria' | 'rules'>[]
+            Pick<
+              JobVersion,
+              'source_digest' | 'definition' | 'goal' | 'completion_criteria' | 'rules'
+            >[]
           >`
-            select source_digest,goal,completion_criteria,rules from job_plan_versions
+            select source_digest,definition,goal,completion_criteria,rules from job_plan_versions
             where workspace_id=${workspaceId} and id=${job.version_id}`;
           if (
             !prior ||
             prior.source_digest !== target.source_digest ||
+            requestHash(prior.definition) !== requestHash(target.definition) ||
             prior.goal !== target.goal ||
             prior.completion_criteria !== target.completion_criteria ||
             requestHash(prior.rules) !== requestHash(target.rules) ||
@@ -377,6 +411,25 @@ export class JobEngine {
     });
   }
 
+  /**
+   * Between the steps of an agent's run: claims the deliveries that arrived
+   * since, under the job's lock, and returns every delivery of the run after
+   * `after`, in order. A retried read returns the same rows again.
+   */
+  async claimDeliveries(lease: JobLease, after: string): Promise<JobDelivery[]> {
+    return inWorkspace(this.sql, lease.workspaceId, async (tx) => {
+      await admitJob(tx, lease);
+      await tx`update job_inbox set run_id=${lease.runId} where workspace_id=${lease.workspaceId}
+        and job_id=${lease.jobId} and handled_at is null and run_id is null`;
+      // Claimed, so nothing is left to bring the job forward for.
+      await tx`update jobs set urgent_at=null,next_run_at=null where workspace_id=${lease.workspaceId}
+        and id=${lease.jobId}`;
+      return tx<JobDelivery[]>`select id,seq::text,kind,payload,received_at,cause,cause_depth
+        from job_inbox where workspace_id=${lease.workspaceId} and job_id=${lease.jobId}
+          and run_id=${lease.runId} and seq>${after}::bigint order by job_inbox.seq`;
+    });
+  }
+
   private async snapshot(
     tx: Tx,
     lease: JobLease,
@@ -506,6 +559,8 @@ export class JobEngine {
       job.timer_generation !== candidate.generation
     )
       return 0;
+    // An assignment's timer is its earliest wake-up: each due one is delivered by its own row.
+    if (job.plan_kind === 'agent') return fireDueWakeups(tx, job, now);
     await tx`update jobs set timer_at=null,timer_reason=null,timer_generation=timer_generation+1 where id=${job.id}`;
     await routeJobDelivery(tx, workspaceId, {
       planId: job.plan_id,
@@ -618,7 +673,15 @@ export class JobEngine {
     return { at, reason: next.reason };
   }
 
-  async settle(lease: JobLease, raw: JobReport): Promise<JobSettlement> {
+  /**
+   * `questionRecipient` is the member an assignment's `ask` names. Without it
+   * the question goes to the member the job acts for.
+   */
+  async settle(
+    lease: JobLease,
+    raw: JobReport,
+    options: { questionRecipient?: string } = {},
+  ): Promise<JobSettlement> {
     const parsed = reportSchema.safeParse(raw);
     if (!parsed.success || Buffer.byteLength(JSON.stringify(raw)) > 65536)
       return this.fail(lease, 'invalid_job_report');
@@ -681,8 +744,9 @@ export class JobEngine {
       if (ending.kind === 'ask') {
         await closeQuestions(tx, job.id);
         await tx`insert into job_questions(workspace_id,job_id,record_id,recipient_user_id,question,options)
-          values(${lease.workspaceId},${job.id},${job.focus_record_id},${job.authority.questionRecipientUserId},${ending.question},${tx.json(ending.options ?? [])})`;
-        if (!next && !job.timer_at)
+          values(${lease.workspaceId},${job.id},${job.focus_record_id},${options.questionRecipient ?? job.authority.questionRecipientUserId},${ending.question},${tx.json(ending.options ?? [])})`;
+        // An assignment is woken by the answer or by a wake-up it set, never by a check of ours.
+        if (!next && !job.timer_at && job.plan_kind !== 'agent')
           next = {
             at: earlier(shifted(now, QUESTION_CHECK_MS), job.expires_at),
             reason: 'check for an answer',
@@ -691,6 +755,7 @@ export class JobEngine {
       await tx`update jobs set state=${state},next_run_at=${late ? now : null},
         timer_generation=timer_generation+${next ? 1 : 0},timer_at=coalesce(${next?.at ?? null}::timestamptz,timer_at),
         timer_reason=coalesce(${next?.reason ?? null},timer_reason) where id=${job.id}`;
+      if (job.plan_kind === 'agent') await syncTimer(tx, lease.workspaceId, job.id);
       return result;
     });
   }
@@ -729,7 +794,7 @@ export class JobEngine {
   private async countPlanFailure(tx: Tx, job: JobView) {
     const [plan] = await tx<{ failed_streak: number; status: string }[]>`
       update job_plans set failed_streak=failed_streak+1 where workspace_id=${job.workspace_id}
-        and id=${job.plan_id} and kind='shared' returning failed_streak,status`;
+        and id=${job.plan_id} and kind in ('shared','agent') returning failed_streak,status`;
     if (plan && plan.failed_streak >= PLAN_FAILURE_PAUSE && plan.status === 'active')
       await tx`update job_plans set status='paused',paused_reason='failures',updated_at=clock_timestamp()
         where id=${job.plan_id}`;

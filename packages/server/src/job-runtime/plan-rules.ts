@@ -15,7 +15,7 @@ export const PLAN_FAILURE_PAUSE = 5;
 const HOUR_MS = 3_600_000;
 
 /** Kinds of delivery that a person or the outside world sends: they make a run prompted. */
-const PROMPTING_KINDS = ['reply', 'event', 'answer', 'note', 'action_retry'] as const;
+const PROMPTING_KINDS = ['reply', 'event', 'answer', 'note', 'action_retry', 'message'] as const;
 
 /**
  * Whether a delivery was sent by a person or from outside: a reply, an event,
@@ -179,6 +179,7 @@ export function needsMemberApproval(old: JobAuthority, version: JobVersion): boo
       (grant.calls && requestHash(grant.calls) !== requestHash(old.calls ?? null)) ||
       (grant.messages && requestHash(grant.messages) !== requestHash(old.messages ?? null)) ||
       grant.pages?.some((page) => !old.pages?.includes(page)) ||
+      grant.functions?.some((name) => !old.functions?.includes(name)) ||
       grant.records.some(
         (op) =>
           !old.records.some(
@@ -218,6 +219,7 @@ export function movedAuthority(old: JobAuthority, version: JobVersion): JobAutho
     calls: _calls,
     messages: _messages,
     pages: _pages,
+    functions: _functions,
     fence: _fence,
     ...kept
   } = old;
@@ -230,7 +232,31 @@ export function movedAuthority(old: JobAuthority, version: JobVersion): JobAutho
     ...(grant.calls ? { calls: grant.calls } : {}),
     ...(grant.messages ? { messages: grant.messages } : {}),
     ...(grant.pages ? { pages: grant.pages } : {}),
+    ...(grant.functions ? { functions: grant.functions } : {}),
     tools: grant.tools,
     accounts,
+  };
+}
+
+/**
+ * The authority of an agent's assignment on one version of the agent: the
+ * member it acts for stays, and the tools and the mailbox are the version's,
+ * whoever started the assignment. No member approves a version change.
+ */
+export function agentAuthority(
+  member: Pick<JobAuthority, 'principalUserId' | 'questionRecipientUserId'>,
+  version: Pick<JobVersion, 'grant_ceiling'>,
+): JobAuthority {
+  const grant = version.grant_ceiling;
+  return {
+    basis: 'member',
+    trigger: false,
+    principalUserId: member.principalUserId,
+    questionRecipientUserId: member.questionRecipientUserId,
+    scopes: ['read', 'write'],
+    records: [],
+    model: false,
+    tools: grant.tools,
+    accounts: grant.triggerMember?.accounts ?? [],
   };
 }

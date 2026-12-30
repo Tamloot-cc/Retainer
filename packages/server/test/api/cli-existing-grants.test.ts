@@ -59,6 +59,11 @@ it('keeps pre-CLI grants, API keys and workspace data live across migration', as
     await db.owner`create view job_triggers as select null::uuid as workspace_id,
       null::uuid as plan_id, null::uuid as id, null::text as key_mode, null::jsonb as source_spec,
       null::text as status, null::text as source_kind where false`;
+    // It also looks up, and locks, the watches of assignments on the records it changes.
+    await db.owner`create table jobs (workspace_id uuid, id uuid, plan_id uuid, ended_at timestamptz)`;
+    await db.owner`create table job_watches (workspace_id uuid, id uuid, job_id uuid,
+      record_id uuid, condition jsonb, reason text, cancelled_at timestamptz, fired_at timestamptz)`;
+    await db.owner`grant select, update on jobs, job_watches to retainer_app`;
     await db.owner`grant select on job_plans, job_plan_versions, job_triggers to retainer_app`;
     // Applying a template asks whether the workspace has members.
     await db.owner`create function retainer_workspace_members() returns table(user_id uuid)
@@ -184,6 +189,7 @@ it('keeps pre-CLI grants, API keys and workspace data live across migration', as
     await db.owner`drop table agent_trust`;
     await db.owner`drop function retainer_workspace_members()`;
     await db.owner`drop view job_triggers, job_plan_versions, job_plans`;
+    await db.owner`drop table job_watches, jobs`;
     await retryingDeadlocks(() => runMigrations(db.url));
     app = makeApp();
     expect(await db.owner`select ui_language from users where id = ${person.userId}`).toEqual([

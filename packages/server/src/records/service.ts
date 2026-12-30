@@ -21,6 +21,7 @@ import { inWorkspace, lockSchemaExclusive, lockSchemaShared, type Tx } from '../
 import { AppError, notFound } from '../errors.js';
 import { admitCaller } from '../extension-runtime/admission.js';
 import { claimIdempotencyKey, requestHash, storeIdempotentResult } from '../idempotency.js';
+import { completeLocalWrite } from '../job-runtime/actions.js';
 import { lockJobAdmission } from '../job-runtime/authority.js';
 import { extensionJobAction } from '../job-runtime/extension-tools.js';
 import type { JobLease } from '../job-runtime/types.js';
@@ -117,6 +118,9 @@ export async function withWrite<T>(
     notice,
   }: TransactionOptions = {},
 ): Promise<T> {
+  // A tool call of an agent's run: the write commits with its action's result.
+  const assignment = caller.assignment;
+  if (assignment && !jobLease) jobLease = assignment.lease;
   const person =
     !jobLease && !caller.run && !caller.installation && asPerson ? caller.person : undefined;
   for (let attempt = 0; ; attempt++) {
@@ -168,6 +172,7 @@ export async function withWrite<T>(
               notice,
             );
           }
+          if (assignment) await completeLocalWrite(tx, assignment.lease, assignment.actionId);
           return result;
         },
         person?.id,

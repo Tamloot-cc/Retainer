@@ -83,8 +83,11 @@ export async function claimedMessageThread(
           sourceKind: 'source_message',
           sourceScope: `source/${message.sourceAccountId}`,
           sourceId: eventId,
-          kind: 'reply',
-          payload: { eventId, connectionId: message.connectionId, threadId: message.threadId },
+          // An assignment reads a customer's word as a message, a job as a reply.
+          kind: owner.agent ? 'message' : 'reply',
+          payload: owner.agent
+            ? { eventId, address: identity }
+            : { eventId, connectionId: message.connectionId, threadId: message.threadId },
           jobIds: [owner.jobId],
         });
         // The job may have ended since the owner was read.

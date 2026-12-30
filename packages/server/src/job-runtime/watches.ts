@@ -1,0 +1,181 @@
+import { jsonValue, type Tx } from '../db/tx.js';
+import { routeJobDelivery } from './delivery.js';
+import type { JobLease, Json, RecordTransition } from './types.js';
+
+export type JobWatch = {
+  id: string;
+  job_id: string;
+  plan_id: string;
+  record_id: string;
+  condition: Json | null;
+  reason: string;
+};
+export type WatchedChange = {
+  position: string;
+  operation: string;
+  fieldKeys: string[];
+  at: string;
+};
+
+/** The workspace's feed position now. Everything a read returns after this was written at or before it. */
+export async function feedPosition(tx: Tx, workspaceId: string) {
+  const [row] = await tx<{ position: string }[]>`select position::text as position
+    from change_counters where workspace_id=${workspaceId}`;
+  return row?.position ?? '0';
+}
+
+/**
+ * Notes, on the run, that it was shown these records as they were at a feed
+ * position read before the records were. A watch set later compares with it.
+ */
+export async function markSeen(
+  tx: Tx,
+  lease: JobLease,
+  recordIds: readonly string[],
+  position: string,
+) {
+  const ids = [...new Set(recordIds)];
+  if (!ids.length) return;
+  const seen = Object.fromEntries(ids.map((id) => [id, position]));
+  await tx`update job_runs set seen_changes=seen_changes || ${tx.json(seen)}::jsonb
+    where workspace_id=${lease.workspaceId} and id=${lease.runId}`;
+}
+
+async function latestChange(tx: Tx, workspaceId: string, recordId: string) {
+  const [row] = await tx<
+    { position: string; operation: string; field_keys: string[]; created_at: Date }[]
+  >`select c.position::text as position,c.operation,c.field_keys,c.created_at from record_changes c
+    where c.workspace_id=${workspaceId} and c.record_id=${recordId}
+    order by c.position desc limit 1`;
+  return row;
+}
+
+/**
+ * Registers a watch, or answers at once when what it waits for already
+ * happened. The caller holds a share lock on the record from before it admitted
+ * the lease: a writer that changed the record has committed, and one that has
+ * not yet will find this watch when it publishes. So a change is reported once,
+ * here or as an event, never both and never neither.
+ *
+ * `matches` is the condition's answer for the record as it is now, when the
+ * watch has one. Without a condition it fires on a change newer than the last
+ * one this run was shown, and a record the run never saw starts from its latest.
+ */
+export async function setWatch(
+  tx: Tx,
+  lease: JobLease,
+  input: {
+    recordId: string;
+    condition: Json | null;
+    matches?: boolean;
+    reason: string;
+    actionId: string;
+  },
+): Promise<{ id: string } | { fired: true; change: WatchedChange | null }> {
+  const [prior] = await tx<{ id: string }[]>`select id from job_watches
+    where workspace_id=${lease.workspaceId} and action_id=${input.actionId}`;
+  if (prior) return prior;
+  const latest = await latestChange(tx, lease.workspaceId, input.recordId);
+  const change = latest
+    ? {
+        position: latest.position,
+        operation: latest.operation,
+        fieldKeys: latest.field_keys,
+        at: latest.created_at.toISOString(),
+      }
+    : null;
+  // The result shows the run this change, so a watch it sets next waits for a newer one.
+  const fired = async () => {
+    if (change) await markSeen(tx, lease, [input.recordId], change.position);
+    return { fired: true as const, change };
+  };
+  if (input.condition !== null) {
+    if (input.matches) return fired();
+  } else {
+    const [run] = await tx<
+      { seen: string | null }[]
+    >`select seen_changes->>${input.recordId} as seen
+      from job_runs where workspace_id=${lease.workspaceId} and id=${lease.runId}`;
+    if (change && run?.seen != null && BigInt(change.position) > BigInt(run.seen)) return fired();
+  }
+  const [made] = await tx<{ id: string }[]>`
+    insert into job_watches(workspace_id,job_id,record_id,condition,seen_change_id,reason,action_id)
+    values(${lease.workspaceId},${lease.jobId},${input.recordId},
+      ${input.condition === null ? null : tx.json(jsonValue(input.condition))},
+      ${latest?.position ?? '0'}::bigint,${input.reason},${input.actionId}) returning id`;
+  if (!made) throw new Error('watch insert returned no row');
+  return made;
+}
+
+export async function cancelWatch(tx: Tx, workspaceId: string, jobId: string, id: string) {
+  const [row] = await tx`update job_watches set cancelled_at=clock_timestamp()
+    where workspace_id=${workspaceId} and job_id=${jobId} and id=${id}
+      and cancelled_at is null and fired_at is null returning id`;
+  return !!row;
+}
+
+export function pendingWatches(tx: Tx, workspaceId: string, jobId: string) {
+  return tx<Omit<JobWatch, 'plan_id'>[]>`select id,job_id,record_id,condition,reason
+    from job_watches where workspace_id=${workspaceId} and job_id=${jobId}
+      and cancelled_at is null and fired_at is null order by created_at,id`;
+}
+
+export type WatchMatcher = (tx: Tx, workspaceId: string, watch: JobWatch) => Promise<boolean>;
+/**
+ * Whether a watch's condition holds for its record now. The filter compiler
+ * lives above this layer, which registers it. Until it does, a conditional
+ * watch fires on any change: the assignment wakes, looks and may watch again.
+ */
+let conditionMatches: WatchMatcher = async () => true;
+export function registerWatchMatcher(matcher: WatchMatcher) {
+  conditionMatches = matcher;
+}
+export const watchMatches: WatchMatcher = (tx, workspaceId, watch) =>
+  conditionMatches(tx, workspaceId, watch);
+
+/**
+ * Fires the pending watches on records a write transaction changed, inside
+ * that transaction and while it still holds the records. The writer's own
+ * assignment is skipped: its writes never wake it. A watch's condition is
+ * evaluated against the record as this transaction leaves it.
+ */
+export async function fireRecordWatches(
+  tx: Tx,
+  workspaceId: string,
+  changes: readonly RecordTransition[],
+  writerJobId: string | null,
+) {
+  if (!changes.length) return;
+  const watches = await tx<
+    JobWatch[]
+  >`select w.id,w.job_id,j.plan_id,w.record_id,w.condition,w.reason
+    from job_watches w join jobs j on j.workspace_id=w.workspace_id and j.id=w.job_id
+    where w.workspace_id=${workspaceId} and w.record_id=any(${changes.map((c) => c.recordId)}::uuid[])
+      and w.cancelled_at is null and w.fired_at is null and j.ended_at is null
+      and (${writerJobId}::uuid is null or w.job_id<>${writerJobId}::uuid)
+    order by w.id for update of w`;
+  for (const watch of watches) {
+    const change = changes.find((c) => c.recordId === watch.record_id);
+    if (!change) continue;
+    if (watch.condition !== null && !(await watchMatches(tx, workspaceId, watch))) continue;
+    await tx`update job_watches set fired_at=clock_timestamp() where id=${watch.id}`;
+    const fieldKeys = [...new Set([...Object.keys(change.before), ...Object.keys(change.after)])]
+      .filter((key) => JSON.stringify(change.before[key]) !== JSON.stringify(change.after[key]))
+      .sort();
+    await routeJobDelivery(tx, workspaceId, {
+      planId: watch.plan_id,
+      sourceKind: 'watch',
+      sourceScope: watch.job_id,
+      sourceId: watch.id,
+      kind: 'watch',
+      payload: {
+        watchId: watch.id,
+        recordId: watch.record_id,
+        reason: watch.reason,
+        change: { operation: change.operation, fieldKeys },
+      },
+      jobIds: [watch.job_id],
+      // The delivery is not an effect of the writer's plan on itself: another assignment asked for it.
+    });
+  }
+}

@@ -40,12 +40,21 @@ export async function routeJobGmailMessage(
     await routeJobDelivery(tx, workspaceId, {
       ...source,
       planId: input.owner.planId,
-      kind: 'reply',
-      payload: {
-        eventId: input.eventId,
-        connectionId: input.connectionId,
-        threadId: input.threadId,
-      },
+      kind: input.owner.agent ? 'message' : 'reply',
+      payload: input.owner.agent
+        ? {
+            eventId: input.eventId,
+            address: {
+              provider: 'gmail',
+              accountId: input.connectionId,
+              providerThreadId: input.threadId,
+            },
+          }
+        : {
+            eventId: input.eventId,
+            connectionId: input.connectionId,
+            threadId: input.threadId,
+          },
       jobIds: [input.owner.jobId],
     });
     return;
