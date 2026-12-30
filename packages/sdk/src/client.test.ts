@@ -148,6 +148,54 @@ describe('REST transport', () => {
     expect(attempts).toBe(1);
   });
 
+  it('calls the agent and assignment routes', async () => {
+    const requests: string[] = [];
+    const client = new RetainerClient({
+      baseUrl: 'http://localhost',
+      fetch: async (url, init) => {
+        const { pathname, search } = new URL(String(url));
+        const body = typeof init?.body === 'string' ? ` ${init.body}` : '';
+        requests.push(`${init?.method ?? 'GET'} ${pathname}${search}${body}`);
+        return Response.json({});
+      },
+    });
+    const definition = { instructions: 'Follow up.', tools: [], channels: {} };
+    await client.agents({ limit: 5 });
+    await client.agent('a 1');
+    await client.createAgent({ name: 'Follow-up', definition });
+    await client.saveAgentVersion('a1', { definition });
+    await client.restoreAgentVersion('a1', 'v1');
+    await client.setAgentState('a1', 'on');
+    await client.startAssignment('a1', { goal: 'Ask Dana.', idempotencyKey: 'k-1' });
+    await client.messageAgent('a1', { text: 'Ask Dana.', idempotencyKey: 'k-2' });
+    await client.assignments('a1');
+    await client.assignment('j1');
+    await client.assignmentRuns('j1');
+    await client.assignmentActions('j1');
+    await client.messageAssignment('j1', { text: 'News?', idempotencyKey: 'k-3' });
+    await client.answerAssignmentQuestion('j1', 'q1', { option: 'Yes' });
+    await client.resolveAssignmentAction('j1', 'x1', { outcome: 'done' } as never);
+    await client.stopAssignment('j1');
+    expect(requests).toEqual([
+      'GET /v1/agents?limit=5',
+      'GET /v1/agents/a%201',
+      `POST /v1/agents ${JSON.stringify({ name: 'Follow-up', definition })}`,
+      `POST /v1/agents/a1/versions ${JSON.stringify({ definition })}`,
+      'POST /v1/agents/a1/versions/v1/restore {}',
+      'POST /v1/agents/a1/state {"state":"on"}',
+      'POST /v1/agents/a1/assignments {"goal":"Ask Dana.","idempotencyKey":"k-1"}',
+      'POST /v1/agents/a1/messages {"text":"Ask Dana.","idempotencyKey":"k-2"}',
+      'GET /v1/agents/a1/assignments',
+      'GET /v1/assignments/j1',
+      'GET /v1/assignments/j1/runs',
+      'GET /v1/assignments/j1/actions',
+      'POST /v1/assignments/j1/messages {"text":"News?","idempotencyKey":"k-3"}',
+      'POST /v1/assignments/j1/questions/q1/answer {"option":"Yes"}',
+      'POST /v1/assignments/j1/actions/x1/resolve {"outcome":"done"}',
+      'POST /v1/assignments/j1/stop {}',
+    ]);
+  });
+
   it('prepares typed builds and reads their status', async () => {
     const requests: { path: string; method: string; body: unknown }[] = [];
     const client = new RetainerClient({
