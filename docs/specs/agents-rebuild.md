@@ -71,9 +71,14 @@ A definition has six parts. The builder writes all of them.
 | Code         | One file of functions: tools, routines and a context builder (§4)     |
 | Limits       | Days, runs, sends and model spend per assignment                      |
 
-Definitions are versioned. A run uses the active version at its start. An
-edit returns an undo, as other agent writes do
-([agent trust](agent-trust.md)).
+Definitions are versioned, and a version never changes. A run uses the
+active version at its start and keeps it to its end, also when another
+worker finishes it after a crash, so a saved decision is carried out by the
+code it was made for. The next run takes the version active then. An edit
+returns an undo, as other agent writes do ([agent trust](agent-trust.md)),
+and an undo is a new active version under the same rule. The account, the
+limits and the stop rule are checked each time an action is carried out,
+not once per version.
 
 A simple automation is still an agent. "Send a fixed email when a field
 changes" is an agent with one trigger and one routine, and no model call.
@@ -113,8 +118,21 @@ export async function context(ctx) {
 ```
 
 A function can read and write records, send through the agent's channels
-and call a model for one step. A routine can also start an assignment or
-wake one, when fixed work turns into work that needs judgement.
+and call a model for one step.
+
+**A routine runs as a run.** A trigger that names a routine starts an
+assignment whose runs call that function in place of the model. Its sends
+and writes go into the same action log, under the same limits, stop rule,
+attempts and recovery (§9). There is one execution path, not one for agents
+and one for routines. Most routines finish in one run. One that must come
+back, such as a reminder the day before a visit, ends with a wait and a
+wake-up like any run, and is called again when it comes due. The page keeps
+these assignments apart from the ones a person follows. A routine can also
+start or wake an assignment the model handles, when fixed work turns into
+work that needs judgement.
+
+Each step inside a function that sends, books or writes is its own action
+(§9).
 
 What is dropped is code as the orchestrator: a `main()` that decides when
 the agent may act, hands it slots and keeps a state machine in notes.
@@ -131,7 +149,8 @@ and the context builder loads it. Many assignments have none.
 
 Who the agent talks to is not a field. An assignment owns the **addresses**
 it has written to or been reached on: phone numbers and email threads. A
-reply finds its assignment through the address.
+reply finds its assignment through the address. An address has one live
+owner at a time (§6).
 
 | Agent                 | `about`   | Talks to                     | Assignments                          |
 | --------------------- | --------- | ---------------------------- | ------------------------------------ |
@@ -172,11 +191,24 @@ do.
 
 Routing an incoming message:
 
-1. If an assignment of this agent owns the address, it gets the event. When
-   several do, the one that wrote there last gets it, and its context lists
-   the others so it can answer for them.
+1. If an assignment of this agent owns the address, it gets the event.
 2. Otherwise the channel's incoming trigger starts an assignment. With no
    such trigger the message is kept and shown, and nobody answers.
+
+**One owner per address.** The first assignment to write to an address
+owns it until it ends, as threads work today. A parent of two children has
+one WhatsApp number and two assignments:
+
+- The second assignment's send there is refused, with the owner named. It
+  passes its message to the owner, which writes to the parent.
+- The owner's context lists the agent's other live assignments linked to
+  the same person. "Can we move both appointments?" reaches one run. It
+  answers, and tells the other assignment what changed.
+- Each assignment changes only its own notes, wake-ups and watches.
+
+Email threads are separate addresses, so each child can have its own. A
+builder who expects one conversation for the family makes one assignment
+per parent.
 
 **Messaging the agent.** A member, or a member's agent, can write to it
 from the agent's page, MCP, the CLI or the SDK. This is today's job note,
@@ -186,6 +218,8 @@ made one operation with two targets:
   the agent reads it as a member's word, not the customer's.
 - To the agent: it starts an assignment with the message as its goal, such
   as "call Dana and ask about Thursday".
+- From another assignment of the same agent, through a tool every agent
+  has: the same event, read as a colleague's word.
 
 Each message carries a key, so a retry does not deliver it twice.
 
@@ -222,6 +256,11 @@ A wake-up and a watch can cover the same wait: "Friday, unless the contract
 is renewed first". Whichever comes first wakes the agent, and it cancels
 the other. A wake-up left behind costs one short run, which sees the
 current state and ends.
+
+A watch is checked when it is set. The runtime compares the record with
+what the run was shown in its context. If the change has already happened,
+the watch fires at once, so an assignment never waits for something that is
+already true.
 
 ### 7.1 Context
 
@@ -317,6 +356,12 @@ voice runtime stays a separate container. It becomes a transport:
 
 An incoming call with no assignment starts one, as a message does.
 
+A call and a run of the same assignment do not act side by side. No run
+starts while a call is live. A call that comes in during a run is answered
+at once, from the brief. The run learns of it between steps, sends nothing
+more to that person and ends with a wait. Both write to the same action
+log, so the run after the call sees what each did.
+
 **Voice is not text with sound.** The speech model has less room than the
 text model and follows a long prompt less reliably. A tool call is a
 silence on the line, and a call starts talking at once, with no time to
@@ -406,8 +451,8 @@ The core already holds these, and the rebuild keeps them:
   progress. An event from a person (a message, a call, a member's word) is
   claimed before work a trigger started, so an import of 5,000 companies
   does not delay a chat.
-- **Finish needs a clear inbox.** A message that arrives during the last
-  run gets one more run.
+- **No ending over unread input.** A message that arrives during a run's
+  last step gets one more run, whether the run ended with finish or wait.
 - **Three attempts.** A run that fails three times is shown as failed on
   the assignment, which stays live and tries again later.
 - **No duplicate events.** A provider's repeated delivery is recognized on
@@ -423,8 +468,27 @@ Add two things:
   action whose result is unknown, a send or a booking, blocks a repeat
   until it is resolved. The runtime asks the provider by action ID where
   the provider can answer. Where it cannot, the action is an open item
-  (§7.1) and the agent checks or asks a member. The four crash cases are in
-  the [evaluation](persistent-agents-evaluation.md).
+  (§7.1) and the agent checks or asks a member.
+
+**Inside a function.** A tool or a routine may take several outside steps:
+book, then send, then write. The saved decision covers the call to the
+function, not the steps inside it. So each `ctx` call that sends, books or
+writes is its own action, saved before it is carried out, under the calling
+action's ID and a name the code gives the step. After a crash the function
+runs again from its start:
+
+- A step that finished returns its saved result and does not act again.
+- A step whose result is unknown blocks, as above.
+- A step that comes back with a different request under the same name is an
+  error on the assignment, not a second send.
+
+Today's action log already keys actions by a name from the plan's code and
+refuses a changed request under the same name.
+
+The four crash cases are in the
+[evaluation](persistent-agents-evaluation.md). A fifth is added: a function
+that dies between its second and third step. All five run before the rest
+of step 1 (§13).
 
 No third-party engine owns this state.
 
@@ -530,10 +594,10 @@ plan. Under this design:
 | What the plan does today                                  | Becomes                                              |
 | --------------------------------------------------------- | ---------------------------------------------------- |
 | Answers, books, replies, chooses its next wake-up         | The agent                                            |
-| Picks which child a parent's follow-up is about           | One assignment per child. No special step            |
+| Picks which child a parent's follow-up is about           | One assignment per child. The parent's number has one owner (§6) |
 | Loads the card, family, facts, conversations and visits   | The default context, plus a short `context` function |
 | Designed HTML emails                                      | A tool: the agent writes the words, the code builds and sends |
-| Fills the card from a recorded meeting, contacts nobody   | A routine with one model step. No assignment         |
+| Fills the card from a recorded meeting, contacts nobody   | A routine with one model step, in one short run      |
 | Refreshes the patient's page when the card changes        | A routine                                            |
 | Confirms a new or moved visit, reminds the day before     | A routine on the appointment                         |
 | Sets the stage to booked                                  | A routine                                            |
@@ -542,16 +606,20 @@ plan. Under this design:
 | Three unanswered messages, then ask the team              | Instructions, with the count in the context          |
 | Stop when treatment started or on "do not contact"        | The stop rule, as today                              |
 
-About 250 to 300 lines remain as tools and routines. Behavior that moves
-from code to the model needs an eval run before the switch.
+About 250 to 300 lines remain as tools and routines. That is an estimate
+until the agent is rebuilt, and part of the difference moves into
+instructions and evals. The measure that counts is the acceptance test of
+§13: an outside agent can build this agent and keep it working. Behavior
+that moves from code to the model needs an eval run before the switch.
 
 ## 13. Delivery
 
 Build it as a new feature beside today's, then delete the old one.
 
 1. **The loop.** Agent, assignment, events, runs, context, the saved
-   decision, the assignment tools, on Mastra's model loop. Email only. Run
-   the four crash cases.
+   decision, the assignment tools, on Mastra's model loop. Email only.
+   Start with the five crash cases of §9, on the real claim and settlement
+   code. If they need a second engine, stop and try Absurd.
 2. **Code and triggers.** Tools, routines, the `context` function, record
    and schedule triggers.
 3. **Channels.** WhatsApp on the same loop, then voice as a transport.
@@ -578,28 +646,29 @@ Before step 1:
 
 | # | Open item | Suggested answer |
 | - | --------- | ---------------- |
-| 1 | **Reports for people.** Where findings land when they are for a person and belong to no record | One more tool, "post an update". Updates show on the agent's page beside questions and outcomes, and can name a member to tell. No new object |
-| 2 | **The code file's API.** What a tool or routine gets in `ctx`, and what happens when a routine fails | `ctx` offers the same operations the agent's tools do, with SDK shapes. A routine gets three attempts, as a run does, then shows as failed on the agent's page |
+| 1 | **Recovery inside a function.** Does §9 hold when a tool dies between two of its steps? | Run the fifth crash case with the other four, first. If it needs a second engine, try Absurd |
+| 2 | **The code file's API.** What a tool or routine gets in `ctx`, and how a step is named | `ctx` offers the same operations the agent's tools do, with SDK shapes. The code names a step, and its position is the name when it gives none |
 | 3 | **Mastra's durable agents.** Not read in detail | Read the current docs for an hour. Expect §9 to stand |
 
 With the step that needs them:
 
 | # | Open item | Suggested answer |
 | - | --------- | ---------------- |
-| 4 | **Two assignments, one address** (step 3). "Can we move both appointments?" | Keep "the last writer gets it, with the others in context". That run acts for both through its tools and can message the other assignment (§6). Change it only if the clinic's eval fails |
-| 5 | **The chat pause** (step 3) | Start at 4 seconds since the latest message and 15 in total. Tune on real chats |
-| 6 | **Chat speed on Lambda** (step 3) | Measure. Add the worker of §9.1 if a typical answer takes over about 8 seconds |
-| 7 | **Events during a call** (step 3) | They wait. The run after the call handles them. No interruption until someone asks |
-| 8 | **Asking the text agent during a call.** A tool the speech model calls when the brief is not enough | Later. It costs a silence. Build it if real calls show the brief falling short |
-| 9 | **A member messaging over WhatsApp or email** | Later. Start with the page, MCP, the CLI and the SDK |
-| 10 | **Summary quality** (when compaction is built) | The agent's own model writes it, told to keep commitments and preferences. Notes are the safety net. The three-month case of §13 is the check |
+| 4 | **Reports for people** (step 2 or later). Where findings land when they are for a person and belong to no record | One more tool, "post an update". Updates show on the agent's page beside questions and outcomes, and can name a member to tell. Until then a scout sends an email |
+| 5 | **Sharing an address** (step 3). "Can we move both appointments?" | One owner, and the others pass messages through it (§6). Check it with a two-children case in the clinic's eval. If it reads badly, one assignment per parent |
+| 6 | **The chat pause** (step 3) | Start at 4 seconds since the latest message and 15 in total. Tune on real chats |
+| 7 | **Chat speed on Lambda** (step 3) | Measure. Add the worker of §9.1 if a typical answer takes over about 8 seconds |
+| 8 | **Events during a call** (step 3) | They wait. The run after the call handles them. No interruption until someone asks |
+| 9 | **Asking the text agent during a call.** A tool the speech model calls when the brief is not enough | Later. It costs a silence. Build it if real calls show the brief falling short |
+| 10 | **A member messaging over WhatsApp or email** | Later. Start with the page, MCP, the CLI and the SDK |
+| 11 | **Summary quality** (when compaction is built) | The agent's own model writes it, told to keep commitments and preferences. Notes are the safety net. The three-month case of §13 is the check |
 
 Product choices:
 
 | #  | Open item | Suggested answer |
 | -- | --------- | ---------------- |
-| 11 | **The Assistant.** Should the workspace chat become an agent on this loop? | Not now. Decide after step 5 |
-| 12 | **Names** | Agent, assignment, run, routine. Keep "assignment" unless a tester trips on it |
-| 13 | **Dropping the family fence** | Drop it. Rebuild the clinic's agent on instructions, and add a check in a tool only if its eval shows data crossing families |
+| 12 | **The Assistant.** Should the workspace chat become an agent on this loop? | Not now. Decide after step 5 |
+| 13 | **Names** | Agent, assignment, run, routine. Keep "assignment" unless a tester trips on it |
+| 14 | **Dropping the family fence.** Two unrelated patients share a workspace, and the agent answers outsiders. A review argued to keep the fence as an optional runtime rule on context and tools | Drop it, by principle 3. Add "a stranger asks about another patient" to the clinic's eval in step 5. If it fails, bring the fence back as one declared rule (§8), not as a tool check |
 
-The numbers in items 5 and 6 are starting values, not measurements.
+The numbers in items 6 and 7 are starting values, not measurements.

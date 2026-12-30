@@ -251,7 +251,7 @@ svg .off { opacity: 0.16; }
 
 <section id="picture">
   <h2>One agent: what reaches it, and what it produces</h2>
-  <p class="prose">An agent holds instructions, tools and one code file. Things that happen reach it as events. An event either wakes an <b>assignment</b>, where the model decides what to do, or runs a <b>routine</b>, which is plain code. Pick an example to see which parts it uses.</p>
+  <p class="prose">An agent holds instructions, tools and one code file. Things that happen reach it as events. An event either wakes an <b>assignment</b>, where the model decides what to do, or starts a <b>routine</b>: plain code, run under the same rules. Pick an example to see which parts it uses.</p>
   <div class="pick" id="pick" role="group" aria-label="Example agent">
     <button type="button" aria-pressed="true" data-k="coord">Treatment coordinator</button>
     <button type="button" aria-pressed="false" data-k="recep">Receptionist</button>
@@ -284,7 +284,7 @@ svg .off { opacity: 0.16; }
       <g data-in="coord recep scout"><rect x="250" y="122" width="460" height="172" rx="10" class="f-job"/><text x="480" y="148" text-anchor="middle" class="t">Assignment</text><text x="480" y="168" text-anchor="middle" class="small">a goal · notes · inbox · wake-ups · history · lasts minutes or months</text>
       <rect x="270" y="186" width="420" height="92" rx="10" class="f-run"/><text x="480" y="214" text-anchor="middle" class="t">Run</text><text x="480" y="236" text-anchor="middle" class="small">load context → model calls tools → wait, ask or finish</text><text x="480" y="256" text-anchor="middle" class="small">seconds or minutes, then nothing is running</text></g>
 
-      <g data-in="coord fixed"><rect x="250" y="312" width="460" height="92" rx="10" class="f-ask"/><text x="480" y="344" text-anchor="middle" class="t">Routine</text><text x="480" y="366" text-anchor="middle" class="small">a function on a trigger · no model · same action history</text><text x="480" y="386" text-anchor="middle" class="small">can start or wake an assignment</text></g>
+      <g data-in="coord fixed"><rect x="250" y="312" width="460" height="92" rx="10" class="f-ask"/><text x="480" y="344" text-anchor="middle" class="t">Routine</text><text x="480" y="366" text-anchor="middle" class="small">a function on a trigger · no model · same log, limits and recovery</text><text x="480" y="386" text-anchor="middle" class="small">can start or wake an assignment</text></g>
 
       <g data-in="coord recep scout fixed"><rect x="800" y="110" width="140" height="86" rx="10" class="b-trig"/><text x="870" y="150" text-anchor="middle" class="t">Records</text><text x="870" y="170" text-anchor="middle" class="small">read and written</text></g>
       <g data-in="coord recep scout"><rect x="800" y="214" width="140" height="86" rx="10" class="b-trig"/><text x="870" y="248" text-anchor="middle" class="t">The team</text><text x="870" y="268" text-anchor="middle" class="small">questions · outcomes</text><text x="870" y="284" text-anchor="middle" class="small">the agent's page</text></g>
@@ -333,6 +333,11 @@ svg .off { opacity: 0.16; }
     <div class="rule"><span class="mono">routine</span><h3>Called by a trigger</h3><p>Work that needs no judgement: confirm a visit, refresh a page, send a fixed email.</p></div>
     <div class="rule"><span class="mono">context</span><h3>Called before each run</h3><p>Extra data to load into the prompt, so the agent starts informed.</p></div>
   </div>
+  <details class="more"><summary>More: one way to run, for agents and routines</summary><div>
+    <p><b>A routine runs as a run.</b> Its trigger starts an assignment whose runs call the function in place of the model: same action log, limits, stop rule and recovery. Most finish in one run. A reminder the day before a visit ends with a wait and is called again when due.</p>
+    <p><b>Each step is its own action.</b> A function that books, sends and writes saves each step before it acts. After a crash it runs again, and finished steps return their saved result.</p>
+    <p><b>One version per run.</b> A run keeps the version it started on, also after a crash. The next run takes the active one.</p>
+  </div></details>
   <figure class="figure">
 <pre><code><span class="c">// Illustrative. The real signatures come with the build.</span>
 <span class="s">export const tools</span> = {
@@ -377,7 +382,8 @@ svg .off { opacity: 0.16; }
     <p><b>To the agent.</b> It starts an assignment with the message as its goal, such as "call Dana and ask about Thursday".</p>
   </div></details>
   <details class="more"><summary>More: where an incoming message goes</summary><div>
-    <p><b>An assignment owns the address.</b> It gets the event. When several of the agent's assignments own it, the one that wrote there last gets it, and its context lists the others.</p>
+    <p><b>An assignment owns the address.</b> It gets the event. An address has one live owner: the first assignment to write there, until it ends.</p>
+    <p><b>Two children, one parent's number.</b> The second assignment's send is refused with the owner named, and it passes its message through the owner. The owner sees the other assignment in its context, answers "can we move both?" and tells the other what changed.</p>
     <p><b>Nobody owns it.</b> The channel's incoming trigger starts a new assignment. With no such trigger, the message is kept and shown, and nobody answers.</p>
     <p>A standing assignment keeps its notes between wakes, so a weekly scout remembers what it already reported.</p>
   </div></details>
@@ -420,6 +426,7 @@ svg .off { opacity: 0.16; }
   </div></details>
   <details class="more"><summary>More: wake-ups the agent sets for itself</summary><div>
     <p>Wake-ups and watches belong to an assignment, and the agent sets and cancels them during a run. Triggers belong to the definition, and the builder writes them. An agent does not edit its own definition in a run.</p>
+    <p>A watch is checked when it is set. If the change has already happened, it fires at once.</p>
     <p>"Friday, unless the contract is renewed first." Whichever comes first wakes the agent, and it cancels the other. A wake-up left behind costs one short run, which sees the current state and ends.</p>
   </div></details>
 </section>
@@ -428,7 +435,7 @@ svg .off { opacity: 0.16; }
   <h2>Channels</h2>
   <div class="two">
     <div class="panel"><h3>Email and WhatsApp</h3><p class="sub">No engine of their own.</p><p>Both arrive as events and wake a run. Today a separate live conversation answers WhatsApp and reports back afterwards.</p><p>Several chat messages in a row are each saved on arrival. The run starts after a short pause since the latest one, so they reach the model together.</p></div>
-    <div class="panel"><h3>Phone</h3><p class="sub">The voice container stays, as a transport.</p><ul><li>Its tool calls land in the same action history.</li><li>The transcript joins the assignment, and the end of the call is an event.</li></ul></div>
+    <div class="panel"><h3>Phone</h3><p class="sub">The voice container stays, as a transport.</p><ul><li>Its tool calls land in the same action history.</li><li>The transcript joins the assignment, and the end of the call is an event.</li><li>A call and a run of one assignment never act side by side.</li></ul></div>
   </div>
   <h3>A call starts from a brief</h3>
   <p class="prose">The speech model has less room than the text model, and a lookup is a silence on the line. So the text agent thinks before and after the call, and the speech model talks from a short brief.</p>
@@ -439,6 +446,7 @@ svg .off { opacity: 0.16; }
   </div>
   <details class="more"><summary>More: during and after the call</summary><div>
     <p><b>During.</b> The speech model keeps its tools for the rare lookup. No model runs between the ring and the answer.</p>
+    <p><b>A call during a run.</b> The call is answered at once, from the brief. The run learns of it between steps, sends nothing more to that person and ends with a wait.</p>
     <p><b>After.</b> The transcript arrives as an event, and the text agent does the work in a normal run: records, the follow-up, the next wake-up.</p>
     <p><b>Later, if needed.</b> A tool that lets the speech model ask the text agent mid-call. It costs a silence.</p>
   </div></details>
@@ -475,7 +483,7 @@ svg .off { opacity: 0.16; }
   </div>
   <details class="more"><summary>More: what the core already guarantees</summary><div>
     <p><b>Conversations before bulk work.</b> A workspace has a limit on runs in progress, and a person's message is claimed before work a trigger started. An import of 5,000 companies does not delay a chat.</p>
-    <p><b>Finish needs a clear inbox.</b> A message that arrives during the last run gets one more run.</p>
+    <p><b>No ending over unread input.</b> A message that arrives during a run's last step gets one more run, after a finish or a wait.</p>
     <p><b>Three attempts.</b> A run that fails three times is shown as failed. The assignment stays live and tries again later.</p>
     <p><b>No duplicate events.</b> A provider's repeated delivery is recognized on arrival.</p>
     <p><b>Pause and Stop.</b> Stop takes effect at once, also on a run in progress.</p>
@@ -504,18 +512,18 @@ svg .off { opacity: 0.16; }
 
 <section id="clinic">
   <h2>The clinic's agent, mapped</h2>
-  <p class="prose">The live clinic automation is one agent with an 885-line plan. About 250 to 300 lines remain, as tools and routines.</p>
+  <p class="prose">The live clinic automation is one agent with an 885-line plan. About 250 to 300 lines remain, as tools and routines. That is an estimate until the agent is rebuilt.</p>
   <div class="tablewrap"><table class="grid">
     <thead><tr><th>What the plan does today</th><th>Becomes</th><th></th></tr></thead>
     <tbody>
       <tr><td>Answers, books, replies, chooses its next wake-up</td><td>The agent</td><td><span class="tag r">agent</span></td></tr>
-      <tr><td>Picks which child a parent's follow-up is about</td><td>One assignment per child</td><td><span class="tag r">agent</span></td></tr>
+      <tr><td>Picks which child a parent's follow-up is about</td><td>One assignment per child. The parent's number has one owner</td><td><span class="tag r">agent</span></td></tr>
       <tr><td>Three unanswered messages, then ask the team</td><td>Instructions, with the count in the context</td><td><span class="tag r">agent</span></td></tr>
       <tr><td>Loads the card, family, facts and visits</td><td>The default context plus a short function</td><td><span class="tag k">context</span></td></tr>
       <tr><td>Designed HTML emails</td><td>The agent writes the words, the code builds and sends</td><td><span class="tag k">tool</span></td></tr>
       <tr><td>Summary before nudge, page sent once, a call only when asked</td><td>Checks inside the tools that send</td><td><span class="tag k">tool</span></td></tr>
       <tr><td>Contact hours and "may write first now"</td><td>Instructions, and a check in the proactive send tool</td><td><span class="tag k">tool</span></td></tr>
-      <tr><td>Fills the card from a recorded meeting, contacts nobody</td><td>One model step, no assignment</td><td><span class="tag j">routine</span></td></tr>
+      <tr><td>Fills the card from a recorded meeting, contacts nobody</td><td>One model step, one short run</td><td><span class="tag j">routine</span></td></tr>
       <tr><td>Refreshes the patient's page when the card changes</td><td>On a record change</td><td><span class="tag j">routine</span></td></tr>
       <tr><td>Confirms a new or moved visit, reminds the day before</td><td>On the appointment</td><td><span class="tag j">routine</span></td></tr>
       <tr><td>Stop when treatment started or on "do not contact"</td><td>The stop rule, as today</td><td><span class="tag t">runtime</span></td></tr>
@@ -531,7 +539,7 @@ svg .off { opacity: 0.16; }
     <div class="panel"><h3>Stays</h3><ul><li>The runtime core and the action log</li><li>The sandbox</li><li>The voice container, as a transport</li><li>Email and WhatsApp adapters, templates, numbers</li><li>Trust, undo, the stop rule, limits</li></ul></div>
   </div>
   <div class="chain">
-    <div class="node t"><span class="k">1 · the loop</span>Agent, assignment, runs, context, the saved decision, on Mastra. Email only</div><span class="arr">→</span>
+    <div class="node t"><span class="k">1 · the loop</span>Agent, assignment, runs, context, the saved decision, on Mastra. Email only. Five crash cases first</div><span class="arr">→</span>
     <div class="node t"><span class="k">2 · code</span>Tools, routines, context, record and schedule triggers</div><span class="arr">→</span>
     <div class="node t"><span class="k">3 · channels</span>WhatsApp on the same loop, then voice. Measure chat speed</div><span class="arr">→</span>
     <div class="node t"><span class="k">4 · building</span>Guide, MCP, CLI, SDK, the list and the page</div><span class="arr">→</span>
@@ -545,8 +553,8 @@ svg .off { opacity: 0.16; }
   <div class="tablewrap"><table class="grid">
     <thead><tr><th>Item</th><th>The question</th><th>Suggested</th></tr></thead>
     <tbody>
-      <tr><td><b>Reports for people</b></td><td>Where findings land when they belong to no record</td><td>One more tool, "post an update". Updates show on the agent's page and can name a member to tell</td></tr>
-      <tr><td><b>The code file's API</b></td><td>What code gets to work with, and a routine's failure</td><td>The same operations the agent's tools offer. Three attempts, then shown as failed</td></tr>
+      <tr><td><b>Recovery inside a function</b></td><td>A tool dies between two of its steps</td><td>Run it as a fifth crash case, first. If it needs a second engine, try Absurd</td></tr>
+      <tr><td><b>The code file's API</b></td><td>What code gets to work with, and how a step is named</td><td>The same operations the agent's tools offer. The code names a step, or its position does</td></tr>
       <tr><td><b>Mastra's durable agents</b></td><td>Not read in detail</td><td>Read the docs for an hour. Expect the decision to stand</td></tr>
     </tbody>
   </table></div>
@@ -554,7 +562,8 @@ svg .off { opacity: 0.16; }
   <div class="tablewrap"><table class="grid">
     <thead><tr><th>Item</th><th>The question</th><th>Suggested</th></tr></thead>
     <tbody>
-      <tr><td><b>Two assignments, one address</b></td><td>"Can we move both appointments?"</td><td>The last writer gets it and acts for both. Change only if the clinic's eval fails</td></tr>
+      <tr><td><b>Reports for people</b></td><td>Where findings land when they belong to no record</td><td>One more tool, "post an update", shown on the agent's page. Until then a scout sends an email</td></tr>
+      <tr><td><b>Sharing an address</b></td><td>"Can we move both appointments?"</td><td>One owner, and the others pass messages through it. If the clinic's eval reads badly, one assignment per parent</td></tr>
       <tr><td><b>The chat pause</b></td><td>How long to wait for more messages</td><td>Start at 4 seconds, 15 in total. Tune on real chats</td></tr>
       <tr><td><b>Chat speed on Lambda</b></td><td>Is an answer fast enough</td><td>Measure. Add the worker if a typical answer takes over about 8 seconds</td></tr>
       <tr><td><b>Events during a call</b></td><td>Should an urgent one interrupt</td><td>They wait for the run after the call</td></tr>
@@ -569,7 +578,7 @@ svg .off { opacity: 0.16; }
     <tbody>
       <tr><td><b>The Assistant</b></td><td>Should the workspace chat join this loop</td><td>Not now. Decide after the switch</td></tr>
       <tr><td><b>Names</b></td><td>Agent, assignment, run, routine</td><td>Keep them unless a tester trips on one</td></tr>
-      <tr><td><b>The family fence</b></td><td>The clinic's agent runs inside one today</td><td>Drop it. Add a check in a tool only if the eval shows data crossing families</td></tr>
+      <tr><td><b>The family fence</b></td><td>Two unrelated patients share a workspace. A review argued to keep it</td><td>Drop it. Add "a stranger asks about another patient" to the clinic's eval. If it fails, bring it back as one declared rule</td></tr>
     </tbody>
   </table></div>
   <p class="prose">The seconds above are starting values, not measurements.</p>
@@ -583,7 +592,7 @@ svg .off { opacity: 0.16; }
     coord: ['Treatment coordinator.', 'Follows each patient from consultation to treatment start. The agent answers and books; routines confirm visits and refresh the patient\u2019s page.'],
     recep: ['Receptionist.', 'Each call or chat starts an assignment with no record. It answers, writes a task for the team and finishes.'],
     scout: ['Opportunity scout.', 'A schedule wakes one standing assignment. It reads the data, notes what it already reported and writes what is new. It talks to nobody.'],
-    fixed: ['Fixed email only.', 'One trigger and one routine: when a field changes, send a prepared email. No model, no assignment, and still the same agent page.'],
+    fixed: ['Fixed email only.', 'One trigger and one routine: when a field changes, send a prepared email. No model, one short run, and still the same agent page.'],
   };
   const pick = document.getElementById('pick'), cap = document.getElementById('cap');
   const show = (b) => {
