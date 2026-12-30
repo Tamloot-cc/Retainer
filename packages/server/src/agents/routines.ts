@@ -121,20 +121,31 @@ async function callOf(run: AgentRun, delivery: JobDelivery, manifest: AgentManif
   return call;
 }
 
-/** Whether nothing is left to wake the assignment. What the model waits for is one of these. */
+/**
+ * Whether nothing is left to wake the assignment. What the model waits for is one of these,
+ * unless its latest run finished: then only what came after that keeps the assignment.
+ */
 async function isOver(tx: Tx, { workspaceId, jobId }: JobLease) {
+  const [model] = await tx<{ finished: boolean; at: string }[]>`
+    select reported_ending->>'kind'='finish' as finished,finished_at::text as at from job_runs
+    where workspace_id=${workspaceId} and job_id=${jobId} and state='settled' and model_answers>0
+    order by number desc limit 1`;
+  const since = model?.finished ? tx`and created_at>${model.at}::timestamptz` : tx``;
   const [row] = await tx<{ over: boolean }[]>`select not (
     exists(select 1 from job_watches where workspace_id=${workspaceId} and job_id=${jobId}
       and cancelled_at is null and fired_at is null)
     or exists(select 1 from job_questions where workspace_id=${workspaceId} and job_id=${jobId}
       and closed_at is null)
-    or exists(select 1 from job_threads where workspace_id=${workspaceId} and job_id=${jobId})
+    or exists(select 1 from job_threads where workspace_id=${workspaceId} and job_id=${jobId}
+      ${since})
     or exists(select 1 from job_actions where workspace_id=${workspaceId} and job_id=${jobId}
-      and effect_class='send' and status='done'
+      and effect_class='send' and status='done' ${since}
       and (provider_thread_id is not null or provider_message_id is not null))) as over`;
   return (
     !!row?.over &&
-    !(await comingWakes(tx, workspaceId, jobId)).length &&
+    !(await comingWakes(tx, workspaceId, jobId)).some(
+      ({ kind }) => kind === 'wakeup' || !model?.finished,
+    ) &&
     !(await unknownActions(tx, workspaceId, jobId)).length
   );
 }

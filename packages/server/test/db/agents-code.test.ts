@@ -395,6 +395,47 @@ describe.concurrent('a call and its steps', () => {
     expect(await titles(w)).toEqual(['after']);
   }, 40_000);
 
+  it.each([
+    ['ask', [{ tool: 'ask', input: { question: 'Anything else?' } }]],
+    [
+      'wait',
+      [
+        {
+          tool: 'wakeup_set',
+          input: { at: new Date(Date.now() + 3 * 86_400_000).toISOString(), reason: 'Later.' },
+        },
+        { tool: 'wait', input: { for: 'wakeup', note: 'Later.' } },
+      ],
+    ],
+  ])(
+    'goes on before the run ends with %s in the answer that settled it',
+    async (_how, ending) => {
+      const w = await codeWorld(db);
+      w.work();
+      w.mail.mode = 'lose';
+      const agent = await w.codeAgent(act(`${mail('one')} ${task('after')} return 'finished';`));
+      const id = await w.start(agent.id);
+      await w.run(id, [call('act', {}), ask]);
+      const [open] = await steps(w, id);
+      await w.agents.messageAssignment(w.caller, id, { text: 'It arrived.', idempotencyKey: 'a' });
+      const settle = {
+        tool: 'action_resolve',
+        input: { actionId: required(open).id, outcome: 'done', evidence: 'Told so.' },
+      };
+      const { turns } = await w.run(id, [
+        { calls: [settle, ...ending] },
+        (turn) => {
+          expect(turn.events).toContain('finished');
+          return finish();
+        },
+      ]);
+      expect(turns).toHaveLength(2);
+      expect((await w.callOf(id)).status).toBe('done');
+      expect(await titles(w)).toEqual(['after']);
+    },
+    40_000,
+  );
+
   it('forgets what the code did after an unknown step, also when its result came at once', async () => {
     const w = await codeWorld(db);
     w.work();

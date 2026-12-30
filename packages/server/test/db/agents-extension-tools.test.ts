@@ -454,6 +454,53 @@ describe.concurrent('extension tools', () => {
     });
   }, 40_000);
 
+  it('keep the code that limits them until their owner changes it', async () => {
+    const { w, diaryId, connect } = await fixture();
+    w.work();
+    const eve = w.callerOf(w.eve);
+    const entry = {
+      installationId: diaryId,
+      name: 'diary_add',
+      connectionId: await connect(w.ada),
+      codeOnly: true,
+    };
+    const definition = (body: string, changes = {}) =>
+      w.definition({
+        extensionTools: [entry],
+        code: `export const routines = { async act() { ${body} } };`,
+        ...changes,
+      });
+    const checked = () => w.worker.check(w.workspaceId, AbortSignal.timeout(20_000));
+    const agent = await w.agent({ extensionTools: [entry] });
+    const refused = { code: 'not_your_account' };
+    // Code beside a tool that had none is a change too.
+    await expect(
+      w.agents.saveVersion(eve, agent.id, { definition: definition('return;') }),
+    ).rejects.toMatchObject(refused);
+    const first = await w.agents.saveVersion(w.caller, agent.id, {
+      definition: definition('return;'),
+    });
+    await checked();
+    const outcome = `return { outcome: 'other' };`;
+    await expect(
+      w.agents.saveVersion(eve, agent.id, { definition: definition(outcome) }),
+    ).rejects.toMatchObject(refused);
+    // What is around the code is anyone's, and so is an agent without the tool.
+    await w.agents.saveVersion(eve, agent.id, {
+      definition: definition('return;', { instructions: 'Shorter.' }),
+    });
+    await checked();
+    await w.agents.saveVersion(w.caller, agent.id, { definition: definition(outcome) });
+    await checked();
+    await expect(w.agents.restoreVersion(eve, agent.id, first.version.id)).rejects.toMatchObject(
+      refused,
+    );
+    const without = await w.agents.saveVersion(eve, agent.id, {
+      definition: definition('return;', { extensionTools: [] }),
+    });
+    expect(without.version.number).toBeGreaterThan(first.version.number);
+  }, 60_000);
+
   it('never move a call to another member’s account', async () => {
     const f = await fixture();
     const { w } = f;

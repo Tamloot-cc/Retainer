@@ -94,7 +94,7 @@ export const agentsGuide = [
   'Triggers begin when the agent is turned on, and look only forward: nothing from before starts work. They act for the member who saved the running version. An agent’s own writes never fire its own triggers.',
   'Before you turn it on, count with query_records how many records match, and tell your person whom it will write to and when.',
   '## 2c. Code, for what must happen the same way every time',
-  'definition.code is one TypeScript file. Use it for a rule that instructions cannot guarantee: check something before an email goes out, or do fixed steps with no model. Read get_agent_capabilities first: types has every function with its inputs, and extensionTools has the installed tools you can add in definition.extensionTools.',
+  'definition.code is one TypeScript file. Use it for a rule that instructions cannot guarantee: check something before an email goes out, or do fixed steps with no model. Read get_agent_capabilities first: types has every function with its inputs, and extensionTools has the installed tools you can add in definition.extensionTools. When a tool with codeOnly runs on a member’s account, only that member can change the code.',
   '```ts',
   EXAMPLE_CODE,
   '```',

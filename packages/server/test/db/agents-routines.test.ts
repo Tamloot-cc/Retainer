@@ -509,6 +509,42 @@ describe.concurrent('a routine', () => {
     expect(await w.runs(id)).toMatchObject({ state: 'done' });
   }, 60_000);
 
+  it('ends an assignment the model finished, whatever the model had left to wake it', async () => {
+    const w = await world();
+    const agent = await w.codeAgent(routine(`${task('Mine')}`), { triggers: [w.trigger()] });
+    w.work();
+    const id = await w.start(agent.id, { about: w.dana, key: 'record' });
+    const at = new Date(Date.now() + 3 * 86_400_000).toISOString();
+    await w.run(id, [
+      call('email_send', { to: [DANA], subject: 'Your visit', text: 'See you soon.' }),
+      call('wakeup_set', { at, reason: 'Remind Dana of her visit.' }),
+      call('wait', { for: 'wakeup', note: 'Until the visit.' }),
+    ]);
+    await say(w, id);
+    const session = required(await w.claim(id));
+    await session.open();
+    expect(await w.book(agent.id)).toBe(id);
+    await session.answer(finish());
+    expect(await w.job(id)).toMatchObject({ state: 'running' });
+    expect(
+      await w.owner`select 1 from job_wakeups where job_id=${id} and cancelled_at is null`,
+    ).toEqual([]);
+    expect(await w.runs(id)).toMatchObject({ state: 'done' });
+    expect(await w.calls(id)).toMatchObject([{ status: 'done' }]);
+  }, 60_000);
+
+  it('keeps an assignment the model finished for what the routine itself waits for', async () => {
+    const w = await world();
+    const agent = await w.codeAgent(routine(mail('invite')), { triggers: [w.trigger()] });
+    w.work();
+    const id = await w.start(agent.id, { about: w.dana, key: 'record' });
+    const session = required(await w.claim(id));
+    await session.open();
+    await w.book(agent.id);
+    await session.answer(finish());
+    expect(await w.runs(id)).toMatchObject({ state: 'waiting' });
+  }, 60_000);
+
   it('can be waited for while its delivery waits, or its call waits for a step', async () => {
     const w = await world();
     const agent = await w.codeAgent(routine(mail('invite')), { triggers: [w.trigger()] });

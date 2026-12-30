@@ -83,7 +83,9 @@ The runner stays MIT and knows nothing of the server.
   installation. A tool on a member's account also names the connection, and
   only its owner can add it. Another member may save or restore a version that
   keeps an entry the active version already has, unchanged. Dropping `codeOnly`
-  is a change: it would let the model call the tool past the owner's code.
+  is a change: it would let the model call the tool past the owner's code. So is
+  other code in a version that keeps a `codeOnly` entry: only the account's owner
+  can save or restore that.
 - **One account per extension.** Two entries of one extension on different
   accounts are `invalid_input`, as in Jobs. The mailbox is found by its
   provider, never by its place in the list.
@@ -312,7 +314,7 @@ finished steps return their saved results.
   booking is not booked twice.
 - **It is carried on as soon as the step is settled**, by the provider, a
   member or the agent. If the agent settles it, the call is carried on in the
-  same run, before the model is asked again, and `finish` is refused until
+  same run, before the model is asked again, and every ending is refused until
   then. Otherwise the event wakes the assignment and the call is carried on
   first. A step settled without the provider's result returns
   `{ settled: true }`, and the types say so.
@@ -390,6 +392,9 @@ input is:
   `routine`. It is due by its wake-up, by the schedule the assignment stands
   for, by a delivery that waits its turn or by a call that waits for a step.
   `wait` for `wakeup` needs something that wakes the model itself.
+- **The model's `finish` holds.** A routine's delivery that came meanwhile still
+  gets its run. What the model had set is cancelled all the same, and the
+  assignment ends after that run unless the routine itself waits for something.
 - A routine whose call a member drops ends as failed.
 - A routine that sent an email leaves its assignment open for the answer, which
   the model reads. The assignment ends at its time limit if none comes.

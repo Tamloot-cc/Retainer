@@ -234,7 +234,7 @@ export class AgentRun {
         ? { code: 'unread_events' }
         : last.calls.some((other) => other !== call && other.status !== 'done')
           ? { code: 'ending_with_failed_call' }
-          : (last.ending as { kind?: string }).kind === 'finish' && (await this.canContinue())
+          : (await this.canContinue())
             ? { code: 'call_continues' }
             : last.calls.some(
                   (other) =>

@@ -20,6 +20,7 @@ import {
   abandonDispatches,
   addRunCause,
   assertJobPlanNotStopping,
+  cancelWaits,
   causeOf,
   closeJob,
   closeQuestions,
@@ -37,6 +38,7 @@ import {
   runsUsed,
   staleLease,
   stopRetiredJobs,
+  unclaimedDelivery,
 } from './state.js';
 import {
   type ClaimedJobRun,
@@ -779,7 +781,7 @@ export class JobEngine {
         if (!(error instanceof AppError) || error.status !== 422) throw error;
         return this.failAttempt(tx, job, run, now, error.code);
       }
-      const late = await hasUnclaimedDelivery(tx, job);
+      const late = await unclaimedDelivery(tx, job);
       let state: JobState = 'waiting';
       if (ending.kind === 'finish' && !late) state = 'done';
       else if (run.final_reason) state = 'expired';
@@ -814,6 +816,8 @@ export class JobEngine {
         );
         return result;
       }
+      // It finished, and only a routine that waited its turn keeps it: what it had set is over.
+      if (ending.kind === 'finish' && late?.routines) await cancelWaits(tx, job);
       let next = timer;
       if (ending.kind === 'ask') {
         await closeQuestions(tx, job.id);

@@ -160,7 +160,8 @@ export class ExtensionTools {
 
   /**
    * Checks the tools a member saves. A tool on a member's account can be added
-   * only by its owner; one the live version already has may stay as it is.
+   * only by its owner; one the live version already has may stay as it is. With `codeOnly` the
+   * code is what limits the account, so only the owner changes that too.
    */
   async check(
     tx: Tx,
@@ -188,7 +189,18 @@ export class ExtensionTools {
           `${entry.name} sends email, which goes through channels.email. Take it out of extensionTools and use email_send or email_reply.`,
           at,
         );
-      if (kept.has(key(entry))) continue;
+      const connection = connections.find(({ named }) => named === entry.connectionId);
+      const theirs = !!connection && connection.owner_id !== userId;
+      if (kept.has(key(entry))) {
+        if (theirs && entry.codeOnly && definition.code !== live?.code)
+          throw new AppError(
+            403,
+            'not_your_account',
+            `The code decides what ${entry.name} does on ${connection.owner ?? 'another member'}’s account, so only they can change it. Ask them to save this version, or take ${entry.name} out of extensionTools.`,
+            at,
+          );
+        continue;
+      }
       if (!tool)
         throw refused(
           `There is no installed tool ${entry.name} in that installation. Read the capabilities for the ones you can list.`,
@@ -204,13 +216,12 @@ export class ExtensionTools {
           );
         continue;
       }
-      const connection = connections.find(({ named }) => named === entry.connectionId);
       if (!connection || connection.installation_id !== entry.installationId)
         throw refused(
           `${entry.name} runs on a member’s account: name your connection in connectionId.`,
           at,
         );
-      if (connection.owner_id !== userId)
+      if (theirs)
         throw new AppError(
           403,
           'not_your_account',
