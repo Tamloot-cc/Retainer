@@ -89,11 +89,15 @@ async function runSandbox(
     );
   let ended = false;
   let steps = Promise.resolve();
+  /** The call's end. A step under way still finishes first, so its result is known by then. */
+  const end = (outcome: Outcome) => {
+    ended = true;
+    steps.then(() => resolve(outcome), reject);
+  };
   const take = (message: z.infer<typeof messageSchema>, line: string) => {
     if (ended || message.kind === 'log') return;
     if (UNSTORABLE.test(line)) {
-      ended = true;
-      return resolve({
+      return end({
         ok: false,
         code: 'invalid_text',
         message:
@@ -129,41 +133,37 @@ async function runSandbox(
       steps.catch(reject);
       return;
     }
-    ended = true;
-    // Steps the code did not wait for still finish before the call ends.
-    steps.then(() => {
-      if (message.kind === 'error') {
-        const code = z
-          .string()
-          .regex(/^[a-z][a-z0-9_]{0,79}$/)
-          .safeParse(message.code);
-        return resolve({
-          ok: false,
-          code: code.success ? code.data : 'function_failed',
-          message: cutText(message.message ?? 'the function failed', 2000),
-        });
-      }
-      const bytes = Buffer.byteLength(JSON.stringify(message.result));
-      resolve(
-        bytes > AGENT_CODE_LIMITS.resultBytes
-          ? {
-              ok: false,
-              code: 'result_too_large',
-              message: `the result is ${bytes} bytes and the limit is ${AGENT_CODE_LIMITS.resultBytes}`,
-            }
-          : { ok: true, result: message.result },
-      );
-    }, reject);
+    if (message.kind === 'error') {
+      const code = z
+        .string()
+        .regex(/^[a-z][a-z0-9_]{0,79}$/)
+        .safeParse(message.code);
+      return end({
+        ok: false,
+        code: code.success ? code.data : 'function_failed',
+        message: cutText(message.message ?? 'the function failed', 2000),
+      });
+    }
+    const bytes = Buffer.byteLength(JSON.stringify(message.result));
+    end(
+      bytes > AGENT_CODE_LIMITS.resultBytes
+        ? {
+            ok: false,
+            code: 'result_too_large',
+            message: `the result is ${bytes} bytes and the limit is ${AGENT_CODE_LIMITS.resultBytes}`,
+          }
+        : { ok: true, result: message.result },
+    );
   };
   let buffer = '';
   child.stdout.setEncoding('utf8');
   child.stdout.on('data', (chunk: string) => {
+    if (ended) return;
     buffer += chunk;
     if (Buffer.byteLength(buffer) > MAX_IPC_BYTES) {
-      ended = true;
-      return resolve({ ok: false, code: 'result_too_large', message: 'the code sent too much' });
+      return end({ ok: false, code: 'result_too_large', message: 'the code sent too much' });
     }
-    for (let index = buffer.indexOf('\n'); index >= 0; index = buffer.indexOf('\n')) {
+    for (let index = buffer.indexOf('\n'); index >= 0 && !ended; index = buffer.indexOf('\n')) {
       const line = buffer.slice(0, index);
       buffer = buffer.slice(index + 1);
       let raw: unknown;
@@ -174,8 +174,7 @@ async function runSandbox(
       if (message.success) take(message.data, line);
       else {
         // A step called without a name, for one. The code's own mistake.
-        ended = true;
-        resolve({
+        end({
           ok: false,
           code: 'invalid_step',
           message: 'a step takes a name of 1 to 200 characters and a JSON input',
@@ -188,7 +187,7 @@ async function runSandbox(
   child.once('close', () => {
     // Out of memory, or an endless await: the code's own end.
     if (!ended)
-      resolve({ ok: false, code: 'function_failed', message: 'the code ended without a result' });
+      end({ ok: false, code: 'function_failed', message: 'the code ended without a result' });
   });
   signal.addEventListener('abort', onAbort, { once: true });
   if (signal.aborted) onAbort();

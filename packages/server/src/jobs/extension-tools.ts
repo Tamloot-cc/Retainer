@@ -54,8 +54,8 @@ export function jobExtensionTools(catalog: RuntimeCatalog, queue: ExtensionQueue
         connectionId: account.connectionId,
         functionId: tool.functionId,
         input: action.resolved_input,
-        // A read that was lost is asked again as a job of its own.
-        dedupeKey: `job-action:${action.id}${action.effect_class === 'read' ? `:${lease.fence}` : ''}`,
+        // A read that was lost is asked again as a job of its own. Every run counts its fence anew.
+        dedupeKey: `job-action:${action.id}${action.effect_class === 'read' ? `:${lease.runId}:${lease.fence}` : ''}`,
         cause: [...new Set([...run.cause, run.plan_id])],
         depth: run.cause_depth + 1,
         expiresAt: run.effects_until,

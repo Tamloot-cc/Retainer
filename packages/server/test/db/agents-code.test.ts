@@ -1,5 +1,5 @@
 import type { AgentCheckProblem } from '@retainer/shared';
-import { beforeAll, describe, expect, it, vi } from 'vitest';
+import { beforeAll, describe, expect, it } from 'vitest';
 import { builtInCodeTools, CTX_TOOLS } from '../../src/agents/code.js';
 import { FunctionQueue } from '../../src/agents/functions.js';
 import { agentsGuide } from '../../src/agents/guide.js';
@@ -9,6 +9,7 @@ import { lockJobThread, lockPlanRouting } from '../../src/job-runtime/delivery.j
 import { promptingDelivery } from '../../src/job-runtime/plan-rules.js';
 import { createRecord } from '../../src/records/service.js';
 import { type CodeWorld, codeWorld } from '../helpers/agent-code.js';
+import { runnerFor } from '../helpers/agent-code-runner.js';
 import { call, finish, required, result } from '../helpers/agents.js';
 import { useTestDatabase } from '../helpers/db.js';
 
@@ -433,44 +434,43 @@ describe.concurrent('a call and its steps', () => {
       tried(!!sent.dispatchGranted);
       return sent;
     };
-    // The worker saves the failure once the email waits, and the queue tries it while the run is live.
-    const save = FunctionQueue.prototype.finish;
-    const finishing = vi
-      .spyOn(FunctionQueue.prototype, 'finish')
-      .mockImplementation(async function (this: FunctionQueue, ...args) {
-        // Workers of the tests before this one may still be running.
-        if (args[0].workspaceId !== w.workspaceId) return save.apply(this, args);
-        await waiting;
-        const saved = await save.apply(this, args);
+    // A runner that answers while the email waits, and a queue that tries it while the run is live.
+    class Queue extends FunctionQueue {
+      override async finish(...args: Parameters<FunctionQueue['finish']>) {
+        const saved = await super.finish(...args);
         release();
         await granted;
         return saved;
-      });
-    try {
-      w.work();
-      const agent = await w.codeAgent(
-        // The loop gives the email time to reach the server before the sandbox ends.
-        act(`const one = ctx.email_send('one', { to: ['${DANA}'], subject: 'Your visit', text: 'Hello' });
-          await null;
-          for (let i = 0; i < 1e9; i++);
-          await Promise.all([one,
-            ctx.upsert_record('two', { object: 'task', values: { title: '😀'.slice(0, 1) } })]);`),
-      );
-      const id = await w.start(agent.id);
-      await w.run(id, [call('act', {}), ask]);
-      const failed = await w.callOf(id);
-      expect(failed).toMatchObject({
-        status: 'failed',
-        error_code: 'invalid_text',
-        result: { steps: [{ step: 'one', status: 'failed' }] },
-      });
-      expect(await granted).toBe(false);
-      const [job] = await w.owner`select send_count from jobs where id=${id}`;
-      expect(job?.send_count).toBe(0);
-    } finally {
-      release();
-      finishing.mockRestore();
+      }
     }
+    const real = runnerFor(w.origin);
+    w.work(
+      w.make({
+        functions: new Queue(w.sql),
+        runner: {
+          ...real,
+          invoke: async (target, invocation, signal) => {
+            const running = real.invoke(target, invocation, signal);
+            await waiting;
+            void running.catch(() => {});
+            return {
+              status: 'succeeded',
+              output: { ok: false, code: 'function_failed', message: 'It ended.' },
+            } as Awaited<typeof running>;
+          },
+        },
+      }),
+    );
+    const agent = await w.codeAgent(act(mail('one')));
+    const id = await w.start(agent.id);
+    await w.run(id, [call('act', {}), ask]);
+    expect(await w.callOf(id)).toMatchObject({
+      status: 'failed',
+      result: { steps: [{ step: 'one', status: 'failed' }] },
+    });
+    expect(await granted).toBe(false);
+    const [job] = await w.owner`select send_count from jobs where id=${id}`;
+    expect(job?.send_count).toBe(0);
   }, 40_000);
 
   it('spends by the limit that holds now, on the code it began with', async () => {

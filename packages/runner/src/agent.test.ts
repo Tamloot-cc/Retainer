@@ -61,7 +61,9 @@ export async function context(ctx: Ctx) { return 'about ' + ctx.assignment.about
 async function call(
   code: string,
   target: AgentFunctionInvocation['call'],
-  answer: (request: AgentStepRequest) => AgentStepResult | Response,
+  answer: (
+    request: AgentStepRequest,
+  ) => AgentStepResult | Response | Promise<AgentStepResult | Response>,
   { state = () => new Response('{}'), signal = AbortSignal.timeout(20_000) } = {},
 ) {
   const checked = await check(code);
@@ -89,7 +91,7 @@ async function call(
   return executeAgentFunction(invocation, signal, (async (url: URL, init: RequestInit) => {
     expect(init.headers).toMatchObject({ authorization: 'Bearer secret-token' });
     if (url.pathname.endsWith('/state')) return state();
-    const result = answer(JSON.parse(init.body as string) as AgentStepRequest);
+    const result = await answer(JSON.parse(init.body as string) as AgentStepRequest);
     return result instanceof Response ? result : Response.json(result);
   }) as typeof fetch);
 }
@@ -228,6 +230,32 @@ describe('a call', () => {
     for (const fine of [String.raw`'a\\u0000b'`, String.raw`'\\ud83d'`, `'Thanks 😀'`])
       expect(await say(fine)).toMatchObject({ output: { ok: true } });
   }, 40_000);
+
+  it.each([
+    ['half an emoji', `ctx.get_context('two', { record: '😀'.slice(0, 1) })`, 'invalid_text'],
+    ['a step without a name', `ctx.get_context('', { record: 'a' })`, 'invalid_step'],
+    ['too much output', `ctx.get_context('two', { record: 'x'.repeat(9_000_000) })`, null],
+  ])(
+    'waits for the step under way when it ends the call for %s',
+    async (_name, second, code) => {
+      let saved = false;
+      const found = await call(
+        `export const routines = { async a(_: RoutineEvent, ctx: Ctx) {
+          await Promise.all([ctx.get_context('one', { record: 'a' }), ${second}]);
+          return { outcome: '' };
+        } };`,
+        { kind: 'routine', name: 'a', input: {} },
+        async () => {
+          await new Promise((resolve) => setTimeout(resolve, 500));
+          saved = true;
+          return { status: 'done', result: {} };
+        },
+      );
+      expect(found).toMatchObject({ output: { ok: false, ...(code && { code }) } });
+      expect(saved).toBe(true);
+    },
+    40_000,
+  );
 
   it('shows the author a long error of a file that does not load', async () => {
     const { problems } = await check(

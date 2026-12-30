@@ -248,6 +248,55 @@ describe.concurrent('extension tools', () => {
     expect(f.asked).toHaveLength(3);
   }, 60_000);
 
+  it('ask a read again that an earlier run lost', async () => {
+    const f = await fixture();
+    const { w } = f;
+    const agent = await w.agent({
+      extensionTools: [{ installationId: f.clinicId, name: 'find_slots' }],
+    });
+    const id = await w.start(agent.id);
+    let release = () => {};
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    f.answer(async () => held.then(() => ({ at: 'too late' })));
+    const session = required(await w.claim(id));
+    await session.open();
+    const saved = await session.save(call('find_slots', {}));
+    if (saved.ended) throw new Error('the run ended');
+    const lost = w.runtime.carry(session.lease, required(saved.calls[0]).actionId).catch(() => {});
+    await w.waitFor(async () => expect(f.asked).toHaveLength(1));
+    await w.expireLease(id);
+    await lost;
+    // The other attempts fail before they reach the read, which the extension finishes for nobody.
+    const due = () =>
+      w.owner`update jobs set next_run_at=clock_timestamp(),retry_after=null where id=${id}`;
+    for (let attempt = 2; attempt <= 3; attempt++) {
+      await due();
+      const { lease } = await w.waitFor(async () => required(await w.claim(id)));
+      expect(lease.runId).toBe(session.lease.runId);
+      await w.engine.fail(lease, 'agent_runtime_unavailable');
+      release();
+    }
+    await w.waitFor(async () =>
+      expect(
+        await w.owner`select 1 from extension_jobs where workspace_id=${w.workspaceId}
+          and status='succeeded'`,
+      ).toHaveLength(1),
+    );
+    f.answer(async () => ({ at: 'ten' }));
+    await due();
+    const { turns, lease } = await w.run(id, [
+      (turn) => {
+        expect(turn.context).toMatch(/find_slots[^\n]*→[^\n]*ten/);
+        return finish();
+      },
+    ]);
+    expect(lease.runId).not.toBe(session.lease.runId);
+    expect(turns).toHaveLength(1);
+    expect(f.asked).toHaveLength(2);
+  }, 60_000);
+
   it('are added by the owner of their account, and kept by another member', async () => {
     const { w, diaryId, connect } = await fixture();
     const adas = await connect(w.ada);
