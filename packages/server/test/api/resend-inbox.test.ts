@@ -9,6 +9,7 @@ import {
   voiceAgentDefinition,
 } from '@retainer/shared';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { extensionMailboxes } from '../../src/agents/mail.js';
 import type { Caller } from '../../src/caller.js';
 import { inWorkspace, lockSchemaShared } from '../../src/db/tx.js';
 import { ExtensionCatalog } from '../../src/extensions/catalog.js';
@@ -482,6 +483,37 @@ describe('Resend Inbox through the real API, queue and RLS Postgres', () => {
     expect(textA).not.toContain(`Secret for ${inboxB.address}`);
     const record = await app.request(`/v1/records/${eventA?.event_id}`, { key: a.keys.admin });
     expect(JSON.stringify(record.body)).toContain(dana.body.id);
+
+    // An agent may name the email by its event or by the reference its text shows, in its
+    // own inbox only.
+    const mailbox = extensionMailboxes(
+      app.sql,
+      { functions: [] } as never,
+      {} as never,
+    ).resend_inbox;
+    const answer = (replyTo = '') =>
+      inWorkspace(app.sql, a.workspace.id, async (tx) =>
+        mailbox?.resolve(
+          tx,
+          a.workspace.id,
+          {
+            provider: 'resend-inbox',
+            installationId: a.id,
+            registrationId: randomUUID(),
+            connectionId: null,
+            ownerId: null,
+            generation: null,
+          },
+          { tool: 'email_reply', input: { replyTo, text: 'Hi Dana' } },
+        ),
+      );
+    const named = await answer(eventA?.event_id);
+    expect(named).toMatchObject({
+      input: { replyReference: eventA?.item },
+      recipients: ['dana@example.com'],
+    });
+    expect(await answer(eventA?.item)).toEqual(named);
+    await expect(answer(eventB?.item)).rejects.toMatchObject({ code: 'invalid_input' });
 
     // B tries A's reference: refused before any Resend request.
     resend.calls.length = 0;

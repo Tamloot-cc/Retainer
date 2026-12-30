@@ -241,6 +241,8 @@ export function extensionMailboxes(
         };
         return mail;
       }
+      // The event's ID, or the reply reference printed in the email, which is all
+      // the model has for a message it reads in the conversation.
       const { replyTo, text } = request.input;
       const [target] = await tx<
         { item_id: string; account_id: string; thread_id: string | null; body: string }[]
@@ -248,7 +250,8 @@ export function extensionMailboxes(
           join source_items i on i.workspace_id=r.workspace_id and i.id=r.item_id
           join source_bindings s on s.workspace_id=i.workspace_id and s.account_id=i.account_id
           join event_bodies b on b.workspace_id=r.workspace_id and b.event_id=r.event_id
-        where r.workspace_id=${workspaceId} and r.event_id=${replyTo} and r.is_current
+        where r.workspace_id=${workspaceId} and r.is_current
+          and (r.event_id=${replyTo} or r.item_id=${replyTo})
           and i.state='live' and s.installation_id=${account.installationId}
           and s.connection_id is null`;
       if (!target)

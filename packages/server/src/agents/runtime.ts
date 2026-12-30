@@ -43,7 +43,13 @@ import { DEFAULT_AGENT_MODEL } from './definition.js';
 import { localTools } from './local-tools.js';
 import { adapterFor, type MailAdapter, type Mailboxes } from './mail.js';
 import { modelUsd } from './prices.js';
-import { AgentRun, type EndingRefusal, RUN_ANSWERS, type RunPorts } from './run.js';
+import {
+  AgentRun,
+  type EndingRefusal,
+  RUN_ANSWERS,
+  RUN_ANSWERS_WARNING,
+  type RunPorts,
+} from './run.js';
 import { type Decided, decideCall, isEndingTool, toolList, toolOutput } from './tools.js';
 
 /** A record in the prompt takes at most this many characters. */
@@ -71,6 +77,14 @@ const view = (settlement: JobSettlement): AgentRunSettlement => ({
 });
 const noEnding = () =>
   new AppError(409, 'run_no_ending', 'The run did not end with wait, ask or finish.');
+
+/** Said near the end of a run, so the model ends it instead of having it cut off. */
+const answersWarning = (left: number) =>
+  left > RUN_ANSWERS_WARNING
+    ? []
+    : [
+        `[run limit] This run has ${left === 1 ? '1 answer' : `${left} answers`} left, this one included. Save what matters in your notes and end it with wait, ask or finish. If work is left, set a wake-up for a minute from now first and wait for it, unless this is the assignment's last run: then finish and say what is left.`,
+      ];
 
 /**
  * One run of an agent, as the agent role drives it (agents-rebuild-step-1
@@ -223,11 +237,14 @@ export class AgentRuntime {
   }
 
   /**
-   * Whether the model may be asked again. A run takes ten answers, and an
-   * assignment whose model spend passed its limit expires once its saved calls
-   * are finished (§4).
+   * Whether the model may be asked again, and how many answers the run has
+   * left. A run takes `RUN_ANSWERS`, and an assignment whose model spend
+   * passed its limit expires once its saved calls are finished (§4).
    */
-  private async beforeModel(run: AgentRun, definition: AgentDefinition) {
+  private async beforeModel(
+    run: AgentRun,
+    definition: AgentDefinition,
+  ): Promise<{ ended: AgentRunSettlement } | { ended?: undefined; answersLeft: number }> {
     const lease = run.lease;
     const state = await this.tx(lease, async (tx) => {
       const [row] = await tx<{ answers: number }[]>`select model_answers as answers from job_runs
@@ -238,14 +255,14 @@ export class AgentRuntime {
       };
     });
     if (state.spent >= definition.limits.modelUsd)
-      return this.tx(lease, async (tx): Promise<AgentRunSettlement> => {
+      return this.tx(lease, async (tx) => {
         await admitJob(tx, lease);
         const job = await lockJob(tx, lease.workspaceId, lease.jobId);
         if (job) await closeJob(tx, job, 'expired', 'limit_reached');
-        return { state: 'expired', retrying: false };
+        return { ended: { state: 'expired' as const, retrying: false } };
       });
-    if (state.answers >= RUN_ANSWERS) return view(await run.fail(noEnding()));
-    return undefined;
+    if (state.answers >= RUN_ANSWERS) return { ended: view(await run.fail(noEnding())) };
+    return { answersLeft: RUN_ANSWERS - state.answers };
   }
 
   private async loaded(lease: JobLease): Promise<Loaded> {
@@ -277,8 +294,8 @@ export class AgentRuntime {
       const finished = await run.finishDecided();
       const settled = await run.end(finished);
       if (settled) return { ended: view(settled) };
-      const stop = await this.beforeModel(run, definition);
-      if (stop) return { ended: stop };
+      const budget = await this.beforeModel(run, definition);
+      if (budget.ended) return { ended: budget.ended };
 
       const { host } = this.options;
       const caller = await this.caller(lease, undefined, name);
@@ -330,7 +347,10 @@ export class AgentRuntime {
         records,
         conversation: gathered.conversation,
         steps: decisions.map(renderStep),
-        events: await this.events(lease, deliveries, claimed.timeZone),
+        events: [
+          ...(await this.events(lease, deliveries, claimed.timeZone)),
+          ...answersWarning(budget.answersLeft),
+        ],
         now: claimed.now,
         timeZone: claimed.timeZone,
       });
@@ -460,13 +480,15 @@ export class AgentRuntime {
     try {
       const settled = await run.end();
       if (settled) return { ended: view(settled) };
-      const stop = await this.beforeModel(run, definition);
-      if (stop) return { ended: stop };
+      const budget = await this.beforeModel(run, definition);
+      if (budget.ended) return { ended: budget.ended };
       const deliveries = await run.events(after);
+      const events = [
+        ...(await this.events(lease, deliveries, claimed.timeZone)),
+        ...answersWarning(budget.answersLeft),
+      ];
       return {
-        events: deliveries.length
-          ? (await this.events(lease, deliveries, claimed.timeZone)).join('\n\n')
-          : null,
+        events: events.length ? events.join('\n\n') : null,
         seq: deliveries.at(-1)?.seq ?? after,
       };
     } catch (error) {

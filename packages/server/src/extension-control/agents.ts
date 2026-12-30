@@ -1,4 +1,4 @@
-import { invokeEvent, type LambdaEventInvoke } from '../agent-sessions/dispatch.js';
+import { invokeEvent, type LambdaEventInvoke, wakeFunction } from '../agent-sessions/dispatch.js';
 import type { RetainerToolHost } from '../agent-sessions/tools.js';
 import { bindAgentMailbox } from '../agents/definition.js';
 import { extensionMailboxes } from '../agents/mail.js';
@@ -44,12 +44,12 @@ export function agentsFrom(
   // lost costs time only: the function's schedule finds the assignment.
   const wake = target
     ? (workspaceId: string, assignmentId: string) =>
-        void invoke(
+        wakeFunction(
+          'an assignment',
           target,
-          new TextEncoder().encode(
-            JSON.stringify({ task: 'run-assignment', workspaceId, assignmentId }),
-          ),
-        ).catch((error: unknown) => log.error('Waking an assignment failed.', error))
+          { task: 'run-assignment', workspaceId, assignmentId },
+          invoke,
+        )
     : undefined;
   return {
     engine,
