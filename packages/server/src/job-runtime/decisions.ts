@@ -159,11 +159,17 @@ export async function openDecisions(tx: Tx, lease: JobLease): Promise<SavedDecis
   }));
 }
 
-/** Whether runs that failed since the job last settled left answers a new run must continue. */
+/**
+ * Whether runs that failed since the job last settled left answers a new run must
+ * continue: answers with a call not yet carried out. An answer whose calls all
+ * finished holds the job to nothing, so it takes its plan's newer version.
+ */
 export async function hasDecisionsToRecover(tx: Tx, workspaceId: string, jobId: string) {
   const [row] = await tx`select 1 from job_decisions d join job_runs r
     on r.workspace_id=d.workspace_id and r.id=d.run_id
     where d.workspace_id=${workspaceId} and d.job_id=${jobId} and r.state in ('failed','fenced')
+      and exists(select 1 from job_actions a where a.workspace_id=d.workspace_id
+        and a.decision_id=d.id and a.status='pending')
       and r.number>(select coalesce(max(number),0) from job_runs
         where job_id=${jobId} and state='settled') limit 1`;
   return !!row;

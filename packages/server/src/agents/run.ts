@@ -360,7 +360,18 @@ export class AgentRun {
         if (endsRun(error)) throw error;
         // Refused before it left, as a message too long for the provider: the model is told.
         const refused = await this.tx(async (tx) => {
-          const ended = await refuseReserved(tx, action, (error as AppError).code);
+          // Under the job's lock, on the action as it is now: a retry of this request that
+          // overlaps it refuses once, and the charge comes back once.
+          await admitJob(tx, this.lease);
+          const now = await readAction(
+            tx,
+            this.lease.workspaceId,
+            this.lease.jobId,
+            action.id,
+            true,
+          );
+          if (now.status !== 'pending' || now.dispatch_state !== 'reserved') return now;
+          const ended = await refuseReserved(tx, now, (error as AppError).code);
           if (ended.status !== 'failed') return ended;
           const [told] = await tx<JobAction[]>`update job_actions
             set result=${tx.json({ message: (error as AppError).message })}
