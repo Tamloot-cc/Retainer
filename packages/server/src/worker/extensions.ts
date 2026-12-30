@@ -15,6 +15,7 @@ import { type ClaimedJob, ExtensionQueue } from '../extension-runtime/queue.js';
 import { MODEL_PROXY_PATH, type RunTokens } from '../extension-runtime/tokens.js';
 import type { ExtensionCatalog } from '../extensions/catalog.js';
 import type { Extensions } from '../extensions/service.js';
+import { jobRules } from '../jobs/rules.js';
 import { loadSchemaState } from '../schema/load.js';
 
 const executableSchema = z.strictObject({
@@ -120,6 +121,7 @@ export class ExtensionExecutor {
       options.catalog.runtime,
       undefined,
       options.activation,
+      jobRules,
     );
   }
   async execute(job: ClaimedJob) {

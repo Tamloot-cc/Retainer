@@ -85,7 +85,7 @@ export async function sendRefusal(
   lease: JobLease,
   checks: JobRules | undefined,
   { checkGap = true }: { checkGap?: boolean } = {},
-): Promise<'stop_rule' | 'send_gap' | null> {
+): Promise<'stop_rule' | Date | null> {
   const [job] = await tx<
     { plan_id: string; focus_record_id: string | null; rules: JobPlanRules | null }[]
   >`
@@ -106,7 +106,7 @@ export async function sendRefusal(
     job.rules,
     await jobClock(tx),
   );
-  return allowed ? 'send_gap' : null;
+  return allowed;
 }
 
 /** What this plan already did for the focus record (§9.2), from `jobs` and `job_actions`. */
@@ -238,16 +238,10 @@ export function movedAuthority(old: JobAuthority, version: JobVersion): JobAutho
   };
 }
 
-/**
- * The authority of an agent's assignment on one version of the agent: the
- * member it acts for stays, and the tools and the mailbox are the version's,
- * whoever started the assignment. No member approves a version change.
- */
+// The starter remains the principal. Claim binds the pinned version's mailbox.
 export function agentAuthority(
   member: Pick<JobAuthority, 'principalUserId' | 'questionRecipientUserId'>,
-  version: Pick<JobVersion, 'grant_ceiling'>,
 ): JobAuthority {
-  const grant = version.grant_ceiling;
   return {
     basis: 'member',
     trigger: false,
@@ -256,7 +250,7 @@ export function agentAuthority(
     scopes: ['read', 'write'],
     records: [],
     model: false,
-    tools: grant.tools,
-    accounts: grant.triggerMember?.accounts ?? [],
+    tools: [],
+    accounts: [],
   };
 }

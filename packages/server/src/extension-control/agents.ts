@@ -1,5 +1,6 @@
 import { invokeEvent, type LambdaEventInvoke } from '../agent-sessions/dispatch.js';
 import type { RetainerToolHost } from '../agent-sessions/tools.js';
+import { bindAgentMailbox } from '../agents/definition.js';
 import { extensionMailboxes } from '../agents/mail.js';
 import { AgentRuntime } from '../agents/runtime.js';
 import { Agents } from '../agents/service.js';
@@ -31,11 +32,13 @@ export function agentsFrom(
 ) {
   const secret = config.RETAINER_JOB_ENDING_SECRET;
   if (!config.RETAINER_AGENTS || !secret) return undefined;
+  const mailboxes = extensionMailboxes(sql, catalog, new ExtensionQueue(sql, catalog), wakeTools);
   const engine = new JobEngine(sql, secret, {
     concurrency: config.RETAINER_JOBS_CONCURRENCY,
+    bindMailbox: bindAgentMailbox(mailboxes),
     rules: jobRules,
   });
-  const mailboxes = extensionMailboxes(sql, catalog, new ExtensionQueue(sql, catalog), wakeTools);
+
   const target = config.RETAINER_AGENTS_FUNCTION;
   // Hosted, an assignment that was started or told something runs at once. A wake that is
   // lost costs time only: the function's schedule finds the assignment.

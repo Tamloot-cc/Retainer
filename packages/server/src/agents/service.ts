@@ -48,7 +48,7 @@ import {
 } from '../job-runtime/delivery.js';
 import { setPlanPause } from '../job-runtime/pause.js';
 import { agentAuthority } from '../job-runtime/plan-rules.js';
-import { closeJob, isLiveJob, lockJob } from '../job-runtime/state.js';
+import { closeJob, isLiveJob, lockJob, runsUsed, wakeFailingJobs } from '../job-runtime/state.js';
 import type { JobAction, JobVersion, JobView } from '../job-runtime/types.js';
 import { pendingWakeups } from '../job-runtime/wakeups.js';
 import { actForPerson, trustRequired } from '../trust.js';
@@ -219,12 +219,11 @@ export class Agents {
   private async insertVersion(
     tx: Tx,
     caller: Caller,
-    member: Member,
     planId: string,
     input: { name: string; description: string | null; definition: AgentDefinition },
   ) {
     const ws = caller.workspaceId;
-    const columns = await versionColumns(tx, ws, this.mailboxes, input.definition, member);
+    const columns = await versionColumns(tx, ws, this.mailboxes, input.definition);
     // The core runs only an approved version. Saving is the approval: there is no step for it.
     const [version] = await tx<{ id: string }[]>`
       insert into job_plan_versions(workspace_id,plan_id,number,name,description,goal,
@@ -240,6 +239,7 @@ export class Agents {
     if (!version) throw new Error('agent version insert returned no row');
     await tx`update job_plans set active_version_id=${version.id},updated_at=clock_timestamp()
       where workspace_id=${ws} and id=${planId}`;
+    await wakeFailingJobs(tx, ws, [planId]);
     return version.id;
   }
 
@@ -247,12 +247,12 @@ export class Agents {
   async create(caller: Caller, raw: CreateAgentInput): Promise<AgentDetail> {
     const input = createAgentSchema.parse(raw);
     return this.tx(caller, async (tx) => {
-      const member = await this.member(tx, caller, 'create an agent');
+      await this.member(tx, caller, 'create an agent');
       await lockJobConfiguration(tx, caller.workspaceId);
       const [plan] = await tx<{ id: string }[]>`insert into job_plans(workspace_id,kind,created_by)
         values(${caller.workspaceId},'agent',${tx.json(jsonValue(caller.actor))}) returning id`;
       if (!plan) throw new Error('agent insert returned no row');
-      await this.insertVersion(tx, caller, member, plan.id, {
+      await this.insertVersion(tx, caller, plan.id, {
         name: input.name,
         description: input.description ?? null,
         definition: input.definition,
@@ -272,12 +272,12 @@ export class Agents {
   ): Promise<AgentVersionSaved> {
     const input = saveAgentVersionSchema.parse(raw);
     return this.tx(caller, async (tx) => {
-      const member = await this.member(tx, caller, 'change an agent');
+      await this.member(tx, caller, 'change an agent');
       await lockJobConfiguration(tx, caller.workspaceId, true);
       await lockPlanRouting(tx, caller.workspaceId, uuid.parse(id));
       const before = await this.row(tx, caller.workspaceId, id, true);
       if (before.status === 'archived') throw archived();
-      await this.insertVersion(tx, caller, member, before.id, {
+      await this.insertVersion(tx, caller, before.id, {
         name: input.name ?? before.name ?? '',
         description: input.description ?? before.description,
         definition: input.definition,
@@ -296,32 +296,24 @@ export class Agents {
   /** The undo of a saved version: an earlier version runs again. */
   async restoreVersion(caller: Caller, id: string, versionId: string): Promise<AgentDetail> {
     return this.tx(caller, async (tx) => {
-      const member = await this.member(tx, caller, 'change an agent');
+      await this.member(tx, caller, 'change an agent');
       await lockJobConfiguration(tx, caller.workspaceId, true);
       await lockPlanRouting(tx, caller.workspaceId, uuid.parse(id));
       const before = await this.row(tx, caller.workspaceId, id, true);
       if (before.status === 'archived') throw archived();
-      // The same checks as saving it: only the member who connected a mailbox gives it to an agent.
+      // The workspace inbox must still be available when restoring a version.
       const [version] = await tx<{ definition: AgentDefinition | null }[]>`
         select definition from job_plan_versions where workspace_id=${caller.workspaceId}
           and plan_id=${before.id} and id=${uuid.parse(versionId)}`;
       if (!version?.definition) throw notFound('agent version');
-      const columns = await versionColumns(
-        tx,
-        caller.workspaceId,
-        this.mailboxes,
-        version.definition,
-        member,
-      );
-      // The mailbox may have been connected again since: the version gets today's grant.
-      await tx`update job_plan_versions set grant_ceiling=${tx.json(jsonValue(columns.grant))}
-        where workspace_id=${caller.workspaceId} and id=${uuid.parse(versionId)}`;
+      await versionColumns(tx, caller.workspaceId, this.mailboxes, version.definition);
       const [restored] = await tx`update job_plans p set active_version_id=v.id,
           updated_at=clock_timestamp() from job_plan_versions v
         where p.workspace_id=${caller.workspaceId} and p.id=${before.id}
           and v.workspace_id=p.workspace_id and v.plan_id=p.id and v.id=${uuid.parse(versionId)}
         returning p.id`;
       if (!restored) throw notFound('agent version');
+      await wakeFailingJobs(tx, caller.workspaceId, [before.id]);
       return this.detail(tx, caller.workspaceId, await this.row(tx, caller.workspaceId, id));
     });
   }
@@ -428,10 +420,10 @@ export class Agents {
           goal: input.goal,
           ...(input.instructions && { instructions: input.instructions }),
         },
-        authority: agentAuthority(
-          { principalUserId: member.userId, questionRecipientUserId: member.userId },
-          version,
-        ),
+        authority: agentAuthority({
+          principalUserId: member.userId,
+          questionRecipientUserId: member.userId,
+        }),
         limits: version.limits,
         startedBy: caller.actor,
       });
@@ -621,7 +613,7 @@ export class Agents {
     return tx<SummaryRow[]>`select j.id,j.plan_id,v.name as agent_name,j.input->>'goal' as goal,
         j.input->>'instructions' as instructions,j.focus_record_id,r.label as about_label,j.state,
         j.state_reason,j.outcome,j.started_by,j.started_at,j.ended_at,j.expires_at,j.timer_at,
-        j.notes,j.send_count,j.runs_started,j.version_id,j.started_at::text as stamp
+        j.notes,j.send_count,j.version_id,j.started_at::text as stamp
       from jobs j join job_plans p on p.workspace_id=j.workspace_id and p.id=j.plan_id
         left join job_plan_versions v on v.workspace_id=p.workspace_id and v.id=p.active_version_id
         left join records r on r.workspace_id=j.workspace_id and r.id=j.focus_record_id
@@ -662,8 +654,8 @@ export class Agents {
     return this.tx(caller, async (tx) => {
       const [row] = await this.summaries(tx, ws, tx`j.id=${uuid.parse(id)}`, 1);
       if (!row) throw notFound('assignment');
-      const [version] = await tx<{ definition: AgentDefinition | null }[]>`
-        select definition from job_plan_versions where workspace_id=${ws} and id=${row.version_id}`;
+      const [version] = await tx<{ definition: AgentDefinition | null; runs: number }[]>`
+        select definition, ${runsUsed(tx, row.id)} as runs from job_plan_versions where workspace_id=${ws} and id=${row.version_id}`;
       const limits = agentDefinitionSchema.shape.limits.parse(version?.definition?.limits);
       const spent = await modelSpend(tx, ws, row.id);
       const questions = await tx<
@@ -697,7 +689,7 @@ export class Agents {
         notes: String((row.notes as { text?: unknown }).text ?? ''),
         limits: {
           ...limits,
-          runsUsed: row.runs_started,
+          runsUsed: version?.runs ?? 0,
           sendsUsed: row.send_count,
           modelUsdUsed: spent,
         },
@@ -839,7 +831,6 @@ type SummaryRow = {
   timer_at: Date | null;
   notes: unknown;
   send_count: number;
-  runs_started: number;
   version_id: string;
   stamp: string;
 };

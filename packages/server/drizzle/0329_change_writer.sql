@@ -1,0 +1,1 @@
+ALTER TABLE "record_changes" ADD COLUMN "writer_job_id" uuid;

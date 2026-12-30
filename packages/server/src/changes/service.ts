@@ -8,7 +8,7 @@ import { AppError, notFound } from '../errors.js';
 import type { StoredBindingPlan } from '../extension-runtime/bindings.js';
 import { withRead } from '../records/service.js';
 import type { CompiledSchema } from '../schema/compiled.js';
-import type { ChangeOperation } from './collect.js';
+import type { ChangeOperation } from './types.js';
 
 export type ChangeRow = {
   position: string;

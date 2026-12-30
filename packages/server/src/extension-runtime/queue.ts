@@ -35,6 +35,7 @@ import {
   extensionJobFenced,
   lockExtensionJobParent,
 } from '../job-runtime/extension-tools.js';
+import type { JobRules } from '../job-runtime/types.js';
 import { getSchema } from '../schema/compiled.js';
 import { stableJson } from '../stable-json.js';
 import {
@@ -287,6 +288,7 @@ export class ExtensionQueue {
      * them (the executor). Without it every resolvable release counts as runnable.
      */
     private readonly activation?: ReadonlySet<string>,
+    private readonly rules?: JobRules,
   ) {
     this.runnable = runnableReleases(catalog, activation);
     this.runnableKeys = new Set(
@@ -1294,9 +1296,15 @@ export class ExtensionQueue {
       if (parent) {
         let action: Awaited<ReturnType<typeof submitJobAction>>;
         try {
-          action = await submitJobAction(tx, parent.lease, parent.action.id, {
-            extensionJobId: id,
-          });
+          action = await submitJobAction(
+            tx,
+            parent.lease,
+            parent.action.id,
+            {
+              extensionJobId: id,
+            },
+            this.rules,
+          );
         } catch (error) {
           if (!(error instanceof AppError)) throw error;
           await tx`update extension_jobs set status='failed',code=${error.code},

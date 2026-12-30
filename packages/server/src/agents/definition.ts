@@ -1,7 +1,12 @@
-import { type AgentDefinition, JOB_RUNTIME_LIMITS, type JobPlanRules } from '@retainer/shared';
+import {
+  type AgentDefinition,
+  agentDefinitionSchema,
+  JOB_RUNTIME_LIMITS,
+  type JobPlanRules,
+} from '@retainer/shared';
 import type { Tx } from '../db/tx.js';
 import { AppError } from '../errors.js';
-import type { JobGrantCeiling, JobLimits } from '../job-runtime/types.js';
+import type { JobGrantCeiling, JobLimits, JobVersion } from '../job-runtime/types.js';
 import { recordMatches } from '../jobs/rules.js';
 import { getSchema } from '../schema/compiled.js';
 import type { MailAdapter, Mailbox, Mailboxes } from './mail.js';
@@ -44,26 +49,16 @@ export async function versionColumns(
   workspaceId: string,
   mailboxes: Mailboxes,
   definition: AgentDefinition,
-  member: { userId: string },
 ): Promise<{ limits: JobLimits; rules: JobPlanRules | null; grant: JobGrantCeiling }> {
   const email = definition.channels.email;
-  let mailbox: Mailbox | undefined;
   if (email) {
     const named = await definitionMailbox(tx, workspaceId, mailboxes, definition);
-    mailbox = named?.mailbox;
+    const mailbox = named?.mailbox;
     if (!named || !mailbox)
       throw new AppError(
         422,
         'mailbox_unavailable',
-        'This mailbox cannot send for an agent. Name a connected Gmail account with sending turned on, or an installed Resend inbox.',
-        { provider: email.provider, accountId: email.accountId },
-      );
-    // A send from a member's mailbox needs that member, so only they can name it.
-    if (named.adapter.owner === 'member' && mailbox.account.ownerId !== member.userId)
-      throw new AppError(
-        403,
-        'mailbox_not_yours',
-        'Only the member who connected this mailbox can give it to an agent. Ask them to save this version, or name a workspace mailbox.',
+        'Ask a workspace admin to enable Resend Inbox, then use its active installation ID.',
         { provider: email.provider, accountId: email.accountId },
       );
   } else if (definition.tools.some((tool) => tool === 'email_send' || tool === 'email_reply'))
@@ -99,8 +94,18 @@ export async function versionColumns(
     grant: {
       records: [],
       model: false,
-      tools: mailbox?.tools ?? [],
-      triggerMember: { userId: member.userId, accounts: mailbox ? [mailbox.account] : [] },
+      tools: [],
     },
+  };
+}
+
+/** Resolve the pinned workspace installation and its live tools at claim. */
+export function bindAgentMailbox(mailboxes: Mailboxes) {
+  return async (tx: Tx, ws: string, version: JobVersion) => {
+    const definition = agentDefinitionSchema.parse(version.definition);
+    if (!definition.channels.email) return { accounts: [], tools: [] };
+    const named = await definitionMailbox(tx, ws, mailboxes, definition);
+    if (!named?.mailbox) return null;
+    return { accounts: [named.mailbox.account], tools: named.mailbox.tools };
   };
 }

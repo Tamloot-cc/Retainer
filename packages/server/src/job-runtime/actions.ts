@@ -12,6 +12,7 @@ import {
   lockPlanRouting,
   routeJobDelivery,
 } from './delivery.js';
+import { dispatchState } from './dispatch.js';
 import { checkFamilyTool } from './family-fence.js';
 import { sendRefusal } from './plan-rules.js';
 import { toolRole } from './review.js';
@@ -26,6 +27,7 @@ import {
   type JobIntent,
   type JobLease,
   type JobOperation,
+  type JobRules,
   type JobThreadIdentity,
   type Json,
   jobThreadAccount,
@@ -180,22 +182,20 @@ export async function reserveJobAction(
     intent.scope !== 'batch' &&
     intent.scope !== 'job' &&
     (await unresolvedPeer(tx, lease.jobId, prior?.id ?? null, request.targets ?? []));
-  const refusal = held
+  const reason = held
     ? 'effect_unresolved'
     : effect === 'send'
-      ? ((await ruleRefusal(
-          tx,
-          lease,
-          {
-            kind: operation.kind,
-            operation: operation.operation,
-            account_binding: admission.account,
-          },
-          request.rules,
-        )) ??
+      ? ((await channelRefusal(tx, lease, {
+          kind: operation.kind,
+          operation: operation.operation,
+          account_binding: admission.account,
+        })) ??
+        (await sendRefusal(tx, lease, request.rules)) ??
         (await request.refuse?.()) ??
         null)
       : null;
+  const refusal = reason instanceof Date ? 'send_gap' : reason;
+  const result = reason instanceof Date ? tx.json({ opensAt: reason.toISOString() }) : null;
   if (!refusal && effect === 'send') await chargeSend(tx, lease.jobId, version.max_sends);
   const role = admission.account && toolRole(admission.account.registrationId, operation.operation);
   const calendarBefore =
@@ -215,17 +215,17 @@ export async function reserveJobAction(
       >`update job_actions set request_hash=${values.hash},request=${values.body},
         resolved_input=${pinned ? tx`resolved_input` : values.resolved},account_binding=${values.account},created_by=${values.actor},
         extension_job_id=${request.extensionJobId ?? null},created_at=clock_timestamp(),
-        status=${refusal ? 'failed' : 'pending'},error_code=${refusal},
+        result=${result},status=${refusal ? 'failed' : 'pending'},error_code=${refusal},
         finished_at=${refusal ? tx`clock_timestamp()` : null}
       where id=${prior.id} returning *`
     : await tx<
         JobAction[]
       >`insert into job_actions(workspace_id,job_id,first_run_id,intent_key,kind,operation,
     request_hash,request,resolved_input,account_binding,effect_class,extension_job_id,created_by,
-    status,error_code,finished_at,targets,tool,tool_call_id,id,decision_id,position,parent_id,step)
+    result,status,error_code,finished_at,targets,tool,tool_call_id,id,decision_id,position,parent_id,step)
     values(${lease.workspaceId},${lease.jobId},${lease.runId},${intentKey},${operation.kind},${operation.operation},
       ${values.hash},${values.body},${values.resolved},${values.account},${effect},
-      ${request.extensionJobId ?? null},${values.actor},${refusal ? 'failed' : 'pending'},${refusal},
+      ${request.extensionJobId ?? null},${values.actor},${result},${refusal ? 'failed' : 'pending'},${refusal},
       ${refusal ? tx`clock_timestamp()` : null},${request.targets ?? []}::text[],
       ${request.call?.tool ?? null},${request.call?.id ?? null},
       ${intent.scope === 'call' ? intent.actionId : tx`uuidv7()`},
@@ -356,7 +356,9 @@ export async function ruleRefusal(
   action: Parameters<typeof sendChannel>[0],
   ...rules: RuleChecks
 ) {
-  return (await channelRefusal(tx, lease, action)) ?? (await sendRefusal(tx, lease, ...rules));
+  const reason =
+    (await channelRefusal(tx, lease, action)) ?? (await sendRefusal(tx, lease, ...rules));
+  return reason instanceof Date ? ('send_gap' as const) : reason;
 }
 type RuleChecks =
   Parameters<typeof sendRefusal> extends [Tx, JobLease, ...infer Rest] ? Rest : never;
@@ -378,11 +380,11 @@ export async function refuseReservedSend(tx: Tx, action: JobAction, code: SendRe
 
 /** Ends an action that was reserved and never dispatched. A send gives its charge back. */
 export async function refuseReserved(tx: Tx, action: JobAction, code: string) {
-  if (action.effect_class === 'send')
-    await tx`update jobs set send_count=greatest(send_count-1,0) where id=${action.job_id}`;
   const [refused] = await tx<JobAction[]>`update job_actions set status='failed',
     error_code=${code},finished_at=clock_timestamp() where id=${action.id} and status='pending'
     and dispatch_state='reserved' returning *`;
+  if (refused?.effect_class === 'send')
+    await tx`update jobs set send_count=greatest(send_count-1,0) where id=${action.job_id}`;
   return refused ?? action;
 }
 
@@ -454,6 +456,7 @@ export async function submitJobAction(
   lease: JobLease,
   actionId: string,
   dispatch: JobDispatch = {},
+  rules?: JobRules,
 ): Promise<JobAction> {
   const initial = await readAction(tx, lease.workspaceId, lease.jobId, actionId);
   const { authority } = await admitJob(tx, lease, actionOperation(initial));
@@ -481,7 +484,9 @@ export async function submitJobAction(
     return { ...(await refuseReserved(tx, action, 'effect_unresolved')), dispatchGranted: false };
   if (action.effect_class === 'send') {
     // Turned off while it waited to go out: nothing has left yet, so it never does.
-    const off = await channelRefusal(tx, lease, action);
+    const off = rules
+      ? await ruleRefusal(tx, lease, action, rules, { checkGap: false })
+      : await channelRefusal(tx, lease, action);
     if (off) return { ...(await refuseReservedSend(tx, action, off)), dispatchGranted: false };
     const [conflict] =
       await tx`select 1 from job_actions where workspace_id=${lease.workspaceId} and job_id=${lease.jobId}
@@ -529,13 +534,13 @@ export async function resolveJobAction(
   tell = true,
 ): Promise<JobAction> {
   const [ref] = await tx<
-    { job_id: string; plan_id: string; agent: boolean; status: string }[]
-  >`select a.job_id,j.plan_id,j.plan_kind='agent' as agent,a.status from job_actions a
+    { job_id: string; plan_id: string; agent: boolean; kind: string }[]
+  >`select a.job_id,j.plan_id,j.plan_kind='agent' as agent,a.kind from job_actions a
     join jobs j on j.workspace_id=a.workspace_id and j.id=a.job_id
     where a.workspace_id=${workspaceId} and a.id=${actionId}`;
   if (!ref) throw notFound('job action');
   // Telling an assignment takes its agent's routing lock, which comes before the job's.
-  const tells = tell && ref.agent && ref.status === 'unknown' && outcome.status !== 'unknown';
+  const tells = tell && ref.agent && ref.kind !== 'agent_tool' && outcome.status !== 'unknown';
   if (tells) await lockPlanRouting(tx, workspaceId, ref.plan_id);
   await lockJob(tx, workspaceId, ref.job_id);
   const action = await readAction(tx, workspaceId, ref.job_id, actionId, true);
@@ -629,10 +634,7 @@ export async function settleUnknownAction(
           and id=${action.dispatch_run_id} and fence=${action.dispatch_fence}::bigint
           and state='leased' and lease_until>clock_timestamp()`
       : [];
-  const unknown =
-    action.status === 'unknown' ||
-    (action.status === 'pending' && action.dispatch_state === 'submitted' && !inFlight);
-  if (!unknown)
+  if (dispatchState(action, !!inFlight) !== 'unknown')
     throw new AppError(
       409,
       'action_not_unknown',
@@ -658,10 +660,15 @@ export async function settleUnknownAction(
 
 /**
  * Finishes a write to Retainer's own data in the transaction that makes it, so a
- * worker that dies after the commit can never repeat the write. What the model
- * is shown is saved after, by `saveWriteResult`.
+ * recovery returns the exact result even when the response is lost.
  */
-export async function completeLocalWrite(tx: Tx, lease: JobLease, actionId: string, nonce: string) {
+export async function completeLocalWrite(
+  tx: Tx,
+  lease: JobLease,
+  actionId: string,
+  nonce: string,
+  result: unknown,
+) {
   // The write may fire a watch of another assignment of this agent as it commits.
   // That takes the agent's routing lock, which comes before any job's.
   const [job] = await tx<{ plan_id: string }[]>`select plan_id from jobs
@@ -675,18 +682,8 @@ export async function completeLocalWrite(tx: Tx, lease: JobLease, actionId: stri
       and dispatch_fence=${lease.fence}::bigint and dispatch_nonce=${nonce} for update`;
   if (!action || action.status === 'failed' || action.status === 'unknown') throw staleLease();
   if (action.status === 'pending')
-    await tx`update job_actions set status='done',result='{"written":true}'::jsonb,
+    await tx`update job_actions set status='done',result=${tx.json(jsonValue(result))},
       finished_at=clock_timestamp() where id=${actionId}`;
-}
-
-/** Saves what a finished local write answered, as the model is about to see it. */
-export async function saveWriteResult(tx: Tx, lease: JobLease, actionId: string, result: Json) {
-  const [saved] = await tx<JobAction[]>`update job_actions set result=${tx.json(jsonValue(result))}
-    where workspace_id=${lease.workspaceId} and job_id=${lease.jobId} and id=${actionId}
-      and status='done' and dispatch_run_id=${lease.runId}
-      and dispatch_fence=${lease.fence}::bigint returning *`;
-  if (!saved) throw notFound('job action');
-  return saved;
 }
 
 export async function claimJobThread(

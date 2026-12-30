@@ -3048,6 +3048,8 @@ export const recordChanges = pgTable(
     /** Server-derived trigger hops; null means `cause.length` (see extension_jobs). */
     causeDepth: integer('cause_depth'),
     mergedIntoId: uuid('merged_into_id'),
+    /** Server-derived writer for assignment watch delivery and catch-up. */
+    writerJobId: uuid('writer_job_id'),
     /** On every change a merge made: the record it merged away. */
     mergedFromId: uuid('merged_from_id'),
     createdAt: timestamptz('created_at').notNull().default(sql`clock_timestamp()`),

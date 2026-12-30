@@ -1,10 +1,15 @@
 import { randomUUID } from 'node:crypto';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import type { Caller } from '../../src/caller.js';
 import type { Sql } from '../../src/db/client.js';
 import { inWorkspace } from '../../src/db/tx.js';
 import { AppError } from '../../src/errors.js';
-import { createRecord, deleteRecord, patchRecord } from '../../src/records/service.js';
+import { resolveJobAction, submitJobAction } from '../../src/job-runtime/actions.js';
+import { abandonDispatches, lockJob } from '../../src/job-runtime/state.js';
+import type { JobRun } from '../../src/job-runtime/types.js';
+import { cancelWatch } from '../../src/job-runtime/watches.js';
+import { jobRules } from '../../src/jobs/rules.js';
+import { createRecord, deleteRecord, mergeRecord, patchRecord } from '../../src/records/service.js';
 import { getSchema } from '../../src/schema/compiled.js';
 import {
   type AgentWorld,
@@ -25,6 +30,7 @@ import { addMember } from '../helpers/members.js';
  * and a mail provider that records what it accepted. The five crash cases
  * are in agent-crash-recovery.test.ts, where each worker is its own process.
  */
+vi.stubEnv('RETAINER_AGENTS', 'true');
 const db = useTestDatabase();
 const DANA = 'dana@example.test';
 const DANA_HOME = 'dana.home@example.test';
@@ -94,6 +100,18 @@ describe.each(MAIL_PROVIDERS)('sends, replies, addresses and recovery (%s)', (pr
     const reserved = await session.save(send('How did it go?'));
     if (reserved.ended) throw new Error('the answer was not saved');
     await updateRecord(w.sql, w.caller, person, { jobTitle: 'Do not contact' });
+    // At the queue's final grant, two concurrent attempts must refund only once.
+    const grant = () =>
+      inWorkspace(w.sql, w.workspaceId, (tx) =>
+        submitJobAction(tx, session.lease, required(reserved.calls[0]).actionId, {}, jobRules),
+      );
+    const grants = await Promise.all([grant(), grant()]);
+    for (const action of grants)
+      expect(action).toMatchObject({
+        status: 'failed',
+        error_code: 'stop_rule',
+        dispatchGranted: false,
+      });
     const carried = await w.runtime.carry(session.lease, required(reserved.calls[0]).actionId);
     expect(carried.output).toMatchObject({ error: { code: 'stopped' } });
     expect(w.mail.requests).toEqual([]);
@@ -1128,6 +1146,7 @@ describe('what a retry, a race or a late change must not break', () => {
     };
     const carrying = w.runtime.carry(session.lease, actionId);
     await waiting;
+    expect((await w.agents.getAssignment(w.caller, id)).openItems.unknownActions).toEqual([]);
     await expect(
       w.agents.resolveAction(w.caller, id, actionId, { outcome: 'not_done' }).catch(code),
     ).resolves.toBe('action_not_unknown');
@@ -1189,6 +1208,10 @@ describe('what a retry, a race or a late change must not break', () => {
       dispatch_run_id=${first.lease.runId},dispatch_fence=${first.lease.fence}::bigint,
       dispatch_at=clock_timestamp() where id=${actionId}`;
     await loseWorker(w, first.lease.runId);
+    expect((await w.agents.getAssignment(w.caller, id)).openItems.unknownActions).toEqual([]);
+    await expect(
+      w.agents.resolveAction(w.caller, id, actionId, { outcome: 'not_done' }).catch(code),
+    ).resolves.toBe('action_not_unknown');
     const second = required(await w.claim(id));
     await second.open();
     const [action] = (await w.actions(id)).filter((one) => one.id === actionId);
@@ -1301,17 +1324,13 @@ describe('what a retry, a race or a late change must not break', () => {
       expect(seen.filter((text) => text.includes(notes))).toHaveLength(1);
   });
 
-  it('answers a watch set after the run’s own write at once, then waits for the next change', async () => {
+  it('waits for another writer after the run’s own write', async () => {
     const w = await agentWorld(db);
     const person = await dana(w);
     const id = await w.start((await w.agent()).id, { about: person });
     const run = await w.run(id, [
       call('upsert_record', { object: 'person', id: person, values: { jobTitle: 'Patient' } }),
       call('watch_set', { recordId: person, reason: 'Dana changed.' }),
-      (turn) => {
-        expect(result(turn)).toMatchObject({ fired: true });
-        return call('watch_set', { recordId: person, reason: 'Dana changed.' });
-      },
       (turn) => {
         expect(result(turn)).not.toMatchObject({ fired: true });
         return waitFor('watch');
@@ -1322,16 +1341,41 @@ describe('what a retry, a race or a late change must not break', () => {
     expect((await w.inbox(id)).filter((one) => one.kind === 'watch')).toHaveLength(1);
   });
 
+  it('catches an edit after a no-op upsert returned a previously unseen record', async () => {
+    const w = await agentWorld(db);
+    const person = await dana(w);
+    const id = await w.start((await w.agent()).id, { goal: 'Find Dana.' });
+    const last = () => w.owner`select max(position) from record_changes where record_id=${person}`;
+    const before = await last();
+    await w.run(id, [
+      call('upsert_record', {
+        object: 'person',
+        match: { emails: DANA },
+        values: { name: { first: 'Dana', last: 'Levi' } },
+      }),
+      async (turn) => {
+        expect(result(turn)).toMatchObject({ created: false });
+        expect(await last()).toEqual(before);
+        await updateRecord(w.sql, w.caller, person, { jobTitle: 'Booked' });
+        return call('watch_set', { recordId: person, reason: 'Dana changed.' });
+      },
+      (turn) => {
+        expect(result(turn)).toMatchObject({ fired: true });
+        return finish();
+      },
+    ]);
+  });
+
   it('names another person’s change beside the run’s own write', async () => {
     const w = await agentWorld(db);
     const person = await dana(w);
     const id = await w.start((await w.agent()).id, { about: person });
-    let own: string[] = [];
+
     const run = await w.run(id, [
       call('upsert_record', { object: 'person', id: person, values: { jobTitle: 'Patient' } }),
       call('watch_set', { recordId: person, reason: 'Dana changed.' }),
       async (turn) => {
-        own = (result(turn) as unknown as { change: { fieldKeys: string[] } }).change.fieldKeys;
+        expect(result(turn)).not.toMatchObject({ fired: true });
         // A member changes another field, then the run writes again.
         await updateRecord(w.sql, w.caller, person, { name: { first: 'Dana', last: 'Cohen' } });
         return call('upsert_record', {
@@ -1347,8 +1391,7 @@ describe('what a retry, a race or a late change must not break', () => {
           change: { fieldKeys: string[] };
         };
         expect(fired).toBe(true);
-        expect(change.fieldKeys).toEqual(expect.arrayContaining(own));
-        expect(change.fieldKeys.length).toBeGreaterThan(own.length);
+        expect(change.fieldKeys).toHaveLength(1);
         return finish();
       },
     ]);
@@ -1435,12 +1478,14 @@ describe('what a retry, a race or a late change must not break', () => {
     const person = await dana(w);
     const id = await w.start((await w.agent()).id, { about: person });
     const run = await w.run(id, [
-      call('upsert_record', { object: 'person', id: person, values: { jobTitle: 'Patient' } }),
-      {
-        calls: [
-          { tool: 'watch_set', input: { recordId: person, reason: 'Dana changed.' } },
-          { tool: 'wait', input: { for: 'watch', note: 'Waiting for Dana to change.' } },
-        ],
+      async () => {
+        await updateRecord(w.sql, w.caller, person, { jobTitle: 'Patient' });
+        return {
+          calls: [
+            { tool: 'watch_set', input: { recordId: person, reason: 'Dana changed.' } },
+            { tool: 'wait', input: { for: 'watch', note: 'Waiting for Dana to change.' } },
+          ],
+        };
       },
       (turn) => {
         expect(result(turn, 0)).toMatchObject({ fired: true });
@@ -1451,4 +1496,202 @@ describe('what a retry, a race or a late change must not break', () => {
     ]);
     expect(run.ended.state).toBe('waiting');
   });
+});
+
+it('returns the exact gap opening after an unprompted wake', async () => {
+  const w = await agentWorld(db);
+  const id = await w.start((await w.agent({ sendGapHours: 48 })).id, { about: await dana(w) });
+  await w.run(id, [
+    send('First'),
+    call('wakeup_set', { inMinutes: 10, reason: 'Next' }),
+    waitFor('wakeup'),
+  ]);
+  const [sent] = await w.owner<
+    { created_at: Date }[]
+  >`select created_at from job_actions where job_id=${id} and effect_class='send'`;
+  await w.owner`update job_wakeups set at=now()-interval '1 minute' where job_id=${id}`;
+  await w.owner`update jobs set timer_at=now()-interval '1 minute' where id=${id}`;
+  await w.engine.tick(w.workspaceId, 50, 'plan');
+  expect(await w.claim(id)).toBeUndefined();
+  await w.engine.tick(w.workspaceId, 50, 'agent');
+  await w.run(id, [
+    send('Second'),
+    (turn) => {
+      expect(result(turn).error).toMatchObject({
+        code: 'send_gap',
+        opensAt: new Date(required(sent).created_at.getTime() + 48 * 3600000).toISOString(),
+      });
+      return finish();
+    },
+  ]);
+  expect(w.mail.requests).toHaveLength(1);
+});
+
+it.each([false, true])(
+  'evaluates moved conditions against the survivor with concurrent cancellation %s',
+  async (cancel) => {
+    const w = await agentWorld(db);
+    const person = await dana(w);
+    const duplicate = (
+      await createRecord(w.sql, w.caller, 'person', { name: { first: 'Dana', last: 'Levi' } })
+    ).record.id;
+    await updateRecord(w.sql, w.caller, person, { jobTitle: 'Booked' });
+    const schema = await inWorkspace(w.sql, w.workspaceId, (tx) => getSchema(tx, w.workspaceId));
+    const key = required(
+      required(schema.objectsByName.get('person')).fieldsByName.get('jobTitle'),
+    ).key;
+    const id = await w.start((await w.agent()).id, { goal: 'Watch Dana' });
+    await w.run(id, [
+      call('watch_set', {
+        recordId: duplicate,
+        condition: { [key]: { eq: 'Booked' } },
+        reason: 'Booked',
+      }),
+      call('watch_set', {
+        recordId: duplicate,
+        condition: { [key]: { eq: 'Cancelled' } },
+        reason: 'Cancelled',
+      }),
+      waitFor('watch'),
+    ]);
+    const [watch] = await w.owner<
+      { id: string }[]
+    >`select id from job_watches where job_id=${id} and reason='Booked'`;
+    const [cancelled] = await Promise.all([
+      cancel &&
+        inWorkspace(w.sql, w.workspaceId, async (tx) => {
+          await lockJob(tx, w.workspaceId, id);
+          return cancelWatch(tx, w.workspaceId, id, required(watch).id);
+        }),
+      mergeRecord(w.sql, w.caller, person, { recordId: duplicate }),
+    ]);
+    expect((await w.inbox(id)).filter((e) => e.kind === 'watch')).toMatchObject(
+      cancelled ? [] : [{ payload: { recordId: person, reason: 'Booked' } }],
+    );
+  },
+);
+
+it('moves the pending watch when a duplicate is merged', async () => {
+  const w = await agentWorld(db);
+  const person = await dana(w);
+  const duplicate = await dana(w, DANA_HOME);
+  const id = await w.start((await w.agent()).id, { goal: 'Watch Dana' });
+  await w.run(id, [
+    call('watch_set', { recordId: duplicate, reason: 'Changes' }),
+    waitFor('watch'),
+  ]);
+  await mergeRecord(w.sql, w.caller, person, { recordId: duplicate });
+  expect((await w.inbox(id)).filter((e) => e.kind === 'watch')).toHaveLength(0);
+  await updateRecord(w.sql, w.caller, person, { jobTitle: 'Booked' });
+  expect((await w.inbox(id)).filter((e) => e.kind === 'watch')).toMatchObject([
+    { payload: { recordId: person } },
+  ]);
+});
+
+it('keeps synced conversation after the next version drops the mailbox', async () => {
+  const w = await agentWorld(db);
+  const { id, agent, threadId } = await withThread(w);
+  await w.deliver({ threadId, from: DANA, text: 'Prior mailbox reply.' });
+  await w.run(id, [call('ask', { question: 'Continue?' })]);
+  await w.agents.saveVersion(w.caller, agent, {
+    definition: w.definition({ channels: {}, tools: ['search'] }),
+  });
+  await w.agents.messageAssignment(w.caller, id, {
+    text: 'Continue',
+    idempotencyKey: randomUUID(),
+  });
+  await w.run(id, [
+    (turn) => {
+      expect(turn.context).toContain('Prior mailbox reply.');
+      return finish();
+    },
+  ]);
+});
+
+it('wakes once when competing receipts wait for abandonment to commit', async () => {
+  const w = await agentWorld(db);
+  const id = await w.start((await w.agent()).id, { about: await dana(w) });
+  const session = required(await w.claim(id));
+  await session.open();
+  const saved = await session.save(send('First'));
+  if (saved.ended) throw new Error('not saved');
+  const actionId = required(saved.calls[0]).actionId;
+  const grant = await inWorkspace(w.sql, w.workspaceId, (tx) =>
+    submitJobAction(tx, session.lease, actionId),
+  );
+  const receipt = () =>
+    inWorkspace(w.sql, w.workspaceId, (tx) =>
+      resolveJobAction(tx, w.workspaceId, actionId, required(grant.dispatch_nonce), {
+        status: 'done',
+      }),
+    );
+  let receipts: Promise<unknown> | undefined;
+  await inWorkspace(w.sql, w.workspaceId, async (tx) => {
+    await lockJob(tx, w.workspaceId, id);
+    const [run] = await tx<JobRun[]>`select * from job_runs where id=${session.lease.runId}`;
+    await abandonDispatches(tx, required(run));
+    receipts = Promise.all([receipt(), receipt()]);
+    const [pid] = await tx<{ pid: number }[]>`select pg_backend_pid() as pid`;
+    for (let i = 0; i < 100; i++) {
+      const [blocked] =
+        await w.owner`select 1 from pg_stat_activity where ${required(pid).pid}=any(pg_blocking_pids(pid))`;
+      if (blocked) return;
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    }
+    throw new Error('the receipt did not wait on the assignment');
+  });
+  await receipts;
+  expect((await w.inbox(id)).filter((e) => e.kind === 'resolved')).toHaveLength(1);
+});
+
+it('replays a local result when the worker loses the response immediately after commit', async () => {
+  const w = await agentWorld(db);
+  const id = await w.start((await w.agent()).id, { goal: 'Create Noa' });
+  const session = required(await w.claim(id));
+  await session.open();
+  const saved = await session.save(
+    call('upsert_record', { object: 'person', values: { name: { first: 'Noa', last: 'Once' } } }),
+  );
+  if (saved.ended) throw new Error('not saved');
+  const actionId = required(saved.calls[0]).actionId;
+  const callTool = w.host.call.bind(w.host);
+  w.host.call = async (...args) => {
+    const result = await callTool(...args);
+    if (result.ok) throw new Error('lost after commit');
+    return result;
+  };
+  await expect(w.runtime.carry(session.lease, actionId)).rejects.toThrow('lost after commit');
+  w.host.call = callTool;
+  await loseWorker(w, session.lease.runId);
+  const next = required(await w.claim(id));
+  await next.open();
+  const records =
+    await w.owner`select id from records where workspace_id=${w.workspaceId} and label='Noa Once'`;
+  expect(records).toHaveLength(1);
+  const replay = await w.runtime.carry(next.lease, actionId);
+  expect(replay.output).toMatchObject({ id: required(records[0]).id });
+});
+
+it('skips watch delivery when the writer has agents disabled', async () => {
+  const w = await agentWorld(db);
+  const person = await dana(w);
+  const id = await w.start((await w.agent()).id, { goal: 'Watch' });
+  await w.run(id, [call('watch_set', { recordId: person, reason: 'Changed' }), waitFor('watch')]);
+  vi.stubEnv('RETAINER_AGENTS', 'false');
+  try {
+    await updateRecord(w.sql, w.caller, person, { jobTitle: 'Manager' });
+    expect((await w.inbox(id)).filter((e) => e.kind === 'watch')).toHaveLength(0);
+  } finally {
+    vi.stubEnv('RETAINER_AGENTS', 'true');
+  }
+  await updateRecord(w.sql, w.caller, person, { jobTitle: 'Owner' });
+  expect((await w.inbox(id)).filter((e) => e.kind === 'watch')).toHaveLength(1);
+});
+
+it('does not claim an assignment after its workspace inbox is disabled', async () => {
+  const w = await agentWorld(db);
+  const id = await w.start((await w.agent()).id, { about: await dana(w) });
+  await w.owner`update extension_installations set state='disabled' where id=${w.mail.account.installationId}`;
+  expect(await w.claim(id)).toBeUndefined();
+  expect((await w.job(id)).runs_started).toBe(0);
 });
