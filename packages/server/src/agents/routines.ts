@@ -44,9 +44,11 @@ const startSchema = z.object({
 const wakeupSchema = z.object({ routine: nameSchema, reason: z.string(), at: z.string() });
 const resultSchema = z.union([
   z.null(),
-  z.strictObject({ outcome: z.string() }),
-  z.strictObject({ wait: z.strictObject({ at: z.string(), reason: z.string() }) }),
+  z.strictObject({ outcome: z.string().max(4000) }),
+  z.strictObject({ wait: z.strictObject({ at: z.string(), reason: z.string().min(1).max(4000) }) }),
 ]);
+/** What a run's report may weigh. The notes are in it. */
+const REPORT_BYTES = 65_536;
 
 /** The delivery a routine's run was claimed for. A model's run has none. */
 export const routineDelivery = (deliveries: readonly JobDelivery[]) =>
@@ -148,7 +150,7 @@ async function ending(
     throw new AppError(
       422,
       'invalid_input',
-      'A routine returns nothing, { outcome } or { wait: { at, reason } }.',
+      'A routine returns nothing, { outcome } or { wait: { at, reason } }, with an outcome of at most 4,000 characters and a reason of 1 to 4,000.',
     );
   const result = parsed.data;
   if (result && 'wait' in result) {
@@ -195,7 +197,14 @@ export async function runRoutine(
       (tx) => tx<{ notes: Record<string, Json> }[]>`select notes from jobs
         where workspace_id=${lease.workspaceId} and id=${lease.jobId}`,
     );
-    return engine.settle(lease, { ...report, notes: job?.notes ?? {}, changed: true });
+    const whole = { ...report, notes: job?.notes ?? {}, changed: true };
+    if (Buffer.byteLength(JSON.stringify(whole)) > REPORT_BYTES)
+      throw new AppError(
+        422,
+        'invalid_input',
+        'What it returned does not fit beside the assignment’s notes. Return a shorter text.',
+      );
+    return engine.settle(lease, whole);
   };
   if (call.status === 'done' || call.status === 'failed')
     // Several of its steps may have been settled. This run answers for all of them.

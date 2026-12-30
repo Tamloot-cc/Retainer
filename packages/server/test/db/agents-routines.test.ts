@@ -196,6 +196,30 @@ describe.concurrent('a routine', () => {
     expect(turns[0]?.context).toContain('I will be there.');
   }, 60_000);
 
+  it.each([
+    ['an outcome that is too long', `return { outcome: 'x'.repeat(4001) };`],
+    [
+      'a wait without a reason',
+      `return { wait: { at: new Date(Date.now() + 3_600_000).toISOString(), reason: '' } };`,
+    ],
+    ['text the database cannot hold', `return { outcome: 'a\\0b' };`],
+  ])(
+    'fails once for %s, and what waits behind it runs',
+    async (_what, body) => {
+      const w = await world();
+      const agent = await w.codeAgent(routine(body), { triggers: [w.trigger()] });
+      w.work();
+      const id = await w.book(agent.id);
+      await w.runs(id);
+      expect(await w.lastRun(id)).toMatchObject({ failure_code: 'routine_failed' });
+      expect(await w.job(id)).toMatchObject({ next_run_at: null });
+      await w.agents.messageAssignment(w.caller, id, { text: 'By hand.', idempotencyKey: 'one' });
+      const { turns } = await w.run(id, [finish()]);
+      expect(turns[0]?.context).toContain('By hand.');
+    },
+    60_000,
+  );
+
   it('fails when the member drops its call', async () => {
     const w = await world();
     const agent = await w.codeAgent(routine(mail('invite')), { triggers: [w.trigger()] });

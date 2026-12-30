@@ -618,7 +618,13 @@ export class AgentRuntime {
             jobId,
             definition: version.definition,
             mail: this.mail(version.definition, accounts),
-            extensions: await this.listed(tx, lease, version.definition),
+            extensions:
+              (await this.options.extensions?.boundTo(
+                tx,
+                workspaceId,
+                version.definition,
+                accounts,
+              )) ?? [],
           };
         },
         carryOut: (actionId) => this.run(lease).carryOut(actionId),

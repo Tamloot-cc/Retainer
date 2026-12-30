@@ -1,11 +1,13 @@
 import { randomUUID } from 'node:crypto';
 import { describe, expect, it, vi } from 'vitest';
+import { localTools } from '../../src/agents/local-tools.js';
 import { RUN_ANSWERS } from '../../src/agents/run.js';
 import type { Caller } from '../../src/caller.js';
 import type { Sql } from '../../src/db/client.js';
 import { inWorkspace } from '../../src/db/tx.js';
 import { AppError } from '../../src/errors.js';
 import { resolveJobAction, submitJobAction } from '../../src/job-runtime/actions.js';
+import { lockJobConfiguration, lockPlanRouting } from '../../src/job-runtime/delivery.js';
 import { abandonDispatches, lockJob } from '../../src/job-runtime/state.js';
 import type { JobRun } from '../../src/job-runtime/types.js';
 import { cancelWatch } from '../../src/job-runtime/watches.js';
@@ -1654,6 +1656,42 @@ it('wakes once when competing receipts wait for abandonment to commit', async ()
   });
   await receipts;
   expect((await w.inbox(id)).filter((e) => e.kind === 'resolved')).toHaveLength(1);
+});
+
+it('tells another assignment while a member saves a version', async () => {
+  const w = await agentWorld(db);
+  const agent = await w.agent();
+  const [id, other] = [await w.start(agent.id), await w.start(agent.id)];
+  const session = required(await w.claim(id));
+  await session.open();
+  const saved = await session.save(call('assignment_message', { assignmentId: other, text: 'Hi' }));
+  if (saved.ended) throw new Error('not saved');
+  const actionId = required(saved.calls[0]).actionId;
+  const granted = await inWorkspace(w.sql, w.workspaceId, (tx) =>
+    submitJobAction(tx, session.lease, actionId),
+  );
+  const local = localTools({
+    sql: w.sql,
+    mailboxes: w.mailboxes,
+    caller: () => Promise.reject(new Error('not asked')),
+  });
+  let told: Promise<unknown> | undefined;
+  // As saving does: the configuration, then the agent's routing.
+  await inWorkspace(w.sql, w.workspaceId, async (tx) => {
+    await tx`set local lock_timeout='5s'`;
+    await lockJobConfiguration(tx, w.workspaceId, true);
+    told = local(session.lease, granted);
+    const [me] = await tx<{ pid: number }[]>`select pg_backend_pid() as pid`;
+    for (let i = 0; ; i++) {
+      const [blocked] =
+        await w.owner`select 1 from pg_stat_activity where ${required(me).pid}=any(pg_blocking_pids(pid))`;
+      if (blocked) break;
+      if (i > 500) throw new Error('the message did not wait');
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    }
+    await lockPlanRouting(tx, w.workspaceId, agent.id);
+  });
+  expect(await told).toMatchObject({ status: 'done' });
 });
 
 it('replays a local result when the worker loses the response immediately after commit', async () => {

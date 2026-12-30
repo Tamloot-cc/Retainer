@@ -309,6 +309,9 @@ export async function captureIncomingEmail(
   return !!row;
 }
 
+/** The scope of the receipt an occurrence gets, whose source is its ID. */
+export const OCCURRENCES = 'job_trigger_occurrences';
+
 type ChangeTrigger = {
   id: string;
   plan_id: string;
@@ -317,6 +320,37 @@ type ChangeTrigger = {
   key_mode: KeyMode;
   source_spec: Extract<TriggerSource, { kind: 'record_change' }>;
 };
+
+/** Keeps a change whose filter could not be checked, as one that started nothing. */
+async function captureUnchecked(
+  tx: Tx,
+  workspaceId: string,
+  trigger: ChangeTrigger,
+  change: RecordTransition,
+) {
+  const [row] = await tx<{ id: string }[]>`insert into job_trigger_occurrences(workspace_id,plan_id,
+      version_id,trigger_id,trigger_ids,focus_record_id,key_mode,cause,cause_depth,routed_at)
+    values(${workspaceId},${trigger.plan_id},${trigger.version_id},${trigger.id},
+      ${[trigger.id]}::uuid[],${change.recordId},${trigger.key_mode},${tx.json([...change.cause])},
+      ${change.causeDepth},clock_timestamp()) returning id`;
+  if (!row) throw new Error('an occurrence insert returned no row');
+  await saveReceipt(
+    tx,
+    workspaceId,
+    {
+      planId: trigger.plan_id,
+      sourceKind: 'record_change',
+      sourceScope: OCCURRENCES,
+      sourceId: row.id,
+    },
+    requestHash({ trigger: trigger.id }),
+    'ignored',
+    null,
+    null,
+    null,
+    'filter_unchecked',
+  );
+}
 
 /**
  * The record writer holds the shared jobs configuration lock from before its
@@ -331,13 +365,16 @@ export async function captureJobTransitions(
 ): Promise<void> {
   if (!changes.length) return;
   /**
-   * Whether the change left the record matching an agent's filter. A filter that can no longer
-   * be checked must not fail the write: it is captured, and the start blocks its trigger.
+   * Whether the change left the record matching an agent's filter. A filter that no longer fits
+   * the record type is captured, and the start blocks its trigger. One the database could not
+   * check starts nothing, and the trigger's activity says so. Neither fails the write.
    */
   const fits = (source: ChangeTrigger['source_spec'], recordId: string) => {
     const { filter } = source;
     if (!filter) return true;
-    return tx.savepoint((sp) => matches(sp as unknown as Tx, recordId, filter)).catch(() => true);
+    return tx
+      .savepoint((sp) => matches(sp as unknown as Tx, recordId, filter))
+      .catch((error: unknown) => (error instanceof AppError ? true : ('unchecked' as const)));
   };
   const triggers = await tx<
     ChangeTrigger[]
@@ -364,8 +401,9 @@ export async function captureJobTransitions(
       )
         continue;
       if (trigger.agent) {
-        if (entersValue(source, change) && (await fits(source, change.recordId)))
-          matched.set(trigger.id, [trigger]);
+        const fit = entersValue(source, change) && (await fits(source, change.recordId));
+        if (fit === true) matched.set(trigger.id, [trigger]);
+        if (fit === 'unchecked') await captureUnchecked(tx, workspaceId, trigger, change);
         continue;
       }
       if (source.fieldKey) {

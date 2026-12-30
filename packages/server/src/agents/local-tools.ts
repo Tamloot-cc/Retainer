@@ -13,9 +13,9 @@ import { isUuid } from '../db/ids.js';
 import { inWorkspace, type Tx } from '../db/tx.js';
 import { AppError } from '../errors.js';
 import { readAction, resolveJobAction, settleUnknownAction } from '../job-runtime/actions.js';
-import { admitJob } from '../job-runtime/authority.js';
+import { admitJob, lockJobAdmission } from '../job-runtime/authority.js';
 import { endsRun } from '../job-runtime/decisions.js';
-import { lockPlanRouting, routeJobDelivery } from '../job-runtime/delivery.js';
+import { routeJobDelivery } from '../job-runtime/delivery.js';
 import { lockJob } from '../job-runtime/state.js';
 import type { JobAction, JobActionOutcome, JobLease, Json } from '../job-runtime/types.js';
 import { cancelWakeup, setWakeup } from '../job-runtime/wakeups.js';
@@ -113,7 +113,10 @@ const failed = (error: AppError): JobActionOutcome => ({
 export function localTools(ports: LocalToolPorts) {
   const { sql } = ports;
 
-  /** Runs a tool's effect and its result in one transaction, under the lease. */
+  /**
+   * Runs a tool's effect and its result in one transaction, under the lease. `before` takes
+   * the routing lock for an effect on another job, after the locks a member's edit takes first.
+   */
   async function settle(
     lease: JobLease,
     action: JobAction,
@@ -277,12 +280,7 @@ export function localTools(ports: LocalToolPorts) {
               throw new AppError(409, 'invalid_input', 'That assignment has ended.');
             return { delivered: true };
           },
-          // Routing comes before any job's lock.
-          async (tx) => {
-            const [me] = await tx<{ plan_id: string }[]>`select plan_id from jobs
-              where workspace_id=${ws} and id=${lease.jobId}`;
-            if (me) await lockPlanRouting(tx, ws, me.plan_id);
-          },
+          (tx) => lockJobAdmission(tx, lease, { settleChild: true }),
         );
       }
       case 'action_resolve': {
@@ -318,12 +316,7 @@ export function localTools(ports: LocalToolPorts) {
       lease,
       action,
       async (tx) => (await startFromStep(tx, lease, action.id, input)) as Json,
-      // Routing comes before any job's lock.
-      async (tx) => {
-        const [me] = await tx<{ plan_id: string }[]>`select plan_id from jobs
-          where workspace_id=${lease.workspaceId} and id=${lease.jobId}`;
-        if (me) await lockPlanRouting(tx, lease.workspaceId, me.plan_id);
-      },
+      (tx) => lockJobAdmission(tx, lease, { settleChild: true }),
     );
   }
 

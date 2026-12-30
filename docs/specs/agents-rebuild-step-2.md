@@ -82,7 +82,8 @@ The runner stays MIT and knows nothing of the server.
 - An extension tool runs on an account. A workspace tool names its
   installation. A tool on a member's account also names the connection, and
   only its owner can add it. Another member may save or restore a version that
-  keeps an entry the active version already has, unchanged.
+  keeps an entry the active version already has, unchanged. Dropping `codeOnly`
+  is a change: it would let the model call the tool past the owner's code.
 - **One account per extension.** Two entries of one extension on different
   accounts are `invalid_input`, as in Jobs. The mailbox is found by its
   provider, never by its place in the list.
@@ -291,6 +292,9 @@ finished steps return their saved results.
 - **An unknown step stops the call.** The server checks this in the database
   on every step, under the job's lock: with an unknown step in the call, every
   other new step is refused with `function_stopped`. The call ends `unknown`.
+  This holds for the whole attempt once the code has been told, also when the
+  step's result arrives a moment later: what the code did without it is
+  dropped, and the call is carried on with it.
 - **An unknown extension call holds its account.** While a write or send of an
   extension tool is unknown, others on the same account are refused in this
   assignment with `effect_unresolved`, from the model and from code. An unknown
@@ -311,7 +315,9 @@ finished steps return their saved results.
   their hold.
 - **A version change.** A call always runs the code of the version its first
   run started on, however late it is carried on. What it may use is checked
-  now: a tool or account the assignment no longer has is refused.
+  now: a tool or account the assignment no longer has is refused, also when
+  the new version has another member's account under the same tool name. The
+  model budget is the new version's too.
 - **Stop.** The lease is fenced, so the next step is refused. The runner asks
   every 2 seconds whether the call may go on, and ends the sandbox if not. It
   asks itself, because closing a hosted request does not stop the runner.
@@ -356,6 +362,7 @@ input is:
 | Returns `{ wait: { at, reason } }` | `wait`. The same routine is called again at that time, as a new call with `wakeup` in its input |
 | Has an unknown step                | Waiting. Settling the step carries the call on, and its ending applies then |
 | Throws                             | Failed, with `routine_failed` and the message            |
+| Returns anything else, an outcome over 4,000 characters or a `wait` without a reason | Failed, with `routine_failed` and what a routine returns |
 | Is no longer exported              | Failed, with `routine_missing`                           |
 
 - **A failed routine is not run again.** Its steps may have reached people. The
@@ -486,13 +493,15 @@ refused at 8, and cannot target the assignment that is running.
 ### 8.5 Why nothing started
 
 Every occurrence that starts nothing keeps a reason on its receipt:
-`filter_mismatch`, `invalid_filter`, `stop_rule`, `plan_capacity`,
+`filter_mismatch`, `invalid_filter`, `filter_unchecked`, `stop_rule`, `plan_capacity`,
 `member_access_lost`, `trigger_changed`, `record_unavailable`. Sweeps keep their counts. Changes
 that did not match a trigger leave no trace, and the guide says so. The
 filter is checked twice: against the record the change left, when it is
 captured, and against the record as it is now, when the work starts. Without the
 first, a record created with one value and changed at once would count as created
-with the second. A filter that can no longer be checked never fails the write.
+with the second. Neither check fails the write. A filter that no longer fits the
+record type blocks its trigger at the start. One the database could not check when
+the record changed starts nothing, as `filter_unchecked`.
 
 A record change is captured once, in the transaction that makes it. Its
 occurrence can be processed twice and starts once.
@@ -600,10 +609,35 @@ run because the runner changes.
 - An outside agent, **over MCP only**, builds a small clinic agent: an email
   tool in code that checks before it sends, a visit-confirmation routine, and
   a stage-change trigger. It runs once with a real model and the Clinic Demo
-  test inbox that step 1's live test uses, and no other mailbox.
+  test inbox that step 1's live test uses, and no other mailbox. **Changed on
+  2026-12-30:** Maayan stopped tests that send real email, because they pass
+  Resend's daily limit. The run below came before that and before the fixes of
+  the final review, so the merged code itself has not run on a real mailbox.
 - With `RETAINER_AGENTS` off nothing in the product changes.
 - The pull request says plainly what was not run or did not pass, and lists
   what the hosted setup needs.
+
+### The clinic agent, built from outside
+
+Run on 2026-12-30 with `test/db/agents-clinic-live.test.ts`: Claude Sonnet 5.6
+as the outside agent, with Retainer's MCP tools and a request in plain words,
+and the Clinic Demo inbox. The clinic's own data was in a fresh test database.
+
+It read the guide and `get_agent_capabilities`, and had the agent on in 7
+turns, with one correction of its own. A visit was then booked and completed:
+the confirmation came from the routine with no model answer, the question came
+from the checked function, and the reply was read, answered in its thread and
+reported. The follow-up cost $0.03.
+
+Three earlier runs did not get there, and changed the product:
+
+- No MCP tool gave the record type IDs and field keys that triggers take. The
+  outside agent worked around it with a sweep every 15 minutes. They are in
+  `GET /agents/capabilities` now, and an unknown ID is answered with the list.
+- A trigger's filter was checked only when the work started. A visit created as
+  requested and booked at once also counted as created booked, which would have
+  sent the confirmation twice (§8.5).
+- The test's own engine did not resolve the mailbox. That was the test's.
 
 ## 14. Left to the implementer
 

@@ -25,6 +25,7 @@ import {
   lockJobConfiguration,
   lockJobThread,
   lockPlanRouting,
+  OCCURRENCES,
   routeJobDelivery,
   saveReceipt,
 } from '../job-runtime/delivery.js';
@@ -79,7 +80,6 @@ type TriggerRow = {
   next_tick_at: Date | null;
 };
 
-const OCCURRENCES = 'job_trigger_occurrences';
 const SOURCE_ITEMS = 'source_items';
 
 const invalid = (name: string, message: string) =>
@@ -264,6 +264,8 @@ const REASONS: Record<string, string> = {
   filter_mismatch: 'The record did not match the filter when the work was about to start.',
   invalid_filter:
     'The filter no longer fits the record type. Fix it and save a new version of the agent.',
+  filter_unchecked:
+    'The filter could not be checked when the record changed. Start an assignment for it yourself if it should have one.',
   stop_rule: 'The record matches the agent’s stop rule.',
   plan_capacity: `The agent has ${JOB_PLAN_LIVE_JOBS_MAX} live assignments, the most it can have. Stop some, or narrow the trigger.`,
   member_access_lost:

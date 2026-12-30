@@ -212,6 +212,19 @@ describe('a call', () => {
     ).toEqual({ status: 'failed', code: 'function_fenced' });
   }, 40_000);
 
+  it('refuses a null character, which the database cannot store, and not its spelling', async () => {
+    const say = (text: string) =>
+      call(
+        `export const routines = { async a(): Promise<{ outcome: string }> { return { outcome: ${text} }; } };`,
+        { kind: 'routine', name: 'a', input: {} },
+        answers,
+      );
+    expect(await say(String.raw`'a\0b'`)).toMatchObject({
+      output: { ok: false, code: 'invalid_text' },
+    });
+    expect(await say(String.raw`'a\\u0000b'`)).toMatchObject({ output: { ok: true } });
+  }, 40_000);
+
   it('refuses a result that is too large', async () => {
     expect(
       await call(

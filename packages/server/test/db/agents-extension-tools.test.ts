@@ -285,6 +285,68 @@ describe.concurrent('extension tools', () => {
     expect(eves.find(({ name }) => name === 'diary_add')?.unavailable).toContain('Connect');
   }, 40_000);
 
+  it('are not opened to the model by another member', async () => {
+    const { w, diaryId, connect } = await fixture();
+    const eve = w.callerOf(w.eve);
+    const entry = {
+      installationId: diaryId,
+      name: 'diary_add',
+      connectionId: await connect(w.ada),
+      codeOnly: true,
+    };
+    const agent = await w.agent({ extensionTools: [entry] });
+    const { codeOnly: _, ...open } = entry;
+    await expect(
+      w.agents.saveVersion(eve, agent.id, { definition: w.definition({ extensionTools: [open] }) }),
+    ).rejects.toMatchObject({ code: 'not_your_account' });
+    // Ada opens it and closes it again. Eve cannot bring the open version back either.
+    const opened = await w.agents.saveVersion(w.caller, agent.id, {
+      definition: w.definition({ extensionTools: [open] }),
+    });
+    await w.agents.saveVersion(w.caller, agent.id, {
+      definition: w.definition({ extensionTools: [entry] }),
+    });
+    await expect(w.agents.restoreVersion(eve, agent.id, opened.version.id)).rejects.toMatchObject({
+      code: 'not_your_account',
+    });
+  }, 40_000);
+
+  it('never move a call to another member’s account', async () => {
+    const f = await fixture();
+    const { w } = f;
+    w.work();
+    const adas = await f.connect(w.ada);
+    const eves = await f.connect(w.eve);
+    const on = (connectionId: string) => ({
+      extensionTools: [{ installationId: f.diaryId, name: 'diary_add', connectionId }],
+    });
+    const code = `export const tools = { act: tool({
+      description: 'Act.',
+      input: { type: 'object', properties: {}, additionalProperties: false },
+      async run(_input, ctx) {
+        await ctx.email_send('mail', { to: ['${DANA}'], subject: 'Hi', text: 'Hello' });
+        try { await ctx.diary_add('note', { at: 'nine' }); return 'added'; }
+        catch (error) { return (error as Error).message; }
+      },
+    }) };`;
+    const agent = await w.codeAgent(code, on(adas));
+    const calling = await w.start(agent.id);
+    w.mail.mode = 'lose';
+    const ask = call('ask', { question: 'Did it arrive?' });
+    await w.run(calling, [call('act', {}), ask]);
+    await w.agents.saveVersion(w.callerOf(w.eve), agent.id, {
+      definition: w.definition({ code, ...on(eves) }),
+    });
+    await w.waitFor(async () =>
+      expect((await w.agents.get(w.caller, agent.id)).versionNumber).toBe(2),
+    );
+    const step = required((await w.actions(calling)).find((a) => a.effect_class === 'send'));
+    await w.agents.resolveAction(w.caller, calling, step.id, { outcome: 'done' });
+    await w.run(calling, [ask]).catch(() => {});
+    expect((await w.callOf(calling)).result).toMatch(/another diary account/);
+    expect(f.asked).toEqual([]);
+  }, 60_000);
+
   it('a lost account answers for itself and does not stop email', async () => {
     const f = await fixture();
     const { w } = f;

@@ -1,6 +1,8 @@
 import type { AgentCheckProblem } from '@retainer/shared';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { agentsGuide } from '../../src/agents/guide.js';
+import { inWorkspace, type Tx } from '../../src/db/tx.js';
+import { lockJobThread, lockPlanRouting } from '../../src/job-runtime/delivery.js';
 import { createRecord } from '../../src/records/service.js';
 import { type CodeWorld, codeWorld } from '../helpers/agent-code.js';
 import { call, finish, required, result } from '../helpers/agents.js';
@@ -25,6 +27,16 @@ const task = (step: string, title = step) =>
   `await ctx.upsert_record('${step}', { object: 'task', values: { title: '${title}' } });`;
 const mail = (step: string, text = 'Hello') =>
   `await ctx.email_send('${step}', { to: ['${DANA}'], subject: 'Your visit', text: '${text}' });`;
+/** Waits until another transaction waits for a lock this one holds. */
+async function blocks(w: CodeWorld, tx: Tx) {
+  const [me] = await tx<{ pid: number }[]>`select pg_backend_pid() as pid`;
+  await w.waitFor(async () =>
+    expect(
+      await w.owner`select 1 from pg_stat_activity
+        where ${required(me).pid}=any(pg_blocking_pids(pid))`,
+    ).not.toHaveLength(0),
+  );
+}
 const ask = call('ask', { question: 'What now?' });
 const steps = async (w: CodeWorld, id: string) =>
   (await w.actions(id)).filter((action) => action.parent_id);
@@ -327,6 +339,127 @@ describe.concurrent('a call and its steps', () => {
     expect((await w.callOf(id)).status).toBe('done');
     expect((await w.inbox(id)).filter(({ kind }) => kind === 'resolved')).toHaveLength(1);
     expect(await titles(w)).toEqual(['after']);
+  }, 40_000);
+
+  it('forgets what the code did after an unknown step, also when its result came at once', async () => {
+    const w = await codeWorld(db);
+    w.work();
+    w.mail.mode = 'lose';
+    const agent = await w.codeAgent(
+      act(
+        `let said = 'gave up';
+         try { ${mail('one')} said = 'sent'; } catch { try { ${task('fallback')} } catch {} }
+         return said;`,
+      ),
+    );
+    const id = await w.start(agent.id);
+    // The provider's word comes between the answer to this step and the code's next one.
+    w.hooks.after = async (step) => {
+      if (step.step !== 'one') return;
+      w.hooks.after = undefined;
+      const [open] = await steps(w, id);
+      await w.agents.resolveAction(w.caller, id, required(open).id, { outcome: 'done' });
+    };
+    await w
+      .run(id, [
+        call('act', {}),
+        (turn) => {
+          expect(result(turn).error).toMatchObject({ code: 'effect_unresolved' });
+          return ask;
+        },
+        ask,
+      ])
+      .catch((error: Error) => expect(error.message).toMatch(/once more|ended/));
+    await w.waitFor(async () => {
+      if ((await w.callOf(id)).status !== 'done') await w.run(id, [ask]).catch(() => {});
+      expect(await w.callOf(id)).toMatchObject({ status: 'done', result: 'sent' });
+    });
+    expect(await titles(w)).toEqual([]);
+    expect(w.mail.requests).toHaveLength(1);
+  }, 40_000);
+
+  it('spends by the limit that holds now, on the code it began with', async () => {
+    let asked = 0;
+    const w = await codeWorld(db, {
+      model: (async () => {
+        asked++;
+        return Response.json({
+          stop_reason: 'end_turn',
+          content: [{ type: 'text', text: '{"kind":"x"}' }],
+          usage: { input_tokens: 10, output_tokens: 2000 },
+        });
+      }) as typeof fetch,
+    });
+    w.work();
+    const model = (step: string) => `await ctx.model('${step}', { instructions: 'Sort.', input: {},
+      output: { type: 'object', properties: { kind: { type: 'string' } }, required: ['kind'] } });`;
+    const code = act(`${model('first')} ${mail('one')}
+      try { ${model('second')} return 'asked'; } catch (error) { return (error as Error).message; }`);
+    w.mail.mode = 'lose';
+    const agent = await w.codeAgent(code);
+    const id = await w.start(agent.id);
+    await w.run(id, [call('act', {}), ask]);
+    const definition = w.definition({ code });
+    await w.agents.saveVersion(w.caller, agent.id, {
+      definition: { ...definition, limits: { ...definition.limits, modelUsd: 1 } },
+    });
+    await w.waitFor(async () =>
+      expect((await w.agents.get(w.caller, agent.id)).versionNumber).toBe(2),
+    );
+    const open = (await steps(w, id)).find(({ step }) => step === 'one');
+    await w.agents.resolveAction(w.caller, id, required(open).id, { outcome: 'done' });
+    await w.run(id, [ask]).catch(() => {});
+    expect((await w.callOf(id)).result).toMatch(/model budget/);
+    expect(asked).toBe(1);
+  }, 40_000);
+
+  it('answers a thread while an email on it is imported', async () => {
+    const w = await codeWorld(db);
+    w.work();
+    const agent = await w.codeAgent(
+      `export const tools = { answer: tool({
+        description: 'Answer.',
+        input: { type: 'object', properties: { to: { type: 'string' } }, required: ['to'], additionalProperties: false },
+        async run(input, ctx) { return ctx.email_reply('answer', { replyTo: input.to, text: 'Yes.' }); },
+      }) };`,
+    );
+    const mailed = await w.deliver({ threadId: 'thread-a', from: DANA, text: 'Can I book?' });
+    const id = await w.start(agent.id);
+    let importing: Promise<void> | undefined;
+    w.hooks.before = async () => {
+      if (importing) return;
+      let held = () => {};
+      const ready = new Promise<void>((resolve) => {
+        held = resolve;
+      });
+      // As an import does: the thread first, then the routing of the agent that owns it.
+      importing = inWorkspace(w.sql, w.workspaceId, async (tx) => {
+        // Shorter than Postgres takes to notice a deadlock, which a retry would hide.
+        await tx`set local lock_timeout='500ms'`;
+        await lockJobThread(tx, w.workspaceId, {
+          provider: w.provider,
+          accountId: required(
+            (
+              await tx<{ id: string }[]>`select authority->'accounts'->0->>'installationId'
+            as id from jobs where id=${id}`
+            )[0],
+          ).id,
+          providerThreadId: 'thread-a',
+        });
+        held();
+        await blocks(w, tx);
+        await lockPlanRouting(tx, w.workspaceId, agent.id);
+      });
+      await ready;
+    };
+    await w.run(id, [
+      call('answer', { to: mailed.eventId }),
+      (turn) => {
+        expect(result(turn)).toMatchObject({ sent: true });
+        return call('wait', { for: 'reply', note: 'Waiting.' });
+      },
+    ]);
+    await importing;
   }, 40_000);
 
   it('refuses the 21st effect of a run, counted across its steps', async () => {

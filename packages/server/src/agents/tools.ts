@@ -242,10 +242,12 @@ export async function decideCall(
         id,
         input,
         'account_unavailable',
-        owner
-          ? `${owner}’s ${listed.tool.extension} account is not connected.`
-          : `${listed.tool.extension} is not connected in this workspace.`,
-        { ...(owner && { reconnect: owner }) },
+        listed.moved
+          ? `The agent now uses another ${listed.tool.extension} account than this call began with, so the call cannot go on with it.`
+          : owner
+            ? `${owner}’s ${listed.tool.extension} account is not connected.`
+            : `${listed.tool.extension} is not connected in this workspace.`,
+        { ...(owner && !listed.moved && { reconnect: owner }) },
       );
     return {
       call: {

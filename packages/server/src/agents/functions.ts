@@ -41,6 +41,8 @@ type FunctionRequest = {
   operation: { operation: string; role?: 'routine' | 'context' };
   input: Json;
   inputs?: AgentFunctionInputs;
+  /** The dispatch whose code was told that a step is unknown. What it does after that is void. */
+  stopped?: string;
 };
 type StoredAction = JobAction & { workspace_id: string; created_at: Date };
 const staleCall = () =>
@@ -56,17 +58,17 @@ export type PickedUp = {
   /** Null when the code was compiled for another release of the runner. */
   artifact: AgentArtifact | null;
   definition: AgentDefinition;
-  request: Required<FunctionRequest>;
+  request: FunctionRequest & { inputs: AgentFunctionInputs };
   attempt: number;
   effectsUntil: Date;
 };
 
-/** The version whose code a call runs: the one its first run started on, however late it is. */
-export async function callVersion(tx: Tx, workspaceId: string, firstRunId: string) {
+/** The version a run is on. A call runs the code of its first run's, however late it is. */
+export async function callVersion(tx: Tx, workspaceId: string, runId: string) {
   const [version] = await tx<{ id: string; definition: AgentDefinition; validation: unknown }[]>`
     select v.id,v.definition,v.validation from job_runs r join job_plan_versions v
       on v.workspace_id=r.workspace_id and v.id=r.version_id
-    where r.workspace_id=${workspaceId} and r.id=${firstRunId}`;
+    where r.workspace_id=${workspaceId} and r.id=${runId}`;
   if (!version) throw new Error('a function call has no version');
   return version;
 }
@@ -179,10 +181,11 @@ export class FunctionQueue {
       // A late result wakes the assignment, which takes routing before the job.
       await lockJobAdmission(tx, call, { settleChild: true });
       await admitJob(tx, call);
-      const [step] = await tx<{ unknown: boolean }[]>`
-        select ${unknownStep(tx, tx`${call.actionId}::uuid`)} as unknown`;
-      const steps = output.ok && !step?.unknown ? [] : await stepsOf(tx, call.actionId);
-      const outcome: JobActionOutcome = step?.unknown
+      const action = await readAction(tx, call.workspaceId, call.jobId, call.actionId, true);
+      // Settled since or not, the code went on without the result: the call is carried on instead.
+      const stopped = await isStopped(tx, call, action);
+      const steps = output.ok && !stopped ? [] : await stepsOf(tx, call.actionId);
+      const outcome: JobActionOutcome = stopped
         ? { status: 'unknown', errorCode: 'step_unresolved', result: { steps } }
         : output.ok
           ? { status: 'done', result: output.result }
@@ -194,6 +197,14 @@ export class FunctionQueue {
       return resolveJobAction(tx, call.workspaceId, call.actionId, call.nonce, outcome);
     });
   }
+}
+
+/** Whether this dispatch met a step with an unknown result, also when it has one by now. */
+async function isStopped(tx: Tx, call: FunctionCall, action: JobAction) {
+  if (functionRequest(action).stopped === call.nonce) return true;
+  const [step] = await tx<{ unknown: boolean }[]>`
+    select ${unknownStep(tx, tx`${call.actionId}::uuid`)} as unknown`;
+  return !!step?.unknown;
 }
 
 /** The call as it stands, if this sandbox may still go on with it. Otherwise the request is refused. */
@@ -288,8 +299,7 @@ export async function serveStep(
         and job_id=${jobId} and parent_id=${call.actionId} and step=${request.step}`;
         return row;
       };
-      // Routing first: a conflict ends the call, which may wake the assignment.
-      await lockJobAdmission(tx, call, { settleChild: true });
+      await lockJobAdmission(tx, call);
       const [parent] = await tx<Pick<JobAction, 'first_run_id' | 'request'>[]>`
       select first_run_id,request from job_actions where workspace_id=${ws} and id=${call.actionId}`;
       if (!parent) throw staleCall();
@@ -301,17 +311,25 @@ export async function serveStep(
           definition: version.definition,
           manifest: manifestOf(version.validation),
         });
-        // May lock a mail thread, which comes before the job's lock.
+        // May lock a mail thread, which an email's import holds as it takes the routing lock.
         decided = await decideCall(
           tx,
           { ...ctx, code: true },
           { tool: request.tool, input: request.input },
         );
       }
-      await liveCall(tx, call);
+      // A conflict ends the call, which may wake the assignment: routing, then the job.
+      await lockJobAdmission(tx, call, { settleChild: true });
+      const live = await liveCall(tx, call);
       const prior = await existing();
+      if (prior?.request_hash === asked) return prior;
+      if (await isStopped(tx, call, live))
+        return {
+          status: 'failed',
+          code: 'function_stopped',
+          message: 'An earlier step has an unknown result, so nothing after it runs.',
+        };
       if (prior) {
-        if (prior.request_hash === asked) return prior;
         const message = `The step ${JSON.stringify(request.step)} was asked for twice with different requests. Give every step its own name: in a loop, put the item in it.`;
         await resolveJobAction(tx, ws, call.actionId, call.nonce, {
           status: 'failed',
@@ -320,15 +338,8 @@ export async function serveStep(
         });
         return { status: 'failed', code: 'intent_conflict', message };
       }
-      const [state] = await tx<{ count: number; stopped: boolean }[]>`
-      select count(*)::int as count,${unknownStep(tx, tx`${call.actionId}::uuid`)} as stopped
-      from job_actions where parent_id=${call.actionId}`;
-      if (state?.stopped)
-        return {
-          status: 'failed',
-          code: 'function_stopped',
-          message: 'An earlier step has an unknown result, so nothing after it runs.',
-        };
+      const [state] = await tx<{ count: number }[]>`
+      select count(*)::int as count from job_actions where parent_id=${call.actionId}`;
       if ((state?.count ?? 0) >= AGENT_CODE_LIMITS.steps) return tooManySteps();
 
       const intent = { scope: 'step' as const, parentId: call.actionId, step: request.step };
@@ -353,7 +364,8 @@ export async function serveStep(
         if (reading) return refuse('invalid_input', only);
         const parsed = jobModelRequestSchema.safeParse(request.input);
         if (!parsed.success) return refuse('invalid_input', z.prettifyError(parsed.error));
-        const { definition } = await callVersion(tx, ws, parent.first_run_id);
+        // The code is the one the call began with. The budget is the one that holds now.
+        const { definition } = await callVersion(tx, ws, call.runId);
         if ((await modelSpend(tx, ws, jobId)) >= definition.limits.modelUsd)
           return refuse('limit_reached', 'The assignment has used its model budget.');
         return reserveJobAction(tx, call, {
@@ -402,7 +414,18 @@ export async function serveStep(
   );
   if (!('intent_key' in saved)) return saved;
   if (saved.status === 'done' || saved.status === 'failed') return stepResult(saved);
-  return stepResult(await ports.carryOut(saved.id));
+  const carried = await ports.carryOut(saved.id);
+  if (carried.status !== 'unknown') return stepResult(carried);
+  // Its result may arrive any moment. Once the code hears that it is unknown, this attempt is
+  // over: whatever it does next would rest on a result that can still turn out differently.
+  return inWorkspace(ports.sql, ws, async (tx) => {
+    await liveCall(tx, call);
+    const now = await readAction(tx, ws, jobId, saved.id);
+    if (now.status === 'unknown')
+      await tx`update job_actions set request=request || ${tx.json({ stopped: call.nonce })}::jsonb
+        where id=${call.actionId}`;
+    return stepResult(now);
+  });
 }
 
 /** Ends the context function when its time is up, whoever was running it (§6.4). */

@@ -119,7 +119,10 @@ try {
       .split('\n')
       .filter((name) => name.startsWith(`${prefix}-`) && name !== network);
     for (const name of names) {
-      const inspected = JSON.parse(await docker('network', 'inspect', name))[0];
+      // It may go between the listing and this. The assertion below still needs one to show up.
+      const found = await docker('network', 'inspect', name).catch(() => undefined);
+      if (!found) continue;
+      const inspected = JSON.parse(found)[0];
       const runner = Object.entries(inspected.Containers ?? {}).find(([, container]) =>
         container.Name.startsWith('retainer-run-'),
       );

@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { AgentTriggers } from '../../src/agents/triggers.js';
 import type { Caller } from '../../src/caller.js';
 import { inWorkspace } from '../../src/db/tx.js';
+import { captureJobTransitions } from '../../src/job-runtime/delivery.js';
 import { JobSources } from '../../src/jobs/sources.js';
 import { createRecord, patchRecord } from '../../src/records/service.js';
 import { getSchema } from '../../src/schema/compiled.js';
@@ -280,6 +281,43 @@ describe.concurrent('a record change', () => {
     await w.process();
     expect((await w.agents.get(w.caller, agent.id)).triggers).toMatchObject([
       { state: 'blocked', blocked: { code: 'invalid_filter' } },
+    ]);
+  });
+
+  it('starts nothing for a change whose filter the database could not check', async () => {
+    const w = await world();
+    const on = { kind: 'record_change', objectTypeId: w.type.id, operation: 'create' } as const;
+    const agent = await w.agent({
+      triggers: [w.visited({ on: { ...on, filter: { [w.title]: { eq: 'Visited' } } } })],
+    });
+    const dana = await w.person();
+    await inWorkspace(w.sql, w.workspaceId, async (tx) => {
+      await captureJobTransitions(
+        tx,
+        w.workspaceId,
+        [
+          {
+            recordId: dana,
+            objectTypeId: w.type.id,
+            operation: 'create',
+            before: {},
+            after: { [w.title]: 'Patient' },
+            cause: [],
+            causeDepth: 0,
+          },
+        ],
+        async (sp) => !!(await sp`select 1/0`).length,
+      );
+      // The write it is part of goes on.
+      await tx`select 1`;
+    });
+    // It matches by the time the work would start, which is not what happened when it was created.
+    await w.set(dana, 'Visited');
+    await w.process();
+    expect(await w.jobs(agent.id)).toEqual([]);
+    const { items } = await w.agents.triggerActivity(w.caller, agent.id, {});
+    expect(items).toMatchObject([
+      { result: 'ignored', record: { id: dana }, reason: { code: 'filter_unchecked' } },
     ]);
   });
 

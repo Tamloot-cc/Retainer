@@ -428,6 +428,7 @@ export type AgentTriggerStatus = {
 export const AGENT_TRIGGER_REASONS = [
   'filter_mismatch',
   'invalid_filter',
+  'filter_unchecked',
   'stop_rule',
   'plan_capacity',
   'member_access_lost',

@@ -12,7 +12,11 @@ import { AppError } from '../errors.js';
 import type { RuntimeCatalog } from '../extension-runtime/availability.js';
 import { type ExtensionQueue, validateInput } from '../extension-runtime/queue.js';
 import { type InstalledTool, installedTools } from '../extensions/tools.js';
-import type { JobAccountBinding, JobGrantCeiling } from '../job-runtime/types.js';
+import {
+  type JobAccountBinding,
+  type JobGrantCeiling,
+  sameJobAccount,
+} from '../job-runtime/types.js';
 import { jobToolBinding, jobToolGrant, jobToolReady } from '../jobs/tool-contracts.js';
 import { type OutsideService, queueService } from './mail.js';
 
@@ -29,6 +33,8 @@ export type ListedTool = {
   tool: InstalledTool;
   /** Null while nobody can use the account it is on. */
   account: JobAccountBinding | null;
+  /** The assignment has another account of this extension now than the code was saved with. */
+  moved?: true;
   /** Whose account it is, for a tool on a member's account. */
   owner: string | null;
 };
@@ -43,7 +49,12 @@ type Connection = {
 };
 
 const key = (tool: AgentExtensionTool) =>
-  JSON.stringify([tool.installationId, tool.name, tool.connectionId ?? null]);
+  JSON.stringify([
+    tool.installationId,
+    tool.name,
+    tool.connectionId ?? null,
+    tool.codeOnly === true,
+  ]);
 
 /** Email goes through `channels.email`, so that its ownership and limits always hold. */
 const isMail = (tool: InstalledTool) =>
@@ -111,6 +122,27 @@ export class ExtensionTools {
           owner: connection?.owner ?? null,
         },
       ];
+    });
+  }
+
+  /**
+   * The tools a call's own version lists, on what the assignment is bound to
+   * now. A later version may have put another member's account under the same
+   * name, and code never reaches an account it was not saved with.
+   */
+  async boundTo(
+    tx: Tx,
+    workspaceId: string,
+    definition: AgentDefinition,
+    accounts: readonly JobAccountBinding[],
+  ): Promise<ListedTool[]> {
+    return (await this.listed(tx, workspaceId, definition)).map((listed) => {
+      const { account } = listed;
+      const now = account && accounts.find((o) => o.registrationId === account.registrationId);
+      if (!now) return listed;
+      return sameJobAccount(account, now)
+        ? { ...listed, account: now }
+        : { ...listed, account: null, moved: true };
     });
   }
 
@@ -182,7 +214,7 @@ export class ExtensionTools {
         throw new AppError(
           403,
           'not_your_account',
-          `That is ${connection.owner ?? 'another member'}’s account. Only they can add a tool that uses it.`,
+          `That is ${connection.owner ?? 'another member'}’s account. Only they can add or change a tool that uses it.`,
           at,
         );
     }

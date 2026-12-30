@@ -62,6 +62,9 @@ class Interrupted extends Error {
   }
 }
 
+/** A null character in a line of JSON. The database cannot store one. */
+const NUL = /(?<!\\)(?:\\\\)*\\u0000/;
+
 async function runSandbox(
   dir: string,
   javascript: string,
@@ -85,8 +88,16 @@ async function runSandbox(
     );
   let ended = false;
   let steps = Promise.resolve();
-  const take = (message: z.infer<typeof messageSchema>) => {
+  const take = (message: z.infer<typeof messageSchema>, line: string) => {
     if (ended || message.kind === 'log') return;
+    if (NUL.test(line)) {
+      ended = true;
+      return resolve({
+        ok: false,
+        code: 'invalid_text',
+        message: 'A step’s input or the result has a null character (\\0). Take it out.',
+      });
+    }
     if (message.kind === 'step') {
       const { id, request } = message;
       // One at a time and in the order asked, so every attempt makes them in the same order.
@@ -150,7 +161,7 @@ async function runSandbox(
         raw = JSON.parse(line);
       } catch {}
       const message = messageSchema.safeParse(raw);
-      if (message.success) take(message.data);
+      if (message.success) take(message.data, line);
       else {
         // A step called without a name, for one. The code's own mistake.
         ended = true;

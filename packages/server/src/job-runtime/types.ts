@@ -184,6 +184,11 @@ export type JobAdmission = {
 export const jobThreadAccount = (
   binding: Pick<JobAccountBinding, 'connectionId' | 'installationId'>,
 ) => binding.connectionId ?? binding.installationId;
+/** Whether two bindings are one account of one holder. A reconnect keeps it. */
+export const sameJobAccount = (a: JobAccountBinding, b: JobAccountBinding) =>
+  a.registrationId === b.registrationId &&
+  a.installationId === b.installationId &&
+  a.ownerId === b.ownerId;
 export type JobThreadIdentity = {
   provider: string;
   /** `jobThreadAccount` of the account that holds the thread. */
