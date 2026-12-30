@@ -1,5 +1,6 @@
 import { type Config, loadConfig } from '../config.js';
 import { createRuntimeSql, type Sql } from '../db/client.js';
+import { registerAgentWake } from '../extension-control/agent-wake.js';
 import { setLogLevel } from '../log.js';
 import { type ConsolidatePass, consolidateDue } from '../worker/index.js';
 import { customerWorkerLines } from '../worker/voice-agents.js';
@@ -22,6 +23,7 @@ export function createConsolidateHandler(
   sql: Sql = createRuntimeSql(config, { max: 1, keepConnections: true }),
 ) {
   setLogLevel(config.LOG_LEVEL);
+  registerAgentWake(config);
   const lines = customerWorkerLines(
     config,
     sql,

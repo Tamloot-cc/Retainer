@@ -27,6 +27,7 @@ import {
   HttpAgentRunDriver,
   LambdaAgentRunDriver,
 } from '../worker/agents.js';
+import { registerAgentWake } from './agent-wake.js';
 import {
   jobExecutable,
   jobRunnerDriver,
@@ -57,9 +58,8 @@ export function agentsFrom(
     rules: jobRules,
   });
 
+  registerAgentWake(config, invoke);
   const target = config.RETAINER_AGENTS_FUNCTION;
-  // Hosted, what a person or a run just left waiting is taken up at once. A wake that is
-  // lost costs time only: the function's schedule finds the work.
   const send = target
     ? (what: string, event: Record<string, string>) => wakeFunction(what, target, event, invoke)
     : undefined;
@@ -71,8 +71,6 @@ export function agentsFrom(
       extensions,
       host: agentToolHost(sql),
       ...(send && {
-        wake: (workspaceId, assignmentId) =>
-          send('an assignment', { task: 'run-assignment', workspaceId, assignmentId }),
         wakeCheck: (workspaceId, versionId) =>
           send('a check', { task: 'check-version', workspaceId, versionId }),
       }),

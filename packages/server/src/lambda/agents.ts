@@ -11,12 +11,14 @@ type LambdaDeadline = { getRemainingTimeInMillis(): number };
 const TEARDOWN_MS = 5_000;
 
 const eventSchema = z.union([
-  /** One assignment, when an event was appended for it. */
+  /** One assignment, when an event was appended for it. Waits out the pause of its chat. */
   z.strictObject({
     task: z.literal('run-assignment'),
     workspaceId: z.uuid(),
     assignmentId: z.uuid(),
   }),
+  /** One workspace, when a trigger caught something or a run made room for others. */
+  z.strictObject({ task: z.literal('run-workspace'), workspaceId: z.uuid() }),
   /** One function call, when a run queued it. */
   z.strictObject({
     task: z.literal('run-function'),
@@ -62,9 +64,11 @@ export async function createAgentsHandler(config: Config) {
         return {
           started: Number(await code.check(event.workspaceId, remaining, event.versionId)),
         };
-      if (event.task === 'run-assignment')
-        return { started: await worker.start(event.workspaceId, event.assignmentId) };
       const deadline = Date.now() + context.getRemainingTimeInMillis() - TEARDOWN_MS;
+      if (event.task === 'run-assignment')
+        return { started: await worker.take(event.workspaceId, event.assignmentId, deadline) };
+      if (event.task === 'run-workspace')
+        return { started: await worker.passOver(event.workspaceId, deadline) };
       let started = 0;
       for (;;) {
         const passed = (await worker.pass(deadline)) + (await code.pass(remaining));

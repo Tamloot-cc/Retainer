@@ -23,6 +23,7 @@ import {
   assertJobPlanNotStopping,
   cancelWaits,
   causeOf,
+  chatPause,
   closeJob,
   closeQuestions,
   failureBackoff,
@@ -37,6 +38,7 @@ import {
   openRun,
   returnDeliveries,
   runsUsed,
+  scheduleUnread,
   staleLease,
   stopRetiredJobs,
   unclaimedDelivery,
@@ -55,8 +57,10 @@ import {
   type JobState,
   type JobVersion,
   type JobView,
+  liveJobStates,
   reportSchema,
 } from './types.js';
+import { wakeAgents, wakesAgents } from './wake.js';
 import { fireDueWakeups, syncTimer } from './wakeups.js';
 
 const REPORT_GRACE_MS = 15_000;
@@ -113,6 +117,40 @@ async function planHoldsExecution(tx: Tx, workspaceId: string, planId: string) {
   const [row] = await tx`select 1 from job_plans p where p.workspace_id=${workspaceId}
     and p.id=${planId} and (p.stop_on_retirement or ${planWaits(tx, tx`p`)})`;
   return !!row;
+}
+
+/** The work a workspace can start now, a person's first. */
+const dueJobs = (tx: Tx, workspaceId: string, jobId?: string, kind?: 'plan' | 'agent') =>
+  tx<{ id: string }[]>`
+  select j.id from jobs j join job_plans p on p.workspace_id=j.workspace_id and p.id=j.plan_id
+  left join job_runs r on r.job_id=j.id and r.state in ('leased','retry_due')
+  where j.workspace_id=${workspaceId} and (${jobId ?? null}::uuid is null or j.id=${jobId ?? null})
+  and (${kind ?? null}::text is null or (p.kind='agent')=(${kind ?? null}::text='agent'))
+  and not p.stop_on_retirement and not ${planWaits(tx, tx`p`)} and j.state in ('running','waiting','needs_you')
+  and (j.start_at is null or j.runs_started>0 or
+    (j.start_at<=statement_timestamp() and j.start_at>statement_timestamp()-${startWindow(tx)}))
+  and (r.lease_until<=clock_timestamp() or r.available_at<=clock_timestamp() and r.state='retry_due'
+    or (r.id is null and j.next_run_at<=clock_timestamp()))
+  order by j.urgent_at is null,j.urgent_at,coalesce(r.lease_until,j.next_run_at,r.available_at),j.id limit 20`;
+
+/**
+ * A run ended. What arrived for its assignment meanwhile is taken up, and so is
+ * other work that found the workspace at its limit (agents-rebuild-step-3 §5.3).
+ */
+async function wakeWaiting(tx: Tx, job: JobView) {
+  if (!wakesAgents()) return;
+  const { workspace_id: workspaceId, id } = job;
+  if (job.plan_kind === 'agent') {
+    // A pause is at most 15 seconds, which the woken worker waits out. A retry is later.
+    const [soon] = await tx`select 1 from jobs j where j.workspace_id=${workspaceId} and j.id=${id}
+      and j.state=any(${[...liveJobStates]}::text[])
+      and (j.next_run_at is null or j.next_run_at<=clock_timestamp()+interval '15 seconds')
+      and exists (select 1 from job_inbox i where i.workspace_id=j.workspace_id and i.job_id=j.id
+        and i.handled_at is null and i.run_id is null)`;
+    if (soon) wakeAgents(workspaceId, id);
+  }
+  const due = await dueJobs(tx, workspaceId, undefined, 'agent');
+  if (due.some((other) => other.id !== id)) wakeAgents(workspaceId);
 }
 
 type EngineOptions = {
@@ -209,20 +247,8 @@ export class JobEngine {
     jobId?: string,
     kind?: 'plan' | 'agent',
   ): Promise<ClaimedJobRun | null> {
-    const candidates = await inWorkspace(
-      this.sql,
-      workspaceId,
-      (tx) => tx<{ id: string }[]>`
-      select j.id from jobs j join job_plans p on p.workspace_id=j.workspace_id and p.id=j.plan_id
-      left join job_runs r on r.job_id=j.id and r.state in ('leased','retry_due')
-      where j.workspace_id=${workspaceId} and (${jobId ?? null}::uuid is null or j.id=${jobId ?? null})
-      and (${kind ?? null}::text is null or (p.kind='agent')=(${kind ?? null}::text='agent'))
-      and not p.stop_on_retirement and not ${planWaits(tx, tx`p`)} and j.state in ('running','waiting','needs_you')
-      and (j.start_at is null or j.runs_started>0 or
-        (j.start_at<=statement_timestamp() and j.start_at>statement_timestamp()-${startWindow(tx)}))
-      and (r.lease_until<=clock_timestamp() or r.available_at<=clock_timestamp() and r.state='retry_due'
-        or (r.id is null and j.next_run_at<=clock_timestamp()))
-      order by j.urgent_at is null,j.urgent_at,coalesce(r.lease_until,j.next_run_at,r.available_at),j.id limit 20`,
+    const candidates = await inWorkspace(this.sql, workspaceId, (tx) =>
+      dueJobs(tx, workspaceId, jobId, kind),
     );
     for (const { id } of candidates) {
       const claimed = await inWorkspace(this.sql, workspaceId, (tx) =>
@@ -231,6 +257,11 @@ export class JobEngine {
       if (claimed) return claimed;
     }
     return null;
+  }
+
+  /** How long the assignment still waits for its person to finish writing, in ms, or null. */
+  async pause(workspaceId: string, assignmentId: string) {
+    return inWorkspace(this.sql, workspaceId, (tx) => chatPause(tx, workspaceId, assignmentId));
   }
 
   private async claimOne(
@@ -288,6 +319,11 @@ export class JobEngine {
     const now = await jobClock(tx);
     // Another worker may have dealt with it since it was picked. Look before anything can flag it.
     if (!run && (!job.next_run_at || job.next_run_at > now)) return null;
+    // Its person may still be writing, whatever set the time this claim goes by.
+    if (agent && (await chatPause(tx, workspaceId, jobId))) {
+      if (!run) await scheduleUnread(tx, job);
+      return null;
+    }
     if (!run) {
       // Approval takes the configuration lock exclusively, so the active version is stable here.
       const target = await activeTarget(tx, workspaceId, job);
@@ -750,6 +786,20 @@ export class JobEngine {
     return { at, reason: next.reason };
   }
 
+  /** Ends a run in one transaction, then wakes what was waiting for it to end. */
+  private ending(
+    lease: JobLease,
+    end: (tx: Tx) => Promise<JobSettlement>,
+    wakes = true,
+  ): Promise<JobSettlement> {
+    return inWorkspace(this.sql, lease.workspaceId, async (tx) => {
+      const settlement = await end(tx);
+      const job = wakes && (await lockJob(tx, lease.workspaceId, lease.jobId));
+      if (job) await wakeWaiting(tx, job);
+      return settlement;
+    });
+  }
+
   /**
    * `questionRecipient` is the member an assignment's `ask` names. Without it
    * the question goes to the member the job acts for.
@@ -764,7 +814,7 @@ export class JobEngine {
       return this.fail(lease, 'invalid_job_report');
     const report = parsed.data;
     const hash = requestHash(report);
-    return inWorkspace(this.sql, lease.workspaceId, async (tx) => {
+    return this.ending(lease, async (tx) => {
       const { job, run, held, now } = await this.leaseRows(tx, lease, report.ending.kind === 'ask');
       if (run.report_hash === hash && run.settlement_result) return run.settlement_result;
       this.ensureSettleable(job, run, held, now);
@@ -837,20 +887,34 @@ export class JobEngine {
       await tx`update jobs set state=${state},next_run_at=${late ? now : null},
         timer_generation=timer_generation+${next ? 1 : 0},timer_at=coalesce(${next?.at ?? null}::timestamptz,timer_at),
         timer_reason=coalesce(${next?.reason ?? null},timer_reason) where id=${job.id}`;
-      if (job.plan_kind === 'agent') await syncTimer(tx, lease.workspaceId, job.id);
+      if (job.plan_kind === 'agent') {
+        await syncTimer(tx, lease.workspaceId, job.id);
+        if (late) await scheduleUnread(tx, job);
+      }
       return result;
     });
   }
 
   async fail(lease: JobLease, code: string, message?: string): Promise<JobSettlement> {
-    return inWorkspace(this.sql, lease.workspaceId, async (tx) => {
-      const { job, run, held, now } = await this.leaseRows(tx, lease);
-      this.ensureSettleable(job, run, held, now);
-      if (code === 'job_authority_lost')
-        return { jobId: job.id, runId: run.id, state: await loseAccess(tx, job), retrying: false };
-      await tx`update job_runs set log_line=${message?.slice(0, 1000) ?? null} where id=${run.id}`;
-      return this.failAttempt(tx, job, run, now, code);
-    });
+    // With nowhere to run, a wake would only spend the next attempt.
+    const wakes = code !== 'execution_unavailable';
+    return this.ending(
+      lease,
+      async (tx) => {
+        const { job, run, held, now } = await this.leaseRows(tx, lease);
+        this.ensureSettleable(job, run, held, now);
+        if (code === 'job_authority_lost')
+          return {
+            jobId: job.id,
+            runId: run.id,
+            state: await loseAccess(tx, job),
+            retrying: false,
+          };
+        await tx`update job_runs set log_line=${message?.slice(0, 1000) ?? null} where id=${run.id}`;
+        return this.failAttempt(tx, job, run, now, code);
+      },
+      wakes,
+    );
   }
 
   /**
@@ -859,7 +923,7 @@ export class JobEngine {
    * shows the error until a later run succeeds.
    */
   async failHandled(lease: JobLease, code: string, message: string): Promise<JobSettlement> {
-    return inWorkspace(this.sql, lease.workspaceId, async (tx) => {
+    return this.ending(lease, async (tx) => {
       const { job, run, held, now } = await this.leaseRows(tx, lease);
       this.ensureSettleable(job, run, held, now);
       await abandonDispatches(tx, run);
@@ -878,6 +942,7 @@ export class JobEngine {
         retryAt: late ? now : null,
         newsAt: null,
       });
+      if (late && job.plan_kind === 'agent') await scheduleUnread(tx, job);
       return { ...result, state };
     });
   }

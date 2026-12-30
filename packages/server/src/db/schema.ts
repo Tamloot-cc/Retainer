@@ -5128,12 +5128,15 @@ export const whatsappNumberChats = pgTable(
     lastInboundAt: timestamptz('last_inbound_at'),
     /** Messages past the hourly limit, counted and not kept. Approximate. */
     unsavedMessages: integer('unsaved_messages').notNull().default(0),
+    /** When messages of agents are next due on the timeline. Null when all are logged. */
+    logAt: timestamptz('log_at'),
     createdAt: createdAt(),
   },
   (t) => [
     unique('whatsapp_number_chats_ws_id_uq').on(t.workspaceId, t.id),
     unique('whatsapp_number_chats_contact_uq').on(t.workspaceId, t.number, t.contact),
     index('whatsapp_number_chats_recent_idx').on(t.workspaceId, t.lastMessageAt, t.id),
+    index('whatsapp_number_chats_log_idx').on(t.logAt).where(sql`${t.logAt} is not null`),
     tenantPolicy('whatsapp_number_chats_workspace', t.workspaceId),
   ],
 ).enableRLS();
@@ -5160,6 +5163,8 @@ export const whatsappNumberMessages = pgTable(
     status: text('status'),
     providerMessageId: text('provider_message_id'),
     sentAt: timestamptz('sent_at').notNull(),
+    /** An agent's channel saved it and the timeline does not have it yet. */
+    awaitsLog: boolean('awaits_log').notNull().default(false),
     createdAt: createdAt(),
   },
   (t) => [
@@ -5820,8 +5825,8 @@ export const jobTriggers = pgTable(
     check(
       'job_trigger_mode',
       sql`(${t.action} is not null and ${t.mode}='start' and ${t.keyMode} in ('record','occurrence')
-      and ${t.sourceKind} in ('record_change','schedule','email')
-      and (${t.sourceKind}<>'email' or ${t.keyMode}='occurrence'))
+      and ${t.sourceKind} in ('record_change','schedule','email','whatsapp','phone')
+      and (${t.sourceKind} not in ('email','whatsapp','phone') or ${t.keyMode}='occurrence'))
     or ${t.action} is null and ((${t.mode}='wake' and ${t.sourceKind}='record_event' and ${t.keyMode} is null)
     or (${t.mode}='start' and ${t.keyMode} is not null and
     ((${t.sourceKind}='schedule' and ${t.keyMode}=case when ${t.sourceSpec} ? 'records' then 'record' else 'occurrence' end)

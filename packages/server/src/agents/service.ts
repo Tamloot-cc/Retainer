@@ -60,6 +60,7 @@ import { setPlanPause } from '../job-runtime/pause.js';
 import { agentAuthority } from '../job-runtime/plan-rules.js';
 import { closeJob, isLiveJob, lockJob, runsUsed } from '../job-runtime/state.js';
 import type { JobAction, JobVersion, JobView } from '../job-runtime/types.js';
+import { wakeAgents } from '../job-runtime/wake.js';
 import { pendingWakeups } from '../job-runtime/wakeups.js';
 import { getSchema } from '../schema/compiled.js';
 import { actForPerson, trustRequired } from '../trust.js';
@@ -121,8 +122,6 @@ const ended = () =>
   refuse(409, 'assignment_ended', 'This assignment has ended. Start a new one to go on.');
 
 export type AgentsOptions = {
-  /** Called after a commit left an assignment due, so a hosted run starts at once. */
-  wake?: (workspaceId: string, assignmentId: string) => Promise<void>;
   /** Called after a save left a version to check. */
   wakeCheck?: (workspaceId: string, versionId: string) => Promise<void>;
   extensions?: ExtensionTools;
@@ -145,15 +144,11 @@ const agentRows = (tx: Tx) => tx`select p.id,p.status,p.paused_reason,p.active_v
  * the tables. Nothing here asks for an approval.
  */
 export class Agents {
-  private readonly wake: (workspaceId: string, assignmentId: string) => Promise<void>;
-
   constructor(
     private readonly sql: Sql,
     private readonly mailboxes: Mailboxes,
     private readonly options: AgentsOptions = {},
-  ) {
-    this.wake = options.wake ?? (async () => {});
-  }
+  ) {}
 
   private get ports() {
     return { mailboxes: this.mailboxes, extensions: this.options.extensions };
@@ -508,7 +503,11 @@ export class Agents {
           where workspace_id=${ws} and id=${row.id}`;
         // Its triggers start from now: nothing from before starts work.
         if (row.definition) await syncTriggers(tx, ws, row.id, row.definition, caller.actor);
-      } else await setPlanPause(tx, ws, row, 'active');
+      } else {
+        await setPlanPause(tx, ws, row, 'active');
+        // What arrived while it was paused is due now.
+        wakeAgents(ws);
+      }
       return this.detail(tx, ws, await this.row(tx, ws, id));
     });
   }
@@ -527,7 +526,7 @@ export class Agents {
         'key "record" needs about: the record to keep one assignment for.',
       );
     const ws = caller.workspaceId;
-    const receipt = await this.tx(caller, async (tx): Promise<AssignmentReceipt> => {
+    return this.tx(caller, async (tx): Promise<AssignmentReceipt> => {
       const member = await this.member(tx, caller, 'start an assignment');
       await lockJobConfiguration(tx, ws);
       const found = !input.about || (await lockAbout(tx, ws, input.about));
@@ -590,8 +589,6 @@ export class Agents {
       });
       return { assignment: await this.assignmentSummary(tx, ws, job.id), created: true };
     });
-    if (receipt.created) await this.wake(ws, receipt.assignment.id);
-    return receipt;
   }
 
   /** A message to the agent starts an assignment with the message as its goal. */
@@ -615,7 +612,7 @@ export class Agents {
   async messageAssignment(caller: Caller, id: string, raw: AgentMessageInput) {
     const { text, idempotencyKey } = agentMessageSchema.parse(raw);
     const ws = caller.workspaceId;
-    const result = await this.tx(caller, async (tx) => {
+    return this.tx(caller, async (tx) => {
       const member = await this.member(tx, caller, 'message an assignment');
       await lockJobConfiguration(tx, ws);
       const job = await this.assignment(tx, ws, id);
@@ -634,14 +631,12 @@ export class Agents {
       if (receipt.disposition === 'ignored') throw ended();
       return { delivered: true, assignment: await this.assignmentSummary(tx, ws, job.id) };
     });
-    await this.wake(ws, id);
-    return result;
   }
 
   async answer(caller: Caller, id: string, questionId: string, raw: AnswerQuestionInput) {
     const answer = answerQuestionSchema.parse(raw);
     const ws = caller.workspaceId;
-    const result = await this.tx(caller, async (tx) => {
+    return this.tx(caller, async (tx) => {
       const member = await this.member(tx, caller, 'answer a question');
       await lockJobConfiguration(tx, ws);
       const job = await this.assignment(tx, ws, id, true);
@@ -702,8 +697,6 @@ export class Agents {
       await routeJobDelivery(tx, ws, { ...key, kind: 'answer', payload, jobIds: [job.id] });
       return { answered: true };
     });
-    await this.wake(ws, id);
-    return result;
   }
 
   /**
@@ -713,7 +706,7 @@ export class Agents {
   async resolveAction(caller: Caller, id: string, actionId: string, raw: ResolveActionInput) {
     const input = resolveActionSchema.parse(raw);
     const ws = caller.workspaceId;
-    const result = await this.tx(caller, async (tx) => {
+    return this.tx(caller, async (tx) => {
       const member = await this.member(tx, caller, 'settle an action');
       await lockJobConfiguration(tx, ws);
       const job = await this.assignment(tx, ws, id, true);
@@ -735,6 +728,7 @@ export class Agents {
             'action_not_droppable',
             'This call is running now. Try again when its run has ended, or stop the assignment.',
           );
+        wakeAgents(ws, job.id);
         const dropped = await dropFunctionCall(tx, ws, job.plan_id, action);
         return { actionId: dropped.id, status: dropped.status };
       }
@@ -745,6 +739,7 @@ export class Agents {
             'action_not_droppable',
             'Only a call that was never sent can be dropped. Settle a sent one as done or not_done.',
           );
+        wakeAgents(ws, job.id);
         const dropped = await refuseReserved(tx, action, 'dropped');
         return { actionId: dropped.id, status: dropped.status };
       }
@@ -759,8 +754,6 @@ export class Agents {
       );
       return { actionId: settled.id, status: settled.status };
     });
-    await this.wake(ws, id);
-    return result;
   }
 
   /** Ends the assignment at once. A run in progress loses its lease and dispatches nothing more. */
