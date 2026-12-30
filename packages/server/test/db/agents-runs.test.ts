@@ -1317,4 +1317,64 @@ describe('what a retry, a race or a late change must not break', () => {
     await updateRecord(w.sql, w.caller, person, { jobTitle: 'Booked' });
     expect((await w.inbox(id)).filter((one) => one.kind === 'watch')).toHaveLength(1);
   });
+
+  it('still reports another person’s change after the run’s own write', async () => {
+    const w = await agentWorld(db);
+    const person = await dana(w);
+    const id = await w.start((await w.agent()).id, { about: person });
+    const run = await w.run(id, [
+      async () => {
+        // After the run was shown Dana, a member changes her.
+        await updateRecord(w.sql, w.caller, person, { jobTitle: 'Do not contact' });
+        return call('upsert_record', {
+          object: 'person',
+          id: person,
+          values: { name: { first: 'Dana', last: 'Levi-Cohen' } },
+        });
+      },
+      call('watch_set', { recordId: person, reason: 'Dana changed.' }),
+      (turn) => {
+        expect(result(turn)).toMatchObject({ fired: true });
+        return finish();
+      },
+    ]);
+    expect(run.ended.state).toBe('done');
+  });
+
+  it('runs on with an unknown send after the agent’s mailbox was taken away', async () => {
+    const w = await agentWorld(db);
+    const agent = await w.agent();
+    const id = await w.start(agent.id, { about: await dana(w) });
+    w.mail.mode = 'lose';
+    await w.run(id, [
+      send('How did it go?'),
+      (turn) => {
+        expectError(turn, 'effect_unresolved');
+        return call('ask', { question: 'Did my email arrive?' });
+      },
+    ]);
+    const { channels: _channels, ...rest } = w.definition();
+    await w.agents.saveVersion(w.caller, agent.id, {
+      definition: { ...rest, channels: {}, tools: ['search'] },
+    });
+    const detail = await w.agents.getAssignment(w.caller, id);
+    await w.agents.answer(w.caller, id, required(detail.openItems.questions[0]).id, {
+      text: 'I do not know.',
+    });
+    const next = await w.run(id, [finish('Left for a person.')]);
+    expect(next.ended.state).toBe('done');
+  });
+
+  it('refuses notes too long in bytes for the run’s report', async () => {
+    const w = await agentWorld(db);
+    const id = await w.start((await w.agent()).id, { goal: 'Take notes.' });
+    const run = await w.run(id, [
+      call('notes_update', { notes: '日'.repeat(19_000) }),
+      (turn) => {
+        expectError(turn, 'invalid_input');
+        return finish();
+      },
+    ]);
+    expect(run.ended.state).toBe('done');
+  });
 });

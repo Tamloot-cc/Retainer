@@ -372,7 +372,9 @@ export class AgentRun {
   private async reconcile(action: JobAction) {
     if (this.reconciled.has(action.id)) return action;
     this.reconciled.add(action.id);
-    const service = this.service(action);
+    // Its service is gone, as when the agent's mailbox was taken away: it stays unknown.
+    const service = this.ports.service(action);
+    if (!service) return action;
     const found = await service.find?.(action);
     // Its result is in this run's prompt, so no event tells the assignment again.
     if (found) return this.record(action, found, !(await this.shown(action)));

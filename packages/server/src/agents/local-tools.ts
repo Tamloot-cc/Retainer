@@ -28,42 +28,28 @@ import type {
   Json,
 } from '../job-runtime/types.js';
 import { cancelWakeup, setWakeup } from '../job-runtime/wakeups.js';
-import {
-  cancelWatch,
-  feedPosition,
-  markSeen,
-  registerWatchMatcher,
-  setWatch,
-} from '../job-runtime/watches.js';
-import { recordMatches } from '../jobs/rules.js';
+import { cancelWatch, feedPosition, markSeen, setWatch } from '../job-runtime/watches.js';
+import { recordMatchesFilter } from '../records/filter-match.js';
 import { getSchema } from '../schema/compiled.js';
 import { readHistory } from './context.js';
 import type { MailAdapter } from './mail.js';
 import { endsRun } from './run.js';
 import { isAssignmentTool } from './tools.js';
 
+/** Notes in any script fit the run's report with an ending beside them. */
+const NOTES_MAX_BYTES = 40_000;
+
 /** A tool result larger than this is cut, and says so (§6.2). */
 export const TOOL_RESULT_MAX = 60_000;
 
-async function matches(tx: Tx, workspaceId: string, recordId: string, condition: unknown) {
-  const [record] = await tx<{ object_type_id: string }[]>`select object_type_id from records
-    where workspace_id=${workspaceId} and id=${recordId} and deleted_at is null`;
-  if (!record) return false;
-  const schema = await getSchema(tx, workspaceId);
-  return recordMatches(
+const matches = async (tx: Tx, workspaceId: string, recordId: string, condition: unknown) =>
+  recordMatchesFilter(
     tx,
     workspaceId,
-    schema,
-    record.object_type_id,
-    condition as JobRecordFilter,
+    await getSchema(tx, workspaceId),
     recordId,
+    condition as JobRecordFilter,
   );
-}
-
-// A watch's condition is a record filter, as a Job's stop rule is.
-registerWatchMatcher((tx, workspaceId, watch) =>
-  matches(tx, workspaceId, watch.record_id, watch.condition),
-);
 
 function capped(output: unknown): Json {
   const text = JSON.stringify(output ?? null);
@@ -163,6 +149,14 @@ export function localTools(ports: LocalToolPorts) {
       case 'notes_update': {
         const { notes } = raw as Input<'notes_update'>;
         return settle(lease, action, async (tx) => {
+          // The notes travel in the run's report, which is limited in bytes.
+          const bytes = Buffer.byteLength(notes);
+          if (bytes > NOTES_MAX_BYTES)
+            throw new AppError(
+              422,
+              'invalid_input',
+              `The notes are ${bytes} bytes and the limit is ${NOTES_MAX_BYTES}. Shorten them.`,
+            );
           await tx`update jobs set notes=${tx.json({ text: notes })} where workspace_id=${ws}
             and id=${lease.jobId}`;
           return { saved: true };
@@ -346,6 +340,10 @@ export function localTools(ports: LocalToolPorts) {
         { ids: recordsRead(input, result.output), position },
       );
     }
+    // The feed before the write: a change up to here was not this call's.
+    const before = await inWorkspace(sql, lease.workspaceId, (tx) =>
+      feedPosition(tx, lease.workspaceId),
+    );
     const result = await host.call(
       await ports.caller(lease, { lease, actionId: action.id, nonce }),
       action.operation,
@@ -353,13 +351,18 @@ export function localTools(ports: LocalToolPorts) {
     );
     return inWorkspace(sql, lease.workspaceId, async (tx) => {
       // Its own write never wakes an assignment: a watch it sets next waits for a newer change.
+      // Not when someone else changed the record since the run last saw it: that is still news.
       if (result.ok)
-        await markSeen(
-          tx,
-          lease,
-          recordsRead(input, result.output),
-          await feedPosition(tx, lease.workspaceId),
-        );
+        for (const id of recordsRead(input, result.output))
+          await tx`update job_runs set seen_changes=seen_changes || jsonb_build_object(${id}::text,
+              (select max(c.position)::text from record_changes c
+                where c.workspace_id=${lease.workspaceId} and c.record_id=${id}))
+            where workspace_id=${lease.workspaceId} and id=${lease.runId} and seen_changes ? ${id}
+              and exists (select 1 from record_changes c where c.workspace_id=${lease.workspaceId}
+                and c.record_id=${id})
+              and not exists (select 1 from record_changes c
+                where c.workspace_id=${lease.workspaceId} and c.record_id=${id}
+                  and c.position>(seen_changes->>${id})::bigint and c.position<=${before}::bigint)`;
       const now = await readAction(tx, lease.workspaceId, lease.jobId, action.id);
       // The write finished the action as it committed. Only what the model sees is left to save.
       if (now.status === 'done')

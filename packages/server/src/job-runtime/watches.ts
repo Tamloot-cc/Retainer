@@ -121,18 +121,20 @@ export function pendingWatches(tx: Tx, workspaceId: string, jobId: string) {
       and cancelled_at is null and fired_at is null order by created_at,id`;
 }
 
-export type WatchMatcher = (tx: Tx, workspaceId: string, watch: JobWatch) => Promise<boolean>;
 /**
  * Whether a watch's condition holds for its record now. The filter compiler
- * lives above this layer, which registers it. Until it does, a conditional
- * watch fires on any change: the assignment wakes, looks and may watch again.
+ * lives above this layer and imports the record writer, so the record service
+ * registers it as it loads. A process that changes records without it cannot
+ * check a condition: the watch then fires and says so (`conditionInvalid`),
+ * never silently as a match.
  */
-let conditionMatches: WatchMatcher = async () => true;
+export type WatchMatcher = (tx: Tx, workspaceId: string, watch: JobWatch) => Promise<boolean>;
+let conditionMatches: WatchMatcher = async () => {
+  throw new Error('no watch matcher is registered');
+};
 export function registerWatchMatcher(matcher: WatchMatcher) {
   conditionMatches = matcher;
 }
-export const watchMatches: WatchMatcher = (tx, workspaceId, watch) =>
-  conditionMatches(tx, workspaceId, watch);
 
 /** A change a write transaction publishes to the feed, as a watch sees it. */
 export type PublishedChange = { recordId: string; operation: string; fieldKeys: readonly string[] };
@@ -169,7 +171,7 @@ export async function fireRecordWatches(
     const gone = ['delete', 'merge', 'retract'].includes(change.operation);
     if (watch.condition !== null && !gone) {
       const matched = await tx
-        .savepoint((sp) => watchMatches(sp as unknown as Tx, workspaceId, watch))
+        .savepoint((sp) => conditionMatches(sp as unknown as Tx, workspaceId, watch))
         .catch(() => {
           condition.invalid = true;
           return true;
