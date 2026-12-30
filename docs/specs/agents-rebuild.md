@@ -1,6 +1,8 @@
 # Agents: one entity, rebuilt
 
-**Status** · Proposed, 2026-12-29. High level. It replaces the direction in
+**Status** · Being built. Step 1 is done and on for the hosted service since
+2026-12-30 ([live results](agents-rebuild-step-1.md#the-live-tests-on-the-hosted-service)).
+High level. It replaces the direction in
 [Persistent agents](persistent-agents.md) and would replace
 [Jobs](jobs.md), [Automations](automations.md), the
 [fenced agent](jobs-agent-fence.md) and the engine half of
@@ -670,7 +672,7 @@ Before step 1:
 
 | # | Open item | Suggested answer |
 | - | --------- | ---------------- |
-| 1 | **The step 1 contract.** [Written](agents-rebuild-step-1.md), with the crash results in it, and reviewed by Claude Code and Codex | Being built |
+| 1 | **The step 1 contract.** [Written](agents-rebuild-step-1.md), with the crash results in it, and reviewed by Claude Code and Codex | Built, and on for the hosted service |
 | 2 | **The code file's API** (step 2). What a tool or routine gets in `ctx` | `ctx` offers the same operations the agent's tools do, with SDK shapes. The code names every step. The four rules for functions are in the [contract §5.5](agents-rebuild-step-1.md#55-for-step-2-decided-now) |
 | 3 | **Renaming the tables** (step 5). Agents run on the `job_*` tables until plans are deleted | Rename in one migration at step 5. Interfaces use the new names from step 1 |
 

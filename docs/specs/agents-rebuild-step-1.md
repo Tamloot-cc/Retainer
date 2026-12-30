@@ -1,8 +1,9 @@
 # Agents, rebuilt: the build contract for step 1
 
-**Status** · Ready to build, 2026-12-30, after one review round by Claude
-Code (Fable 5.2) and Codex (Astra 6.3). It is the contract a coding agent builds
-step 1 from. The design, and the reasons for it, are in
+**Status** · Built, and on for the hosted service since 2026-12-30 (#558, #562,
+#563, #564, #565). [Results of the live tests](#the-live-tests-on-the-hosted-service).
+It is the contract step 1 was built from, after one review round by Claude Code
+(Fable 5.2) and Codex (Astra 6.3). The design, and the reasons for it, are in
 [Agents, rebuilt](agents-rebuild.md). Where the two differ, this file wins
 for step 1 and the design is corrected. The
 [crash experiment](persistent-agents-evaluation-results.md) ran on
@@ -616,6 +617,56 @@ failed call.
 The adapter still says no to both, which is safe: a lost send stays `unknown`.
 To use the lookup, the extension would have to save the draft's ID before it
 sends. The keys were repeated within about a minute, not after hours.
+
+### The live tests on the hosted service
+
+Run on 2026-12-30 in the Clinic Demo workspace, on its real mailbox, with
+Claude Sonnet 5.6. Agents were built and followed with the CLI and the `agents`
+guide only. The people who replied were test addresses on the mailbox's domain.
+
+There were two rounds, with 14 assignments. The first led to #564. The second ran after #564 was
+deployed, and every scenario below passed. It showed a slow mailbox import,
+fixed in #565. **No live round was run after #565**, to stay inside Resend's
+free daily limit of 100 emails, so nothing here is confirmed live with that
+change.
+
+| Scenario | Seen after #564 |
+| -------- | --------------- |
+| Main path | Email, reply, question to a member, answer, record updated, finished, in 4 runs |
+| Scheduled wake-up | Ran 12 seconds after a reminder was due |
+| Watch | Fired on a person's edit in the web app and on another writer's edit. The agent's own write did not fire it |
+| Control | A message mid-task, pause with a reply waiting, resume and stop all worked. A reply after the stop was ignored |
+| Versions | A new version, and then a restored one, applied from the next run of a live assignment |
+| Replies during a run | Two arrived in one run, and that run answered both |
+| Several at once | Four assignments started within a second, each with its own first email |
+| Limits | At the send limit it asked the member and said what was left. The run limit (first round) gave a last run that handed over. The cost limit (first round) ended without a last run |
+
+| Measure | Result |
+| ------- | ------ |
+| A start or a message to the run's start | About 1 second. About 10 before #564 |
+| A run | 7 to 37 seconds |
+| A reply sent to the agent's answer | About 2.5 minutes with eight busy conversations, before #565. 60 to 105 seconds of it was the import |
+| A reply imported to the agent's answer (first round) | 39 to 68 seconds, mostly the wait for the minute schedule |
+| Cost of one assignment | $0.06 to $0.15 for a normal one, $0.27 to $0.46 for the stress cases |
+
+What this teaches the next steps:
+
+- **The flag is on in production.** Whatever merges behind `RETAINER_AGENTS`
+  is live on the hosted service at the next deploy. Step 2 was written for a
+  flag that is off, so its hosted setup has to ship first, or it needs a
+  switch of its own.
+- **Whatever delivers an event must wake the agent.** An import only leaves the
+  run due, and the schedule finds it up to a minute later. Email can bear
+  that. WhatsApp cannot. On Lambda the wake must be awaited before the answer,
+  because the process freezes after it.
+- **An ID the model can see is an ID it will use.** `email_reply` failed while
+  the email's text showed another ID. Accept what is shown, or show one.
+- **Tell the agent its limits.** A limit it cannot see ends a run in the middle
+  of the work.
+- **Notes outlive versions.** A rule copied into the notes stays after the
+  version that had it is gone.
+- **Live tests share a mailbox and a daily email limit.** Two sessions testing
+  at once slowed each other's replies and passed the limit.
 
 ## 13. Left to the implementer
 
