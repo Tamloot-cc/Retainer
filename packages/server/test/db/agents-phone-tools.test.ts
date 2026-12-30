@@ -227,6 +227,32 @@ describe('a function', () => {
     expect(await titles()).toEqual(['Run', 'Voice']);
   }, 60_000);
 
+  it('that a call left half done is carried on before a run that was going on may end', async () => {
+    const { w, id, from, speaker, titles } = await onTheLine(
+      tool('book', `${task('One')} ${PAUSE} ${task('Two')} return { booked: true };`),
+      ['book'],
+      { lineWait: 300 },
+    );
+    await speaker.finish();
+    const session = required(await w.claim(id));
+    await session.open();
+    const again = await required(await w.ring(from)).claim();
+    expect(await again.act('book', {})).toMatchObject({ outcome: 'unknown' });
+    await w.waitFor(async () => expect(await titles()).toEqual(['One']));
+    await again.finish();
+    // The run reads of the call, and has nothing more to do itself.
+    let ended = await session.answer(finish());
+    expect(ended).toBeUndefined();
+    ended = await session.answer(finish());
+    if (!ended) {
+      // It was refused while the function could go on, and then told how that ended.
+      expect(session.turns.at(-1)?.events).toContain('book');
+      ended = await session.answer(finish());
+    }
+    expect(ended).toMatchObject({ state: 'done' });
+    expect(await titles()).toEqual(['One', 'Two']);
+  }, 60_000);
+
   it('holds the assignment until it is known when its worker is lost', async () => {
     const { w, id, speaker } = await onTheLine(
       tool('book', `${task('One')} return { booked: true };`),

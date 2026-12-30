@@ -64,7 +64,15 @@ try {
     providerId: `PN${'b'.repeat(32)}`,
     confirmWorkspace: workspace.id,
   });
-  console.log(JSON.stringify({ key, voice, text, number }));
+  // A number for an agent of the rebuild, with no voice agent on it.
+  const agentNumber = '+12025550138';
+  await assignCustomerNumber(owner, {
+    number: agentNumber,
+    workspace: workspace.id,
+    providerId: `PN${'c'.repeat(32)}`,
+    confirmWorkspace: workspace.id,
+  });
+  console.log(JSON.stringify({ key, voice, text, number, agentNumber }));
 } finally {
   await sql.end();
   await owner.end();

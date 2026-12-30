@@ -20,7 +20,9 @@ const voice = createBrowserVoiceServer({
     endCall: async () => {},
   },
   api,
-  connect(_session, emit) {
+  connect(session, emit) {
+    // An agent's call uses a tool, and then the caller hangs up.
+    const writes = session.tools.some(({ name }) => name === 'upsert_record');
     let spoken = false;
     queueMicrotask(() => emit({ type: 'ready' }));
     return {
@@ -31,10 +33,15 @@ const voice = createBrowserVoiceServer({
         if (spoken) return;
         spoken = true;
         emit({ type: 'transcript', role: 'customer', text: 'Goodbye', startMs: 100, endMs: 400 });
+        if (writes) {
+          const input = { object: 'task', values: { title: 'Call back' } };
+          emit({ type: 'actions', actions: [{ id: 'write', name: 'upsert_record', input }] });
+          return;
+        }
         emit({ type: 'actions', actions: [{ id: 'end-call', name: 'end', input: {} }] });
       },
       results([{ id, result }]) {
-        if (id === 'end-call' && result.outcome === 'done')
+        if ((id === 'end-call' || id === 'write') && result.outcome === 'done')
           emit({ type: 'audio', pcm: Buffer.alloc(4800, 0x20) });
       },
       close() {},

@@ -362,6 +362,15 @@ routes or sends one locks the chat, then the address, then the job. Once a chat
 has been quiet, what an agent's number received or sent becomes one event on the
 person's timeline.
 
+A phone call of an agent is a `customer_conversations` row with a lease of its
+own: a `job_runs` row of kind `call`, beside the runs of the model
+([spec](docs/specs/agents-rebuild-step-3.md) §6). While that lease is held no
+run starts, and what arrives stays unread. What the voice does in the call is
+saved as decisions and actions of the call's lease. `agents/call-end.ts` closes
+a call in one transaction: the lease, the timeline event and one `call` event
+for the assignment. Whatever touches a call locks its row before the
+assignment's.
+
 #### Events
 
 An object type has a class. `entity` is the default: people, companies,
