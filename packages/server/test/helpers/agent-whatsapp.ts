@@ -65,13 +65,21 @@ export class FakeTwilio {
   };
 }
 
-export type WhatsAppWorld = Awaited<ReturnType<typeof whatsappWorld>>;
+type Base = Awaited<ReturnType<typeof agentWorld>>;
+type Options = NonNullable<Parameters<typeof agentWorld>[3]>;
 
-/** An agent world with a WhatsApp number, a fake Twilio and the signed webhooks of the app. */
-export async function whatsappWorld(db: TestDatabase) {
+/**
+ * An agent world with a WhatsApp number, a fake Twilio and the signed webhooks
+ * of the app. `make` builds the world it adds them to.
+ */
+export async function whatsappWorld<W extends Base = Base>(
+  db: TestDatabase,
+  make: (options: Options) => Promise<W> = (options) =>
+    agentWorld(db, 'resend_inbox', undefined, options) as Promise<W>,
+) {
   const twilio = new FakeTwilio();
   let whatsapp!: AgentWhatsApp;
-  const w = await agentWorld(db, 'resend_inbox', undefined, {
+  const w = await make({
     whatsapp: (sql) => {
       whatsapp = new AgentWhatsApp(sql, twilio.provider, ORIGIN);
       return whatsapp;
@@ -188,7 +196,7 @@ export async function whatsappWorld(db: TestDatabase) {
     owner`update jobs set next_run_at=clock_timestamp() where id=${assignmentId}
       and next_run_at is not null`;
   /** Runs an assignment once the person was silent long enough. */
-  const run: typeof w.run = async (assignmentId, script) => {
+  const run: Base['run'] = async (assignmentId, script) => {
     await owner`update job_inbox set received_at=received_at-interval '1 minute'
       where job_id=${assignmentId}`;
     await skipPause(assignmentId);
