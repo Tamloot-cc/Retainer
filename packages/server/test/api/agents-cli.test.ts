@@ -1,5 +1,7 @@
 import { randomUUID } from 'node:crypto';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
+import { revokeCliLogin } from '../../src/accounts/cli-logins.js';
+import { lockSchemaExclusive, type Tx } from '../../src/db/tx.js';
 import { agentClients } from '../helpers/agent-clients.js';
 import { useTestDatabase } from '../helpers/db.js';
 
@@ -62,6 +64,35 @@ describe('agents through the CLI login', () => {
     expect(refused.status).toBe(403);
     expect(await refused.json()).toMatchObject({ error: { code: 'trust_required' } });
     expect((await f.w.agents.get(f.w.caller, agent.id)).state).toBe('on');
+  });
+
+  it('lets a trusted write and a logout of the same login both finish', async () => {
+    const f = await agentClients(db);
+    const agent = await f.w.agent();
+    const cli = await f.cli(f.w.ada, true);
+    const [login] = await db.owner<{ id: string; user_id: string }[]>`
+      select id,user_id from cli_logins order by created_at desc limit 1`;
+    if (!login) throw new Error('no CLI login');
+    const waiting = (count: number) =>
+      vi.waitFor(async () => {
+        const [row] = await db.owner<{ n: number }[]>`select count(*)::int as n
+          from pg_stat_activity where datname=current_database() and wait_event_type='Lock'`;
+        expect(row?.n).toBe(count);
+      });
+    let write: Promise<Response> | undefined;
+    let logout: Promise<void> | undefined;
+    // The schema lock holds the write after it has read the trust of its login.
+    await db.owner.begin(async (tx) => {
+      await lockSchemaExclusive(tx as unknown as Tx, f.w.workspaceId);
+      write = Promise.resolve(cli.request(`/v1/agents/${agent.id}/state`, { state: 'paused' }));
+      await waiting(1);
+      logout = revokeCliLogin(db.owner, { loginId: login.id, userId: login.user_id });
+      logout.catch(() => {});
+      await waiting(2);
+    });
+    expect((await write)?.status).toBe(200);
+    await logout;
+    expect((await cli.request(`/v1/agents/${agent.id}`)).status).toBe(401);
   });
 
   it('lets an unattended window act, and notes each write in its history', async () => {

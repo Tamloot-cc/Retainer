@@ -135,7 +135,8 @@ export class Agents {
     const live = await liveJobMember(tx, caller.workspaceId, acting.userId);
     if (!live || live.role === 'viewer')
       throw forbidden(`Only a workspace Editor or Admin can ${what}.`);
-    await recheckCliDataWrite(tx, caller.workspaceId, caller.cli);
+    // Only for a window. Trust already holds the login row, and logging out locks in the other order.
+    if (caller.cli?.windowId) await recheckCliDataWrite(tx, caller.workspaceId, caller.cli);
     return { userId: acting.userId, name: live.user_name };
   }
 
