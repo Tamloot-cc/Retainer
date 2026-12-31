@@ -6,6 +6,7 @@
  */
 
 import type { OutsideService } from '../../src/agents/mail.js';
+import { jobRules } from '../../src/agents/rules.js';
 import { AgentRun } from '../../src/agents/run.js';
 import { createSql, RUNTIME_ROLE } from '../../src/db/client.js';
 import { AppError } from '../../src/errors.js';
@@ -20,7 +21,6 @@ import type {
   JobReport,
 } from '../../src/job-runtime/types.js';
 import { jobRecordActions } from '../../src/jobs/record-actions.js';
-import { jobRules } from '../../src/jobs/rules.js';
 
 /** What the model is asked with: the deliveries, and everything decided and done about them. */
 export type AgentTurn = {

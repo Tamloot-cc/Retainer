@@ -1,6 +1,8 @@
 import type { Caller } from '../caller.js';
 import type { Tx } from '../db/tx.js';
+import { mapCalendarFields } from '../schema/calendar.js';
 import type { CompiledObject, CompiledSchema } from '../schema/compiled.js';
+import type { FieldState } from '../schema/types.js';
 import { readBlockedIntervals, readRecordBlock } from './object-items.js';
 import { CALENDAR_RANGE_MS, queryCalendarInTransaction } from './read.js';
 
@@ -57,10 +59,9 @@ export async function bookingFits(
   schema: CompiledSchema,
   caller: Caller,
   record: { id: string; object: CompiledObject },
-  /** Members whose time was offered from Retainer's records alone, whatever their calendar says. */
-  recordsOnly: readonly string[] = [],
 ) {
-  const block = await readRecordBlock(tx, schema, caller.workspaceId, record);
+  const recordsOnly = caller.recordsOnlyMembers ?? [];
+  const block = await readRecordBlock(tx, schema, caller.workspaceId, record, recordsOnly);
   if (!block) return true;
   const from = new Date(Math.max(Date.parse(block.startsAt), Date.now()));
   if (Date.parse(block.endsAt) - +from > CALENDAR_RANGE_MS) return false;
@@ -76,4 +77,16 @@ export async function bookingFits(
     [record.id],
   );
   return block.members.every((member) => schedules.get(member)?.length === 0);
+}
+
+/** Whether writing these fields can change when a record takes someone's time, or whose. */
+export function touchesTime(object: CompiledObject, fields: readonly FieldState[]) {
+  const calendar = object.state.calendar;
+  if (!calendar?.blocks) return false;
+  const ids = new Set<string>();
+  mapCalendarFields(calendar, (id) => {
+    ids.add(id);
+    return id;
+  });
+  return fields.some((field) => ids.has(field.universalId));
 }

@@ -2,7 +2,7 @@ import { type Actor, type CustomerOutcome, cutText, EVENT_CONTENT_MAX } from '@r
 import { ChangeCollector } from '../changes/collect.js';
 import type { Tx } from '../db/tx.js';
 import { log } from '../log.js';
-import { placeCallNotes, transcriptText } from '../memory/customer-event.js';
+import { placeCallNotes, transcriptText } from '../memory/call-notes.js';
 import { storeEventBody } from '../memory/event-bodies.js';
 import { logEvent, mediumFields } from '../memory/events.js';
 import { withoutPageAddresses } from '../page-address.js';

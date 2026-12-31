@@ -16,6 +16,7 @@ import type { Tx } from '../db/tx.js';
 import { isUnknown, unknownActions } from '../job-runtime/decisions.js';
 import type { JobAction, JobInput, JobTest } from '../job-runtime/types.js';
 import { liveJobStates } from '../job-runtime/types.js';
+import { withoutPageKeys } from '../page-address.js';
 import { isAgentCall } from './call-view.js';
 import { checkState } from './code.js';
 import { phoneEnvelope } from './phone.js';
@@ -338,7 +339,7 @@ export async function unknownItems(
     id: action.id,
     tool: action.tool ?? action.operation,
     target: actionTarget(action, labels),
-    input: (action.request as { input?: unknown } | null)?.input ?? null,
+    input: withoutPageKeys((action.request as { input?: unknown } | null)?.input),
     names: names(action),
     since: action.created_at.toISOString(),
     // A function goes on by itself once its steps are settled. All a member can do is end it.

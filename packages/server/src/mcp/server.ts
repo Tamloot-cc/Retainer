@@ -1,6 +1,7 @@
 import { McpServer } from '@modelcontextprotocol/server';
 import { automationListInput } from '@retainer/shared';
 import type { Agents } from '../agents/service.js';
+import { whatsappNumbers } from '../agents/whatsapp.js';
 import type { Automations } from '../automations/service.js';
 import type { BuildSurface } from '../builds/service.js';
 import type { Caller } from '../caller.js';
@@ -11,7 +12,6 @@ import type { FileStorage } from '../file-storage/contract.js';
 import { Files } from '../files/service.js';
 import { type AutomationAvailability, listAutomations } from '../reads/automations.js';
 import { VERSION } from '../version.js';
-import { whatsappNumbers } from '../voice-agents/numbers.js';
 import { VoiceAgents } from '../voice-agents/service.js';
 import { guideNames } from './guides.js';
 import { SERVER_ICON } from './icon.js';

@@ -17,7 +17,6 @@ import type {
   JobVersion,
   JobView,
 } from '../job-runtime/types.js';
-import { jobRules } from '../jobs/rules.js';
 import { log } from '../log.js';
 import { discardCallAudio } from '../recordings/service.js';
 import { customerNumber } from '../records/phone-matches.js';
@@ -44,6 +43,7 @@ import { closeCall, expireCall, lockCall, settleDial } from './call-end.js';
 import { answeringTrigger, startAnswering } from './inbound.js';
 import type { HoldGrant, OutsideService } from './mail.js';
 import { callAddress, lostNumber, type PhoneEnvelope, phoneEnvelope } from './phone.js';
+import { jobRules } from './rules.js';
 import { fitsCall, PHONE_SECONDS } from './speaker.js';
 import { beginStart, Moved, untilStill } from './triggers.js';
 import { agentNumber, personTargets } from './whatsapp.js';

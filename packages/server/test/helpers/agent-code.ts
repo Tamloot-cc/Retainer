@@ -7,11 +7,11 @@ import type { AgentDefinition, AgentStepRequest } from '@retainer/shared';
 import { Hono } from 'hono';
 import { afterAll, expect, vi } from 'vitest';
 import { FunctionQueue } from '../../src/agents/functions.js';
+import { jobModelWorker } from '../../src/agents/model-actions.js';
 import { codeSurface } from '../../src/agents/surface.js';
 import { AgentChecks } from '../../src/agents/versions.js';
 import { agentRunRoutes } from '../../src/api/routes/agents.js';
 import { type AppEnv, errorResponse, toAppError } from '../../src/http/response.js';
-import { jobModelWorker } from '../../src/jobs/model-actions.js';
 import { AgentCodeWorker } from '../../src/worker/agent-code.js';
 import { runnerFor } from './agent-code-runner.js';
 import { agentWorld, required } from './agents.js';
@@ -22,6 +22,7 @@ type Options = Parameters<typeof agentWorld>[3] & {
   can?: { lookup: boolean; repeatKey: boolean };
   /** Answers the model requests of the code, as the model proxy would. */
   model?: typeof fetch;
+  price?: Parameters<typeof jobModelWorker>[0]['price'];
 };
 
 /**
@@ -71,7 +72,7 @@ export async function codeWorld(db: TestDatabase, options: Options = {}) {
         model: 'claude-sonnet-5-6',
         dailyLimit: 100,
         ...(options.model && { transport: options.model }),
-        price: (usage) => usage.output_tokens / 1000,
+        price: options.price ?? ((usage) => usage.output_tokens / 1000),
       }),
       concurrency: 4,
       onError: (error) => errors.push(error),

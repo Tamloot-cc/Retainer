@@ -42,10 +42,10 @@ import {
   jobReviewDigest,
   planControlError,
   presentGrant,
-  toolRole,
 } from '../job-runtime/review.js';
 import { jobStartStatus, startTiming } from '../job-runtime/start-time.js';
 import { nextTry, runsUsed } from '../job-runtime/state.js';
+import { toolRole } from '../job-runtime/tool-roles.js';
 import {
   type JobAccountBinding,
   type JobAuthority,

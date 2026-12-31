@@ -1,6 +1,7 @@
 import type { McpServer } from '@modelcontextprotocol/server';
 import {
   agentConversationFilterSchema,
+  agentFilterSchema,
   agentMessageSchema,
   agentStateSchema,
   answerQuestionSchema,
@@ -38,8 +39,8 @@ export function registerAgentTools(server: McpServer, agents: Agents, caller: Ca
     'list_agents',
     {
       description:
-        'List the workspace’s agents, newest first: name, description, state (draft, on, paused or archived), and what they need: questionsForYou, unknownResults, failing, blockedTriggers and pendingCheck. An agent works on assignments by itself, over email, WhatsApp and the phone, until each one is done. Read get_guide("agents") before you build or change one. Voice agents and Jobs are in list_automations.',
-      inputSchema: paging,
+        'List the workspace’s agents, newest first: name, description, state (draft, on, paused or archived), and what they need: questionsForYou, unknownResults, failing, blockedTriggers and pendingCheck. An agent works on assignments by itself, over email, WhatsApp and the phone, until each one is done. Read get_guide("agents") before you build or change one. Voice agents and Jobs are in list_automations. recordAction is the button an agent shows on records of one type: with objectType you get the active agents that have one for that type, and start_assignment starts one with its goal, the record as about and key "record".',
+      inputSchema: paging.extend(agentFilterSchema.shape),
       annotations: readOnly,
     },
     (input) => run(caller, 'read', () => agents.list(caller, input)),

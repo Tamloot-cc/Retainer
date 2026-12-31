@@ -28,7 +28,7 @@ import { validateInput } from '../extension-runtime/queue.js';
 import { calendarOwnerTool, installedTools, toolContract } from '../extensions/tools.js';
 import { JOB_AGENT_TOOL_NAMES } from '../job-runtime/agent-tool-names.js';
 import { validTimeZone } from '../job-runtime/cron.js';
-import { toolRole } from '../job-runtime/review.js';
+import { toolRole } from '../job-runtime/tool-roles.js';
 import { workspaceTemplates } from '../job-runtime/whatsapp.js';
 import { publishedPages } from '../pages/service.js';
 import { memberIdsIn, memberReferences } from '../records/members.js';

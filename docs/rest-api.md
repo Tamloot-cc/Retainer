@@ -608,7 +608,7 @@ own drafts. Lists take `?limit=` (up to 200) and
 
 | Route                                                   | Scope   | What it does                                                    |
 | ------------------------------------------------------- | ------- | --------------------------------------------------------------- |
-| `GET /v1/agents` · `/:id`                               | `read`  | Agents, or one with the definition that runs                    |
+| `GET /v1/agents` · `/:id`                               | `read`  | Agents, or one with the definition that runs. `?objectType=` (an ID or API name) lists those with a start button on that type |
 | `POST /v1/agents`                                       | `write` | Create a draft (`{ name, description?, definition }`)           |
 | `POST /v1/agents/:id/versions`                          | `write` | Save a new version and run it; `undo.versionId` is the one before |
 | `POST /v1/agents/:id/versions/:versionId/restore`       | `write` | Run an earlier version again                                    |

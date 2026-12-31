@@ -39,6 +39,7 @@ function setup(context: Partial<ActionContext> = {}, openRecord = true) {
   const ctx: ActionContext = {
     canWrite: true,
     jobButtons: [],
+    agentStarts: [],
     extensionButtons: [],
     pageAddress: (r, isEvent) => `http://x/app/${isEvent ? 'e' : 'r'}/${r.id}`,
     copy: vi.fn(),
@@ -67,6 +68,24 @@ describe('recordActions', () => {
     expect(recordActions(target, host, { ...ctx, canWrite: false })).not.toContainEqual(
       expect.objectContaining({ id: 'job:plan' }),
     );
+  });
+
+  it('shows an agent’s button on one record, to people who can write', () => {
+    const start = {
+      agentId: 'agent',
+      action: { objectTypeId: 'person-type', label: 'Start follow-up', goal: 'Follow up.' },
+    };
+    const { host, ctx } = setup({ agentStarts: [start] });
+    const target = { records: [record('a')], object: person };
+    const find = (...args: Parameters<typeof recordActions>) =>
+      recordActions(...args).find(({ id }) => id === 'agent:agent');
+    expect(find(target, host, ctx)?.label).toBe('Start follow-up');
+    find(target, host, ctx)?.run();
+    expect(host.open).toHaveBeenCalledWith({ kind: 'agentStart', start, record: record('a') });
+    expect(find(target, host, { ...ctx, canWrite: false })).toBeUndefined();
+    expect(
+      find({ records: [record('a'), record('b')], object: person }, host, ctx),
+    ).toBeUndefined();
   });
 
   it('lists one record’s actions in group order', () => {

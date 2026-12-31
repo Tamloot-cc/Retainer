@@ -5,6 +5,7 @@ import {
   type AgentConversationFilter,
   type AgentDefinition,
   type AgentDetail,
+  type AgentFilter,
   type AgentMessageInput,
   type AgentPage,
   type AgentState,
@@ -24,6 +25,7 @@ import {
   type AssignmentSummary,
   agentConversationFilterSchema,
   agentDefinitionSchema,
+  agentFilterSchema,
   agentMessageSchema,
   agentStateSchema,
   answerQuestionSchema,
@@ -46,6 +48,7 @@ import type { RetainerToolHost } from '../agent-sessions/tools.js';
 import type { Caller } from '../caller.js';
 import { recheckCliDataWrite } from '../db/cli.js';
 import type { Sql } from '../db/client.js';
+import { isUuid } from '../db/ids.js';
 import { after, page } from '../db/pagination.js';
 import { inWorkspace, jsonValue, lockSchemaShared, type Tx } from '../db/tx.js';
 import { AppError, forbidden, notFound } from '../errors.js';
@@ -74,6 +77,8 @@ import { closeJob, isLiveJob, jobClock, lockJob, runsUsed } from '../job-runtime
 import type { JobAction, JobVersion, JobView } from '../job-runtime/types.js';
 import { wakeAgents } from '../job-runtime/wake.js';
 import { pendingWakeups } from '../job-runtime/wakeups.js';
+import { withoutPageKeys } from '../page-address.js';
+import { requireObject } from '../records/service.js';
 import { getSchema } from '../schema/compiled.js';
 import { actForPerson, readTrust, trustConnection, trustRequired } from '../trust.js';
 import { ownedAddresses } from './addresses.js';
@@ -328,6 +333,7 @@ export class Agents {
       failing: row.counts.failing,
       blockedTriggers: row.counts.blocked,
       pendingCheck: pendingCheck(row.pending_id, row.pending_validation),
+      recordAction: row.definition?.recordAction ?? null,
       createdAt: row.created_at.toISOString(),
       updatedAt: row.updated_at.toISOString(),
     };
@@ -392,14 +398,26 @@ export class Agents {
     };
   }
 
-  async list(caller: Caller, input: PageInput = {}): Promise<AgentPage<AgentSummary>> {
+  async list(
+    caller: Caller,
+    input: PageInput & AgentFilter = {},
+  ): Promise<AgentPage<AgentSummary>> {
     this.reader(caller);
-    const { cursor, limit } = pageInput.parse(input);
+    const { cursor, limit, objectType } = pageInput.extend(agentFilterSchema.shape).parse(input);
     return this.tx(caller, async (tx) => {
+      const type =
+        objectType && !isUuid(objectType)
+          ? requireObject(await getSchema(tx, caller.workspaceId), objectType).id
+          : objectType?.toLowerCase();
       const rows = await tx<
         (CountedAgentRow & { stamp: string })[]
       >`${countedRows(tx, reads(caller))}
         where p.workspace_id=${caller.workspaceId} and p.kind='agent'
+          ${
+            type
+              ? tx`and p.status='active' and a.definition->'recordAction'->>'objectTypeId'=${type}`
+              : tx``
+          }
           and ${after(tx, tx`p.created_at`, tx`p.id`, cursor, true)}
         order by p.created_at desc,p.id desc limit ${limit + 1}`;
       const { items, nextCursor } = page(rows, limit);
@@ -1328,9 +1346,9 @@ export class Agents {
           error: a.error_code,
           held: a.held,
           target: actionTarget(a, labels),
-          input: (a.request as { input?: unknown } | null)?.input ?? null,
+          input: withoutPageKeys((a.request as { input?: unknown } | null)?.input),
           names: names(a),
-          resolved: a.resolved_input ?? null,
+          resolved: withoutPageKeys(a.resolved_input),
           result: a.status === 'pending' ? null : toolOutput(a),
           createdAt: a.created_at.toISOString(),
           finishedAt: a.finished_at?.toISOString() ?? null,

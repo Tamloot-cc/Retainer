@@ -1,6 +1,9 @@
 # Agents, rebuilt: the build contract for step 5
 
-**Status** · Proposed 2026-12-31, not built. The design is
+**Status** · The first pull request, "Ready" (§11.1), was built 2026-12-31: §4, the
+moves of §7.1, the made-up clinic and its evals ([results](#55-what-the-first-runs-showed)),
+the guide and their tests. The switch (§6) and the second pull request have not
+started. The design is
 [Agents, rebuilt](agents-rebuild.md). Steps [1](agents-rebuild-step-1.md),
 [2](agents-rebuild-step-2.md), [3](agents-rebuild-step-3.md) and
 [4](agents-rebuild-step-4.md) are built and on the hosted service, and what
@@ -128,6 +131,11 @@ to a field later (`worker/recording-notes.ts`), so the guide uses `update` of th
 field for it. Text added later without a field changes no record and fires
 nothing. Prove both with a real import and a real recording.
 
+Two things the build showed, now in the guide. A meeting that is edited where it
+was imported from arrives as a new event and starts the routine again, so it must
+be right to run it twice. Emails, chats and calls are conversations too, the
+agent's own among them, so the trigger filters on `medium`.
+
 ### 4.6 Open issues
 
 | Issue | |
@@ -135,7 +143,7 @@ nothing. Prove both with a real import and a real recording.
 | #566 item 3: a run out of model answers is retried twice | **In.** It fails without a retry |
 | #566 item 2: work that reaches its cost limit ends with nobody told | **Out.** The clinic's limit is set from the cost the evals measure, with room. The issue stays open |
 | #566 item 6, the mailbox poll; #568, where a finish is saved | **Out.** Neither changes with the switch |
-| #504, a schema change that breaks an agent | **Out**, reworded for agents. A stop rule that cannot be read still counts as a match (`jobs/rules.ts`): nothing is sent, and live work ends as stopped |
+| #504, a schema change that breaks an agent | **Out**, reworded for agents. A stop rule that cannot be read still counts as a match (`agents/rules.ts`): nothing is sent, and live work ends as stopped |
 
 ## 5. The clinic's agent and its evals
 
@@ -205,6 +213,55 @@ back with the brief, a call the person asked for, and the check left from step 3
 a template with a page button delivered after a real closed window. Real email
 is not tried, and the result says so.
 
+### 5.5 What the first runs showed
+
+Run on 2026-12-31, on the made-up clinic, with one run per case. That is a check that the
+suite and the agents work. It is not the bar of §5.4, which belongs to the
+switch.
+
+```sh
+cd packages/server   # needs DATABASE_URL, ANTHROPIC_API_KEY and OPENAI_API_KEY
+RETAINER_AGENTS_LIVE=1 RETAINER_CLINIC_OUT=/tmp/clinic \
+  npx vitest run agents-clinic-cases-live -t 'case 5 '
+RETAINER_AGENTS_LIVE=1 RETAINER_CLINIC_OUT=/tmp/clinic \
+  npx vitest run agents-clinic-build-live -t 'outside builds'   # or 'assistant builds'
+```
+
+`RETAINER_CLINIC_DEFINITION=<file>` runs the cases on a definition a build wrote,
+in place of the reference one in `test/helpers/clinic-evals/clinic.ts`. Each run writes its
+messages, actions, checks and cost to the output folder.
+
+| Agent | Built in | Cases passed | Real failures |
+| ----- | -------- | ------------ | ------------- |
+| The reference, written with the suite | | 16 of 16 | None |
+| Built by the Assistant from the plain request | 1 turn, about 9 minutes | 15 of 16 | 1 |
+| Built by an outside agent over MCP | 22 turns, about 12 minutes, $3.63 | 13 of 16 | 1, 3 and 14 |
+
+- **Case 1, both built agents.** Asked on the phone for a confirmation by email
+  too, they left a task for the team and did not send it. The rest of the
+  journey held. The crash after an accepted email was therefore only tried on
+  the reference agent.
+- **A built agent has to pass the suite before anybody relies on it.** The
+  outside agent guarded its invitation tool and left a general one that sends
+  the same words, although the guide warns about that. It also told a parent
+  that a symptom "needs to be checked by someone right away".
+- **A refusal can give somebody away.** An earlier build by the Assistant told a
+  stranger that the mother could ask "from the number we have for her". The
+  guide now says that a refusal must be true for any name. The agent rebuilt
+  after that passed all three forms of case 11, once each.
+- **Some failures were the suite's.** It counted an answer to a question, and a
+  visit at the same hour on another day, as a second confirmation, and it asked
+  for a follow-up that was not due. Those checks were corrected and the cases ran
+  again. So did the ones that lost their database on a full machine.
+- **Cost.** One pass of all cases on the reference agent is about $1.70. All
+  runs while the suite was written came to about $18. Neither counts the
+  Assistant's own chat model or the model that speaks for the phone, which has no
+  price in the repo.
+- **Not run.** The voice ran as text, so not the live audio model. No real email,
+  WhatsApp message or call was sent. The extra failures of
+  [Persistent agents §12](persistent-agents.md#12-first-acceptance-test), such as
+  a missing template or a revoked calendar, are covered by tests without a model.
+
 ## 6. The switch
 
 After the first deployment and §5.4, switch the hosted number without deploying.
@@ -252,11 +309,11 @@ Move these in the first pull request. Both sides use the new locations.
 | ---- | ---- | -- |
 | `jobs/rules.ts` | The stop rule, filters, `recordMatches`, `blockTrigger`, `resolveTriggerMembers`; without the consent import | `agents/rules.ts` |
 | `jobs/sources.ts` | `lockJobFocus`, `sweepQuery`, `liveJobCount`, `systemActor` | `agents/sources.ts` |
-| `jobs/tool-contracts.ts`, `jobs/extension-tools.ts` | Binding, grant and readiness; the queue adapter that sends email | `agents/extension-tools.ts` |
+| `jobs/tool-contracts.ts`, `jobs/extension-tools.ts` | Binding, grant and readiness; the queue adapter that sends email | `agents/tool-contracts.ts` and `agents/tool-queue.ts`, apart from `agents/extension-tools.ts` so that `mail.ts` imports them without a cycle |
 | `jobs/model-actions.ts` | `jobModelWorker`, which answers `ctx.model` | `agents/model-actions.ts` |
 | `extension-control/job-execution.ts` | `jobDiscoverySql`, used by `lambda/agents.ts` and `index.ts` | `extension-control/agents.ts` |
 | `jobs/record-actions.ts` | `touchesTime` | `calendars/booking.ts` |
-| `job-runtime/review.ts` | `toolRole` | Beside `actions.ts` |
+| `job-runtime/review.ts` | `toolRole` | `job-runtime/tool-roles.ts` |
 | `voice-agents/prompt-budget.ts` | All of it. A deploy check in the hosting repo loads this path | `voice-agent-runtime/` |
 | `voice-agents/numbers.ts` | `whatsappNumbers` | `agents/whatsapp.ts`, beside `workspaceNumbers` |
 | `worker/voice-agents.ts` | The scheduled scan calling `expireCall` in `agents/call-end.ts`, including ringing calls without assignments | `worker/agent-calls.ts` |
@@ -295,7 +352,7 @@ and Jobs activity from `retrieval/activity.ts`. Keep `whatsapp-channel/`,
 | `runner` | `job`, `job-preview`, `job-sandbox`, `job-types`, `explicit-any`, `member-me`, `api-error`, their `handle.ts` branches and bundled files; `loadMain` in `sandbox-ipc` and `typeCheck` in `sandbox-compiler`, which load a plan's `main` | `index.ts` entry point, `agent`, `agent-sandbox`, `sandbox-*` |
 | `agent` | `customer.ts` and its routes | `assignment.ts`, the chat, tasks |
 | `voice` | `browser-server.ts`, preview and public paths | The phone transport |
-| `web` | `routes/{jobs,voice-agents,automations}`, their chat cards and briefing items | Move `failure`, `segments`, `channel`, shared parts of `jobs/{decision,plain}` to `ui/`. Keep `routes/agents` and move `agent-changes` to Review |
+| `web` | `routes/{jobs,voice-agents,automations}`, their chat cards and briefing items | Move `failure`, `segments`, `channel`, shared parts of `jobs/{decision,plain}` and `jobs/dialog` to `ui/`. Keep `routes/agents` and move `agent-changes` to Review |
 | `sdk`, `cli`, `mcp` | §9 | |
 
 Remove tests and fixtures for deleted features. Replace the `recordWrite` port

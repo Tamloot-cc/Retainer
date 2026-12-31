@@ -9,6 +9,7 @@ import {
 import { generateKeyPair } from 'jose';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { previewJobPlan } from '../../../runner/src/job-preview.js';
+import { recordMatches } from '../../src/agents/rules.js';
 import { createJobsApi } from '../../src/api/routes/jobs-service.js';
 import type { Caller } from '../../src/caller.js';
 import { RUNTIME_ROLE, type Sql } from '../../src/db/client.js';
@@ -21,7 +22,6 @@ import { enqueueJobAgent, jobAgentTool, jobAgentWorker } from '../../src/jobs/ag
 import { jobSdkDescription } from '../../src/jobs/check.js';
 import { processJobPreview } from '../../src/jobs/previews.js';
 import { jobRecordActions } from '../../src/jobs/record-actions.js';
-import { recordMatches } from '../../src/jobs/rules.js';
 import { Jobs } from '../../src/jobs/service.js';
 import { createRecord, readRecord } from '../../src/records/service.js';
 import { getSchema } from '../../src/schema/compiled.js';

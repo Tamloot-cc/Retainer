@@ -1,6 +1,5 @@
 import type { CustomerFinish } from '@retainer/shared';
 import { agentTaskDriver } from '../agent-sessions/dispatch.js';
-import { expireCall } from '../agents/call-end.js';
 import { isAgentCall } from '../agents/call-view.js';
 import { type Config, customerApiConfig } from '../config.js';
 import type { Sql } from '../db/client.js';
@@ -48,23 +47,22 @@ export async function sweepVoiceAgents(sql: Sql, stopped?: () => boolean, lines?
     const due = await inWorkspace(
       sql,
       workspace,
-      (tx) => tx<{ id: string; status: string; outcome: string | null; agents: boolean }[]>`
-      select c.id,c.status,c.outcome,${isAgentCall(tx, tx`c.`)} as agents
+      (tx) => tx<{ id: string; status: string; outcome: string | null }[]>`
+      select c.id,c.status,c.outcome
       from customer_conversations c
       left join recordings r on r.workspace_id=c.workspace_id and r.id=c.id and r.source='call'
-      where (c.status='ended' and c.agent_id is not null and c.event_id is null and c.outcome='missed')
+      where not ${isAgentCall(tx, tx`c.`)} and (
+        (c.status='ended' and c.agent_id is not null and c.event_id is null and c.outcome='missed')
         or (c.line_id is null or c.channel = 'voice') and (
         (c.status='ringing' and c.admission_expires_at<=now())
         or (c.status='open' and c.deadline+interval '1 minute'<=now())
-        or (c.status='ended' and c.agent_id is not null and c.event_id is null and r.status in ('failed','discarded')))
+        or (c.status='ended' and c.agent_id is not null and c.event_id is null and r.status in ('failed','discarded'))))
       order by c.created_at,c.id limit 100`,
     );
     for (const row of due) {
       if (stopped?.()) return;
       try {
-        // An agent's call ends in one transaction with everything that follows from it.
-        if (row.agents) await expireCall(sql, workspace, row.id);
-        else if (row.status === 'ended' && row.outcome === 'missed')
+        if (row.status === 'ended' && row.outcome === 'missed')
           await logMissedCustomerEvent(sql, workspace, row.id);
         else if (row.status === 'ended')
           await logCallRecording(sql, workspace, row.id, transcriptBody);

@@ -1,9 +1,12 @@
 import { z } from 'zod';
 import { type Config, loadConfig } from '../config.js';
 import { createRuntimeSql } from '../db/client.js';
-import { agentCodeWorkerFrom, agentWorkerFrom } from '../extension-control/agents.js';
+import {
+  agentCodeWorkerFrom,
+  agentWorkerFrom,
+  jobDiscoverySql,
+} from '../extension-control/agents.js';
 import { runTokensFrom } from '../extension-control/configuration.js';
-import { jobDiscoverySql } from '../extension-control/job-execution.js';
 import { parseExtensionCatalog } from '../extensions/catalog.js';
 import { withWriterInvocation } from './writer-admission.js';
 

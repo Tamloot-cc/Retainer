@@ -161,7 +161,8 @@ export async function pinnedTools(
 /** Steps, tokens and calls a chat turn may use (agent spec §10.1). */
 export const CHAT_LIMITS = {
   maxSteps: 50,
-  maxOutputTokens: 32_000,
+  /** Room to think and then write a whole agent, with its code, in one step. */
+  maxOutputTokens: 64_000,
   maxToolCalls: 200,
   webMaxUses: WEB_MAX_USES,
   webSearches: 30,

@@ -17,8 +17,8 @@ import {
   type JobGrantCeiling,
   sameJobAccount,
 } from '../job-runtime/types.js';
-import { jobToolBinding, jobToolGrant, jobToolReady } from '../jobs/tool-contracts.js';
 import { type OutsideService, queueService } from './mail.js';
+import { jobToolBinding, jobToolGrant, jobToolReady } from './tool-contracts.js';
 
 /**
  * Installed extension tools as an agent's own (agents-rebuild-step-2 §4). A

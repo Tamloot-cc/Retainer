@@ -1,3 +1,4 @@
+import { AGENT_PHONE_CALL } from '@retainer/shared';
 import type { Sql } from '../db/client.js';
 import { inWorkspace, type Tx } from '../db/tx.js';
 import { AppError } from '../errors.js';
@@ -6,6 +7,7 @@ import {
   markTold,
   readAction,
   refuseReserved,
+  refuseTold,
   reopenAction,
   resolveJobAction,
   ruleRefusal,
@@ -36,8 +38,8 @@ import type {
   JobSettlement,
   Json,
 } from '../job-runtime/types.js';
-import { jobRules } from '../jobs/rules.js';
 import type { HoldGrant, OutsideService } from './mail.js';
+import { jobRules } from './rules.js';
 import { isEndingTool } from './tools.js';
 
 /** The answers a run may take from the model, counted over its attempts (§5.1). */
@@ -48,12 +50,17 @@ export const RUN_ANSWERS_WARNING = 3;
 /** How long one request may wait before it answers `pending` and is asked again (§6.1). */
 export const REQUEST_WAIT_MS = 20_000;
 
+type Dialed = { input: { to: string; brief: string; opening: string } };
+
 /** What was asked for is still being carried out. The caller asks the same again. */
 export class Pending extends Error {
   constructor() {
     super('still being carried out');
   }
 }
+
+export const noEnding = () =>
+  new AppError(409, 'run_no_ending', 'The run did not end with wait, ask or finish.');
 
 export type RunPorts = {
   sql: Sql;
@@ -117,10 +124,21 @@ export class AgentRun {
     return this.test;
   }
 
+  /** The model answers saved in every attempt of this run. */
+  private async answers() {
+    const [run] = await this.tx(
+      (tx) => tx<{ model_answers: number }[]>`select model_answers from job_runs
+        where workspace_id=${this.lease.workspaceId} and id=${this.lease.runId}`,
+    );
+    return run?.model_answers ?? 0;
+  }
+
   /** Ends a run that cannot go on. A lost lease is not this worker's to end. */
   async fail(error: unknown): Promise<JobSettlement> {
     if (!(error instanceof AppError) || error.code === 'stale_lease') throw error;
-    return this.ports.engine.fail(this.lease, error.code, error.message);
+    // Out of answers, another attempt would have none either: they are counted over all of them.
+    const again = error.code !== 'run_no_ending' || (await this.answers()) < RUN_ANSWERS;
+    return this.ports.engine.fail(this.lease, error.code, error.message, { again });
   }
 
   /**
@@ -236,16 +254,22 @@ export class AgentRun {
    */
   async end(finished?: SavedDecision[]): Promise<JobSettlement | undefined> {
     const decisions = finished ?? (await this.finishDecided());
-    const last = decisions.at(-1);
-    if (!last || last.ending === null) return;
-    const call = last.calls.find(({ tool }) => isEndingTool(tool));
+    const answer = decisions.at(-1);
+    const dial = await this.savedDial(answer);
+    if (!answer || (answer.ending === null && !dial)) return;
+    // A function that calls somebody ends its run as `phone_call` does.
+    const last = dial
+      ? { ...answer, ending: { kind: AGENT_PHONE_CALL, ...(dial.request as Dialed).input } }
+      : answer;
+    const call = dial ?? last.calls.find(({ tool }) => isEndingTool(tool));
     // Refused when it was first looked at. The model has been, or will be, asked again.
     if (call?.status === 'failed') return;
     if (call?.kind === 'call' && call.dispatch_state !== 'reserved') {
       // Asked again while Twilio is answering: only its answer says whether a phone rings.
       const dialed =
         dispatchState(call, this.lease) === 'in_flight' ? await this.awaited(call) : call;
-      return dialed.status === 'failed' ? undefined : this.called(last);
+      if (dialed.status !== 'failed') return this.called(last);
+      return dial && this.tellDial(dial);
     }
     const read = (await this.events()).at(-1)?.seq ?? '0';
     const refusal: EndingRefusal | null =
@@ -269,11 +293,13 @@ export class AgentRun {
           await admitJob(tx, this.lease);
           await refuseReserved(tx, call, refusal.code, refusal.details as Json | undefined);
         });
-      return;
+      return dial && this.tellDial(dial);
     }
     // Placing the call is what this ending does.
-    if (call?.kind === 'call')
-      return (await this.carryOut(call.id)).status === 'failed' ? undefined : this.called(last);
+    if (call?.kind === 'call') {
+      if ((await this.carryOut(call.id)).status !== 'failed') return this.called(last);
+      return dial && this.tellDial(dial);
+    }
     if (call?.status === 'pending')
       await this.tx(async (tx) => {
         const granted = await submitJobAction(tx, this.lease, call.id);
@@ -292,6 +318,40 @@ export class AgentRun {
       await this.tx((tx) => takeBackEnding(tx, this.lease, call.id, error.code));
       return;
     }
+  }
+
+  /**
+   * The call a function of this answer saved for the run to place. One saved by a function
+   * that ended later than its answer is not placed: the model decides again.
+   */
+  private async savedDial(answer: SavedDecision | undefined): Promise<JobAction | undefined> {
+    const { workspaceId, jobId } = this.lease;
+    const dials = await this.tx(
+      (tx) => tx<(JobAction & { answered: string | null; told: boolean })[]>`
+        select s.*,f.decision_id as answered,exists(select 1 from job_inbox i
+            where i.workspace_id=s.workspace_id and i.job_id=s.job_id and i.kind='resolved'
+              and i.payload->>'actionId'=s.id::text) as told
+          from job_actions s join job_actions f on f.workspace_id=s.workspace_id and f.id=s.parent_id
+        where s.workspace_id=${workspaceId} and s.job_id=${jobId} and s.kind='call'
+          and f.status='done' and (s.status='pending' and s.dispatch_state='reserved'
+            -- Refused before its function returned, the function knows and says so itself.
+            or f.decision_id=${answer?.id ?? null}
+              and (s.status<>'failed' or s.finished_at>f.finished_at)) order by s.id`,
+    );
+    let mine: JobAction | undefined;
+    for (const { answered, told, ...dial } of dials)
+      if (answered === answer?.id && dial.status !== 'failed') mine = dial;
+      else if (!told) await this.tellDial(dial);
+    return mine;
+  }
+
+  /** Its function returned before the call was refused, so the model hears it as an event. */
+  private async tellDial(dial: JobAction): Promise<undefined> {
+    await this.tx(async (tx) => {
+      await lockJobAdmission(tx, this.lease, { settleChild: true });
+      await admitJob(tx, this.lease);
+      await refuseTold(tx, this.lease, dial.id, 'unread_events');
+    });
   }
 
   /**

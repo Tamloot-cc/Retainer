@@ -363,7 +363,7 @@ describe('claims', () => {
     expect(first.addedParts[0]).toMatch(/Today is /);
     expect(first.limits).toEqual({
       maxSteps: 50,
-      maxOutputTokens: 32000,
+      maxOutputTokens: 64000,
       maxToolCalls: 200,
       webMaxUses: 10,
     });

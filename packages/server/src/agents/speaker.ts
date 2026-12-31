@@ -9,12 +9,12 @@ import type { Tx } from '../db/tx.js';
 import { memberNamesForCustomers } from '../records/members.js';
 import { getSchema } from '../schema/compiled.js';
 import { joined } from '../voice-agent-runtime/prompt.js';
-import { localTime, timeContext, workspaceZone } from '../voice-agent-runtime/times.js';
 import {
   fitOutboundBrief,
   fitsOutboundPrompt,
   fitsRoughly,
-} from '../voice-agents/prompt-budget.js';
+} from '../voice-agent-runtime/prompt-budget.js';
+import { localTime, timeContext, workspaceZone } from '../voice-agent-runtime/times.js';
 import { comingWakes } from './wakes.js';
 import { personTargets } from './whatsapp.js';
 

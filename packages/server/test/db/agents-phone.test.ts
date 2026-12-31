@@ -514,6 +514,18 @@ describe('a call that comes in', () => {
         body: JSON.stringify(body),
       });
     expect((await claim({ admission: speaker.admission }, 'wrong')).status).toBe(401);
+    // Too long, and in pieces: refused at once, whoever's call it is.
+    const long = await w.app.request(
+      new Request(`http://localhost/v1/voice-agents/runtime/conversations/${speaker.id}/claim`, {
+        method: 'POST',
+        headers: { authorization: 'Bearer any', 'content-type': 'application/json' },
+        body: new ReadableStream({
+          pull: (controller) => controller.enqueue(new TextEncoder().encode('a'.repeat(700))),
+        }),
+        duplex: 'half',
+      } as RequestInit),
+    );
+    expect(long.status).toBe(413);
     await speaker.claim();
     expect((await speaker.tryClaim()).status).toBe(401);
     other.token = speaker.token;
@@ -856,7 +868,7 @@ describe('a call during a run', () => {
       to,
       definition: {
         ...w.calling(),
-        tools: ['whatsapp_template_send'],
+        tools: ['whatsapp_template_send', 'phone_call'],
         channels: { ...w.calling().channels, whatsapp: { numberId: w.line.id } },
       },
     });

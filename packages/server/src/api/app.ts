@@ -8,8 +8,10 @@ import type { WhatsAppChannelConfig } from '../agent-sessions/whatsapp-configura
 import { reactToMessage } from '../agent-sessions/whatsapp-reaction.js';
 import type { AgentCalls } from '../agents/calls.js';
 import { PhoneLine } from '../agents/phone-line.js';
+import { jobRules } from '../agents/rules.js';
 import type { AgentRuntime } from '../agents/runtime.js';
 import type { Agents } from '../agents/service.js';
+import { whatsappNumbers } from '../agents/whatsapp.js';
 import type { AgentWhatsApp } from '../agents/whatsapp-send.js';
 import {
   cliOAuthSettings,
@@ -36,7 +38,6 @@ import { maintenanceResponse, readOnlyViolation } from '../http/maintenance.js';
 import { type RateLimit, rateLimit } from '../http/rate-limit.js';
 import { type AppEnv, errorResponse, toAppError } from '../http/response.js';
 import { jobCapabilities } from '../jobs/capabilities.js';
-import { jobRules } from '../jobs/rules.js';
 import { Jobs } from '../jobs/service.js';
 import { agentToolHost } from '../mcp/agent-tools.js';
 import { hostedSetup } from '../mcp/hosted-setup.js';
@@ -54,7 +55,6 @@ import { outboundCalls } from '../voice-agents/calls.js';
 import { CustomerConversations } from '../voice-agents/conversation.js';
 import { CustomerLines } from '../voice-agents/lines.js';
 import { CustomerLinks } from '../voice-agents/links.js';
-import { whatsappNumbers } from '../voice-agents/numbers.js';
 import { httpCustomerPreview } from '../voice-agents/preview.js';
 import {
   CUSTOMER_TEXT_MODEL,
@@ -62,11 +62,16 @@ import {
   type VoiceAgentOptions,
   VoiceAgents,
 } from '../voice-agents/service.js';
+import { whatsappStatusPath } from '../voice-agents/whatsapp-outbound.js';
 import type { Webhooks } from '../webhooks/service.js';
 import { admitRestrictedApi, admitRestrictedCredential } from './restricted.js';
 import { agentChatRoutes, agentRuntimeRoutes, agentStreamForward } from './routes/agent.js';
 import { agentBriefingRoutes } from './routes/agent-briefing.js';
-import { agentPhoneWebhooks } from './routes/agent-phone.js';
+import {
+  agentCallRoutes,
+  agentPhoneWebhooks,
+  whatsappStatusWebhook,
+} from './routes/agent-phone.js';
 import { agentWhatsAppIngress, agentWhatsAppRoutes } from './routes/agent-whatsapp.js';
 import { agentRoutes, agentRunRoutes } from './routes/agents.js';
 import { automationRoutes } from './routes/automations.js';
@@ -79,7 +84,7 @@ import {
 import { changeRoutes } from './routes/changes.js';
 import { commentRoutes } from './routes/comments.js';
 import { customerLinkRoutes } from './routes/customer-links.js';
-import { customerPhoneWebhook, whatsappStatusWebhook } from './routes/customer-phone.js';
+import { customerPhoneWebhook } from './routes/customer-phone.js';
 import { dashboardRoutes } from './routes/dashboards.js';
 import { deletionRequestRoutes } from './routes/deletion-requests.js';
 import { extensionDataRoutes } from './routes/extension-data.js';
@@ -459,7 +464,13 @@ export function createApp(deps: AppDeps) {
   if (publicOrigin && !deps.restricted) {
     const { twilio } = voiceAgents.options;
     if (twilio && deps.jobRuntime?.whatsapp)
-      whatsappStatusWebhook(app, publicOrigin, twilio, deps.jobRuntime.whatsapp);
+      whatsappStatusWebhook(
+        app,
+        publicOrigin,
+        twilio,
+        deps.jobRuntime.whatsapp,
+        whatsappStatusPath,
+      );
     if (twilio && deps.agents) agentPhoneWebhooks(app, deps.sql, publicOrigin, twilio, deps.agents);
     customerPhoneWebhook(app, customerConversations, customerLines, publicOrigin, calls);
     customerLinkRoutes(
@@ -472,20 +483,24 @@ export function createApp(deps: AppDeps) {
     deps.agents && !deps.restricted
       ? deps.agents.runtime(agentToolHost(deps.sql, { ...toolOptions, buildSurface: 'mcp' }))
       : undefined;
-  customerRuntimeRoutes(
-    app,
-    customerConversations,
-    new CustomerActions(customerConversations, deps.execution?.wake),
-    new Recordings(deps.sql, deps.fileStorage, recordings),
-    customerLines,
-    agentRuntime &&
-      deps.agents?.calls &&
+  const callRecordings = new Recordings(deps.sql, deps.fileStorage, recordings);
+  if (agentRuntime && deps.agents?.calls)
+    agentCallRoutes(
+      app,
       new PhoneLine(
         deps.sql,
         deps.agents.calls,
         agentRuntime,
         voiceAgents.options.speechAvailable === true,
       ),
+      callRecordings,
+    );
+  customerRuntimeRoutes(
+    app,
+    customerConversations,
+    new CustomerActions(customerConversations, deps.execution?.wake),
+    callRecordings,
+    customerLines,
   );
   if (!deps.agent?.origin) agentStreamForward(app, agent ? deps.agent?.upstream : undefined);
 

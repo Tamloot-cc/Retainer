@@ -12,6 +12,7 @@ import {
   type JobPreviewSample,
   jobReadRequestSchema,
 } from '@retainer/shared';
+import { lockJobFocus } from '../agents/sources.js';
 import { isOAuthActorFor } from '../caller.js';
 import { wakeSetup } from '../db/automation-decisions.js';
 import type { Sql } from '../db/client.js';
@@ -27,7 +28,6 @@ import { getRecord } from '../records/read.js';
 import { getSchema } from '../schema/compiled.js';
 import { findJobDraft, jobDraftState } from './drafts.js';
 import { jobMembers } from './members.js';
-import { lockJobFocus } from './sources.js';
 
 type PreviewRow = {
   id: string;

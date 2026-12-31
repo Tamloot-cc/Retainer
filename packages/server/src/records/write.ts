@@ -46,6 +46,11 @@ export type WriteContext = {
   sourceItemId?: string;
   managedTaskRemovalIds?: readonly string[];
   changes?: RecordChanges;
+  /** Looks at a record whose fields were just written, and throws to undo the write. */
+  written?: (
+    record: { id: string; object: CompiledObject },
+    fields: readonly FieldState[],
+  ) => Promise<void> | undefined;
   schema: CompiledSchema;
   /** Agent assertions below this confidence wait for review (rule 2.3). */
   confidenceThreshold: number;
@@ -396,6 +401,10 @@ export async function writeFields(
   }
 
   if (winners.size > 0) await applyWinners(tx, context, object, record, winners);
+  await context.written?.(
+    { id: record.id, object },
+    fields.filter((field) => statuses[field.name] === 'applied'),
+  );
   return statuses;
 }
 

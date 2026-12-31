@@ -1,4 +1,5 @@
 import { inputSchema, type JobSdkDescription, jobSdkDescriptionSchema } from '@retainer/shared';
+import { matchesJobTool } from '../agents/tool-contracts.js';
 import type { Sql } from '../db/client.js';
 import { inWorkspace, lockSchemaShared } from '../db/tx.js';
 import { AppError } from '../errors.js';
@@ -8,7 +9,6 @@ import type { JobVersion } from '../job-runtime/types.js';
 import { describeObjects } from '../records/plan-data.js';
 import { getSchema } from '../schema/compiled.js';
 import { readsMembers } from './members.js';
-import { matchesJobTool } from './tool-contracts.js';
 
 export function jobSdkDescription(
   sql: Sql,

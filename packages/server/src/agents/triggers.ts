@@ -40,6 +40,9 @@ import {
   type JobView,
   jobThreadAccount,
 } from '../job-runtime/types.js';
+import { type CompiledSchema, getSchema } from '../schema/compiled.js';
+import { claimedThreadOwner } from '../sources/job-messages.js';
+import { adapterFor, emailSender, type Mailboxes } from './mail.js';
 import {
   blockTrigger,
   invalidJobFilter,
@@ -49,11 +52,8 @@ import {
   jobRules,
   recordMatches,
   resolveTriggerMembers,
-} from '../jobs/rules.js';
-import { liveJobCount, lockJobFocus, sweepQuery, systemActor } from '../jobs/sources.js';
-import { type CompiledSchema, getSchema } from '../schema/compiled.js';
-import { claimedThreadOwner } from '../sources/job-messages.js';
-import { adapterFor, emailSender, type Mailboxes } from './mail.js';
+} from './rules.js';
+import { liveJobCount, lockJobFocus, sweepQuery, systemActor } from './sources.js';
 import { activeVersion, createAssignment } from './start.js';
 import { scheduleIds, standingAssignment } from './wakes.js';
 

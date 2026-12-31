@@ -3,6 +3,7 @@ import {
   AGENT_FUNCTION_PREFIX,
   AGENT_RUN_PREFIX,
   agentConversationFilterSchema,
+  agentFilterSchema,
   agentMessageSchema,
   agentRunFailSchema,
   agentRunStepSchema,
@@ -39,7 +40,11 @@ export function agentRoutes(app: Hono<AppEnv>, agents: Agents) {
   const write = requireScope('write');
   const page = (c: Context) => readQuery(c, paging);
 
-  app.get('/agents', read, async (c) => c.json(await agents.list(c.get('caller'), page(c))));
+  app.get('/agents', read, async (c) =>
+    c.json(
+      await agents.list(c.get('caller'), readQuery(c, paging.extend(agentFilterSchema.shape))),
+    ),
+  );
   app.post('/agents', write, async (c) =>
     c.json(await agents.create(c.get('caller'), await readBody(c, createAgentSchema, BODY)), 201),
   );

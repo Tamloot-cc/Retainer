@@ -32,6 +32,7 @@ import { getSchema } from '../schema/compiled.js';
 import { cutoffs, phoneBudgetLeft } from '../voice-agent-runtime/budget.js';
 import { mintAdmission } from '../voice-agent-runtime/credentials.js';
 import { lockPhoneBudget } from '../voice-agent-runtime/phone-lock.js';
+import { fitsOutboundPrompt } from '../voice-agent-runtime/prompt-budget.js';
 import type { CallStatus } from '../voice-agent-runtime/provider.js';
 import {
   type CustomerDialer,
@@ -39,7 +40,6 @@ import {
   voiceModel,
 } from '../voice-agent-runtime/provider.js';
 import { memberChoices } from './definition.js';
-import { fitsOutboundPrompt } from './prompt-budget.js';
 import { sameVoiceAccountUse } from './publication-scope.js';
 import { type ConversationRow, conversationVersion, customerActor } from './row.js';
 import { callableNumbers, scopeOfCall } from './scope.js';

@@ -3,9 +3,9 @@ import { jsonValue, type Tx } from '../db/tx.js';
 import { requestHash } from '../idempotency.js';
 import { lockPlanRouting, routeJobDelivery, saveReceipt } from '../job-runtime/delivery.js';
 import type { JobInput, JobView } from '../job-runtime/types.js';
-import { lockJobFocus } from '../jobs/sources.js';
 import { keepReceived, lockChat, type ReceivedMessage } from '../whatsapp-channel/messages.js';
 import { type Address, addressOwner, lockAddress, takeAddress } from './addresses.js';
+import { lockJobFocus } from './sources.js';
 import {
   beginStart,
   type Fired,

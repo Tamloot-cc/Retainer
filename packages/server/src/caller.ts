@@ -4,6 +4,9 @@ import type { CliIdentity } from './db/cli.js';
 import type { StaffBinding } from './db/platform-admin.js';
 import type { RecorderIdentity } from './db/recorder.js';
 import type { ApiKeyScope } from './db/schema.js';
+import type { Tx } from './db/tx.js';
+import type { CompiledObject, CompiledSchema } from './schema/compiled.js';
+import type { FieldState } from './schema/types.js';
 
 /** A stable actor ID for one OAuth app acting for one person. */
 export function oauthActorId(clientId: string, userId: string): string {
@@ -45,9 +48,16 @@ export type Caller = {
     nonce: string;
     result: (output: unknown) => unknown;
     recordIds: (output: unknown) => string[];
+    /** Looks at a record right after its fields are written, and throws to undo the write. */
+    written?: (tx: Tx, written: WrittenRecord) => Promise<void>;
     /** Set in a test: takes the result of a write that is complete, and throws to undo it. */
     hold?: (output: unknown) => never;
   };
+  /**
+   * Members whose schedule is only what Retainer's records say, for an agent told
+   * so: a calendar read leaves out the calendars they connected.
+   */
+  recordsOnlyMembers?: readonly string[];
   /** Browser authority, or the internal reference carried by a staff chat turn. */
   staff?: StaffBinding;
   /** The API key the request came with, by its hash: a chat minted from it re-checks it (agent spec §7.3). */
@@ -74,6 +84,14 @@ export type Caller = {
    * `userId`: by their trust, their own yes, or an open CLI window (agent-trust spec 11).
    */
   trusted?: true;
+};
+
+export type WrittenRecord = {
+  schema: CompiledSchema;
+  caller: Caller;
+  record: { id: string; object: CompiledObject };
+  /** The fields whose value the write set. One that waits for review is left out. */
+  fields: readonly FieldState[];
 };
 
 export type CallerPerson = {

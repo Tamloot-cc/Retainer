@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { bookingFits } from '../calendars/booking.js';
+import { bookingFits, touchesTime } from '../calendars/booking.js';
 import type { Caller } from '../caller.js';
 import { isAssignment } from '../db/agent-work.js';
 import type { Sql } from '../db/client.js';
@@ -23,7 +23,6 @@ import { planRemember, rememberFact, rememberInputSchema } from '../memory/facts
 import { requireObject, withWrite } from '../records/service.js';
 import { prepareValues } from '../records/values.js';
 import { insertRecord, lockRecord, writeFields } from '../records/write.js';
-import { mapCalendarFields } from '../schema/calendar.js';
 import type { CompiledObject } from '../schema/compiled.js';
 import type { FieldState } from '../schema/types.js';
 import type { JobActionGuard } from './action-broker.js';
@@ -43,23 +42,6 @@ class RecordedAction extends Error {
   constructor(readonly action: JobAction) {
     super('job already recorded this action');
   }
-}
-
-/** Whether a write can change when a record takes someone's time, or whose. */
-function touchesTime(
-  object: CompiledObject,
-  writes: ReadonlyMap<FieldState, unknown>,
-  creates: boolean,
-) {
-  const calendar = object.state.calendar;
-  if (!calendar?.blocks) return false;
-  if (creates) return true;
-  const ids = new Set<string>();
-  mapCalendarFields(calendar, (id) => {
-    ids.add(id);
-    return id;
-  });
-  return [...writes.keys()].some((field) => ids.has(field.universalId));
 }
 
 /** Shared record writer for sandbox and agent effects. */
@@ -178,15 +160,14 @@ export function jobRecordActions(sql: Sql) {
           // An assignment books under the same rule as its agent's calls and chats. Only an
           // admitted write gets an answer, which says something about other people's time.
           if (
-            touchesTime(object, writes, !input.id) &&
+            (!input.id || touchesTime(object, [...writes.keys()])) &&
             (await isAssignment(tx, lease.workspaceId, lease.jobId)) &&
             !(await beyondFamily(tx, scope, () =>
               bookingFits(
                 tx,
                 context.schema,
-                caller,
+                { ...caller, recordsOnlyMembers: request.capability?.recordsOnly ?? [] },
                 { id: record.id, object },
-                request.capability?.recordsOnly,
               ),
             ))
           )

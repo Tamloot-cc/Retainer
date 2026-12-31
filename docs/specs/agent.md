@@ -1384,7 +1384,7 @@ real usage.
 | Limit                              | Chat (per turn)      | Task (per task) | Built on                                                 |
 | ---------------------------------- | -------------------- | --------------- | -------------------------------------------------------- |
 | Steps                              | 50                   | 100             | `maxSteps`                                               |
-| Output per step                    | 32,000 tokens        | 32,000 tokens   | `maxOutputTokens`                                        |
+| Output per step                    | 64,000 tokens        | 32,000 tokens   | `maxOutputTokens`                                        |
 | Tool calls                         | 200                  | 500             | `hooks.beforeToolCall`                                   |
 | Web searches                       | 30                   | 100             | Counted from each step's usage (§10.2)                   |
 | Searches in one request            | 10                   | 10              | Web search's constant `max_uses`                         |

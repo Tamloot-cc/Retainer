@@ -6,6 +6,7 @@ import {
 } from '@retainer/extension';
 import { GOOGLE_CALENDAR_REGISTRATION_ID } from '@retainer/shared';
 import { z } from 'zod';
+import { jobRules } from '../agents/rules.js';
 import type { Sql } from '../db/client.js';
 import { inWorkspace, lockSchemaShared } from '../db/tx.js';
 import { AppError } from '../errors.js';
@@ -15,7 +16,6 @@ import { type ClaimedJob, ExtensionQueue } from '../extension-runtime/queue.js';
 import { MODEL_PROXY_PATH, type RunTokens } from '../extension-runtime/tokens.js';
 import type { ExtensionCatalog } from '../extensions/catalog.js';
 import type { Extensions } from '../extensions/service.js';
-import { jobRules } from '../jobs/rules.js';
 import { loadSchemaState } from '../schema/load.js';
 
 const executableSchema = z.strictObject({

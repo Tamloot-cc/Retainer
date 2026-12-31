@@ -5,6 +5,7 @@ import type { Tx } from '../db/tx.js';
 import { memberNamesForCustomers } from '../records/members.js';
 import { customerNumber } from '../records/phone-matches.js';
 import type { CompiledSchema } from '../schema/compiled.js';
+import { boundedBrief } from '../voice-agent-runtime/prompt-budget.js';
 import { localTime } from '../voice-agent-runtime/times.js';
 import { activeField, relationEdge } from './definition.js';
 
@@ -231,23 +232,6 @@ export async function scopeOfCall(
   );
 }
 
-export function boundedBrief(
-  entries: unknown[],
-  limit = briefLimit,
-  measure = (json: string) => json.length,
-) {
-  const result: string[] = [];
-  let size = 2;
-  for (const entry of entries) {
-    const json = JSON.stringify(entry);
-    const extra = measure(json) + Number(result.length > 0);
-    if (size + extra > limit) continue;
-    result.push(json);
-    size += extra;
-  }
-  return `[${result.join(',')}]`;
-}
-
 /** Leaves no half of a surrogate pair on the cut: the stored brief is jsonb, which refuses one. */
 const cut = (text: string, max: number) => text.slice(0, max).replace(/[\uD800-\uDBFF]$/, '');
 
@@ -371,14 +355,17 @@ export async function prepareBrief(
         },
       }))
     : [];
-  return boundedBrief([
-    ...handles.filter(({ created }) => created),
-    ...handles.filter(({ created }) => !created),
-    ...assignments,
-    ...sent,
-    ...fields,
-    ...history,
-  ]);
+  return boundedBrief(
+    [
+      ...handles.filter(({ created }) => created),
+      ...handles.filter(({ created }) => !created),
+      ...assignments,
+      ...sent,
+      ...fields,
+      ...history,
+    ],
+    briefLimit,
+  );
 }
 
 /** The end of the last text conversation from the same number, unless its event was deleted. */

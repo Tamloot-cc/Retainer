@@ -1,6 +1,7 @@
 import { randomBytes, randomUUID } from 'node:crypto';
 import type { Actor, JobEffectRequest, JobPlanRules } from '@retainer/shared';
 import { beforeAll, describe, expect, it, vi } from 'vitest';
+import { jobRules } from '../../src/agents/rules.js';
 import type { Caller } from '../../src/caller.js';
 import { RUNTIME_ROLE, type Sql } from '../../src/db/client.js';
 import { inWorkspace, type Tx } from '../../src/db/tx.js';
@@ -29,7 +30,6 @@ import type {
 import { JobActionBroker } from '../../src/jobs/action-broker.js';
 import { jobAuthoringDefinition } from '../../src/jobs/drafts.js';
 import { jobRecordActions } from '../../src/jobs/record-actions.js';
-import { jobRules } from '../../src/jobs/rules.js';
 import { Jobs } from '../../src/jobs/service.js';
 import { JobSources } from '../../src/jobs/sources.js';
 import { storeEventBody } from '../../src/memory/event-bodies.js';

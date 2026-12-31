@@ -1,6 +1,7 @@
 import type { Sql } from '../db/client.js';
 import { log as serverLog } from '../log.js';
 import type { CustomerLines } from '../voice-agents/lines.js';
+import { sweepAgentCalls } from './agent-calls.js';
 import { consolidateWorkspace } from './consolidate.js';
 import { sweepVoiceAgents } from './voice-agents.js';
 
@@ -41,6 +42,22 @@ export type ConsolidateDueOptions = Pick<
   stopped?: () => boolean;
 };
 
+/** Ends lost calls and moves chats along. What fails in one does not hold up the other. */
+export async function sweepCalls(
+  sql: Sql,
+  stopped?: () => boolean,
+  lines?: ConsolidateDueOptions['lines'],
+  log: Pick<typeof serverLog, 'error'> = serverLog,
+) {
+  for (const sweep of [
+    () => sweepAgentCalls(sql, stopped),
+    () => sweepVoiceAgents(sql, stopped, lines),
+  ])
+    await sweep().catch((error: unknown) => {
+      log.error(`Customer conversation maintenance failed: ${(error as Error).message}`);
+    });
+}
+
 /** What one pass did: workspaces consolidated, and those that failed. */
 export type ConsolidatePass = { consolidated: number; failed: number };
 
@@ -53,9 +70,7 @@ export type ConsolidatePass = { consolidated: number; failed: number };
 export async function consolidateDue(options: ConsolidateDueOptions): Promise<ConsolidatePass> {
   const { sql } = options;
   const log = options.log ?? serverLog;
-  await sweepVoiceAgents(sql, options.stopped, options.lines).catch((error: unknown) => {
-    log.error(`Customer conversation maintenance failed: ${(error as Error).message}`);
-  });
+  await sweepCalls(sql, options.stopped, options.lines, log);
   const interval = `${options.intervalMinutes} minutes`;
   const pass: ConsolidatePass = { consolidated: 0, failed: 0 };
   const due = await sql<{ id: string }[]>`

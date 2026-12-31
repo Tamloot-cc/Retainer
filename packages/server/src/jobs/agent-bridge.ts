@@ -25,6 +25,7 @@ import { createTask, deliverTask } from '../agent-runtime/tasks.js';
 import { admitAgentTurn } from '../agent-runtime/turns.js';
 import type { AgentTaskDriver } from '../agent-sessions/dispatch.js';
 import type { RetainerToolResult } from '../agent-sessions/tools.js';
+import { jobToolReady, matchesJobTool } from '../agents/tool-contracts.js';
 import type { AgentBinding } from '../caller.js';
 import { jobAgent, recentSends } from '../db/agent-work.js';
 import type { Sql } from '../db/client.js';
@@ -52,7 +53,6 @@ import { agentPrompt, joined } from '../voice-agent-runtime/prompt.js';
 import type { AssignmentCapabilities } from '../voice-agents/assignment.js';
 import { type JobActionBroker, readGrant } from './action-broker.js';
 import { readsMembers } from './members.js';
-import { jobToolReady, matchesJobTool } from './tool-contracts.js';
 
 const turnOperation = 'agent.turn';
 const recordWrites = ['records.patch', 'records.upsert', 'records.remember'];

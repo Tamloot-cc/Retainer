@@ -167,6 +167,7 @@ const RESULTS: Record<string, string> = {
   get_context: 'RecordContext',
   get_timeline: 'Timeline',
   get_event_content: 'EventContent',
+  get_calendar: 'Calendar',
   upsert_record: 'Written',
   remember: 'Written',
   log_event: 'Written',
@@ -181,6 +182,8 @@ const RESULTS: Record<string, string> = {
   wakeup_cancel: '{ cancelled: true }',
   watch_set: 'JsonObject',
   watch_cancel: '{ cancelled: true }',
+  page_link: '{ id: string; url: string }',
+  phone_call: '{ saved: true }',
   assignment_start: '{ assignmentId: string; started: boolean }',
 };
 
@@ -251,6 +254,17 @@ type ProfileContext = {
 type SearchHits = { records: { id: string; [key: string]: any }[]; facts: { id: string; [key: string]: any }[]; events: { id: string; [key: string]: any }[] };
 type Timeline = { items: { kind: string; id?: string; at: string; [key: string]: any }[]; nextCursor: string | null };
 type EventContent = { parts: { id: string; occurredAt: string; text: string; [key: string]: any }[]; nextAfter: string | null; [key: string]: any };
+type Calendar = {
+  /** One for each schedule asked for. A time is free only where coverage is "complete" and nothing in busy overlaps it. */
+  availability: {
+    kind: 'member' | 'calendar';
+    id: string;
+    coverage: 'complete' | 'unknown';
+    reason?: string;
+    busy: { start: string; end: string }[];
+  }[];
+  [key: string]: any;
+};
 type WhatsAppTemplate = { id: string; name: string; language: string; body: string; variables: string[]; [key: string]: any };
 type WhatsAppInfo = {
   number: string;

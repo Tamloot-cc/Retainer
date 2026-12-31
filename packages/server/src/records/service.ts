@@ -158,6 +158,10 @@ export async function withWrite<T>(
               workspace?.settings.confidenceThreshold ?? DEFAULT_CONFIDENCE_THRESHOLD,
             person,
             changes,
+            ...(assignment?.written && {
+              written: (record, fields) =>
+                assignment.written?.(tx, { schema, caller, record, fields }),
+            }),
           });
           // Merge and deletion lock records before fencing their Jobs. Take both
           // the parent and extension row fences after the record locks as well.

@@ -1,8 +1,9 @@
 import { JOB_RUNTIME_LIMITS } from '@retainer/shared';
 import { type Config, loadConfig } from '../config.js';
 import { createRuntimeSql } from '../db/client.js';
+import { jobDiscoverySql } from '../extension-control/agents.js';
 import { runTokensFrom } from '../extension-control/configuration.js';
-import { createJobExecutor, jobDiscoverySql } from '../extension-control/job-execution.js';
+import { createJobExecutor } from '../extension-control/job-execution.js';
 import { withPassLock } from './deploy-lock.js';
 import { withWriterInvocation } from './writer-admission.js';
 

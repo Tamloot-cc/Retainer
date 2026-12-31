@@ -1,7 +1,7 @@
 # Agents: one entity, rebuilt
 
 **Status** · Being built. As of 2026-12-31, steps 1 to 4 are built and on for
-the hosted service, and step 5 is not started
+the hosted service, and the first half of step 5 is built
 ([delivery](#13-delivery)).
 High level. It replaces the direction in
 [Persistent agents](persistent-agents.md) and would replace
@@ -646,7 +646,7 @@ Build it as a new feature beside today's, then delete the old one.
 | 2. Code and triggers | Built and on since 2026-12-30 (#567). The merged code has not run on a real mailbox ([done means](agents-rebuild-step-2.md#13-done-means)) |
 | 3. Channels | Built and on since 2026-12-31 (#569, #570). Tried on real phones; one check is left, a template delivered after a real closed window ([done means](agents-rebuild-step-3.md#12-done-means)) |
 | 4. Building and screens | Built and on since 2026-12-31 (#572, #573): the test run, the reads, the Assistant and the screens. The Assistant built an agent there, and its tests saved nothing ([done means](agents-rebuild-step-4.md#13-done-means)) |
-| 5. Switch | Not started. The [build contract](agents-rebuild-step-5.md) is written |
+| 5. Switch | The first pull request is built: what agents lacked for the clinic, and the evals of a made-up one ([results](agents-rebuild-step-5.md#55-what-the-first-runs-showed)). The switch and the deletion have not started ([build contract](agents-rebuild-step-5.md)) |
 
 1. **The loop** ([build contract](agents-rebuild-step-1.md)). Agent,
    assignment, events, runs, context, the saved decision, the assignment

@@ -179,7 +179,10 @@ export async function hasDecisionsToRecover(tx: Tx, workspaceId: string, jobId: 
     on r.workspace_id=d.workspace_id and r.id=d.run_id
     where d.workspace_id=${workspaceId} and d.job_id=${jobId} and r.kind='run' and r.state in ('failed','fenced')
       and exists(select 1 from job_actions a where a.workspace_id=d.workspace_id
-        and a.decision_id=d.id and a.status='pending')
+        and a.decision_id=d.id and (a.status='pending'
+          -- A call its function saved is the run's to place.
+          or exists(select 1 from job_actions s where s.parent_id=a.id and s.kind='call'
+            and s.status='pending' and s.dispatch_state='reserved')))
       and r.number>(select coalesce(max(number),0) from job_runs
         where job_id=${jobId} and kind='run' and state='settled') limit 1`;
   return !!row;

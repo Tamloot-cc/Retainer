@@ -105,6 +105,9 @@ export async function queryCalendarInTransaction(
   const { members, ids } = calendarSelectors(caller, input);
   await recheckRecorder(tx, caller);
   const workspace = caller.workspaceId;
+  // Their calendars are not theirs to be judged by, whoever connected them.
+  const recordsOnly = members.filter((id) => caller.recordsOnlyMembers?.includes(id));
+  const synced = members.filter((id) => !recordsOnly.includes(id));
   const rows = await tx<CalendarRow[]>`
       select c.*, c.state<>'disconnected' and i.state='active' and conn.state is distinct from 'disconnected' as available,
         coalesce(conn.state in ('setup_failed','needs_reconnect') or conn.health='needs_reconnect',false) as needs_reconnect, case
@@ -119,7 +122,7 @@ export async function queryCalendarInTransaction(
       left join extension_connections conn on conn.id=c.connection_id
       where c.workspace_id=${workspace} and (${!caller.staff} or c.kind <> 'member')
         and (${!caller.recorder} or c.kind='member') and (
-        c.id=any(${ids}::uuid[]) or (c.owner_id=any(${members}::text[]) and (c.state<>'disconnected' or not exists (
+        c.id=any(${ids}::uuid[]) or (c.owner_id=any(${synced}::text[]) and (c.state<>'disconnected' or not exists (
           select 1 from calendars replacement where replacement.workspace_id=c.workspace_id
             and replacement.installation_id=c.installation_id and replacement.owner_id=c.owner_id
             and replacement.state<>'disconnected'
@@ -130,7 +133,9 @@ export async function queryCalendarInTransaction(
   // Staff cannot see member calendars, so for them a missing one proves nothing.
   const recordsSuffice = !caller.staff && hasBlockingObjects(schema);
   // Only a real member: a wrong ID matches no record either, and would look free.
-  const uncovered = members.filter((id) => !rows.some((row) => row.owner_id === id));
+  const uncovered = members.filter(
+    (id) => recordsOnly.includes(id) || !rows.some((row) => row.owner_id === id),
+  );
   const people = await memberReferences(tx, recordsSuffice ? uncovered : []);
   const coverageOf = (member: string | null, matches: CalendarRow[]) => {
     if (!matches.length)
@@ -208,16 +213,11 @@ export async function queryCalendarInTransaction(
   });
   // Staff don't read member calendars, so links to them don't change what a record blocks.
   const linkedMeetings = !caller.staff;
-  const blocked = await readBlockedIntervals(
-    tx,
-    schema,
-    workspace,
-    from,
-    to,
-    members,
-    linkedMeetings,
-    ignoreRecords,
-  );
+  const blockedOf = (ids: string[], linked: boolean) =>
+    readBlockedIntervals(tx, schema, workspace, from, to, ids, linked, ignoreRecords);
+  const blocked = await blockedOf(synced, linkedMeetings);
+  if (recordsOnly.length)
+    for (const [id, busy] of await blockedOf(recordsOnly, false)) blocked.set(id, busy);
   const schedule = (
     kind: 'member' | 'calendar',
     id: string,
@@ -239,7 +239,7 @@ export async function queryCalendarInTransaction(
       schedule(
         'member',
         id,
-        rows.filter((row) => row.owner_id === id),
+        recordsOnly.includes(id) ? [] : rows.filter((row) => row.owner_id === id),
         blocked.get(id),
       ),
     ),

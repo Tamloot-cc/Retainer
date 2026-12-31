@@ -24,10 +24,10 @@ import {
   type Json,
   jobThreadAccount,
 } from '../job-runtime/types.js';
-import { jobExtensionTools } from '../jobs/extension-tools.js';
-import { jobToolBinding, jobToolGrant, jobToolReady } from '../jobs/tool-contracts.js';
 import { normalizeEmail } from '../records/derive.js';
 import { threadMessages } from '../sources/job-messages.js';
+import { jobToolBinding, jobToolGrant, jobToolReady } from './tool-contracts.js';
+import { extensionToolQueue } from './tool-queue.js';
 
 /**
  * Email for agents (agents-rebuild-step-1 §4.1): one adapter per provider. This
@@ -194,7 +194,7 @@ export function queueService(
   queue: ExtensionQueue,
   wake?: () => Promise<void>,
 ) {
-  const tools = jobExtensionTools(catalog, queue);
+  const tools = extensionToolQueue(catalog, queue);
   return {
     async dispatch(lease: JobLease, action: JobAction, until: number, hold?: HoldGrant) {
       if (hold)

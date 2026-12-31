@@ -85,6 +85,9 @@ describe('agents over MCP', () => {
         'dispatch_unconfirmed',
         'send_gap',
         'not_matched',
+        'page_link',
+        'slot_unavailable',
+        'pending_review',
       ],
       // Kinds of triggers, and what blocks one.
       ...['record_change', 'member_access_lost'],

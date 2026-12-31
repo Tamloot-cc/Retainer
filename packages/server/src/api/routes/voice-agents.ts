@@ -4,25 +4,18 @@ import {
   customerFinish,
   customerLineReply,
   recordingPartSchema,
-  sealRecordingSchema,
-  twilioCallSid,
   voiceLineInput,
 } from '@retainer/shared';
 import type { Hono } from 'hono';
 import { z } from 'zod';
-import type { PhoneLine } from '../../agents/phone-line.js';
-import { bearerToken, requireScope } from '../../auth/middleware.js';
+import { requireScope } from '../../auth/middleware.js';
 import type { FeatureBuilds } from '../../builds/service.js';
 import { isUuid } from '../../db/ids.js';
 import { AppError, notFound } from '../../errors.js';
 import { idParam, readBody } from '../../http/request.js';
 import type { AppEnv } from '../../http/response.js';
 import type { Recordings } from '../../recordings/service.js';
-import {
-  customerUnauthorized,
-  readAdmission,
-  readConversation,
-} from '../../voice-agent-runtime/credentials.js';
+import { customerUnauthorized } from '../../voice-agent-runtime/credentials.js';
 import type { CustomerActions } from '../../voice-agents/actions.js';
 import {
   type CustomerConversations,
@@ -32,14 +25,13 @@ import {
 import { readCustomerConversation } from '../../voice-agents/detail.js';
 import type { CustomerLines } from '../../voice-agents/lines.js';
 import { previewMessage } from '../../voice-agents/typed-test.js';
-
-const runtime = '/v1/voice-agents/runtime/conversations/:id';
-const bodyLimit = 256 * 1024;
-const auth = (header: string | undefined) => {
-  const token = bearerToken(header);
-  if (!token) throw customerUnauthorized();
-  return token;
-};
+import {
+  claimBody,
+  sealBody,
+  VOICE_BODY_BYTES,
+  voiceRuntimePath,
+  voiceToken,
+} from './agent-phone.js';
 
 export function customerRuntimeRoutes(
   app: Hono<AppEnv>,
@@ -47,16 +39,10 @@ export function customerRuntimeRoutes(
   actions: CustomerActions,
   recordings: Recordings,
   lines: CustomerLines,
-  agentLine?: PhoneLine,
 ) {
-  /** The line of an agent's call. A voice agent's conversation has none. */
-  const lineOf = async (workspaceId: string, id: string) =>
-    (await agentLine?.owns(workspaceId, id)) ? agentLine : undefined;
-  const lineWith = (token: string, id: string) =>
-    lineOf(readConversation(token, id).workspaceId, id);
-  app.post(`${runtime}/messages/:messageId/reply`, async (c) => {
-    const token = auth(c.req.header('authorization'));
-    const reply = await readBody(c, customerLineReply, bodyLimit);
+  app.post(`${voiceRuntimePath}/messages/:messageId/reply`, async (c) => {
+    const token = voiceToken(c);
+    const reply = await readBody(c, customerLineReply, VOICE_BODY_BYTES);
     const id = idParam(c);
     const messageId = c.req.param('messageId');
     if (!isUuid(messageId)) throw customerUnauthorized();
@@ -65,55 +51,35 @@ export function customerRuntimeRoutes(
     await lines.pump(stored.workspace, id);
     return c.json({ status: stored.status });
   });
-  app.post(`${runtime}/messages/:messageId/file`, async (c) => {
-    const token = auth(c.req.header('authorization'));
+  app.post(`${voiceRuntimePath}/messages/:messageId/file`, async (c) => {
+    const token = voiceToken(c);
     const messageId = c.req.param('messageId');
     if (!isUuid(messageId)) throw customerUnauthorized();
     return c.json({ url: await lines.fileLink(idParam(c), token, messageId) });
   });
-  app.post(`${runtime}/messages/:messageId/typing`, async (c) => {
-    const token = auth(c.req.header('authorization'));
+  app.post(`${voiceRuntimePath}/messages/:messageId/typing`, async (c) => {
+    const token = voiceToken(c);
     const messageId = c.req.param('messageId');
     if (!isUuid(messageId)) throw customerUnauthorized();
     await lines.showTyping(idParam(c), token, messageId);
     return c.json({});
   });
-  app.post(`${runtime}/claim`, async (c) => {
-    const credential = auth(c.req.header('authorization'));
-    const { admission, callSid } = await readBody(
-      c,
-      z.strictObject({
-        admission: z.string().max(200),
-        callSid: twilioCallSid.optional(),
-      }),
-      1024,
-    );
+  app.post(`${voiceRuntimePath}/claim`, async (c) => {
+    const credential = voiceToken(c);
+    const { admission, callSid } = await readBody(c, claimBody, 1024);
     const id = idParam(c);
-    const line = await lineOf(readAdmission(admission, id).workspaceId, id);
-    return c.json(
-      await (line ?? conversations).claim(id, admission, credential, c.req.raw.signal, callSid),
-    );
+    return c.json(await conversations.claim(id, admission, credential, c.req.raw.signal, callSid));
   });
-  app.post(`${runtime}/actions/:name`, async (c) => {
-    const token = auth(c.req.header('authorization'));
-    const { key, input } = await readBody(c, customerActionRequest, bodyLimit);
+  app.post(`${voiceRuntimePath}/actions/:name`, async (c) => {
+    const token = voiceToken(c);
+    const { key, input } = await readBody(c, customerActionRequest, VOICE_BODY_BYTES);
     const id = idParam(c);
-    const line = await lineWith(token, id);
     const name = c.req.param('name');
-    return c.json(
-      await (line
-        ? line.action(id, token, name, key, input)
-        : actions.run(id, token, name, key, input)),
-    );
+    return c.json(await actions.run(id, token, name, key, input));
   });
-  app.post(`${runtime}/recording/parts`, async (c) => {
-    const token = auth(c.req.header('authorization'));
+  app.post(`${voiceRuntimePath}/recording/parts`, async (c) => {
+    const token = voiceToken(c);
     const part = await readBody(c, recordingPartSchema, 1024);
-    const line = await lineWith(token, idParam(c));
-    if (line)
-      return c.json(
-        await line.recording(idParam(c), token, (tx, call) => recordings.callPart(tx, call, part)),
-      );
     return c.json(
       await conversations.withToken(
         idParam(c),
@@ -144,20 +110,9 @@ export function customerRuntimeRoutes(
       ),
     );
   });
-  app.post(`${runtime}/recording/seal`, async (c) => {
-    const token = auth(c.req.header('authorization'));
-    const seal = await readBody(
-      c,
-      sealRecordingSchema.pick({ parts: true, durationMs: true }),
-      bodyLimit,
-    );
-    const line = await lineWith(token, idParam(c));
-    if (line)
-      return c.json(
-        await line.recording(idParam(c), token, (tx, call) =>
-          recordings.sealCall(tx, call.id, seal),
-        ),
-      );
+  app.post(`${voiceRuntimePath}/recording/seal`, async (c) => {
+    const token = voiceToken(c);
+    const seal = await readBody(c, sealBody, VOICE_BODY_BYTES);
     return c.json(
       await conversations.withToken(
         idParam(c),
@@ -171,22 +126,21 @@ export function customerRuntimeRoutes(
       ),
     );
   });
-  app.post(`${runtime}/reply`, async (c) => {
-    const token = auth(c.req.header('authorization'));
+  app.post(`${voiceRuntimePath}/reply`, async (c) => {
+    const token = voiceToken(c);
     return c.json(
       await conversations.finish(
         idParam(c),
         token,
-        await readBody(c, customerFinish, bodyLimit),
+        await readBody(c, customerFinish, VOICE_BODY_BYTES),
         'text',
       ),
     );
   });
-  app.post(`${runtime}/finish`, async (c) => {
-    const token = auth(c.req.header('authorization'));
-    const finish = await readBody(c, customerFinish, bodyLimit);
-    const line = await lineWith(token, idParam(c));
-    return c.json(await (line ?? conversations).finish(idParam(c), token, finish));
+  app.post(`${voiceRuntimePath}/finish`, async (c) => {
+    const token = voiceToken(c);
+    const finish = await readBody(c, customerFinish, VOICE_BODY_BYTES);
+    return c.json(await conversations.finish(idParam(c), token, finish));
   });
 }
 
@@ -305,7 +259,7 @@ export function voiceAgentRoutes(
         conversationId: z.uuid().optional(),
         text: z.string().trim().min(1).max(8000).optional(),
       }),
-      bodyLimit,
+      VOICE_BODY_BYTES,
     );
     const definition = input.proposalId
       ? (await agents.read(caller, id)).proposals.find(({ id }) => id === input.proposalId)

@@ -6,10 +6,12 @@ import {
   jobRunnerArtifactSchema,
 } from '@retainer/shared';
 import { agentTaskDriver } from '../agent-sessions/dispatch.js';
+import { jobModelWorker } from '../agents/model-actions.js';
+import { jobRules } from '../agents/rules.js';
 import { GoLive } from '../automations/go-live.js';
 import { FeatureBuilds } from '../builds/service.js';
-import { type Config, customerApiConfig, EXECUTOR_ROLE, ownerDatabaseUrl } from '../config.js';
-import { createSql, type Sql } from '../db/client.js';
+import { type Config, customerApiConfig } from '../config.js';
+import type { Sql } from '../db/client.js';
 import { AppError } from '../errors.js';
 import type { RunTokens } from '../extension-runtime/tokens.js';
 import { parseExtensionCatalog } from '../extensions/catalog.js';
@@ -21,9 +23,7 @@ import {
 import type { JobVersion } from '../job-runtime/types.js';
 import { jobAgentWorker, jobFocusContext } from '../jobs/agent-bridge.js';
 import { jobSdkDescription } from '../jobs/check.js';
-import { jobModelWorker } from '../jobs/model-actions.js';
 import { previewFailure, processJobPreview } from '../jobs/previews.js';
-import { jobRules } from '../jobs/rules.js';
 import { Jobs } from '../jobs/service.js';
 import { JobSources } from '../jobs/sources.js';
 import { log } from '../log.js';
@@ -40,16 +40,6 @@ import { jobRuntimeFrom } from './job-runtime.js';
 const MAX_VALIDATION_ATTEMPTS = 3;
 
 export { jobExecutable };
-
-export function jobDiscoverySql(config: Config) {
-  return config.RETAINER_EXECUTOR_DATABASE_URL
-    ? createSql(config.RETAINER_EXECUTOR_DATABASE_URL, { max: 1, statementTimeoutMs: 5_000 })
-    : createSql(ownerDatabaseUrl(config), {
-        role: EXECUTOR_ROLE,
-        max: 1,
-        statementTimeoutMs: 5_000,
-      });
-}
 
 export function createJobExecutor(config: Config, sql: Sql, discovery: Sql, tokens: RunTokens) {
   const executable = jobExecutable(config);

@@ -24,24 +24,25 @@ import {
   type Sql,
 } from './db/client.js';
 import { applyLogins } from './db/logins.js';
-import { agentCodeWorkerFrom, agentsFrom, agentWorkerFrom } from './extension-control/agents.js';
+import {
+  agentCodeWorkerFrom,
+  agentsFrom,
+  agentWorkerFrom,
+  jobDiscoverySql,
+} from './extension-control/agents.js';
 import { createExtensionControlApp } from './extension-control/app.js';
 import { extensionServices } from './extension-control/configuration.js';
-import {
-  createJobExecutor,
-  jobDiscoverySql,
-  jobExecutable,
-} from './extension-control/job-execution.js';
+import { createJobExecutor, jobExecutable } from './extension-control/job-execution.js';
 import { jobRuntimeFrom } from './extension-control/job-runtime.js';
 import { setAgentWake } from './job-runtime/wake.js';
 import { log, setLogLevel } from './log.js';
 import { bootstrap, firstBootBanner } from './operator/bootstrap.js';
 import { rebuildLinkedInIdentifiers } from './records/rebuild-linkedin.js';
 import { rebuildSearchText } from './records/rebuild-search.js';
-import { startWorker } from './worker/index.js';
+import { startWorker, sweepCalls } from './worker/index.js';
 import { startMailer } from './worker/mail.js';
 import { startPurger } from './worker/purge.js';
-import { customerWorkerLines, sweepVoiceAgents } from './worker/voice-agents.js';
+import { customerWorkerLines } from './worker/voice-agents.js';
 import { upgradeWorkspaces } from './workspaces/upgrade.js';
 
 // The agent runtime (docs/specs/agent.md §4.3, §13) runs alone: it opens no
@@ -225,11 +226,7 @@ if (config.RETAINER_ROLE === 'api') {
     let stopped = false;
     let running = Promise.resolve();
     const timer = setInterval(() => {
-      running = running
-        .then(() => sweepVoiceAgents(linesSql, () => stopped, lines))
-        .catch((error: unknown) =>
-          log.error(`Customer conversation maintenance failed: ${(error as Error).message}`),
-        );
+      running = running.then(() => sweepCalls(linesSql, () => stopped, lines));
     }, 30_000);
     stops.push(async () => {
       stopped = true;

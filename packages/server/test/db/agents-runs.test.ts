@@ -1,6 +1,8 @@
 import { randomUUID } from 'node:crypto';
 import { describe, expect, it, vi } from 'vitest';
 import { localTools } from '../../src/agents/local-tools.js';
+import { jobModelWorker } from '../../src/agents/model-actions.js';
+import { jobRules } from '../../src/agents/rules.js';
 import { RUN_ANSWERS } from '../../src/agents/run.js';
 import type { Caller } from '../../src/caller.js';
 import type { Sql } from '../../src/db/client.js';
@@ -15,8 +17,6 @@ import { lockJobConfiguration, lockPlanRouting } from '../../src/job-runtime/del
 import { abandonDispatches, lockJob } from '../../src/job-runtime/state.js';
 import type { JobRun } from '../../src/job-runtime/types.js';
 import { cancelWatch } from '../../src/job-runtime/watches.js';
-import { jobModelWorker } from '../../src/jobs/model-actions.js';
-import { jobRules } from '../../src/jobs/rules.js';
 import { createRecord, deleteRecord, mergeRecord, patchRecord } from '../../src/records/service.js';
 import { getSchema } from '../../src/schema/compiled.js';
 import {
@@ -574,7 +574,10 @@ describe('endings', () => {
       ended = await busy.answer(call('notes_update', { notes: `Note ${answers}` }));
       answers++;
     } while (!ended && answers < 2 * RUN_ANSWERS);
-    expect(ended).toMatchObject({ state: 'running', retrying: true });
+    // It would only spend them again, so the run is over at once and the next one starts later.
+    expect(ended).toMatchObject({ retrying: false });
+    const runs = await w.owner`select state,failure_code from job_runs where job_id=${id}`;
+    expect(runs).toEqual([{ state: 'failed', failure_code: 'run_no_ending' }]);
     // The silent attempt's answer counts too.
     expect(answers).toBe(RUN_ANSWERS - 1);
     const told = busy.turns.map((turn) =>
@@ -586,6 +589,20 @@ describe('endings', () => {
       2,
       1,
     ]);
+    // The same when the last answer calls nothing at all.
+    const again = async () => {
+      await w.owner`update jobs set next_run_at=clock_timestamp() where id=${id}`;
+    };
+    await again();
+    const quiet = required(await w.claim(id));
+    await quiet.open();
+    for (let index = 1; index < RUN_ANSWERS; index++)
+      expect(await quiet.answer(call('notes_update', { notes: `Again ${index}` }))).toBeFalsy();
+    expect(await quiet.answer({ calls: [], message: 'Done.' })).toMatchObject({ retrying: false });
+    await again();
+    const next = await w.run(id, [finish()]);
+    expect(next.load).toMatchObject({ nextNumber: 1 });
+    expect((await w.job(id)).state).toBe('done');
   });
 });
 
@@ -1696,6 +1713,7 @@ it('tells another assignment while a member saves a version', async () => {
   const local = localTools({
     sql: w.sql,
     mailboxes: w.mailboxes,
+    pages: w.pages,
     caller: () => Promise.reject(new Error('not asked')),
   });
   let told: Promise<unknown> | undefined;

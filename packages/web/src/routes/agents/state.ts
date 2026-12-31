@@ -82,27 +82,31 @@ export function useAgentPages<T, P extends AgentPage<T> = AgentPage<T>>({
 /** An open question, with the work that asked it. */
 export type AskedByAgent = { question: AssignmentQuestion; assignment: AssignmentSummary };
 
+/** Every item of a list that comes in pages. */
+export async function everyPage<T>(
+  read: (page: { limit: number; cursor?: string }) => Promise<AgentPage<T>>,
+): Promise<T[]> {
+  const items: T[] = [];
+  let cursor: string | null | undefined;
+  do {
+    const page = await read({ limit: 100, ...(cursor && { cursor }) });
+    items.push(...page.items);
+    cursor = page.nextCursor;
+  } while (cursor);
+  return items;
+}
+
 /** The assignments that wait for the reader's answer. Home's badge and its list share this read. */
 export function useAgentQuestions(session: Session, { enabled = true, poll = LIST_POLL_MS } = {}) {
   const query = useQuery({
     queryKey: [...agentsKey(session.workspace.id), 'questions'],
     // All of them, since the badge counts them and the list has no pages of its own.
     queryFn: (context) =>
-      readWithStaleData(context, async () => {
-        const items: AssignmentSummary[] = [];
-        let cursor: string | null | undefined;
-        do {
-          const page = await api.assignments({
-            attention: 'mine',
-            limit: 100,
-            signal: context.signal,
-            ...(cursor && { cursor }),
-          });
-          items.push(...page.items);
-          cursor = page.nextCursor;
-        } while (cursor);
-        return items;
-      }),
+      readWithStaleData(context, () =>
+        everyPage((page) =>
+          api.assignments({ ...page, attention: 'mine', signal: context.signal }),
+        ),
+      ),
     enabled: enabled && session.agentsAvailable === true,
     // Someone else, or their agent, may answer first.
     refetchInterval: poll,

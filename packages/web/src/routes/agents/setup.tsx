@@ -4,7 +4,8 @@ import { useMutation } from '@tanstack/react-query';
 import type { ReactNode } from 'react';
 import { api } from '../../api/client.js';
 import { useTimeZone } from '../../api/time-zone.js';
-import { formatFor } from '../../locales/format.js';
+import { useMemberNames } from '../../fields/member/member.js';
+import { formatFor, isolate } from '../../locales/format.js';
 import { Badge, Button, CodeBlock, Disclosure, Loading, Notice, WithHint } from '../../ui/index.js';
 import { OperationFailure } from '../automations/failure.js';
 import { stopsWhenText, whenText } from '../jobs/plain.js';
@@ -31,6 +32,10 @@ export function AgentSetup({ agent }: { agent: AgentDetail }) {
   const format = formatFor(i18n);
   const numberOf = (id: string | undefined) => numbers.find((entry) => entry.id === id)?.number;
   const { email, whatsapp, phone } = definition?.channels ?? {};
+  const button = definition?.recordAction;
+  const buttonOn = button && objects.get(button.objectTypeId)?.view.labelPlural;
+  const recordsOnly = definition?.recordsOnlyMembers ?? [];
+  const memberName = useMemberNames(recordsOnly);
   const stop = definition?.stop && stopsWhenText({ stopWhen: definition.stop }, objects, i18n);
   return (
     <section aria-label={t`Setup`} className="flex min-w-0 max-w-3xl flex-col gap-6 text-sm">
@@ -54,7 +59,7 @@ export function AgentSetup({ agent }: { agent: AgentDetail }) {
       ) : definition ? (
         <>
           <Part title={t`Starts when`}>
-            {agent.triggers.length ? (
+            {agent.triggers.length || button ? (
               <ul className="flex flex-col gap-3">
                 {agent.triggers.map((trigger) => {
                   const { title, text } = agentTriggerText(trigger, objects, i18n);
@@ -92,6 +97,21 @@ export function AgentSetup({ agent }: { agent: AgentDetail }) {
                     </li>
                   );
                 })}
+                {button ? (
+                  <li>
+                    <p className="font-medium wrap-anywhere">
+                      {t`Someone presses “${isolate(button.label)}”`}
+                    </p>
+                    {buttonOn ? (
+                      <p className="text-muted-foreground wrap-anywhere">
+                        {t`The button is on: ${isolate(buttonOn)}`}
+                      </p>
+                    ) : null}
+                    <p dir="auto" className="w-fit max-w-full text-muted-foreground wrap-anywhere">
+                      {button.goal}
+                    </p>
+                  </li>
+                ) : null}
               </ul>
             ) : (
               <p className="text-muted-foreground">
@@ -128,6 +148,16 @@ export function AgentSetup({ agent }: { agent: AgentDetail }) {
             )}
           </Part>
           <Can agent={agent} definition={definition} />
+          {recordsOnly.length ? (
+            <Part
+              title={t`Free times from records only`}
+              hint={t`For these people it does not look at a connected calendar.`}
+            >
+              <p className="wrap-anywhere">
+                <bdi>{new Intl.ListFormat(i18n.locale).format(recordsOnly.map(memberName))}</bdi>
+              </p>
+            </Part>
+          ) : null}
           {stop ? <Part title={t`Stops when`}>{stop}</Part> : null}
           <Part title={t`Limits`} hint={t`For each piece of work. It ends when it reaches one.`}>
             <ul className="flex flex-col gap-1">
@@ -194,7 +224,6 @@ function Can({ agent, definition }: { agent: AgentDetail; definition: AgentDefin
   const unknown = !!definition.code && !agent.versionId;
   const rows = [
     ...definition.tools.map((name) => ({ name: name as string, label: i18n._(toolLabels[name]) })),
-    ...(definition.channels.phone ? [{ name: 'phone_call', label: t`Make phone calls` }] : []),
     ...(definition.extensionTools ?? []).map(({ installationId, name }) => {
       const tool = extensionTools.find(
         (entry) => entry.installationId === installationId && entry.name === name,

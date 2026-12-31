@@ -5,7 +5,7 @@ import type {
   CustomerSession,
 } from '@retainer/shared';
 import { expireCall } from '../../src/agents/call-end.js';
-import { sweepVoiceAgents } from '../../src/worker/voice-agents.js';
+import { sweepAgentCalls } from '../../src/worker/agent-calls.js';
 import { newCallSid, newPhone, VOICE_SECRET, whatsappWorld } from './agent-whatsapp.js';
 import { type agentWorld, call, required } from './agents.js';
 import type { TestDatabase } from './db.js';
@@ -97,7 +97,7 @@ export async function phoneWorld<W extends World = World>(
     }) as NonNullable<AgentDefinition['channels']['phone']>;
   /** An agent that calls, with no trigger. */
   const calling = (changes: Parameters<typeof phone>[0] = {}): Partial<AgentDefinition> => ({
-    tools: ['query_records', 'upsert_record'],
+    tools: ['query_records', 'upsert_record', 'phone_call'],
     channels: { phone: phone(changes) },
   });
   /** An agent that also answers whoever calls. */
@@ -177,7 +177,7 @@ export async function phoneWorld<W extends World = World>(
       deadline=case when status='open' then now()-interval '2 minutes' else deadline end
     where id=${id}`;
   const expire = (id: string) => expireCall(w.sql, workspaceId, id);
-  const sweep = () => sweepVoiceAgents(w.sql);
+  const sweep = () => sweepAgentCalls(w.sql);
 
   /** An assignment that has just called somebody. */
   async function dialed(

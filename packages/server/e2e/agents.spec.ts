@@ -262,3 +262,67 @@ test('a member runs an agent from its page, Home and a record', async ({
     await captureState(page, `agents-he-${name}`);
   }
 });
+
+test('a member starts an agent from a record, and finds the work it already has', async ({
+  accounts,
+  context,
+  page,
+}) => {
+  test.setTimeout(60_000);
+  page.setDefaultTimeout(8_000);
+  const w = required(accounts.agentWorld);
+  await accounts.signIn(context, w.ada);
+  const [workspace] = await w.owner<{ slug: string }[]>`
+    select slug from workspaces where id=${w.workspaceId}`;
+  const app = `${accounts.url}/app/w/${required(workspace).slug}`;
+  const [type] = await w.owner<{ id: string }[]>`
+    select id from object_types where workspace_id=${w.workspaceId} and name_singular='person'`;
+  const label = 'Start follow-up';
+  const { id } = await w.agent({
+    recordAction: {
+      objectTypeId: required(type).id,
+      label,
+      goal: 'Ask how the visit went, and offer the next one.',
+    },
+  });
+  // Nobody has written to them, and no agent has worked on them.
+  const dana = await w.person(newPhone(), 'Dana Levi');
+  const noa = await w.person(newPhone(), 'Noa Bar');
+
+  await page.goto(`${app}/r/${dana}`);
+  await page.getByRole('button', { name: label }).click();
+  const box = page.getByRole('dialog', { name: label });
+  await expect(box).toContainText('Dana Levi');
+  const goal = box.getByRole('textbox', { name: 'What to do' });
+  await expect(goal).toHaveValue('Ask how the visit went, and offer the next one.');
+  await captureState(page, 'agents-record-start');
+  await goal.fill('Call before noon.');
+  await box.getByRole('button', { name: 'Start', exact: true }).click();
+  await expect(page).toHaveURL(new RegExp(`/agents/${id}\\?assignment=`));
+  const work = required(new URL(page.url()).searchParams.get('assignment'));
+  expect(await w.agents.getAssignment(w.caller, work)).toMatchObject({
+    goal: 'Call before noon.',
+    about: { id: dana },
+  });
+
+  // The same record again: nothing new starts, and the text can go to the open work.
+  await page.goto(`${app}/r/${dana}`);
+  await page.getByRole('button', { name: label }).click();
+  await box.getByRole('button', { name: 'Start', exact: true }).click();
+  await expect(box).toContainText('already working on this');
+  await captureState(page, 'agents-record-start-open');
+  await box.getByRole('button', { name: 'Send message' }).click();
+  await expect(page).toHaveURL(new RegExp(`assignment=${work}`));
+  await expect.poll(async () => (await w.inbox(work)).length).toBe(2);
+
+  await page.goto(`${app}/agents/${id}?tab=setup`);
+  await expect(page.getByText('Someone presses')).toBeVisible();
+  await plain(page);
+
+  await saveLanguage(accounts.owner, w.ada.email, 'he');
+  await page.goto(`${app}/r/${noa}`);
+  await expect(page.locator('html')).toHaveAttribute('dir', 'rtl');
+  await page.getByRole('button', { name: label }).click();
+  await expect(box).toContainText('Noa Bar');
+  await captureState(page, 'agents-he-record-start');
+});

@@ -67,11 +67,19 @@ it('lets the Assistant build an agent, test it, turn it on and give it work', as
   expect(parts).toContain('get_guide("agents")');
   expect(await act('get_guide', { name: 'agents' })).toMatchObject({ ok: true });
 
+  const { recordTypes } = (await act('get_agent_capabilities', {})).output;
+  const recordAction = {
+    objectTypeId: required(
+      (recordTypes as { id: string; name: string }[]).find(({ name }) => name === 'person'),
+    ).id,
+    label: 'Start follow-up',
+    goal: 'Ask how the visit went.',
+  };
   const made = required(
     await act('create_agent', {
       name: 'Visit follow-up',
       description: 'Someone starts it for a patient after a visit.',
-      definition: w.definition(),
+      definition: w.definition({ recordAction }),
     }),
   );
   expect(made, JSON.stringify(made)).toMatchObject({ ok: true, output: { state: 'draft' } });
@@ -110,6 +118,10 @@ it('lets the Assistant build an agent, test it, turn it on and give it work', as
   expect(await act('set_agent_state', { agentId, state: 'on' })).toMatchObject({
     ok: true,
     output: { state: 'on' },
+  });
+  const { objectTypeId: objectType } = recordAction;
+  expect(await act('list_agents', { objectType })).toMatchObject({
+    output: { items: [{ id: agentId, recordAction }] },
   });
   expect(
     await act('start_assignment', {

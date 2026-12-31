@@ -1,4 +1,6 @@
 import { agentTaskDriver } from '../agent-sessions/dispatch.js';
+import { jobRules } from '../agents/rules.js';
+import { jobToolBinding, jobToolGrant, jobToolReady } from '../agents/tool-contracts.js';
 import { accountsMode, accountsOrigin, type Config, customerApiConfig } from '../config.js';
 import type { Sql } from '../db/client.js';
 import type { RuntimeCatalog } from '../extension-runtime/availability.js';
@@ -10,8 +12,6 @@ import { jobExtensionTools } from '../jobs/extension-tools.js';
 import { reserveModelAction } from '../jobs/model-actions.js';
 import { jobPageLinks } from '../jobs/page-links.js';
 import { jobRecordActions } from '../jobs/record-actions.js';
-import { jobRules } from '../jobs/rules.js';
-import { jobToolBinding, jobToolGrant, jobToolReady } from '../jobs/tool-contracts.js';
 import type { CustomerDialer } from '../voice-agent-runtime/provider.js';
 import {
   twilioTemplates,
