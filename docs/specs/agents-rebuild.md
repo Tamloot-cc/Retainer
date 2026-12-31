@@ -646,7 +646,7 @@ Build it as a new feature beside today's, then delete the old one.
 | 2. Code and triggers | Built and on since 2026-12-30 (#567). The merged code has not run on a real mailbox ([done means](agents-rebuild-step-2.md#13-done-means)) |
 | 3. Channels | Built and on since 2026-12-31 (#569, #570). Tried on real phones; one check is left, a template delivered after a real closed window ([done means](agents-rebuild-step-3.md#12-done-means)) |
 | 4. Building and screens | Built and on since 2026-12-31 (#572, #573): the test run, the reads, the Assistant and the screens. The Assistant built an agent there, and its tests saved nothing ([done means](agents-rebuild-step-4.md#13-done-means)) |
-| 5. Switch | Not started |
+| 5. Switch | Not started. The [build contract](agents-rebuild-step-5.md) is written |
 
 1. **The loop** ([build contract](agents-rebuild-step-1.md)). Agent,
    assignment, events, runs, context, the saved decision, the assignment
@@ -662,8 +662,9 @@ Build it as a new feature beside today's, then delete the old one.
    the worker of §9.1 was not added.
 4. **Building and screens** ([build contract](agents-rebuild-step-4.md)).
    The guide, MCP, CLI, SDK, the list and the page.
-5. **Switch.** Rebuild the clinic's agent, run its evals, delete Jobs, the
-   text conversation engine and the Automations layer.
+5. **Switch** ([build contract](agents-rebuild-step-5.md)). Rebuild the
+   clinic's agent, run its evals, delete Jobs, the text conversation engine and
+   the Automations layer.
 
 **Acceptance.** An external agent builds the clinic's agent from a plain
 request using only MCP or the CLI. The journey in
