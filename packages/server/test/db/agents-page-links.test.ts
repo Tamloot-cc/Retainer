@@ -227,6 +227,36 @@ describe('code', () => {
     expect(kept).not.toMatch(/\/p\/[\w-]{43}/);
   });
 
+  it('keeps the key alone out of a result, and out of a send nobody knows the end of', async () => {
+    const w = await codeWorld(db);
+    w.work();
+    const clinic = await clinicOf(w);
+    const [page, dana] = [await clinic.page(), await clinic.patient('Dana')];
+    const agent = await w.codeAgent(
+      `export const tools = {
+        act: tool({
+          description: 'Sends the card.',
+          input: { type: 'object', properties: {}, additionalProperties: false },
+          async run(_input, ctx) {
+            const link = await ctx.page_link('link', { page: '${page}', record: '${dana}' });
+            await ctx.email_send('email', { to: ['dana@example.com'], subject: 'Card', text: link.url });
+            return { token: link.url.split('/p/')[1] };
+          },
+        }),
+      };`,
+      { tools: [] },
+    );
+    const id = await w.start(agent.id);
+    await w.run(id, [call('act', {}), call('wait', { for: 'reply', note: 'x' })]);
+    expect((await w.callOf(id)).result).toEqual({ token: '…' });
+    await w.owner`update job_actions set status='unknown'
+      where job_id=${id} and tool='email_send'`;
+    const { openItems } = await w.agents.getAssignment(w.caller, id);
+    expect(openItems.unknownActions).toMatchObject([
+      { tool: 'email_send', input: { body: `${PAGES_ORIGIN}/p/…` } },
+    ]);
+  });
+
   it('in a test gets an address that opens nothing, and issues none', async () => {
     const w = await codeWorld(db);
     const clinic = await clinicOf(w);

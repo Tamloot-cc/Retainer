@@ -29,7 +29,7 @@ import { admitJob, lockJobAdmission } from '../job-runtime/authority.js';
 import { endsRun, modelSpend } from '../job-runtime/decisions.js';
 import { dispatchState } from '../job-runtime/dispatch.js';
 import type { JobAction, JobActionOutcome, JobLease, Json } from '../job-runtime/types.js';
-import { withoutPageAddresses } from '../page-address.js';
+import { withoutPageAddresses, withoutPageKeys } from '../page-address.js';
 import { agentValidation, liveArtifact } from './code.js';
 import { unknownStep } from './run.js';
 import { type DecideContext, decideCall, toolFailure } from './tools.js';
@@ -202,10 +202,7 @@ export class FunctionQueue {
         ? { status: 'unknown', errorCode: 'step_unresolved', result: { steps } }
         : output.ok
           ? // An address of a page is a key to it, so what is kept has none (step 5 §4.1).
-            {
-              status: 'done',
-              result: JSON.parse(withoutPageAddresses(JSON.stringify(output.result ?? null))),
-            }
+            { status: 'done', result: withoutPageKeys(output.result) as Json }
           : {
               status: 'failed',
               errorCode: output.code,
