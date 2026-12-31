@@ -539,7 +539,8 @@ export class AgentRuntime {
             and id=${lease.jobId} and conversation_summary->>'digest'=${summary.digest}`;
         });
       }
-      const compact = next?.number === 1 ? window.compact : undefined;
+      // Compaction is a paid model answer. The reserved answer is for the member.
+      const compact = !budget.handover && next?.number === 1 ? window.compact : undefined;
       const context = renderContext({
         assignment: gathered.assignment,
         openItems: gathered.openItems,

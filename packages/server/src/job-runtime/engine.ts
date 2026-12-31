@@ -231,10 +231,13 @@ const isHandover = (job: JobView, run: JobRun) => job.handover?.runId === run.id
 const handoverPending = (job: JobView, run: JobRun) =>
   isHandover(job, run) && run.model_answers < (job.handover?.number ?? 0);
 
-// An answer that missed a delivery cannot hand over that delivery. Include events
-// claimed after the answer as well as those that arrived while settling it.
-async function unreadAtHandover(tx: Tx, job: JobView, run: JobRun) {
+// Settlement and worker loss must agree about which events the last answer read.
+// With no saved answer the inbox held at claim was part of the request, but
+// events delivered since then still need a reader. Never hold beyond the last day.
+async function holdAtBudget(tx: Tx, job: JobView, run: JobRun) {
+  if (!job.handover || job.test || run.final_reason === 'time_limit') return false;
   if (!isHandover(job, run)) return true;
+  if (handoverPending(job, run)) return hasUnclaimedDelivery(tx, job);
   const [unread] = await tx`select 1 from job_inbox i where i.workspace_id=${job.workspace_id}
     and i.job_id=${job.id} and i.handled_at is null
     and i.seq>coalesce((select d.inbox_seq from job_decisions d
@@ -262,6 +265,16 @@ async function holdForRepair(tx: Tx, job: JobView) {
   return flagJob(tx, job, 'invalid_stop_rule', {
     failures: job.failure_streak,
     retryAt: plan?.active_version_id !== job.version_id ? await jobClock(tx) : null,
+    newsAt: null,
+  });
+}
+
+async function holdForBudget(tx: Tx, job: JobView) {
+  const held = await fenceJobRun(tx, job, 'model_budget');
+  if (held) await returnDeliveries(tx, held);
+  return flagJob(tx, job, 'model_budget', {
+    failures: job.failure_streak,
+    retryAt: null,
     newsAt: null,
   });
 }
@@ -946,24 +959,17 @@ export class JobEngine {
         const state = await holdForRepair(tx, job);
         return { jobId: job.id, runId: run.id, state, retrying: false };
       }
-      // New mail or an answer can arrive before a member raises the budget.
-      // Keep the question and unread deliveries until a new version wakes the work.
+      const late = await unclaimedDelivery(tx, job);
+      // A late routine can still settle the saved finish without asking the model.
+      const keepFinish = ending.kind === 'finish' && late?.routines;
       if (
-        options.budgetSpent &&
-        !job.test &&
-        run.final_reason !== 'time_limit' &&
-        (await unreadAtHandover(tx, job, run))
+        (options.budgetSpent || isHandover(job, run)) &&
+        !keepFinish &&
+        (await holdAtBudget(tx, job, run))
       ) {
-        const held = await fenceJobRun(tx, job, 'model_budget');
-        if (held) await returnDeliveries(tx, held);
-        const state = await flagJob(tx, job, 'model_budget', {
-          failures: job.failure_streak,
-          retryAt: null,
-          newsAt: null,
-        });
+        const state = await holdForBudget(tx, job);
         return { jobId: job.id, runId: run.id, state, retrying: false };
       }
-      const late = await unclaimedDelivery(tx, job);
       // A call can come in between the last look at the ending and here. What is said on it
       // is the assignment's, so it neither closes nor asks anybody before the call is over.
       const live = await isOnCall(tx, job.id);
@@ -1086,6 +1092,10 @@ export class JobEngine {
     return this.ending(lease, async (tx) => {
       const { job, run, held, now } = await this.leaseRows(tx, lease);
       this.ensureSettleable(job, run, held, now);
+      if (isHandover(job, run) && (await holdAtBudget(tx, job, run))) {
+        const state = await holdForBudget(tx, job);
+        return { jobId: job.id, runId: run.id, state, retrying: false };
+      }
       await abandonDispatches(tx, run);
       await tx`update job_runs set state='failed',lease_until=null,effects_until=null,
         failure_code=${code},log_line=${message.slice(0, 1000)},finished_at=${now} where id=${run.id}`;
@@ -1146,6 +1156,10 @@ export class JobEngine {
     run: JobRun,
     code: string,
   ): Promise<JobSettlement> {
+    if (isHandover(job, run) && (await holdAtBudget(tx, job, run))) {
+      const state = await holdForBudget(tx, job);
+      return { jobId: job.id, runId: run.id, state, retrying: false };
+    }
     await abandonDispatches(tx, run);
     await tx`update job_runs set state='failed',lease_until=null,effects_until=null,failure_code=${code},finished_at=clock_timestamp() where id=${run.id}`;
     if (job.failure_streak === 0) await this.countPlanFailure(tx, job);
