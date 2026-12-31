@@ -9,6 +9,7 @@ import {
   agentRunStepSchema,
   agentStateSchema,
   agentStepRequestSchema,
+  agentUpdateFilterSchema,
   answerQuestionSchema,
   assignmentFilterSchema,
   createAgentSchema,
@@ -119,6 +120,14 @@ export function agentRoutes(app: Hono<AppEnv>, agents: Agents) {
     return c.json(receipt, receipt.created ? 201 : 200);
   });
 
+  app.get('/agent-updates', read, async (c) =>
+    c.json(
+      await agents.updates(
+        c.get('caller'),
+        readQuery(c, paging.extend(agentUpdateFilterSchema.shape)),
+      ),
+    ),
+  );
   app.get('/assignments', read, async (c) =>
     c.json(
       await agents.listAssignments(

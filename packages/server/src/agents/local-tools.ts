@@ -198,6 +198,8 @@ export function localTools(ports: LocalToolPorts) {
     const ws = lease.workspaceId;
     const raw = (action.request as { input: unknown }).input;
     switch (tool) {
+      case 'post_update':
+        return settle(lease, action, async () => ({ updateId: action.id }));
       case 'notes_update': {
         const { notes } = raw as Input<'notes_update'>;
         return settle(lease, action, async (tx) => {

@@ -74,6 +74,7 @@ where agents are turned on. Read `get_guide("agents")` first, or the
 
 | Step | Tools |
 | --- | --- |
+| Read reports posted to Home, newest first, optionally by agent | `list_agent_updates` |
 | Find an agent | `list_agents`, `get_agent` |
 | Make or change one, and go back | `create_agent`, `save_agent_version`, `restore_agent_version` |
 | See its versions | `list_agent_versions`, `get_agent_version` |

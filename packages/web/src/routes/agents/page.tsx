@@ -35,6 +35,7 @@ import {
   LIVE_POLL_MS,
   useRefreshAgents,
 } from './state.js';
+import { AgentUpdates } from './updates.js';
 import { blockedTriggerText } from './words.js';
 
 /** One agent on one page: its work, what was said, and how it is set up (agents-rebuild-step-4 §7.3). */
@@ -170,7 +171,7 @@ function AgentView({ agent, failure }: { agent: AgentDetail; failure: ReactNode 
         </div>
         <AgentLine
           id={agent.id}
-          read={['get_agent', 'list_assignments']}
+          read={['get_agent', 'list_assignments', 'list_agent_updates']}
           write={['save_agent_version', 'set_agent_state']}
         />
         {failure}
@@ -243,6 +244,7 @@ function AgentView({ agent, failure }: { agent: AgentDetail; failure: ReactNode 
             {can('start_assignment') && agent.state === 'on' ? (
               <GiveTask agentId={agent.id} />
             ) : null}
+            <AgentUpdates agent={agent.id} />
             <AgentAssignments
               agent={agent}
               show={search.show}

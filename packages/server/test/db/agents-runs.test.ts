@@ -59,6 +59,34 @@ const loseWorker = (w: AgentWorld, runId: string) =>
   w.owner`update job_runs set lease_until=clock_timestamp()-interval '1 second',
     effects_until=clock_timestamp()-interval '1 second' where id=${runId}`;
 
+it('reads a settled report once across retries and filters by agent', async () => {
+  const w = await agentWorld(db, MAIL_PROVIDERS[0]);
+  const agent = await w.agent();
+  const other = await w.agent();
+  const id = await w.start(agent.id, { goal: 'Report changes.' });
+  const session = required(await w.claim(id));
+  await session.open();
+  const report = call('post_update', {
+    text: `Three new leads. https://example.test/p/${'x'.repeat(43)}`,
+  });
+  const saved = await session.save(report);
+  if (saved.ended) throw new Error('report was not reserved');
+  const action = required(saved.calls[0]).actionId;
+  expect(await session.save(report)).toMatchObject({ calls: [{ actionId: action }] });
+  await w.runtime.carry(session.lease, action);
+  await w.runtime.carry(session.lease, action);
+  const page = await w.agents.updates(w.caller, { agent: agent.id });
+  expect(page.items).toEqual([
+    expect.objectContaining({
+      text: 'Three new leads. https://example.test/p/…',
+      assignmentId: id,
+      agentId: agent.id,
+    }),
+  ]);
+  expect((await w.agents.updates(w.caller, { agent: other.id })).items).toEqual([]);
+  expect((await w.agents.updates(w.caller)).items).toEqual(page.items);
+});
+
 /** Starts an assignment about Dana and sends her one email, which she may answer. */
 async function withThread(w: AgentWorld, agentId?: string) {
   const person = await dana(w);

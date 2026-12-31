@@ -44,6 +44,7 @@ import {
 } from '../../ui/index.js';
 import { nextIndex, usePageKeys } from '../../ui/keyboard.js';
 import { type ShortcutEntry, usePageShortcuts } from '../../ui/shortcut-page.js';
+import { AgentUpdates } from '../agents/updates.js';
 import { AccountAccessRequests, useAccessRequests } from '../automations/access-requests.js';
 import { AgentChangesSection } from '../automations/agent-changes.js';
 import { recordWriteFailure } from '../records/words.js';
@@ -183,6 +184,7 @@ export function ActivityPage() {
       <HomeNavigation current="activity" />
       <HomeScroll>
         <AccountAccessRequests items={accessRequests.data?.items} />
+        <AgentUpdates />
         <AgentChangesSection />
         <HomeControls>
           <FeedScopeMenu

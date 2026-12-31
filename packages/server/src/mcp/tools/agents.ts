@@ -4,6 +4,7 @@ import {
   agentFilterSchema,
   agentMessageSchema,
   agentStateSchema,
+  agentUpdateFilterSchema,
   answerQuestionSchema,
   assignmentFilterSchema,
   createAgentSchema,
@@ -191,6 +192,16 @@ export function registerAgentTools(server: McpServer, agents: Agents, caller: Ca
     },
     ({ agentId, ...input }) =>
       run(caller, 'write', () => agents.messageAgent(caller, agentId, input)),
+  );
+  server.registerTool(
+    'list_agent_updates',
+    {
+      description:
+        'Read workspace findings posted by agents, newest first. Optionally filter by agent ID.',
+      inputSchema: paging.extend(agentUpdateFilterSchema.shape),
+      annotations: readOnly,
+    },
+    (input) => run(caller, 'read', () => agents.updates(caller, input)),
   );
   server.registerTool(
     'list_assignments',

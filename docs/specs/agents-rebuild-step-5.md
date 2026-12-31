@@ -24,7 +24,7 @@ voice agents and the Automations layer over them.
 
 | In step 5                                                  | Not in step 5                                          |
 | ---------------------------------------------------------- | ------------------------------------------------------ |
-| What agents still lack for the clinic (§4)                 | Gmail for agents, reports for people, a chat worker    |
+| What agents still lack for the clinic (§4)                 | Gmail for agents, a chat worker    |
 | The clinic's agent, its evals and the switch (§5, §6)      | The Assistant as an agent on this loop                 |
 | Deleting the old features in every package (§7)            | Converting old automations, or keeping their traces    |
 | One migration that deletes, drops and renames (§8)         | Renaming the `customer_*` and `whatsapp_*` tables      |

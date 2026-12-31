@@ -30,6 +30,7 @@ describe('agents through the CLI login', () => {
         { versionId: agent.versionId, goal: 'Write to Dana.', idempotencyKey: 't' },
       ],
       [`/v1/agents/${agent.id}/conversations`],
+      [`/v1/agent-updates?agent=${agent.id}`],
       [`/v1/assignments?agent=${agent.id}`],
     ];
     for (const [path, body] of steps) {

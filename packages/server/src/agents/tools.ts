@@ -64,6 +64,8 @@ export const isAssignmentTool = (tool: string): tool is AgentAssignmentTool =>
   includes(AGENT_ASSIGNMENT_TOOLS, tool);
 
 const ASSIGNMENT_TOOL_DESCRIPTIONS: Record<AgentAssignmentTool, string> = {
+  post_update:
+    'Publish a finding for the whole workspace on Home and this agent’s page. Leave out private details. Do not use for questions.',
   notes_update:
     'Replace your notes with this whole text. The notes are in the prompt of every later run, however long the wait: write here promises you made and what members told you, not the agent’s instructions.',
   wakeup_set:
@@ -293,7 +295,9 @@ export async function decideCall(
           operation: tool,
           effect: tool === 'history_read' ? 'read' : 'write',
           // A message to another assignment reaches beyond this one, so it counts as an effect.
-          ...(tool !== 'assignment_message' && tool !== 'history_read' && { own: true as const }),
+          ...(tool !== 'assignment_message' &&
+            tool !== 'post_update' &&
+            tool !== 'history_read' && { own: true as const }),
         },
         input: parsed.data as Json,
         call,

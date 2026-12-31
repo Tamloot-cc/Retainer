@@ -176,6 +176,11 @@ owner's context lists the other live assignments about the same person.
 
 ### 5.2 Receiving
 
+For incoming texts apply agents-rebuild §7.3. Carry teammate attribution
+only on the verified delivery, never on the thread or the profile. A reply
+can guide the work without acting as a signed-in answer.
+
+
 The API checks the Twilio signature and account as in
 `api/routes/customer-phone.ts`. In one transaction the hook:
 

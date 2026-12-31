@@ -1,8 +1,10 @@
+import { linkedTeammate } from '../agent-runtime/whatsapp.js';
 import type { Sql } from '../db/client.js';
+import { isUuid } from '../db/ids.js';
 import { jsonValue, type Tx } from '../db/tx.js';
 import { requestHash } from '../idempotency.js';
 import { lockPlanRouting, routeJobDelivery, saveReceipt } from '../job-runtime/delivery.js';
-import type { JobInput, JobView } from '../job-runtime/types.js';
+import { type JobInput, type JobView, liveJobStates } from '../job-runtime/types.js';
 import { keepReceived, lockChat, type ReceivedMessage } from '../whatsapp-channel/messages.js';
 import { type Address, addressOwner, lockAddress, takeAddress } from './addresses.js';
 import { lockJobFocus } from './sources.js';
@@ -86,25 +88,58 @@ async function receive(tx: Tx, workspaceId: string, message: ReceivedMessage) {
   const owner = await addressOwner(tx, workspaceId, address);
   if (owner?.jobId !== expected?.jobId) throw new Moved();
   const { records, targets } = await personTargets(tx, workspaceId, message.from);
-  const said = jsonValue({
-    channel: 'whatsapp',
-    messageId: message.sid,
-    from: message.from,
-    ...(message.profileName && { name: message.profileName }),
-    text: messageText({ text: message.body.trim() || null, attachment: message.attachment }),
-    records,
-    targets,
-  }) as JobInput;
-  if (owner) {
-    const { disposition } = await routeJobDelivery(tx, workspaceId, {
-      planId: owner.planId,
+  // Only the signed webhook supplies WaId. A CRM match could be a shared customer line.
+  const teammate =
+    !records.length && message.verifiedPhone && message.from === `+${message.verifiedPhone}`
+      ? await linkedTeammate(tx, workspaceId, message.verifiedPhone, message.at)
+      : undefined;
+  const deliver = (planId: string, jobId: string, payload: JobInput) =>
+    routeJobDelivery(tx, workspaceId, {
+      planId,
       sourceKind: 'whatsapp_message',
       sourceScope: number.id,
       sourceId: message.sid,
       kind: 'message',
-      payload: said,
-      jobIds: [owner.jobId],
+      payload,
+      jobIds: [jobId],
     });
+  // A reference addresses the work without transferring its customer's conversation
+  // or turning this phone into a credential for the question API.
+  const body = message.body.trim();
+  if (teammate && body.startsWith('#')) {
+    const [, assignment, guidance] = /^#(\S+)\s+([\s\S]+)$/.exec(body) ?? [];
+    if (!assignment || !guidance || !isUuid(assignment)) return;
+    const planId = owner?.planId ?? answering?.plan_id;
+    if (!planId) return;
+    await lockPlanRouting(tx, workspaceId, planId);
+    // Lock before checking the question so a concurrent ask cannot be missed.
+    const [live] = await tx`select 1 from jobs j where j.workspace_id=${workspaceId}
+      and j.plan_id=${planId} and j.id=${assignment} and j.plan_kind='agent' and j.test is null
+      and j.state in ${tx(liveJobStates)} for update of j`;
+    if (!live) return;
+    const [other] = await tx`select 1 from job_questions where workspace_id=${workspaceId}
+      and job_id=${assignment} and closed_at is null and recipient_user_id<>${teammate.id}`;
+    if (other) return;
+    const steering = jsonValue({
+      channel: 'whatsapp',
+      teammate,
+      text: messageText({ text: guidance, attachment: message.attachment }),
+      messageId: message.sid,
+    }) as JobInput;
+    await deliver(planId, assignment, steering);
+    return;
+  }
+  const said = jsonValue({
+    channel: 'whatsapp',
+    messageId: message.sid,
+    from: message.from,
+    ...(teammate ? { teammate } : message.profileName ? { name: message.profileName } : {}),
+    text: messageText({ text: body || null, attachment: message.attachment }),
+    records,
+    targets,
+  }) as JobInput;
+  if (owner) {
+    const { disposition } = await deliver(owner.planId, owner.jobId, said);
     // It ended since it was read.
     if (disposition !== 'delivered') throw new Moved();
     return;

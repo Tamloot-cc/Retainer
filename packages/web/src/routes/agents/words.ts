@@ -175,6 +175,7 @@ const actionNames: Record<string, MessageDescriptor> = {
   upsert_record: msg`Record change`,
   remember: msg`Fact`,
   log_event: msg`Logged activity`,
+  post_update: msg`Posted update`,
   assignment_message: msg`Message to other work`,
   assignment_start: msg`New work`,
 };

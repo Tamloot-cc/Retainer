@@ -779,6 +779,10 @@ msgstr "Agent"
 msgid "Agent actions"
 msgstr "Agent actions"
 
+#: src/routes/agents/updates.tsx
+msgid "Agent updates"
+msgstr "Agent updates"
+
 #: src/routes/agents/list.tsx
 #: src/routes/agents/parts.tsx
 #: src/routes/agents/record-agents.tsx
@@ -1967,6 +1971,7 @@ msgstr "Couldn’t load its own tools"
 
 #: src/routes/agents/assignments.tsx
 #: src/routes/agents/record-agents.tsx
+#: src/routes/agents/updates.tsx
 msgid "Couldn’t load more"
 msgstr "Couldn’t load more"
 
@@ -2057,6 +2062,10 @@ msgstr "Couldn’t load this extension"
 #: src/routes/extensions/run-inspection.tsx
 msgid "Couldn’t load this extension run"
 msgstr "Couldn’t load this extension run"
+
+#: src/routes/agents/updates.tsx
+msgid "Couldn’t load updates"
+msgstr "Couldn’t load updates"
 
 #: src/routes/jobs/bulk-review.tsx
 msgid "Couldn’t load what each one can do"
@@ -5101,6 +5110,10 @@ msgstr "Plan code"
 msgid "Plural API name"
 msgstr "Plural API name"
 
+#: src/routes/agents/words.ts
+msgid "Posted update"
+msgstr "Posted update"
+
 #. placeholder {0}: dayText(version.createdAt, now, timeZone, i18n)
 #: src/routes/jobs/plain.ts
 msgid "prepared{by} {0}"
@@ -6069,6 +6082,7 @@ msgstr "Show less"
 #: src/routes/agents/assignment.tsx
 #: src/routes/agents/assignments.tsx
 #: src/routes/agents/record-agents.tsx
+#: src/routes/agents/updates.tsx
 #: src/routes/automations/people.tsx
 msgid "Show more"
 msgstr "Show more"
@@ -7524,6 +7538,10 @@ msgstr "Versions"
 #: src/routes/automations/agent-changes.tsx
 msgid "View"
 msgstr "View"
+
+#: src/routes/agents/updates.tsx
+msgid "View assignment"
+msgstr "View assignment"
 
 #: src/routes/extensions/connections.tsx
 msgid "View runs"

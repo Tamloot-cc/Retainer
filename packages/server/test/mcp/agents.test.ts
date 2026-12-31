@@ -81,6 +81,7 @@ describe('agents over MCP', () => {
         'visit_reminder',
         'assignment_message',
         'phone_call',
+        'post_update',
         'call_brief_update',
         'dispatch_unconfirmed',
         'send_gap',
@@ -322,6 +323,7 @@ describe('agents over MCP', () => {
         return finish('Dana gets a refund.');
       },
     ]);
+    expect(await ok(client, 'list_agent_updates', { agent: agentId })).toMatchObject({ items: [] });
     expect(await ok(client, 'list_assignments', { agent: agentId })).toMatchObject({
       items: [{ id: assignmentId, state: 'done', outcome: 'Dana gets a refund.' }],
     });

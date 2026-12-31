@@ -223,7 +223,7 @@ export async function knownOnCall(
       left join job_questions q on q.workspace_id=i.workspace_id and q.job_id=i.job_id
         and q.id::text=i.payload->>'questionId'
     where i.workspace_id=${workspaceId} and i.job_id=${jobId}
-      and i.handled_at is null and i.kind in ('answer','note') order by i.seq desc limit 5`;
+      and i.handled_at is null and (i.kind in ('answer','note') or (i.kind='message' and i.payload ? 'teammate' and i.payload->>'channel'='whatsapp')) order by i.seq desc limit 5`;
   const questions = await tx<{ question: string }[]>`select question from job_questions
     where workspace_id=${workspaceId} and job_id=${jobId} and closed_at is null
     order by created_at desc limit 5`;

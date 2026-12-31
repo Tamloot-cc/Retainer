@@ -779,6 +779,10 @@ msgstr "סוכן"
 msgid "Agent actions"
 msgstr "פעולות הסוכן"
 
+#: src/routes/agents/updates.tsx
+msgid "Agent updates"
+msgstr "עדכונים מסוכנים"
+
 #: src/routes/agents/list.tsx
 #: src/routes/agents/parts.tsx
 #: src/routes/agents/record-agents.tsx
@@ -1967,6 +1971,7 @@ msgstr "לא הצלחנו לטעון את הכלים של הסוכן"
 
 #: src/routes/agents/assignments.tsx
 #: src/routes/agents/record-agents.tsx
+#: src/routes/agents/updates.tsx
 msgid "Couldn’t load more"
 msgstr "לא הצלחנו לטעון עוד"
 
@@ -2057,6 +2062,10 @@ msgstr "טעינת ההרחבה נכשלה"
 #: src/routes/extensions/run-inspection.tsx
 msgid "Couldn’t load this extension run"
 msgstr "טעינת הרצת ההרחבה נכשלה"
+
+#: src/routes/agents/updates.tsx
+msgid "Couldn’t load updates"
+msgstr "טעינת העדכונים נכשלה"
 
 #: src/routes/jobs/bulk-review.tsx
 msgid "Couldn’t load what each one can do"
@@ -5101,6 +5110,10 @@ msgstr "קוד התוכנית"
 msgid "Plural API name"
 msgstr "שם API ברבים"
 
+#: src/routes/agents/words.ts
+msgid "Posted update"
+msgstr "פורסם עדכון"
+
 #. placeholder {0}: dayText(version.createdAt, now, timeZone, i18n)
 #: src/routes/jobs/plain.ts
 msgid "prepared{by} {0}"
@@ -6069,6 +6082,7 @@ msgstr "הצגת פחות"
 #: src/routes/agents/assignment.tsx
 #: src/routes/agents/assignments.tsx
 #: src/routes/agents/record-agents.tsx
+#: src/routes/agents/updates.tsx
 #: src/routes/automations/people.tsx
 msgid "Show more"
 msgstr "הצגת עוד"
@@ -7524,6 +7538,10 @@ msgstr "גרסאות"
 #: src/routes/automations/agent-changes.tsx
 msgid "View"
 msgstr "תצוגה"
+
+#: src/routes/agents/updates.tsx
+msgid "View assignment"
+msgstr "הצגת המשימה"
 
 #: src/routes/extensions/connections.tsx
 msgid "View runs"

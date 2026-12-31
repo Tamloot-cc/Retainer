@@ -177,6 +177,7 @@ const RESULTS: Record<string, string> = {
   whatsapp_template_send: '{ sent: true; messageId?: string } | Settled',
   whatsapp_info: 'WhatsAppInfo',
   history_read: '{ items: { at: string; kind: string; text: string }[]; before: string | null }',
+  post_update: '{ updateId: string }',
   notes_update: '{ saved: true }',
   wakeup_set: '{ id: string; at: string }',
   wakeup_cancel: '{ cancelled: true }',

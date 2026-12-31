@@ -12,6 +12,7 @@ import type {
   AgentSummary,
   AgentTestReceipt,
   AgentTriggerActivity,
+  AgentUpdate,
   AgentVersionDetail,
   AgentVersionSaved,
   AgentVersionSummary,
@@ -2721,6 +2722,11 @@ export class RetainerClient {
       input,
     );
   }
+  /** Reports for workspace readers, most recent first. */
+  agentUpdates({ signal, ...params }: PageOptions & { agent?: string } = {}) {
+    return this.get<AgentPage<AgentUpdate>>('/v1/agent-updates', params, signal);
+  }
+
   /** Assignments, newest first. Give `agent`, `about` (a record), or `attention: 'mine'`. */
   assignments({ signal, ...params }: PageOptions & AssignmentFilter = {}) {
     return this.get<AgentPage<AssignmentSummary>>('/v1/assignments', params, signal);
