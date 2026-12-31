@@ -885,7 +885,7 @@ describe('limits', () => {
     expect((await w.agents.getAssignment(w.caller, id)).state).toBe('done');
   });
 
-  it.each(['refused', 'failed', 'late'] as const)(
+  it.each(['refused', 'failed', 'late', 'raised', 'answer cap'] as const)(
     'keeps a delivery across a %s handover',
     async (mode) => {
       const w = await agentWorld(db);
@@ -894,7 +894,9 @@ describe('limits', () => {
       const session = required(await w.claim(id));
       await session.open();
       await session.answer(call('notes_update', { notes: 'One' }));
-      await session.answer(call('notes_update', { notes: 'Two' }));
+      if (mode === 'answer cap')
+        await w.owner`update job_runs set model_answers=${RUN_ANSWERS - 1} where id=${session.lease.runId}`;
+      else await session.answer(call('notes_update', { notes: 'Two' }));
       const save = async () => {
         const saved = await session.save(call('ask', { question: 'Take over?' }));
         if (saved.ended) throw new Error('missing handover');
@@ -905,7 +907,13 @@ describe('limits', () => {
         text: 'An extra delivery.',
         idempotencyKey: 'mid-handover',
       });
-      if (saved) {
+      if (mode === 'raised')
+        await w.agents.saveVersion(w.caller, agent.id, { definition: w.definition() });
+      if (mode === 'answer cap') {
+        expect(await session.answer(call('notes_update', { notes: 'Last' }))).toMatchObject({
+          state: 'waiting',
+        });
+      } else if (saved) {
         await w.runtime.carry(session.lease, required(saved.calls[0]).actionId);
         expect((await w.runtime.next(session.lease, session.seq)).ended).toMatchObject({
           state: 'waiting',
@@ -924,7 +932,8 @@ describe('limits', () => {
       expect((await w.agents.listAssignments(w.caller, { attention: 'mine' })).items).toMatchObject(
         [{ id, reason: 'model_budget' }],
       );
-      await w.agents.saveVersion(w.caller, agent.id, { definition: w.definition() });
+      if (mode !== 'raised')
+        await w.agents.saveVersion(w.caller, agent.id, { definition: w.definition() });
       const resumed = await w.run(id, [finish('Read')]);
       expect(resumed.turns[0]?.context).toContain('An extra delivery.');
     },

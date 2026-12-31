@@ -591,6 +591,26 @@ describe.concurrent('a routine', () => {
     };
   };
 
+  it('saves a budget question before running a queued routine', async () => {
+    const w = await world();
+    const agent = await w.codeAgent(routine(task('Ready')), {
+      triggers: [w.trigger()],
+      limits: { days: 30, runs: 20, sends: 5, modelUsd: 0.005 },
+    });
+    w.work();
+    const id = await w.start(agent.id, { about: w.dana, key: 'record' });
+    const session = required(await w.claim(id));
+    await session.open();
+    await session.answer(call('notes_update', { notes: 'One' }));
+    await session.answer(call('notes_update', { notes: 'Two' }));
+    await w.book(agent.id);
+    await session.answer(call('ask', { question: 'Please take over?' }));
+    await w.runs(id);
+    expect((await w.agents.getAssignment(w.caller, id)).questionsForYou).toMatchObject([
+      { question: 'Please take over?' },
+    ]);
+  }, 60000);
+
   it('ends an assignment whose finish only a later run could settle', async () => {
     const w = await world();
     const agent = await w.codeAgent(routine(task('Mine')), { triggers: [w.trigger()] });
