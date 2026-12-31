@@ -90,13 +90,13 @@ async function inputOf(
 
 /**
  * How far the assignment had read when the routine was called: up to the first
- * message no run has handled. A model's run may have read past the routine's own
+ * message or answer no run has handled. A model's run may have read past the routine's own
  * delivery while that waited its turn.
  */
 async function readUpTo(tx: Tx, { workspaceId, jobId }: JobLease) {
   const [row] = await tx<{ seq: string }[]>`select coalesce(
       (select min(i.seq)-1 from job_inbox i where i.workspace_id=j.workspace_id and i.job_id=j.id
-        and i.kind='message' and i.handled_at is null),
+        and i.kind in ('message','answer') and i.handled_at is null),
       j.next_inbox_seq)::text as seq
     from jobs j where j.workspace_id=${workspaceId} and j.id=${jobId}`;
   if (!row) throw new Error('the assignment of a routine is gone');

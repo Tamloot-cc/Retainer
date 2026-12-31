@@ -7,6 +7,7 @@ import { isLiveJob, lockJob } from '../job-runtime/state.js';
 import { type JobInput, liveJobStates } from '../job-runtime/types.js';
 import type { ReceivedMessage } from '../whatsapp-channel/messages.js';
 import { answerLocked } from './answer.js';
+import { Moved } from './triggers.js';
 import { messageText } from './whatsapp.js';
 
 type Question = { id: string; job_id: string; question: string; options: string[] | null };
@@ -116,14 +117,16 @@ export async function steer(
     job.plan_kind !== 'agent' ||
     job.test ||
     !isLiveJob(job.state)
-  )
+  ) {
+    if (!target) throw new Moved();
     return;
+  }
   // Read again under the job's lock: a question may have been asked or answered meanwhile.
   const open = await tx<{ id: string; recipient_user_id: string | null }[]>`
     select id,recipient_user_id from job_questions
     where workspace_id=${ws} and job_id=${id} and closed_at is null for update`;
   if (open.some((row) => row.recipient_user_id !== teammate.id)) return;
-  if (question && !open.some((row) => row.id === question.id)) return;
+  if (question && !open.some((row) => row.id === question.id)) throw new Moved();
   const answer =
     question && open.length === 1 && !message.attachment
       ? directAnswer(question.options, body)
