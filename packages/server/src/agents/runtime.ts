@@ -347,7 +347,7 @@ export class AgentRuntime {
       const closed = await this.tx(lease, async (tx) => {
         await admitJob(tx, lease);
         const job = await lockJob(tx, lease.workspaceId, lease.jobId);
-        // It ends after the call it is on: the run that reads the call finds the same.
+        // It ends after the call it is on. Money has no extra run to read that call (step 3 §6.3).
         if (!job || (await isOnCall(tx, lease.jobId))) return false;
         await closeJob(tx, job, 'expired', 'limit_reached');
         return true;

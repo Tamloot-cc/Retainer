@@ -4,6 +4,7 @@ import { recordingOptions } from '../../src/api/app.js';
 import { inWorkspace, type Tx } from '../../src/db/tx.js';
 import { storeLateTranscript } from '../../src/recordings/log.js';
 import type { RecordingRow } from '../../src/recordings/types.js';
+import { readRecord } from '../../src/records/service.js';
 import { lockPhoneBudget } from '../../src/voice-agent-runtime/phone-lock.js';
 import { RecordingMaintenance } from '../../src/worker/recordings.js';
 import { callTo, phoneWorld } from '../helpers/agent-calls.js';
@@ -91,6 +92,10 @@ describe('a call an agent places', () => {
     const logged = await w.owner`select b.body,r.label from event_bodies b
       join records r on r.id=b.event_id where b.event_id=${required(eventId)}`;
     expect(logged[0]?.body).toContain('Tuesday works');
+    // Not a voice agent's conversation, which the page would offer to edit.
+    const shown = (await readRecord(w.sql, w.caller, required(eventId))).event;
+    expect(shown).toMatchObject({ channel: 'phone-agent', content: true });
+    expect(shown).not.toHaveProperty('conversation');
   });
 
   it.each([
