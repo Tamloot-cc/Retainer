@@ -246,7 +246,7 @@ try {
   }
   const agentCall = await ring('/agents/hooks/twilio/call', agentNumber, `CA${'e'.repeat(32)}`);
   await talk(agentCall, `MZ${'f'.repeat(32)}`, true);
-  const [assignment] = (await api(`/agents/${agentId}/assignments`)).items;
+  const [assignment] = (await api(`/assignments?agent=${agentId}`)).items;
   assert(assignment);
   const ended = await until(async () => {
     const { items } = await api(`/assignments/${assignment.id}/runs`);

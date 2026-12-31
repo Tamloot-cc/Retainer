@@ -124,22 +124,26 @@ export function useRefreshAgents() {
   return () => client.invalidateQueries({ queryKey: agentsKey(session.workspace.id) });
 }
 
-/** The record types and tools an agent can name, for saying them in words. */
+/** The record types and tools an agent can name, for saying them in words. Until `loaded`, one
+ * that is not listed is not known to be missing. */
 export function useAgentWords() {
   const { session, schema } = useWorkspace();
-  const { data } = useQuery({
+  const query = useQuery({
     queryKey: [...agentsKey(session.workspace.id), 'capabilities'],
     queryFn: ({ signal }) => api.agentCapabilities(signal),
     staleTime: 60_000,
   });
-  return useMemo(
+  const { data } = query;
+  const words = useMemo(
     () => ({
+      loaded: !!data,
       objects: jobObjects(data && { objects: data.recordTypes }, schema),
       extensionTools: data?.extensionTools ?? [],
       numbers: data?.numbers ?? [],
     }),
     [data, schema],
   );
+  return { query, ...words };
 }
 
 /** The version an agent runs, with what its code exports. Read only for an agent with code. */

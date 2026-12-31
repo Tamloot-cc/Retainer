@@ -2020,6 +2020,10 @@ msgstr "Couldn’t load the email domain"
 msgid "Couldn’t load the list"
 msgstr "Couldn’t load the list"
 
+#: src/routes/agents/setup.tsx
+msgid "Couldn’t load the setup"
+msgstr "Couldn’t load the setup"
+
 #: src/routes/jobs/detail.tsx
 msgid "Couldn’t load this"
 msgstr "Couldn’t load this"

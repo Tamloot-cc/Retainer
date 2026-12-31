@@ -25,7 +25,7 @@ export function AgentSetup({ agent }: { agent: AgentDetail }) {
   const { t, i18n } = useLingui();
   const agentView = useAgentView();
   const { definition } = agent;
-  const { objects, numbers } = useAgentWords();
+  const { query, loaded, objects, numbers } = useAgentWords();
   const { data: timeZone } = useTimeZone();
   const now = new Date();
   const format = formatFor(i18n);
@@ -40,7 +40,18 @@ export function AgentSetup({ agent }: { agent: AgentDetail }) {
           {agent.description}
         </p>
       ) : null}
-      {definition ? (
+      {definition && !loaded && query.error ? (
+        <QueryError
+          error={query.error}
+          title={t`Couldn’t load the setup`}
+          retry={() => void query.refetch()}
+          retrying={query.isFetching}
+        />
+      ) : definition && !loaded ? (
+        <Loading>
+          <Trans>Loading…</Trans>
+        </Loading>
+      ) : definition ? (
         <>
           <Part title={t`Starts when`}>
             {agent.triggers.length ? (
@@ -207,7 +218,11 @@ function Can({ agent, definition }: { agent: AgentDetail; definition: AgentDefin
             </li>
           ))}
         </ul>
-      ) : (
+      ) : version.isLoading ? (
+        <Loading>
+          <Trans>Loading…</Trans>
+        </Loading>
+      ) : version.error ? null : (
         <p className="text-muted-foreground">
           <Trans>Only what every agent can: keep notes, wait, ask and finish</Trans>
         </p>

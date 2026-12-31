@@ -196,8 +196,15 @@ test('a member runs an agent from its page, Home and a record', async ({
   await w.agents.saveVersion(w.caller, id, {
     definition: { ...definition, instructions: 'You only answer on WhatsApp.' },
   });
+  // What could not be read is not said to be missing.
+  const words = /\/v1\/agents\/capabilities/;
+  await page.route(words, (route) => route.fulfill({ status: 500, json: {} }));
   await page.goto(`${app}/agents/${id}`);
   await page.getByRole('button', { name: 'Setup' }).click();
+  await expect(page.getByText('Couldn’t load the setup')).toBeVisible({ timeout: 20_000 });
+  await expect(page.getByText('Its number is missing')).toHaveCount(0);
+  await page.unroute(words);
+  await page.getByRole('button', { name: /try again|retry/i }).click();
   await expect(page.getByText('A WhatsApp message arrives')).toBeVisible();
   await page.getByText('Instructions', { exact: true }).click();
   await expect(page.getByText('You only answer on WhatsApp.')).toBeVisible();

@@ -2020,6 +2020,10 @@ msgstr "לא הצלחנו לטעון את דומיין האימייל"
 msgid "Couldn’t load the list"
 msgstr "לא ניתן היה לטעון את הרשימה"
 
+#: src/routes/agents/setup.tsx
+msgid "Couldn’t load the setup"
+msgstr "לא הצלחנו לטעון את ההגדרות"
+
 #: src/routes/jobs/detail.tsx
 msgid "Couldn’t load this"
 msgstr "לא ניתן היה לטעון את הדף"
