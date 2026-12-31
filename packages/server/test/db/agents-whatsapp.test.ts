@@ -75,6 +75,18 @@ describe('receiving', () => {
         })
       ).text(),
     ).toContain('without quoting');
+    await w.write(phone, 'Please recheck.', { extra: quote });
+    expect(
+      await (
+        await w.write(phone, '1', {
+          extra: {
+            ...extra,
+            OriginalRepliedMessageSender: `whatsapp:${phone}`,
+            OriginalRepliedMessageSid: promptSid,
+          },
+        })
+      ).text(),
+    ).toContain('without quoting');
     const sid = newSid();
     await Promise.all([w.write(phone, '1.', { extra, sid }), w.write(phone, '1.', { extra, sid })]);
     expect(
@@ -92,6 +104,7 @@ describe('receiving', () => {
     expect((await w.agents.getAssignment(w.caller, second)).openItems.questions).toHaveLength(1);
     const item = required((await w.agents.getAssignment(w.caller, third)).openItems.questions[0]);
     await w.agents.answer(w.caller, third, item.id, { text: 'The office' });
+    expect(await (await w.write(phone, '1', { extra })).text()).toContain('expired');
     const week = required((await w.agents.getAssignment(w.caller, follow)).openItems.questions[0]);
     await w.agents.answer(w.caller, follow, week.id, { text: 'Next week' });
     await w.write(phone, '5', { extra });

@@ -70,18 +70,15 @@ export async function steer(
   // The same inbound SID may be retried after commit if Twilio lost our response.
   // Rebuild only the latest prompt, never route an earlier delivery again.
   if (replay) {
-    const [last] = await tx<
-      { key: string; reply_choices: WhatsAppReplyChoices | null }[]
-    >`select key,reply_choices from whatsapp_number_messages
-      where workspace_id=${ws} and chat_id=${chat} and direction='in'
-        and sent_at>clock_timestamp()-interval '15 minutes' order by id desc limit 1`;
-    const prior = last?.reply_choices;
+    const prior = await currentList(tx, ws, chat);
+    const list = prior?.reply_choices;
     if (
-      last?.key === message.sid &&
-      !prior?.used &&
-      prior?.member === teammate.id &&
-      prior.plan === plan &&
-      questions.map((q) => q.id).join() === prior.questions.join()
+      prior?.key === message.sid &&
+      prior.fresh &&
+      list?.state === 'open' &&
+      list.member === teammate.id &&
+      list.plan === plan &&
+      questions.map((q) => q.id).join() === list.questions.join()
     )
       return choicePrompt(questions);
     return;
@@ -99,11 +96,14 @@ export async function steer(
     if (questions.length > MAX_CHOICES)
       return 'Please reply directly to the relevant WhatsApp message or open the assignment in Retainer.';
     const offered: WhatsAppReplyChoices = {
+      state: 'open',
       original: sid,
       member: teammate.id,
       plan,
       questions: ids,
     };
+    await tx`update whatsapp_number_messages set reply_choices=null where workspace_id=${ws}
+      and chat_id=${chat} and reply_choices is not null`;
     await tx`update whatsapp_number_messages set reply_choices=${tx.json(offered)}
       where workspace_id=${ws} and chat_id=${chat} and key=${message.sid}`;
     return choicePrompt(questions);
@@ -155,6 +155,21 @@ export async function steer(
   });
 }
 
+// One list under the chat lock. Its row is the text to deliver, independent of
+// how many quoted replies, attachments or retries have arrived in the meantime.
+async function currentList(tx: Tx, ws: string, chat: string) {
+  const [list] = await tx<
+    { key: string; text: string | null; reply_choices: WhatsAppReplyChoices; fresh: boolean }[]
+  >`
+   select m.key,original.text,m.reply_choices,original.created_at>clock_timestamp()-interval '15 minutes' as fresh
+   from whatsapp_number_messages m join whatsapp_number_messages original
+     on original.workspace_id=m.workspace_id and original.chat_id=m.chat_id
+       and original.key=m.reply_choices->>'original' and original.direction='in'
+    where m.workspace_id=${ws} and m.chat_id=${chat}
+     and m.reply_choices is not null and m.direction='in' order by m.id desc limit 1`;
+  return list;
+}
+
 /** Undefined when it quotes or picks something that is not this teammate's to answer here. */
 async function readReply(
   tx: Tx,
@@ -170,43 +185,32 @@ async function readReply(
         and direction='out' and author->>'type'='agent' and status='sent'
         and provider_message_id=${message.quotedSid} limit 2`;
     if (quoted?.id && !another) return { ...said, target: quoted.id };
-    if (!message.quotedSid) return;
   }
   if (!pick && !message.attachment && message.quotedSid === undefined) return said;
-  // Only the immediately preceding inbound row can offer choices. A pick leaves
-  // one used marker: reject a second pick once, then accept ordinary numbers again.
-  const [prior] = await tx<{ reply_choices: WhatsAppReplyChoices | null; fresh: boolean }[]>`
-    select m.reply_choices,original.created_at>clock_timestamp()-interval '15 minutes' as fresh
-    from whatsapp_number_messages m left join whatsapp_number_messages original
-      on original.workspace_id=m.workspace_id and original.chat_id=m.chat_id
-        and original.key=m.reply_choices->>'original'
-    where m.workspace_id=${ws} and m.chat_id=${chat} and m.key<>${said.sid} and m.direction='in'
-    order by m.id desc limit 1`;
+  const prior = await currentList(tx, ws, chat);
   const choices = prior?.reply_choices;
   const ordinary = message.quotedSid === undefined ? said : undefined;
   if (!prior || !choices || choices.member !== teammate.id || choices.plan !== plan)
     return ordinary;
-  // Keep the original expiry and the used marker through interruptions. Only an
-  // unquoted choice consumes a live list. Ordinary media resumes after it closes.
-  const pending = prior.fresh && !choices.used;
-  const interrupted = message.quotedSid !== undefined || message.attachment;
-  if (!pending && !interrupted)
-    return 'That list has expired. Please send the original answer again, not the list number.';
-  const next = interrupted ? choices : { ...choices, used: true };
-  await tx`update whatsapp_number_messages set reply_choices=${tx.json(next)}
-    where workspace_id=${ws} and chat_id=${chat} and key=${said.sid}`;
-  if (interrupted) {
+  const pending = prior.fresh && choices.state === 'open';
+  if (message.quotedSid !== undefined || message.attachment) {
     if (!pending) return ordinary;
     return 'Please type just the number without quoting the list.';
   }
-  const [original] = await tx<{ text: string | null }[]>`select text from whatsapp_number_messages
-    where workspace_id=${ws} and chat_id=${chat} and key=${choices.original} and direction='in'`;
-  if (!original?.text) return 'That message is no longer available.';
+  const selected = choices.questions[Number(pick) - 1];
+  // A second digit after refusal may itself be the answer to a numeric question.
+  // Reserve the displayed numbers, and let the sender explicitly quote the question.
+  if (choices.state === 'refused' && !selected) return said;
+  await tx`update whatsapp_number_messages set reply_choices=${tx.json({ ...choices, state: pending ? 'used' : 'refused' })}
+    where workspace_id=${ws} and chat_id=${chat} and key=${prior.key}`;
+  if (!pending)
+    return 'That list has expired. Please send the original answer in words or reply directly to the assignment message.';
+  if (!prior.text) return 'That message is no longer available.';
   return {
-    body: original.text,
+    body: prior.text,
     sid: choices.original,
     choices,
-    selected: choices.questions[Number(pick) - 1],
+    selected,
   };
 }
 
