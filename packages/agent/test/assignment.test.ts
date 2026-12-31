@@ -122,7 +122,7 @@ const lastUserText = (index: number) =>
   );
 
 describe('one run of an assignment', () => {
-  it.each(['end_turn', 'max_tokens'])(
+  it.each(['end_turn', 'max_tokens', 'timeout'])(
     'charges the summary and reloads after %s',
     async (stopReason) => {
       const server = fakeServer({
@@ -140,6 +140,9 @@ describe('one run of an assignment', () => {
           };
         return {
           ...base,
+          ...(stopReason === 'timeout' && {
+            deadline: new Date(Date.now() + 15_250).toISOString(),
+          }),
           compact: {
             input: 'Use a blue label every time.',
             cursor: { count: 1, digest: 'd'.repeat(64), through: new Date().toISOString() },
@@ -147,7 +150,11 @@ describe('one run of an assignment', () => {
         };
       };
       anthropic.enqueue(
-        { blocks: [{ type: 'text', text: 'Keep blue labels.' }], stopReason },
+        {
+          blocks: [{ type: 'text', text: 'Keep blue labels.' }],
+          stopReason,
+          ...(stopReason === 'timeout' && { delayMs: 800 }),
+        },
         answer(use('done', 'finish')),
       );
       expect(await runAssignment({ api: server.api })).toEqual(DONE);
@@ -155,7 +162,11 @@ describe('one run of an assignment', () => {
       expect(first?.summary?.text ?? null).toBe(
         stopReason === 'end_turn' ? 'Keep blue labels.' : null,
       );
-      expect(first?.usage?.outputTokens).toBeGreaterThan(0);
+      if (stopReason === 'timeout')
+        expect(first?.usage?.inputTokens).toBe(
+          Math.ceil('Use a blue label every time.'.length / 4),
+        );
+      else expect(first?.usage?.outputTokens).toBeGreaterThan(0);
       expect(lastUserText(1)).toContain(
         stopReason === 'end_turn' ? 'Keep blue labels.' : 'history_read',
       );

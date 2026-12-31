@@ -134,7 +134,7 @@ const stamp = (at: Date, timeZone: string) => {
 function digest(messages: ContextMessage[], count: number) {
   const hash = createHash('sha256');
   for (const item of messages.slice(0, count))
-    hash.update(JSON.stringify([item.at, item.from, item.title, item.text]));
+    hash.update(JSON.stringify([item.at, item.from, item.by, item.title, item.text]));
   return hash.digest('hex');
 }
 

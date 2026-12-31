@@ -150,6 +150,15 @@ describe('the context of a run', () => {
       summary,
       'UTC',
     );
+    const corrected = conversationWindow(
+      thread.map((item, index) =>
+        index === 0 ? { ...item, by: 'You wrote on WhatsApp, not delivered' } : item,
+      ),
+      summary,
+      'UTC',
+    );
+    expect(corrected.previous).toBe('');
+    expect(corrected.compact?.input).toContain('not delivered');
     expect(late.previous).toBe('');
     expect(late.compact?.input).toContain('Late arrival.');
   });

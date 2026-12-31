@@ -161,19 +161,22 @@ async function summaryStep(
     // If the stream breaks before the provider reports usage, account for the
     // attempted input using the prompt estimator. Reported usage replaces it.
     step.usage = { model: load.model, inputTokens: Math.ceil(compact.input.length / 4) };
+    const abortSignal = AbortSignal.any([
+      AbortSignal.timeout(
+        Math.max(1, Math.min(45_000, Date.parse(load.deadline) - Date.now() - 15_000)),
+      ),
+      ...(signal ? [signal] : []),
+    ]);
     const result = await writer.stream(compact.input, {
       maxSteps: 1,
-      abortSignal: AbortSignal.any([
-        AbortSignal.timeout(
-          Math.max(1, Math.min(45_000, Date.parse(load.deadline) - Date.now() - 15_000)),
-        ),
-        ...(signal ? [signal] : []),
-      ]),
+      abortSignal,
       modelSettings: { maxRetries: 0, maxOutputTokens: 6000 },
     });
     for await (const chunk of result.fullStream) {
       if (chunk.type === 'error') throw new Error('Summary request failed');
     }
+    // Mastra can end an aborted stream normally with an empty usage object.
+    abortSignal.throwIfAborted();
     step.usage = runUsage(
       load.model,
       (await result.usage) as StepUsage,
