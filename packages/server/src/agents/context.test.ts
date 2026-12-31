@@ -154,6 +154,53 @@ describe('the context of a run', () => {
     ).toBeUndefined();
   });
 
+  it('keeps the entire unread batch, including a long email followed by a short reply', () => {
+    const eventId = '11111111-1111-4111-8111-111111111111';
+    const incoming = {
+      at: at(7),
+      from: 'thread' as const,
+      title: null,
+      eventId,
+      text: `${'x'.repeat(64000)} Corrected requirement.`,
+    };
+    const thread = [
+      ...Array.from({ length: 6 }, (_, i) => ({
+        ...incoming,
+        at: at(i + 1),
+        eventId: 'old',
+        text: 'a'.repeat(16000),
+      })),
+      incoming,
+      { ...incoming, at: at(8), eventId: 'follow', text: 'Seen this?' },
+    ];
+    const events = [
+      {
+        kind: 'message' as const,
+        payload: { eventId },
+        seq: '1',
+        id: 'local',
+        received_at: at(7),
+        cause: [],
+        cause_depth: 0,
+      },
+    ];
+    const first = conversationWindow(thread, null, 'UTC', events);
+    if (!first.compact) throw new Error('Expected a long conversation');
+    expect(first.compact.cursor.count).toBe(6);
+    const saved = { ...first.compact.cursor, text: 'Older reports.' };
+    const recent = conversationWindow(thread, saved, 'UTC', events);
+    expect(recent.compact).toBeUndefined();
+    const prompt = renderContext(parts({ conversation: recent }));
+    expect(prompt).toContain(incoming.text);
+    expect(prompt).toContain('Seen this?');
+    const premature = conversationWindow(thread, null, 'UTC').compact;
+    if (!premature) throw new Error('Expected compaction before event delivery');
+    expect(
+      conversationWindow(thread, { ...premature.cursor, text: 'Outdated history.' }, 'UTC', events)
+        .previous,
+    ).toBe('');
+  });
+
   it('extends a saved summary only on overflow, and notices a late import at a tied timestamp', () => {
     const thread = Array.from({ length: 310 }, (_, i) => ({
       at: at(1),

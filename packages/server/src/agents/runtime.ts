@@ -506,7 +506,12 @@ export class AgentRuntime {
           decision.calls.map((call) => this.pages.shown(lease, call)),
         );
       const { summary } = gathered;
-      const window = conversationWindow(gathered.conversation, summary, claimed.timeZone);
+      const window = conversationWindow(
+        gathered.conversation,
+        summary,
+        claimed.timeZone,
+        deliveries,
+      );
       if (summary && !window.previous) {
         // A deletion, edit or late import invalidated the saved history. Do not leave
         // the obsolete version on the page or in the next incoming call.

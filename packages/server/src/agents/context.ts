@@ -69,6 +69,8 @@ export type ContextMessage = {
   from: 'agent' | 'thread';
   title: string | null;
   text: string;
+  /** Which inbox event brought this email into the assignment. */
+  eventId?: string;
   /** Who said it, where a thread has more to tell than whether it was this assignment. */
   by?: string;
 };
@@ -142,11 +144,14 @@ export function conversationWindow(
   conversation: ContextMessage[],
   saved: ConversationSummary | null,
   timeZone: string,
+  deliveries: readonly JobDelivery[] = [],
 ) {
+  const unread = new Set(deliveredEmails(deliveries));
+  const firstUnread = conversation.findIndex((m) => m.eventId && unread.has(m.eventId));
+  // An earlier run can see a synced email before its wake-up has been delivered.
+  const boundary = firstUnread < 0 ? conversation.length - 1 : firstUnread;
   const summary =
-    saved &&
-    saved.count <= conversation.length &&
-    digest(conversation, saved.count) === saved.digest
+    saved && saved.count <= boundary && digest(conversation, saved.count) === saved.digest
       ? saved
       : null;
   const start = summary?.count ?? 0;
@@ -161,8 +166,9 @@ export function conversationWindow(
   const input = previous ? [previous] : [];
   let count = 0;
   let size = tokens(previous);
-  // Keep the newest message verbatim even when it alone exceeds the target.
-  for (const item of recent.slice(0, -1)) {
+  // Keep every arriving reply and at least the newest message out of the summary.
+  if (boundary <= start) return { previous, recent };
+  for (const item of recent.slice(0, boundary - start)) {
     const remaining = CONVERSATION_TOKENS * 2 - size;
     if (tokens(item) > remaining) {
       if (!count) {
@@ -578,6 +584,7 @@ export async function gatherContext(
     const mine = new Set(address.messageIds);
     conversation.push(
       ...synced.map((m) => ({
+        eventId: m.eventId,
         at: m.at,
         from:
           m.providerMessageId && mine.has(m.providerMessageId)
@@ -738,6 +745,16 @@ async function chatRecords(tx: Tx, job: JobView, addresses: readonly Address[]) 
   return [...matched.values()].flat().map(({ id }) => `record:${id}`);
 }
 
+function deliveredEmails(deliveries: readonly JobDelivery[]) {
+  return deliveries
+    .filter((d) => d.kind === 'message' || d.kind === 'start')
+    .map((d) => {
+      const payload = d.payload as { eventId?: unknown; email?: { eventId?: unknown } };
+      return String(payload.eventId ?? payload.email?.eventId);
+    })
+    .filter(isUuid);
+}
+
 /** The text of the emails that events deliver, or of the one a test pretends came in. */
 export async function eventBodies(
   tx: Tx,
@@ -745,13 +762,7 @@ export async function eventBodies(
   deliveries: readonly JobDelivery[],
   pretend?: PretendEmail,
 ) {
-  const ids = deliveries
-    .filter((d) => d.kind === 'message' || d.kind === 'start')
-    .map((d) => {
-      const payload = d.payload as { eventId?: unknown; email?: { eventId?: unknown } };
-      return String(payload.eventId ?? payload.email?.eventId);
-    })
-    .filter(isUuid);
+  const ids = deliveredEmails(deliveries);
   if (!ids.length) return new Map<string, { title: string | null; text: string }>();
   const rows = await tx<{ id: string; title: string | null; text: string }[]>`
     select b.event_id as id,r.label as title,b.body as text from event_bodies b
