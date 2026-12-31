@@ -1,13 +1,14 @@
 import { linkedTeammate } from '../agent-runtime/whatsapp.js';
 import type { Sql } from '../db/client.js';
-import { isUuid } from '../db/ids.js';
-import { jsonValue, type Tx } from '../db/tx.js';
+import { jsonValue, lockSchemaShared, type Tx } from '../db/tx.js';
 import { requestHash } from '../idempotency.js';
+import { lockJobMember } from '../job-runtime/authority.js';
 import { lockPlanRouting, routeJobDelivery, saveReceipt } from '../job-runtime/delivery.js';
-import { type JobInput, type JobView, liveJobStates } from '../job-runtime/types.js';
+import type { JobInput, JobView } from '../job-runtime/types.js';
 import { keepReceived, lockChat, type ReceivedMessage } from '../whatsapp-channel/messages.js';
 import { type Address, addressOwner, lockAddress, takeAddress } from './addresses.js';
 import { lockJobFocus } from './sources.js';
+import { steer } from './steer.js';
 import {
   beginStart,
   type Fired,
@@ -25,17 +26,20 @@ import { type AgentNumber, messageText, personTargets } from './whatsapp.js';
  * the live assignment that owns the address, else to a new one a trigger
  * starts, else to nobody. Whoever it woke is told once that has committed.
  */
-export async function receiveWhatsApp(sql: Sql, message: ReceivedMessage): Promise<void> {
+export async function receiveWhatsApp(
+  sql: Sql,
+  message: ReceivedMessage,
+): Promise<string | undefined> {
   const [route] = await sql<{ workspace: string | null }[]>`
     select retainer_customer_message_workspace(${message.to},${message.sid}) as workspace`;
   const workspaceId = route?.workspace;
   if (!workspaceId) return;
   const done = await untilStill(sql, workspaceId, async (tx) => {
-    await receive(tx, workspaceId, message);
-    return true;
+    return { prompt: await receive(tx, workspaceId, message) };
   });
   // Twilio sends it again, and nothing of it was kept.
   if (!done) throw new Error('the owner of a WhatsApp conversation kept changing');
+  return done.prompt;
 }
 
 /** The trigger that answers new conversations on a number. Which of several is not specified. */
@@ -75,6 +79,16 @@ async function receive(tx: Tx, workspaceId: string, message: ReceivedMessage) {
   const answering =
     hidden || expected ? undefined : await answeringTrigger(tx, workspaceId, 'whatsapp', number.id);
   // Without a trigger there is no agent, and only the locks of the configuration are taken.
+  const phone =
+    message.verifiedPhone && message.from === `+${message.verifiedPhone}`
+      ? message.verifiedPhone
+      : undefined;
+  await lockSchemaShared(tx, workspaceId);
+  const [candidate] = phone
+    ? await tx<{ user_id: string }[]>`select user_id from agent_whatsapp_links
+    where workspace_id=${workspaceId} and phone=${phone} and phone_match`
+    : [];
+  if (candidate) await lockJobMember(tx, workspaceId, candidate.user_id);
   const version = await beginStart(tx, workspaceId, answering?.plan_id ?? null, []);
   // The configuration is locked now, and an operator changes a number only under that lock.
   if ((await receiving())?.id !== number.id) throw new Moved();
@@ -90,9 +104,10 @@ async function receive(tx: Tx, workspaceId: string, message: ReceivedMessage) {
   const { records, targets } = await personTargets(tx, workspaceId, message.from);
   // Only the signed webhook supplies WaId. A CRM match could be a shared customer line.
   const teammate =
-    !records.length && message.verifiedPhone && message.from === `+${message.verifiedPhone}`
-      ? await linkedTeammate(tx, workspaceId, message.verifiedPhone, message.at)
+    !records.length && phone && candidate
+      ? await linkedTeammate(tx, workspaceId, phone, message.at)
       : undefined;
+  if (teammate && teammate.id !== candidate?.user_id) throw new Moved();
   const deliver = (planId: string, jobId: string, payload: JobInput) =>
     routeJobDelivery(tx, workspaceId, {
       planId,
@@ -103,31 +118,14 @@ async function receive(tx: Tx, workspaceId: string, message: ReceivedMessage) {
       payload,
       jobIds: [jobId],
     });
-  // A reference addresses the work without transferring its customer's conversation
-  // or turning this phone into a credential for the question API.
   const body = message.body.trim();
-  if (teammate && body.startsWith('#')) {
-    const [, assignment, guidance] = /^#(\S+)\s+([\s\S]+)$/.exec(body) ?? [];
-    if (!assignment || !guidance || !isUuid(assignment)) return;
-    const planId = owner?.planId ?? answering?.plan_id;
-    if (!planId) return;
-    await lockPlanRouting(tx, workspaceId, planId);
-    // Lock before checking the question so a concurrent ask cannot be missed.
-    const [live] = await tx`select 1 from jobs j where j.workspace_id=${workspaceId}
-      and j.plan_id=${planId} and j.id=${assignment} and j.plan_kind='agent' and j.test is null
-      and j.state in ${tx(liveJobStates)} for update of j`;
-    if (!live) return;
-    const [other] = await tx`select 1 from job_questions where workspace_id=${workspaceId}
-      and job_id=${assignment} and closed_at is null and recipient_user_id<>${teammate.id}`;
-    if (other) return;
-    const steering = jsonValue({
-      channel: 'whatsapp',
-      teammate,
-      text: messageText({ text: guidance, attachment: message.attachment }),
-      messageId: message.sid,
-    }) as JobInput;
-    await deliver(planId, assignment, steering);
-    return;
+  if (teammate) {
+    const plan = owner?.planId ?? answering?.plan_id;
+    if (!plan && message.quotedSid !== undefined) return;
+    if (plan) {
+      const result = await steer(tx, workspaceId, chat.id, plan, teammate, message);
+      if (result !== false) return result;
+    }
   }
   const said = jsonValue({
     channel: 'whatsapp',

@@ -48,7 +48,7 @@ function messages(tx: Tx, { workspaceId: ws, agentId, assignment, channel }: Sco
       select distinct on (i.job_id,coalesce(i.payload->>'messageId',i.payload->>'eventId',i.id::text))
         i.id,i.job_id,i.payload,i.received_at
       from job_inbox i join work w on w.id=i.job_id
-      where i.workspace_id=${ws} and i.kind in ('start','message')
+      where i.workspace_id=${ws} and (i.kind in ('start','message') or (i.kind='answer' and i.payload->>'channel'='whatsapp'))
         and (i.payload ? 'messageId' or i.payload ? 'eventId')
       order by i.job_id,coalesce(i.payload->>'messageId',i.payload->>'eventId',i.id::text),i.seq
     ),

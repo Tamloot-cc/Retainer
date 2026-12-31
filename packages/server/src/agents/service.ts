@@ -84,6 +84,7 @@ import { requireObject } from '../records/service.js';
 import { getSchema } from '../schema/compiled.js';
 import { actForPerson, readTrust, trustConnection, trustRequired } from '../trust.js';
 import { ownedAddresses } from './addresses.js';
+import { answerLocked } from './answer.js';
 import { callsOf, liveCall } from './call-view.js';
 import type { AgentCalls } from './calls.js';
 import { builtInCodeTools, checkState, codeTypes, manifestOf } from './code.js';
@@ -1012,62 +1013,16 @@ export class Agents {
       const member = await this.member(tx, caller, 'answer a question');
       await lockJobConfiguration(tx, ws);
       const job = await this.assignment(tx, ws, id, true);
-      const [question] = await tx<
-        {
-          id: string;
-          options: string[] | null;
-          closed_at: Date | null;
-          recipient_user_id: string | null;
-        }[]
-      >`select id,options,closed_at,recipient_user_id from job_questions
-        where workspace_id=${ws} and job_id=${job.id} and id=${uuid.parse(questionId)} for update`;
-      if (!question) throw notFound('question');
-      // A question is answered by the member it was put to, as in Jobs.
-      if (question.recipient_user_id && question.recipient_user_id !== member.userId)
-        throw forbidden('This question was put to another member.');
-      const payload = {
-        questionId,
-        answer: 'text' in answer ? answer.text : answer.option,
-        by: who(caller, member),
-      };
-      const key = {
-        planId: job.plan_id,
-        sourceKind: 'answer' as const,
-        sourceScope: job.id,
-        sourceId: questionId,
-      };
-      if (question.closed_at || !isLiveJob(job.state)) {
-        // The same answer again is the answer already given.
-        const prior = await findReceipt(
-          tx,
-          ws,
-          key,
-          requestHash({ kind: 'answer', payload }),
-        ).catch((error: unknown) => {
-          if (error instanceof AppError && error.code === 'idempotency_conflict') return undefined;
-          throw error;
-        });
-        if (prior) return { answered: true };
-        throw refuse(
-          409,
-          'question_closed',
-          'This question already has an answer, or its assignment ended.',
-        );
-      }
-      if ('option' in answer && !question.options?.includes(answer.option))
-        throw refuse(
-          422,
-          'invalid_input',
-          'Choose one of the offered options, or answer with text.',
-          {
-            options: question.options ?? [],
-          },
-        );
-      await tx`update job_questions set answer=${tx.json(jsonValue(answer))},
-        answered_by=${tx.json(jsonValue(caller.actor))},closed_at=clock_timestamp()
-        where id=${question.id}`;
-      await routeJobDelivery(tx, ws, { ...key, kind: 'answer', payload, jobIds: [job.id] });
-      return { answered: true };
+      return answerLocked(
+        tx,
+        ws,
+        job,
+        uuid.parse(questionId),
+        answer,
+        member,
+        caller.actor,
+        who(caller, member),
+      );
     });
   }
 

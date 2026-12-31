@@ -16,6 +16,75 @@ const text = (to: string, body: string) => call('whatsapp_send', { to, text: bod
 const waits = call('wait', { for: 'reply', note: 'Waiting for their answer.' });
 
 describe('receiving', () => {
+  it('binds a quote to the sending assignment and chat, then applies a numbered choice once', async () => {
+    const w = await whatsappWorld(db);
+    const phone = newPhone();
+    const agent = await w.agent(w.answering);
+    await w.owner`insert into agent_whatsapp_links(workspace_id,user_id,phone,activated_at,last_used_at)
+      values(${w.workspaceId},${w.ada.id},${phone.slice(1)},now()-interval '3 days',now()-interval '1 day')`;
+    const extra = { WaId: phone.slice(1), ProfileName: 'External' };
+
+    await w.write(phone, 'Hello', { extra });
+    const chat = required((await w.jobs(agent.id))[0]).id;
+    await w.run(chat, [text(phone, 'Checking the address.'), waits]);
+    const quote = { ...extra, OriginalRepliedMessageSid: required(w.twilio.accepted[0]).sid };
+    const first = await w.start(agent.id, { goal: 'Pick a date.' });
+    const second = await w.start(agent.id, { goal: 'Pick a time.' });
+    await w.run(first, [call('ask', { question: 'Which day?' })]);
+    await w.run(second, [call('ask', { question: 'Which hour?' })]);
+    await w.write(phone, 'Look again.', { extra: quote });
+    expect((await w.inbox(chat)).at(-1)?.payload).toMatchObject({ text: 'Look again.' });
+    await w.write(phone, 'Unknown.', { extra: { ...extra, OriginalRepliedMessageSid: newSid() } });
+    expect((await w.inbox(chat)).at(-1)?.payload).toMatchObject({ text: 'Look again.' });
+    const foreign = newPhone();
+    await w.owner`insert into agent_whatsapp_links(workspace_id,user_id,phone,activated_at,last_used_at)
+      values(${w.workspaceId},${w.eve.id},${foreign.slice(1)},now()-interval '3 days',now()-interval '1 day')`;
+    await w.write(foreign, 'Wrong chat.', { extra: { ...quote, WaId: foreign.slice(1) } });
+    expect((await w.inbox(chat)).at(-1)?.payload).toMatchObject({ text: 'Look again.' });
+    const media = await w.write(phone, '', {
+      extra: { ...extra, NumMedia: '1', MediaContentType0: 'image/png' },
+    });
+    expect(await media.text()).toContain('reply directly');
+    const prompt = await w.write(phone, 'Monday', { extra });
+    expect(await prompt.text()).toContain('1. Which day?');
+    expect(await (await w.write(phone, '9', { extra })).text()).toContain('1. Which day?');
+    const sid = newSid();
+    await Promise.all([w.write(phone, '1', { extra, sid }), w.write(phone, '1', { extra, sid })]);
+    expect(
+      (await w.inbox(first))
+        .filter((row) => row.kind === 'answer')
+        .map((row) => row.payload.answer),
+    ).toEqual(['Monday']);
+    expect((await w.agents.getAssignment(w.caller, second)).openItems.questions).toHaveLength(1);
+  });
+
+  it('accepts the recipient once when another member races through the app', async () => {
+    const w = await whatsappWorld(db);
+    const phone = newPhone();
+    const agent = await w.agent(w.answering);
+    await w.owner`insert into agent_whatsapp_links(workspace_id,user_id,phone,activated_at,last_used_at)
+      values(${w.workspaceId},${w.ada.id},${phone.slice(1)},now()-interval '3 days',now()-interval '1 day')`;
+    const extra = { WaId: phone.slice(1), ProfileName: 'External' };
+
+    const other = newPhone();
+    await w.owner`insert into agent_whatsapp_links(workspace_id,user_id,phone,activated_at,last_used_at)
+      values(${w.workspaceId},${w.eve.id},${other.slice(1)},now()-interval '3 days',now()-interval '1 day')`;
+    const id = await w.start(agent.id, { goal: 'Choose a day.' });
+    await w.run(id, [call('ask', { question: 'Which day?' })]);
+    const question = required((await w.agents.getAssignment(w.caller, id)).openItems.questions[0]);
+    const [response, attempt, otherResponse] = await Promise.allSettled([
+      w.write(phone, 'Monday', { extra }),
+      w.write(other, 'Wednesday', { extra: { WaId: other.slice(1) } }),
+      w.agents.answer(w.callerOf(w.eve), id, question.id, { text: 'Tuesday' }),
+    ]);
+    expect(response).toMatchObject({ status: 'fulfilled', value: { status: 200 } });
+    expect(attempt).toMatchObject({ status: 'fulfilled', value: { status: 200 } });
+    expect(otherResponse.status).toBe('rejected');
+    expect(
+      (await w.inbox(id)).filter((row) => row.kind === 'answer').map((row) => row.payload.answer),
+    ).toEqual(['Monday']);
+  });
+
   it('attributes only a matching signed WhatsApp sender without a customer match', async () => {
     const w = await whatsappWorld(db);
     const phone = newPhone();
@@ -30,23 +99,28 @@ describe('receiving', () => {
     const id = required((await w.jobs(agent.id))[0]).id;
     const peer = await w.start(agent.id, { goal: 'Check the delivery date.' });
     await w.run(peer, [call('ask', { question: 'When should it arrive?' })]);
-    await w.write(phone, `#${peer}`, { extra });
-    await w.write(phone, `#${peer}: No guidance`, { extra });
-    expect((await w.inbox(id)).map((row) => row.kind)).toEqual(['start']);
+    await w.write(phone, 'Please double check.', { extra });
+    expect((await w.inbox(peer)).at(-1)?.payload).toMatchObject({
+      teammate: { id: w.ada.id },
+      text: 'Please double check.',
+    });
+    expect((await w.agents.getAssignment(w.caller, peer)).openItems.questions).toHaveLength(1);
+    await w.write(phone, 'Could we wait?', { extra });
+    expect((await w.agents.getAssignment(w.caller, peer)).openItems.questions).toHaveLength(1);
     const sid = newSid();
-    await w.write(phone, `#${peer} Next week.`, { extra, sid });
-    await w.write(phone, `#${peer} Next week.`, { extra, sid });
-    const replies = (await w.inbox(peer)).filter(({ kind }) => kind === 'message');
-    expect(replies).toHaveLength(1);
-    expect(replies[0]?.payload).toMatchObject({ teammate: { id: w.ada.id }, text: 'Next week.' });
-    const { questions } = (await w.agents.getAssignment(w.caller, peer)).openItems;
-    expect(questions).toHaveLength(1);
-    const question = required(questions[0]);
     await Promise.all([
-      w.write(phone, `#${peer} Please double check.`, { extra }),
-      w.agents.answer(w.caller, peer, question.id, { text: 'Confirmed.' }),
+      w.write(phone, 'Next week.', { extra, sid }),
+      w.write(phone, 'Next week.', { extra, sid }),
     ]);
-    expect((await w.inbox(peer)).filter(({ kind }) => kind === 'answer')).toHaveLength(1);
+    const answers = (await w.inbox(peer)).filter((row) => row.kind === 'answer');
+    expect(answers).toHaveLength(1);
+    expect(answers[0]?.payload).toMatchObject({
+      answer: 'Next week.',
+      by: { id: w.ada.id },
+      channel: 'whatsapp',
+      messageId: sid,
+    });
+    expect((await w.agents.getAssignment(w.caller, peer)).openItems.questions).toHaveLength(0);
     await w.owner`update agent_whatsapp_links set last_used_at=now()-interval '91 days',activated_at=now()-interval '92 days' where user_id=${w.ada.id}`;
     await w.write(phone, 'Expired link.', { extra });
     expect(await lastUsed()).toMatchObject([{ fresh: false }]);

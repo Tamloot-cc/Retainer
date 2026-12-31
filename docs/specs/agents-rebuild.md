@@ -415,11 +415,22 @@ person, hidden number, expired link or uncertain identity means external.
 An attributed message counts as activity on the link. An expired link stays expired.
 Only the individual delivery carries the member’s name and ID. It follows
 the conversation it belongs to or starts work through the normal trigger.
-To steer another assignment or supply an answer, send
-`#<assignment UUID> <text>`. Route that context only to live work of the
-agent owning or answering this chat, never a test or a question for someone
-else. An invalid target gets no reply or fallback. This conveys information,
-leaving formal answers, permissions and private replies in the app.
+A signed Twilio [OriginalRepliedMessageSid](https://www.twilio.com/docs/messaging/guides/webhook-request)
+must identify a sent agent message in this workspace and chat. Its author
+identifies the live, non-test assignment of the agent owning or answering
+this chat. An unmatched quote stops there. Never transfer the conversation.
+
+Without a quote, find open questions for that member on this agent. With none,
+continue the conversation. With several, return numbered question excerpts
+in TwiML. Save their ordered IDs on the inbound message. A number in the next
+text selects the original text for that question after checking membership,
+agent and open recipient again. Above ten, ask for a direct reply or the app.
+With one question, an exact option or a direct free-text response to a
+free-form question uses the app’s answer operation under the assignment lock.
+Record the member, WhatsApp and the original message SID. A follow-up question,
+attachment, unmatched choice or request such as “Please check” gives guidance
+and keeps the question open. A quote without a pending question gives guidance.
+This grants no configuration rights.
 
 [Resend’s received email](https://resend.com/docs/api-reference/emails/retrieve-received-email)
 exposes headers and From without a documented trusted mailbox identity.

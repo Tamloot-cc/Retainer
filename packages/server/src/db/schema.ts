@@ -5165,6 +5165,12 @@ export const whatsappNumberMessages = pgTable(
     id: id(),
     workspaceId: workspaceId(),
     chatId: uuid('chat_id').notNull(),
+    replyChoices: jsonb('reply_choices').$type<{
+      original: string;
+      member: string;
+      plan: string;
+      questions: string[];
+    }>(),
     /** The provider's ID of a received message, or the sender's own ID of a sent one. */
     key: text('key').notNull(),
     direction: text('direction').notNull(),

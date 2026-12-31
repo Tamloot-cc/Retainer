@@ -434,7 +434,7 @@ export function renderEvent(
     case 'watch':
       return `${head} A record you watch changed (watch ${String(payload.watchId)}, record ${String(payload.recordId)}): ${text(payload.reason)}${payload.conditionInvalid ? '\nIts condition could not be checked, so it may not be met: read the record before you act on it.' : ''}\nChange: ${text(payload.change)}`;
     case 'answer':
-      return `${head} ${who(payload.by ?? payload.author)} answered your question (${String(payload.questionId)}): ${text(payload.answer, AGENT_TEXT_MAX)}`;
+      return `${head} ${who(payload.by ?? payload.author)} answered your question${payload.channel === 'whatsapp' ? ' via WhatsApp' : ''} (${String(payload.questionId)}): ${text(payload.answer, AGENT_TEXT_MAX)}`;
     case 'note':
       return `${head} A note from ${who(payload.author ?? payload.by)}, a workspace member: ${text(payload.text, AGENT_TEXT_MAX)}`;
     case 'whatsapp_failure':
