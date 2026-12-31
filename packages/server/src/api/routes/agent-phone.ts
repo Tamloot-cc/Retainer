@@ -52,6 +52,8 @@ const message = z.object({
   MessageSid: whatsappMessageSid,
   To: whatsappAddress,
   From: z.union([whatsappAddress, hiddenSender]),
+  OriginalRepliedMessageSender: z.string().optional(),
+  OriginalRepliedMessageSid: z.string().optional(),
   WaId: z.string().optional(),
   ProfileName: z.string().optional(),
   Body: z.string().max(16_000).default(''),
@@ -72,6 +74,11 @@ export function receivedMessage(form: unknown, accountSid: string) {
     from: plain(From),
     verifiedPhone:
       parsed.data.WaId && From === `whatsapp:+${parsed.data.WaId}` ? parsed.data.WaId : undefined,
+    quotedSid:
+      parsed.data.OriginalRepliedMessageSender !== undefined &&
+      parsed.data.OriginalRepliedMessageSender !== To
+        ? ''
+        : parsed.data.OriginalRepliedMessageSid,
     sid: MessageSid,
     body: Body,
     attachment: attachment(parsed.data),
@@ -261,7 +268,13 @@ export function agentPhoneWebhooks(
 ) {
   app.post(messagePath, async (c) => {
     const form = await signedForm(c, messagePath, publicOrigin, credentials);
-    await receiveWhatsApp(sql, receivedMessage(form, credentials.accountSid));
+    const prompt = await receiveWhatsApp(sql, receivedMessage(form, credentials.accountSid));
+    if (prompt) {
+      c.header('Cache-Control', 'no-store');
+      return c.body(`<Response><Message>${prompt}</Message></Response>`, 200, {
+        'Content-Type': 'text/xml; charset=utf-8',
+      });
+    }
     return noReply(c);
   });
   if (calls)

@@ -390,7 +390,7 @@ export async function closedQuestions(
     {
       id: string;
       question: string;
-      answer: { text?: string; option?: string } | null;
+      answer: { text?: string; option?: string; channel?: 'whatsapp' } | null;
       recipient_user_id: string;
       name: string | null;
       created_at: Date;
@@ -404,6 +404,7 @@ export async function closedQuestions(
     id: row.id,
     question: row.question,
     recipient: { id: row.recipient_user_id, name: row.name },
+    ...(row.answer?.channel && { channel: row.answer.channel }),
     answer: row.answer?.text ?? row.answer?.option ?? null,
     askedAt: row.created_at.toISOString(),
     closedAt: row.closed_at.toISOString(),

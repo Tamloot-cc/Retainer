@@ -1,0 +1,1 @@
+ALTER TABLE "whatsapp_number_messages" ADD COLUMN "reply_choices" jsonb;

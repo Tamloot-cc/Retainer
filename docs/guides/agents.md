@@ -106,8 +106,15 @@ Test runs keep the proposed report private. Read reports with
 `retainer agent updates`. Pass an agent ID to narrow the list.
 
 Editors and admins can link WhatsApp from their signed-in account and text
-an agent on its answering number. To guide specific work, type `#`, the
-assignment ID, a space and the answer. For example, replace the placeholder
-in `#<assignment ID> Move the visit to next week.` The agent gets context.
-Close the question in the app. A shared customer number or an unverified
+an agent on its answering number. Reply directly to a message the agent sent you
+to guide that assignment. If you text without quoting, a single open question
+for you gets your message. With several questions, reply with the number on
+the list within 15 minutes. The agent uses your original message. If you have
+no open questions, the usual conversation continues.
+
+An exact choice or a clear answer to a free-form question closes it. Requests
+and follow-up questions leave it open. After a list, type `Answer 2` to give
+the value 2. The answer history in `get_assignment` records the member and
+`channel: "whatsapp"`. This gives no access to change the agent’s settings.
+A shared customer number or an unverified
 sender gets ordinary customer treatment. Email always stays external.

@@ -5158,6 +5158,15 @@ export const whatsappNumberChats = pgTable(
   ],
 ).enableRLS();
 
+/** The numbered questions offered in reply to a teammate's message, in the order listed. */
+export type WhatsAppReplyChoices = {
+  state: 'open' | 'used' | 'refused';
+  original: string;
+  member: string;
+  plan: string;
+  questions: string[];
+};
+
 /** Copies of what was said. Automations keep their own queue in `customer_messages`. */
 export const whatsappNumberMessages = pgTable(
   'whatsapp_number_messages',
@@ -5165,6 +5174,7 @@ export const whatsappNumberMessages = pgTable(
     id: id(),
     workspaceId: workspaceId(),
     chatId: uuid('chat_id').notNull(),
+    replyChoices: jsonb('reply_choices').$type<WhatsAppReplyChoices>(),
     /** The provider's ID of a received message, or the sender's own ID of a sent one. */
     key: text('key').notNull(),
     direction: text('direction').notNull(),

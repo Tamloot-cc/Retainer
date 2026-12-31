@@ -177,8 +177,8 @@ owner's context lists the other live assignments about the same person.
 ### 5.2 Receiving
 
 For incoming texts apply agents-rebuild §7.3. Carry teammate attribution
-only on the verified delivery, never on the thread or the profile. A reply
-can guide the work without acting as a signed-in answer.
+only on the verified delivery, never on the thread or the profile. Route quoted replies and numbered choices as in §7.3. A clear answer
+from the named member closes the question and wakes the assignment once.
 
 
 The API checks the Twilio signature and account as in

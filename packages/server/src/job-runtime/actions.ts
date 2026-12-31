@@ -498,7 +498,7 @@ async function newerMessage(tx: Tx, action: JobAction) {
       join job_decisions d on d.workspace_id=a.workspace_id
         and d.id=coalesce(a.decision_id,call.decision_id)
       join job_inbox i on i.workspace_id=a.workspace_id and i.job_id=a.job_id
-        and i.kind='message' and i.seq>d.inbox_seq
+        and i.kind in ('message','answer') and i.seq>d.inbox_seq
     where a.id=${action.id} and (i.payload->'targets' ?| a.targets
       or exists(select 1 from event_links l where l.workspace_id=i.workspace_id
         and l.event_id=(i.payload->>'eventId')::uuid and l.link='participant'

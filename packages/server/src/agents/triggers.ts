@@ -15,7 +15,7 @@ import { after, page } from '../db/pagination.js';
 import { inWorkspace, jsonValue, lockSchemaShared, type Tx } from '../db/tx.js';
 import { AppError } from '../errors.js';
 import { requestHash } from '../idempotency.js';
-import { liveJobMember, lockAuthority } from '../job-runtime/authority.js';
+import { liveJobMember, lockAuthorities } from '../job-runtime/authority.js';
 import { cronProblem, nextInZone } from '../job-runtime/cron.js';
 import {
   appendJobInbox,
@@ -478,11 +478,15 @@ export async function beginStart(
   workspaceId: string,
   planId: string | null,
   accounts: JobAccountBinding[],
+  sender?: string,
 ) {
   await lockSchemaShared(tx, workspaceId);
   const planned = planId ? await activeVersion(tx, workspaceId, planId) : undefined;
   const member = planned && memberOf(planned);
-  if (member) await lockAuthority(tx, workspaceId, { ...agentAuthority(member), accounts });
+  await lockAuthorities(tx, workspaceId, [
+    ...(member ? [{ ...agentAuthority(member), accounts }] : []),
+    ...(sender ? [{ principalUserId: sender, accounts: [] }] : []),
+  ]);
   await lockJobConfiguration(tx, workspaceId);
   const version = planId ? await activeVersion(tx, workspaceId, planId) : undefined;
   if (version?.id !== planned?.id || version?.member_user_id !== planned?.member_user_id)

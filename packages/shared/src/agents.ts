@@ -915,6 +915,8 @@ export type AssignmentMessage = {
   read: boolean;
 };
 export type AssignmentAnswer = {
+  /** Present for a verified WhatsApp answer from the named recipient. */
+  channel?: 'whatsapp';
   id: string;
   question: string;
   recipient: { id: string; name: string | null };
