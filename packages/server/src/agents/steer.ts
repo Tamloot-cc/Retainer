@@ -137,10 +137,10 @@ export async function steer(
       by,
       source: { channel: 'whatsapp', messageId: sid },
     });
-    // A direct answer supersedes the list that offered this question. A pick
-    // itself retains the used marker so a second selection cannot answer twice.
+    // Invalidate the pending answer, but retain its labels so a late pick
+    // cannot be applied as numeric text to a different assignment.
     if (!choices)
-      await tx`update whatsapp_number_messages set reply_choices=null
+      await tx`update whatsapp_number_messages set reply_choices=jsonb_set(reply_choices,'{state}','"used"'::jsonb)
       where workspace_id=${ws} and chat_id=${chat} and reply_choices->>'member'=${teammate.id}
         and reply_choices->>'plan'=${plan} and reply_choices->'questions' ? ${question.id}::text`;
     return;
@@ -165,9 +165,15 @@ export async function steer(
 // how many quoted replies, attachments or retries have arrived in the meantime.
 async function currentList(tx: Tx, ws: string, chat: string) {
   const [list] = await tx<
-    { key: string; text: string | null; reply_choices: WhatsAppReplyChoices; fresh: boolean }[]
+    {
+      key: string;
+      text: string | null;
+      reply_choices: WhatsAppReplyChoices;
+      fresh: boolean;
+      recent: boolean;
+    }[]
   >`
-   select m.key,original.text,m.reply_choices,original.created_at>clock_timestamp()-interval '15 minutes' as fresh
+   select m.key,original.text,m.reply_choices,original.created_at>clock_timestamp()-interval '15 minutes' as fresh, original.created_at>clock_timestamp()-interval '1 day' as recent
    from whatsapp_number_messages m join whatsapp_number_messages original
      on original.workspace_id=m.workspace_id and original.chat_id=m.chat_id
        and original.key=m.reply_choices->>'original' and original.direction='in'
@@ -184,6 +190,10 @@ async function readReply(
   message: ReceivedMessage,
 ): Promise<Reply | string | undefined> {
   const said = { body: message.body.trim(), sid: message.sid };
+  // After a list, a member can distinguish a numeric answer from a list number.
+  const explicit = /^answer\s+([0-9]+)$/i.exec(said.body)?.[1];
+  if (explicit && message.quotedSid === undefined && !message.attachment)
+    return { ...said, body: explicit };
   const pick = message.attachment ? undefined : /^#?([0-9]+)[.)]?$/.exec(said.body)?.[1];
   if (message.quotedSid !== undefined) {
     const [quoted, another] = await tx<{ id: string | null }[]>`select author->>'id' as id
@@ -198,13 +208,7 @@ async function readReply(
   const ordinary = message.quotedSid === undefined ? said : undefined;
   if (!prior || !choices || choices.member !== teammate.id || choices.plan !== plan)
     return ordinary;
-  if (choices.state !== 'open' || !prior.fresh) {
-    const [remaining] =
-      await tx`select 1 from job_questions q join jobs j on q.workspace_id=j.workspace_id and q.job_id=j.id
-      where q.workspace_id=${ws} and j.plan_id=${plan} and j.state in ${tx(liveJobStates)}
-        and q.recipient_user_id=${teammate.id} and q.closed_at is null and q.id in ${tx(choices.questions)} limit 1`;
-    if (!remaining) return ordinary;
-  }
+  if (!prior.recent) return ordinary;
   const pending = prior.fresh && choices.state === 'open';
   if (message.quotedSid !== undefined || message.attachment) {
     if (!pending) return ordinary;
@@ -217,7 +221,7 @@ async function readReply(
   await tx`update whatsapp_number_messages set reply_choices=${tx.json({ ...choices, state: pending ? 'used' : 'refused' })}
     where workspace_id=${ws} and chat_id=${chat} and key=${prior.key}`;
   if (!pending)
-    return 'That list has expired. Please send the original answer in words or reply directly to the assignment message.';
+    return 'That list has expired. To answer with a number type Answer and the number, for example Answer 2. Otherwise resend the original answer in words.';
   if (!prior.text) return 'That message is no longer available.';
   return {
     body: prior.text,

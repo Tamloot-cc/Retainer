@@ -20,6 +20,34 @@ const linkPhone = (w: Awaited<ReturnType<typeof whatsappWorld>>, userId: string,
     values(${w.workspaceId},${userId},${phone.slice(1)},now()-interval '3 days',now()-interval '1 day')`;
 
 describe('receiving', () => {
+  it('guards list numbers after a direct answer to a listed question', async () => {
+    const w = await whatsappWorld(db);
+    const phone = newPhone();
+    const agent = await w.agent(w.answering);
+    await linkPhone(w, w.ada.id, phone);
+    const extra = { WaId: phone.slice(1), ProfileName: 'External' };
+
+    await w.write(phone, 'Hello', { extra });
+    const chat = required((await w.jobs(agent.id))[0]).id;
+    const direct = await w.start(agent.id, { goal: 'Get the number of boxes.' });
+    await w.run(chat, [
+      text(phone, 'Checking the address.'),
+      call('ask', { question: 'Which day?' }),
+    ]);
+    const quote = { ...extra, OriginalRepliedMessageSid: required(w.twilio.accepted[0]).sid };
+    await w.run(direct, [call('ask', { question: 'How many boxes?' })]);
+    await w.write(phone, 'Three', { extra });
+    await w.write(phone, 'Monday', { extra: quote });
+    expect(await (await w.write(phone, '2', { extra })).text()).toContain('expired');
+    expect((await w.agents.getAssignment(w.caller, direct)).openItems.questions).toHaveLength(1);
+    await w.write(phone, 'Answer 2', { extra });
+    expect(
+      (await w.inbox(direct))
+        .filter((row) => row.kind === 'answer')
+        .map((row) => row.payload.answer),
+    ).toEqual(['2']);
+  });
+
   it('binds a quote to the sending assignment and chat, then applies a numbered choice once', async () => {
     const w = await whatsappWorld(db);
     const phone = newPhone();
@@ -115,6 +143,7 @@ describe('receiving', () => {
     ).toEqual(['5']);
     const seats = await w.start(agent.id, { goal: 'Confirm the number of seats.' });
     await w.run(seats, [call('ask', { question: 'How many seats?', options: ['1', '2', '3'] })]);
+    await w.owner`update whatsapp_number_messages set created_at=now()-interval '30 days' where workspace_id=${w.workspaceId} and key=${promptSid}`;
     await w.write(phone, '2', { extra });
     expect(
       (await w.inbox(seats))

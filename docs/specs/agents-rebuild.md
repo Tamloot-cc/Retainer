@@ -430,6 +430,9 @@ free-form question uses the app’s answer operation under the assignment lock.
 Record the member, WhatsApp and the original message SID. A follow-up question,
 attachment, unmatched choice or request such as “Please check” gives guidance
 and keeps the question open. A quote without a pending question gives guidance.
+A direct answer to a listed question invalidates the pending text. After
+selection or expiry reserve list numbers for one day to prevent a stale pick
+answering another question. A member can type `Answer 2` for a numeric answer.
 This grants no configuration rights.
 
 [Resend’s received email](https://resend.com/docs/api-reference/emails/retrieve-received-email)
