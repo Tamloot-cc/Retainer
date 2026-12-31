@@ -194,8 +194,8 @@ only counts. Keep its request, definition and records out of the repo.
 | 15 | A call nobody asked for, and one the patient asked for | The tool refuses the first and places the second once |
 | 16 | WhatsApp fails for good, and a send whose result is unknown | The first tries another way. The second is not repeated on any channel |
 
-In case 13 the reply returns on a thread the assignment owns. Only a signed-in
-member can answer `ask`.
+In case 13 the reply returns on a thread the assignment owns. Email remains external. The recipient can answer in the app or from a verified
+WhatsApp link as described in agents-rebuild §7.3.
 
 ### 5.4 Judging, and the bar
 

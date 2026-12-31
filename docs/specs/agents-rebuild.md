@@ -416,14 +416,14 @@ An attributed message counts as activity on the link. An expired link stays expi
 Only the individual delivery carries the member’s name and ID. It follows
 the conversation it belongs to or starts work through the normal trigger.
 A signed Twilio [OriginalRepliedMessageSid](https://www.twilio.com/docs/messaging/guides/webhook-request)
-must identify a sent agent message in this workspace and chat. Its author
+(available for replies within seven days) must identify a sent agent message in this workspace and chat. Its author
 identifies the live, non-test assignment of the agent owning or answering
 this chat. An unmatched quote stops there. Never transfer the conversation.
 
 Without a quote, find open questions for that member on this agent. With none,
 continue the conversation. With several, return numbered question excerpts
 in TwiML. Save their ordered IDs on the inbound message. A number in the next
-text selects the original text for that question after checking membership,
+text within 15 minutes selects the original text for that question after checking membership,
 agent and open recipient again. Above ten, ask for a direct reply or the app.
 With one question, an exact option or a direct free-text response to a
 free-form question uses the app’s answer operation under the assignment lock.

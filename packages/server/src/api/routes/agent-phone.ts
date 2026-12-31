@@ -52,6 +52,7 @@ const message = z.object({
   MessageSid: whatsappMessageSid,
   To: whatsappAddress,
   From: z.union([whatsappAddress, hiddenSender]),
+  OriginalRepliedMessageSender: z.string().optional(),
   OriginalRepliedMessageSid: z.string().optional(),
   WaId: z.string().optional(),
   ProfileName: z.string().optional(),
@@ -73,7 +74,11 @@ export function receivedMessage(form: unknown, accountSid: string) {
     from: plain(From),
     verifiedPhone:
       parsed.data.WaId && From === `whatsapp:+${parsed.data.WaId}` ? parsed.data.WaId : undefined,
-    quotedSid: parsed.data.OriginalRepliedMessageSid,
+    quotedSid:
+      parsed.data.OriginalRepliedMessageSender !== undefined &&
+      parsed.data.OriginalRepliedMessageSender !== To
+        ? ''
+        : parsed.data.OriginalRepliedMessageSid,
     sid: MessageSid,
     body: Body,
     attachment: attachment(parsed.data),
