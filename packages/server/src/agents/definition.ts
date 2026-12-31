@@ -2,8 +2,10 @@ import {
   AGENT_ASSIGNMENT_TOOLS,
   AGENT_CATALOG_TOOLS,
   AGENT_CODE_LIMITS,
+  AGENT_EMAIL_TOOLS,
   AGENT_PHONE_CALL,
   AGENT_READ_TOOLS,
+  AGENT_WHATSAPP_TOOLS,
   AGENT_WRITE_TOOLS,
   type AgentDefinition,
   agentDefinitionSchema,
@@ -308,4 +310,33 @@ export function bindAgentAccounts(mailboxes: Mailboxes, extensions?: ExtensionTo
       optionalAccounts,
     };
   };
+}
+
+const BUILT_IN_SENDS: readonly string[] = [
+  ...AGENT_EMAIL_TOOLS,
+  ...AGENT_WHATSAPP_TOOLS,
+  AGENT_PHONE_CALL,
+];
+
+/** Code can enforce a prerequisite only on paths that actually use it. */
+export function builderWarnings(
+  definition: AgentDefinition,
+  extensionSends: string[] = [],
+): string[] {
+  const warnings: string[] = [];
+  if (definition.channels.phone && (definition.channels.email || definition.channels.whatsapp)) {
+    warnings.push(
+      'During a call, the voice cannot send a message. Give the next run a tool for each promised delivery, including extra channels. Test a completed call and check the held sends before relying on the promise.',
+    );
+  }
+  if (!definition.code) return warnings;
+  const direct = [
+    ...definition.tools.filter((name) => BUILT_IN_SENDS.includes(name)),
+    ...extensionSends,
+  ];
+  if (direct.length)
+    warnings.push(
+      `The model can call ${direct.join(', ')} directly without running your code. If a send depends on a check, remove every direct route to that send and expose a checked tool instead. For extensions, set codeOnly: true. Review phone tools and routines too.`,
+    );
+  return warnings;
 }

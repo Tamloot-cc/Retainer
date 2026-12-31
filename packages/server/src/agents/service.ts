@@ -74,7 +74,7 @@ import {
 import { setPlanPause } from '../job-runtime/pause.js';
 import { agentAuthority } from '../job-runtime/plan-rules.js';
 import { closeJob, isLiveJob, jobClock, lockJob, runsUsed } from '../job-runtime/state.js';
-import type { JobAction, JobVersion, JobView } from '../job-runtime/types.js';
+import type { JobAction, JobView } from '../job-runtime/types.js';
 import { wakeAgents } from '../job-runtime/wake.js';
 import { pendingWakeups } from '../job-runtime/wakeups.js';
 import { withoutPageKeys } from '../page-address.js';
@@ -87,6 +87,7 @@ import type { AgentCalls } from './calls.js';
 import { builtInCodeTools, checkState, codeTypes, manifestOf } from './code.js';
 import { listConversations, readConversation } from './conversations.js';
 import {
+  builderWarnings,
   checkPhone,
   checkReferences,
   checkWhatsApp,
@@ -124,6 +125,9 @@ import {
 } from './views.js';
 import { openWindow, templatesOf, workspaceNumbers } from './whatsapp.js';
 import { deliveryOf, keepSettledSend, lockUnknownSend } from './whatsapp-send.js';
+
+const TEST_REVIEW =
+  'Read the assignment until test.ending or test.failure is present. A finish is not a pass. Check the assignment actions for held and refused calls, exact recipients, wording and order. Compare each promised effect with an action. Retry with a fresh key to test a bypass or missing prerequisite.';
 
 type AgentRow = {
   id: string;
@@ -503,6 +507,28 @@ export class Agents {
     };
   }
 
+  /** The agent as create and save return it, with what its builder should review. */
+  private async detailToReview(
+    tx: Tx,
+    caller: Caller,
+    id: string,
+    definition: AgentDefinition,
+  ): Promise<AgentDetail> {
+    const extensions = definition.code
+      ? await this.options.extensions?.listed(tx, caller.workspaceId, definition)
+      : [];
+    const sends = (extensions ?? []).filter(
+      ({ codeOnly, tool }) => !codeOnly && tool.effect === 'send',
+    );
+    return {
+      ...(await this.detail(tx, caller, id)),
+      warnings: builderWarnings(
+        definition,
+        sends.map(({ name }) => name),
+      ),
+    };
+  }
+
   private async checking(workspaceId: string, version: { id: string; live: boolean }) {
     if (!version.live) await this.options.wakeCheck?.(workspaceId, version.id);
   }
@@ -528,7 +554,7 @@ export class Agents {
           definition: input.definition,
         },
       );
-      const agent = await this.detail(tx, caller, plan.id);
+      const agent = await this.detailToReview(tx, caller, plan.id, input.definition);
       return { agent, version };
     });
     await this.checking(caller.workspaceId, version);
@@ -569,7 +595,7 @@ export class Agents {
       );
       return {
         version: { ...version, check: version.live ? 'passed' : 'checking', problems: [] },
-        agent: await this.detail(tx, caller, id),
+        agent: await this.detailToReview(tx, caller, id, input.definition),
         undo: before.active_version_id ? { versionId: before.active_version_id } : null,
       };
     });
@@ -852,6 +878,7 @@ export class Agents {
       if (prior?.jobId)
         return {
           result: 'started',
+          review: TEST_REVIEW,
           assignmentId: prior.jobId,
           url: await this.link(tx, ws, agent.id, prior.jobId),
           created: false,
@@ -869,7 +896,7 @@ export class Agents {
           409,
           'version_changed',
           agent.active_version_id
-            ? 'This is not the version that would run. Test the current one.'
+            ? 'Read get_agent and retry with the active versionId and a fresh idempotencyKey.'
             : 'This is not a version that could run.',
           { versionId: agent.active_version_id, pendingVersionId: agent.pending_id },
         );
@@ -920,6 +947,7 @@ export class Agents {
       }
       return {
         result: 'started',
+        review: TEST_REVIEW,
         assignmentId: job.id,
         url: await this.link(tx, ws, agent.id, job.id),
         created: true,

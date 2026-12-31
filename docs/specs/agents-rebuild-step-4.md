@@ -99,6 +99,13 @@ tests first, on a copy:
 2. Test the copy.
 3. Save the same definition to the live agent, and archive the copy.
 
+Creating and saving return warnings on the agent when code and direct sends
+coexist, or when a call can be followed by a message on another channel. They
+describe the definition submitted, even while it is pending.
+A started test returns review instructions with the assignment ID, including on
+replay. Check held actions and refusals against the requested result and test
+alternative routes. A successful ending alone does not establish correctness.
+
 Saving checks the triggers against the schema. A draft can use the same
 triggers because it registers none until turn-on
 (`agents/versions.ts`). The copy binds accounts as any agent does, so a member who

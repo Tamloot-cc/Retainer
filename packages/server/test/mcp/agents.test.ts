@@ -112,7 +112,11 @@ describe('agents over MCP', () => {
           await createRecord(f.w.sql, f.w.caller, 'person', { name: { first: 'Dana', last: 'L' } })
         ).record.id,
       }),
-    ).toMatchObject({ result: 'started', assignmentId: expect.any(String) });
+    ).toMatchObject({
+      result: 'started',
+      review: expect.stringContaining('assignment actions'),
+      assignmentId: expect.any(String),
+    });
   });
 
   it('builds one with code and a trigger, reads the check, and finds out why nothing started', async () => {
@@ -150,6 +154,7 @@ describe('agents over MCP', () => {
       definition: w.definition({ code: `${code}\nconst wrong: string = 5;` }),
     });
     const agentId = created.id as string;
+    expect(created.warnings).toEqual([expect.stringContaining('email_send')]);
     expect(created.pendingVersion).toMatchObject({ check: 'checking' });
     expect(await refusal(client, 'set_agent_state', { agentId, state: 'on' })).toMatchObject({
       error: { code: 'version_checking' },
@@ -171,6 +176,7 @@ describe('agents over MCP', () => {
       agentId,
       definition: w.definition({ code, triggers: [booked] as never }),
     });
+    expect(saved.agent.warnings).toEqual([expect.stringContaining('email_reply')]);
     expect(saved.version).toMatchObject({ live: false, check: 'checking' });
     expect(await check()).toBe('live');
     const on = await ok(client, 'set_agent_state', { agentId, state: 'on' });
