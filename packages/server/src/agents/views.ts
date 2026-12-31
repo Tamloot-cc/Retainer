@@ -291,6 +291,38 @@ export async function targetLabels(
   return new Map(found.map(({ id, label }) => [id, label]));
 }
 
+/** Every ID the values an action saves point to: a linked record, or a member. */
+function savedIds(value: unknown): string[] {
+  if (typeof value === 'string') return isUuid(value) ? [value] : [];
+  return value && typeof value === 'object' ? Object.values(value).flatMap(savedIds) : [];
+}
+const savedValues = (action: Pick<JobAction, 'request'>) =>
+  (action.request as { input?: { values?: unknown } } | null)?.input?.values;
+
+/** The names of what these actions' saved values point to. An ID that is gone has none. */
+export async function savedNames(
+  tx: Tx,
+  workspaceId: string,
+  actions: readonly Pick<JobAction, 'request'>[],
+): Promise<(action: Pick<JobAction, 'request'>) => Record<string, string>> {
+  const ids = [...new Set(actions.flatMap((action) => savedIds(savedValues(action))))];
+  const found = ids.length
+    ? await tx<{ id: string; name: string }[]>`
+        select id,label as name from records
+          where workspace_id=${workspaceId} and id=any(${ids}::uuid[]) and label is not null
+        union all select user_id,name from retainer_workspace_members()
+          where user_id=any(${ids}::uuid[]) and name is not null`
+    : [];
+  const names = new Map(found.map(({ id, name }) => [id, name]));
+  return (action) =>
+    Object.fromEntries(
+      savedIds(savedValues(action)).flatMap((id) => {
+        const name = names.get(id);
+        return name ? [[id, name]] : [];
+      }),
+    );
+}
+
 /** What an assignment did with a result nobody knows, and what each can be settled as. */
 export async function unknownItems(
   tx: Tx,
@@ -301,11 +333,13 @@ export async function unknownItems(
     created_at: Date;
   })[];
   const labels = await targetLabels(tx, workspaceId, unknown);
+  const names = await savedNames(tx, workspaceId, unknown);
   return unknown.map((action) => ({
     id: action.id,
     tool: action.tool ?? action.operation,
     target: actionTarget(action, labels),
     input: (action.request as { input?: unknown } | null)?.input ?? null,
+    names: names(action),
     since: action.created_at.toISOString(),
     // A function goes on by itself once its steps are settled. All a member can do is end it.
     outcomes: action.kind === 'function' ? ['dropped'] : ['done', 'not_done'],

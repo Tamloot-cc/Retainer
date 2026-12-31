@@ -282,6 +282,30 @@ describe.concurrent('a test', () => {
     expect(w.mail.requests).toEqual([]);
   }, 60_000);
 
+  it('is told who it is about, and names what its writes point to', async () => {
+    const w = tests(await agentWorld(db));
+    const dana = await person(w);
+    // No tool reads records, so only the assignment itself can say who it is about.
+    const agent = await w.draft(w.definition({ tools: ['upsert_record'] }));
+    const values = { title: 'Call back', person: dana, assignee: w.ada.id };
+    const { id } = await w.tried(agent, { goal: 'Add the task.', about: dana }, [
+      (turn) => {
+        expect(turn.context).toContain(`It is about the record Dana Levi (${dana}).`);
+        return call('upsert_record', { object: 'task', values, idempotencyKey: 'task' });
+      },
+      (turn) => {
+        expect(result(turn).error).toBeUndefined();
+        return finish();
+      },
+    ]);
+    const { items } = await w.agents.actions(w.caller, id);
+    expect(items.find(({ tool }) => tool === 'upsert_record')).toMatchObject({
+      held: true,
+      names: { [dana]: 'Dana Levi', [w.ada.id]: 'Ada Admin' },
+    });
+    expect(items.find(({ tool }) => tool === 'finish')).toMatchObject({ names: {} });
+  }, 60_000);
+
   it('holds a message to other work, which never hears of it', async () => {
     const w = tests(await agentWorld(db));
     const dana = await person(w);

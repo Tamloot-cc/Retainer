@@ -106,6 +106,7 @@ import {
   memberMessages,
   openQuestion,
   pendingCheck,
+  savedNames,
   targetLabels,
   testResult,
   unknownItems,
@@ -1313,6 +1314,7 @@ export class Agents {
         items.filter(({ kind }) => kind === 'call').map((a) => a.id),
       );
       const labels = await targetLabels(tx, ws, items);
+      const names = await savedNames(tx, ws, items);
       return {
         items: items.map((a) => ({
           id: a.id,
@@ -1327,6 +1329,7 @@ export class Agents {
           held: a.held,
           target: actionTarget(a, labels),
           input: (a.request as { input?: unknown } | null)?.input ?? null,
+          names: names(a),
           resolved: a.resolved_input ?? null,
           result: a.status === 'pending' ? null : toolOutput(a),
           createdAt: a.created_at.toISOString(),

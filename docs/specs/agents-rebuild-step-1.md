@@ -474,7 +474,8 @@ assignment's own sends and writes never wake it.
 not read the database. Parts, in order:
 
 1. The instructions, the default instructions of §8.1 and the tool list.
-2. The assignment: goal, added instructions, notes, the last ending.
+2. The assignment: goal, the name and ID of the `about` record, added
+   instructions, notes, the last ending.
 3. Open items: open questions and answers, pending wake-ups and watches,
    unknown actions, and other live assignments of this agent linked to the
    same person.

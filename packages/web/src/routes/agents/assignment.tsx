@@ -308,7 +308,7 @@ function UnknownAction({
             {' · '}
             <At at={action.since} />
           </p>
-          <ActionText input={action.input} />
+          <ActionText input={action.input} names={action.names} />
         </>
       }
       details={
@@ -631,7 +631,7 @@ function RunEntry({
                   <Badge tone={state.tone}>{state.label}</Badge>
                 </p>
                 {error ? <p className="text-muted-foreground">{error}</p> : null}
-                <ActionText input={action.input} />
+                <ActionText input={action.input} names={action.names} />
                 {agentView ? (
                   <JsonBlock
                     label={action.step ? `${action.tool} · ${action.step}` : action.tool}
@@ -652,9 +652,9 @@ function RunEntry({
   );
 }
 
-function ActionText({ input }: { input: unknown }) {
+function ActionText({ input, names }: Pick<AssignmentAction, 'input' | 'names'>) {
   const { schema } = useWorkspace();
-  const words = actionWords(input, schema);
+  const words = actionWords(input, schema, names);
   return words ? <EntryText clamp={4}>{words}</EntryText> : null;
 }
 

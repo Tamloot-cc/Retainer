@@ -74,6 +74,8 @@ export type ContextParts = {
   assignment: {
     id: string;
     goal: string;
+    /** The record it is about, also when the agent has no tool that reads it. */
+    about?: { id: string; label: string | null } | null;
     instructions: string | null;
     notes: string;
     /** What the agent's voice is told when this person calls. Null without a phone. */
@@ -138,6 +140,9 @@ export function renderContext(
         `Assignment ${assignment.id}`,
         ...(assignment.test ? [TEST_NOTE] : []),
         `Goal: ${assignment.goal}`,
+        assignment.about
+          ? `It is about the record ${assignment.about.label ? `${assignment.about.label} (${assignment.about.id})` : assignment.about.id}.`
+          : '',
         assignment.instructions ? `Added instructions: ${assignment.instructions}` : '',
         assignment.limits,
         assignment.lastEnding
@@ -404,6 +409,10 @@ export async function gatherContext(
     order by number desc limit 1`;
   const [used] = await tx<{ runs: number; usd: string }[]>`select ${runsUsed(tx, job.id)} as runs,
     coalesce(sum(model_usd),0)::text as usd from job_runs where workspace_id=${ws} and job_id=${job.id}`;
+  const [about] = job.focus_record_id
+    ? await tx<{ id: string; label: string | null }[]>`select id,label from records
+        where workspace_id=${ws} and id=${job.focus_record_id}`
+    : [];
   const questions = await tx<QuestionRow[]>`select q.id,q.question,q.options,q.answer,q.created_at,
       q.closed_at,u.name as recipient
     from job_questions q left join retainer_workspace_members() u
@@ -580,6 +589,7 @@ export async function gatherContext(
     assignment: {
       id: job.id,
       goal: String((job.input as { goal?: unknown }).goal ?? ''),
+      about: about ?? null,
       instructions: ((job.input as { instructions?: string }).instructions ?? null) as
         | string
         | null,

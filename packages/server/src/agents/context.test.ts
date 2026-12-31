@@ -56,6 +56,17 @@ describe('the context of a run', () => {
     expect(positions).toEqual([...positions].sort((a, b) => a - b));
   });
 
+  it('names the record it is about without a tool that reads it', () => {
+    const { assignment } = parts();
+    const about = (label: string | null) =>
+      renderContext(
+        parts({ assignment: { ...assignment, about: { id: 'r-about', label } }, records: [] }),
+      );
+    expect(about('Dana Levi')).toContain('It is about the record Dana Levi (r-about).');
+    expect(about(null)).toContain('It is about the record r-about.');
+    expect(renderContext(parts())).not.toContain('It is about the record');
+  });
+
   it('says a first run is the first, and leaves out what it does not have', () => {
     const base = parts();
     const text = renderContext(

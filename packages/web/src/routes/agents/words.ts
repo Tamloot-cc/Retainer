@@ -198,12 +198,14 @@ const leaves = (value: unknown): string[] =>
       : [String(value)];
 
 /**
- * The words of what was written, said or saved, a saved field by its label.
+ * The words of what was written, said or saved, a saved field by its label
+ * and a linked record or member by its name.
  * Null for a tool that has none of these.
  */
 export function actionWords(
   input: unknown,
   schema: Pick<SchemaDescription, 'objects'>,
+  names: Record<string, string> = {},
 ): string | null {
   if (!input || typeof input !== 'object') return null;
   const given = input as Record<string, unknown>;
@@ -224,7 +226,9 @@ export function actionWords(
   const saved = Object.entries(values).map(([name, value]) => {
     const field = object?.fields.find((entry) => entry.name === name);
     const parts = leaves(value).map(
-      (part) => field?.settings.options?.find((option) => option.value === part)?.label ?? part,
+      (part) =>
+        field?.settings.options?.find((option) => option.value === part)?.label ??
+        (Object.hasOwn(names, part) ? names[part] : part),
     );
     return `${field?.label ?? name}: ${parts.join(' ') || '–'}`;
   });
