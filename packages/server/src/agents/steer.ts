@@ -140,6 +140,7 @@ export async function steer(
       by,
       source: { channel: 'whatsapp', messageId: sid },
       targets,
+      from: message.from,
     });
     // Invalidate the pending answer, but retain its labels so a late pick
     // cannot be applied as numeric text to a different assignment.
@@ -159,6 +160,7 @@ export async function steer(
       channel: 'whatsapp',
       teammate,
       targets,
+      from: message.from,
       text: messageText({ text: body, attachment: message.attachment }),
       messageId: sid,
     }) as JobInput,

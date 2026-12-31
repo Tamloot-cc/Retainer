@@ -61,6 +61,7 @@ describe('receiving', () => {
     await w.run(direct, [call('ask', { question: 'How many boxes?' })]);
     await w.write(phone, 'Three', { extra });
     await w.write(phone, 'Monday', { extra: quote });
+    expect((await w.inbox(chat)).find((row) => row.kind === 'answer')?.payload.from).toBe(phone);
     expect((await w.inbox(chat)).find((row) => row.kind === 'answer')?.payload.targets).toContain(
       `phone:${phone}`,
     );
