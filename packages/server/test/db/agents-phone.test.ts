@@ -499,6 +499,18 @@ describe('a call to an assignment that is there already', () => {
     await speaker.finish();
   });
 
+  it('is missed once the member it acts for has left', async () => {
+    const w = await phoneWorld(db);
+    const agent = await w.agent(w.answers());
+    const from = newPhone();
+    await (await required(await w.ring(from)).claim()).finish();
+    const id = required((await w.jobs(agent.id))[0]).id;
+    await w.owner`delete from workspace_members where workspace_id=${w.workspaceId}
+      and user_id=${w.ada.id}`;
+    expect(await w.ring(from)).toBeNull();
+    expect((await w.callEvents(id)).at(-1)).toMatchObject({ outcome: 'missed' });
+  });
+
   it('keeps the address that a refused message had taken', async () => {
     const w = await phoneWorld(db);
     const to = newPhone();
@@ -654,6 +666,49 @@ describe('a call during a run', () => {
     expect(await w.claim(id)).toBeUndefined();
     expect(await w.job(id)).toMatchObject({ state: 'expired' });
   });
+
+  it('that ends before the last run that placed it does is read by one more', async () => {
+    const w = await phoneWorld(db);
+    w.twilio.beforeCall = async () => {
+      w.twilio.beforeCall = undefined;
+      await w.reportCall('busy');
+    };
+    const definition = { ...w.calling(), limits: { ...w.definition().limits, runs: 1 } };
+    const { id } = await w.dialed({ definition });
+    const next = await w.run(id, [finish()]);
+    expect(next.turns[0]?.context).toContain('busy');
+    expect((await w.job(id)).state).toBe('done');
+  });
+
+  it.each(['runs', 'days'])(
+    'that ends just before its last of the %s settles is read',
+    async (last) => {
+      const w = await phoneWorld(db);
+      const { id, to } = await owned(w, {
+        definition: { limits: { ...w.definition().limits, runs: last === 'runs' ? 2 : 5 } },
+      });
+      if (last === 'days') {
+        await w.owner`update jobs set expires_at=now()-interval '1 minute' where id=${id}`;
+        await w.engine.tick(w.workspaceId);
+      }
+      const session = required(await w.claim(id));
+      await session.open();
+      await (await required(await w.ring(to)).claim()).finish();
+      // Past the look at the ending, which came during the call.
+      expect(
+        await w.engine.settle(session.lease, {
+          ending: { kind: 'wait' },
+          notes: {},
+          log: 'They are on the phone.',
+          changed: false,
+        }),
+      ).toMatchObject({ state: 'running' });
+      await w.engine.tick(w.workspaceId);
+      const next = await w.run(id, [finish()]);
+      expect(next.turns[0]?.context).toContain('Tuesday works');
+      expect((await w.job(id)).state).toBe('done');
+    },
+  );
 
   it('that comes in during its last run is read by one more', async () => {
     const { w, id, to, session } = await during({

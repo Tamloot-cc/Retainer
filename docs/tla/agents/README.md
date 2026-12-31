@@ -132,11 +132,12 @@ Each takes out one rule, and TLC then fails on the property named.
 | `MutStatusEnds` | a status callback does not end a call the voice has taken, `agents/calls.ts` (`status`) | `RulesHold` |
 | `MutCloseAgain` | a call ends once, `agents/call-end.ts` (`closeCall`) | `OneEvent` |
 | `MutDialAgain` | a granted dial only settles as a wait, `agents/run.ts` | `DialedOnce` |
+| `MutExpireUnread` | a limit closes nothing while a call is unread, `job-runtime/state.ts` (`keptByCall`) | `CallsRead` |
 
 `AgentWakes` covers 4 runs and 3 events (2,415,153 states), `AgentCalls` 4
 attempts at one call with one send (79,160), and `AgentChats` two assignments,
 3 messages and 2 sends (205,371), and
-`AgentPhone` 3 calls and 4 runs with one function (1,776). Not modelled: watches, questions
+`AgentPhone` 3 calls and a limit of 2 runs with one function (1,725). Not modelled: watches, questions
 and threads, which wake an assignment as a wake-up does, several steps in one
 call, and Stop, version changes and lost access, which are in `jobs/`.
 

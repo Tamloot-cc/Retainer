@@ -35,6 +35,7 @@ import {
   isLiveJob,
   isOnCall,
   jobClock,
+  keptByCall,
   lockJob,
   loseAccess,
   MAX_ATTEMPTS,
@@ -855,7 +856,7 @@ export class JobEngine {
       let state: JobState = 'waiting';
       if (live) state = 'waiting';
       else if (ending.kind === 'finish' && !late) state = 'done';
-      else if (run.final_reason) state = 'expired';
+      else if (run.final_reason && !(await keptByCall(tx, job))) state = 'expired';
       // A send this run was refused by the stop rule ends the job when the run ends (§10.1).
       else if (
         await this.stopMatches(tx, lease.workspaceId, job, await runRules(tx, lease, run, job))
@@ -952,8 +953,7 @@ export class JobEngine {
       await tx`update job_inbox set handled_at=${now} where run_id=${run.id} and handled_at is null`;
       if (job.failure_streak === 0) await this.countPlanFailure(tx, job);
       const result = { jobId: job.id, runId: run.id, retrying: false };
-      const live = await isOnCall(tx, job.id);
-      if (run.final_reason === 'time_limit' && !live) {
+      if (run.final_reason === 'time_limit' && !(await keptByCall(tx, job))) {
         await closeJob(tx, job, 'expired', code);
         return { ...result, state: 'expired' };
       }
@@ -1007,8 +1007,7 @@ export class JobEngine {
     await tx`update job_runs set state='failed',lease_until=null,effects_until=null,failure_code=${code},finished_at=clock_timestamp() where id=${run.id}`;
     if (job.failure_streak === 0) await this.countPlanFailure(tx, job);
     const result = { jobId: job.id, runId: run.id, retrying: false };
-    const live = await isOnCall(tx, job.id);
-    if (run.final_reason === 'time_limit' && !live) {
+    if (run.final_reason === 'time_limit' && !(await keptByCall(tx, job))) {
       await closeJob(tx, job, 'expired', code);
       return { ...result, state: 'expired' };
     }

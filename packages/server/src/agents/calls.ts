@@ -4,7 +4,7 @@ import type { Sql } from '../db/client.js';
 import { inWorkspace, jsonValue, lockSchemaShared, type Tx } from '../db/tx.js';
 import { AppError } from '../errors.js';
 import { readAction, resolveJobAction, submitJobAction } from '../job-runtime/actions.js';
-import { lockJobAdmission } from '../job-runtime/authority.js';
+import { checkLiveAuthority, lockJobAdmission } from '../job-runtime/authority.js';
 import { endCallLease, openCallLease } from '../job-runtime/call-lease.js';
 import { lockJobConfiguration, lockPlanRouting } from '../job-runtime/delivery.js';
 import { assignmentAuthority, type EngineOptions } from '../job-runtime/engine.js';
@@ -487,6 +487,16 @@ export class AgentCalls implements OutsideService {
     const until = new Date(Date.now() + maxSeconds * 1000);
     // The member the version acts for, who may not be the one of the last run.
     const authority: JobAuthority = { ...assignmentAuthority(job, version), ...bound };
+    // Its voice would tell what the member may no longer read.
+    const able = await checkLiveAuthority(tx, ws, {
+      ...job,
+      version_id: version.id,
+      authority,
+    }).catch((error: unknown) => {
+      if (error instanceof AppError && error.code === 'job_authority_lost') return null;
+      throw error;
+    });
+    if (!able) return missed(job.id);
     const line = await openCallLease(tx, job, {
       versionId: version.id,
       authority,

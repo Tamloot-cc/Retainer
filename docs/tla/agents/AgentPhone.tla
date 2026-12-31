@@ -11,7 +11,7 @@ VARIABLES job, run, runs, call, calls, dialing, phone, asked, unread, told, saw,
 vars == <<job, run, runs, call, calls, dialing, phone, asked, unread, told, saw,
           fn, holders, bad>>
 
-\* job: "live", "done" by the model, or "stopped" by a member. run: "none", "open",
+\* job: "live", "done" by the model, "stopped" by a member, or "expired" by its run limit. run: "none", "open",
 \* "finishing" (it saved a finish and has not settled), "dialing" (it was granted a dial and
 \* waits for Twilio) or "lost" (its worker died). call: "none", "ringing", "open". calls: how many
 \* there were, the last being the current one. dialing: whether the current call is one a run
@@ -23,13 +23,18 @@ vars == <<job, run, runs, call, calls, dialing, phone, asked, unread, told, saw,
 
 OnCall == call \in {"ringing", "open"}
 Rows == <<fn, holders>>
+\* One run more than the limit may read a call.
+RunLeft == runs < MaxRuns \/ (unread > 0 /\ runs = MaxRuns)
+\* How a run that waits leaves the assignment: the last one closes it, unless a call keeps it.
+AfterRun == IF runs >= MaxRuns /\ ~OnCall /\ (~(unread > 0 /\ RunLeft) \/ Mutation = "expireUnread")
+            THEN "expired" ELSE job
 
 Init == /\ job = "live" /\ run = "none" /\ runs = 0 /\ call = "none" /\ calls = 0
         /\ dialing = FALSE /\ phone = "none" /\ asked = 0 /\ unread = 1 /\ told = 0
         /\ saw = FALSE /\ fn = "none" /\ holders = {} /\ bad = {}
 
 \* A run starts for what is unread. Never beside a call.
-Claim == /\ job = "live" /\ run = "none" /\ unread > 0 /\ runs < MaxRuns
+Claim == /\ job = "live" /\ run = "none" /\ unread > 0 /\ RunLeft
          /\ ~OnCall \/ Mutation = "claimOnCall"
          /\ run' = "open" /\ runs' = runs + 1 /\ unread' = 0 /\ saw' = FALSE
          /\ bad' = IF OnCall THEN bad \cup {"ran during a call"} ELSE bad
@@ -68,8 +73,8 @@ Settle == /\ run = "finishing"
           /\ UNCHANGED <<runs, call, calls, dialing, phone, asked, unread, told, saw, Rows, bad>>
 \* It waits, for the call or for whatever wakes it.
 Wait == /\ run = "open" /\ "run" \notin holders /\ fn # "stopped" /\ (OnCall => saw)
-        /\ run' = "none"
-        /\ UNCHANGED <<job, runs, call, calls, dialing, phone, asked, unread, told, saw, Rows, bad>>
+        /\ run' = "none" /\ job' = AfterRun
+        /\ UNCHANGED <<runs, call, calls, dialing, phone, asked, unread, told, saw, Rows, bad>>
 
 \* The dial's grant marks the call live before Twilio is asked.
 Dial == /\ run = "open" /\ unread = 0 /\ ~OnCall /\ fn # "running" /\ calls < MaxCalls
@@ -79,23 +84,23 @@ Dial == /\ run = "open" /\ unread = 0 /\ ~OnCall /\ fn # "running" /\ calls < Ma
 Twilio == /\ phone = "asked" /\ phone' \in {"placed", "refused"}
           /\ UNCHANGED <<job, run, runs, call, calls, dialing, asked, unread, told, saw, Rows, bad>>
 \* Its answer arrives. An accepted dial ends the run. Of a refused one nothing is left.
-Accepted == /\ run = "dialing" /\ phone = "placed" /\ run' = "none"
-            /\ UNCHANGED <<job, runs, call, calls, dialing, phone, asked, unread, told, saw, Rows, bad>>
+Accepted == /\ run = "dialing" /\ phone = "placed" /\ run' = "none" /\ job' = AfterRun
+            /\ UNCHANGED <<runs, call, calls, dialing, phone, asked, unread, told, saw, Rows, bad>>
 Refused == /\ run = "dialing" /\ phone = "refused" /\ run' = "open" /\ phone' = "none"
            /\ call' = "none" /\ dialing' = FALSE
            /\ UNCHANGED <<job, runs, calls, asked, unread, told, saw, Rows, bad>>
 \* The answer is lost: the run ends, and nothing says whether a phone rings.
-NoAnswer == /\ run = "dialing" /\ run' = "none"
-            /\ UNCHANGED <<job, runs, call, calls, dialing, phone, asked, unread, told, saw, Rows, bad>>
+NoAnswer == /\ run = "dialing" /\ run' = "none" /\ job' = AfterRun
+            /\ UNCHANGED <<runs, call, calls, dialing, phone, asked, unread, told, saw, Rows, bad>>
 Die == /\ run = "dialing" /\ run' = "lost"
        /\ UNCHANGED <<job, runs, call, calls, dialing, phone, asked, unread, told, saw, Rows, bad>>
 \* The next claim takes the dead run up. The dial was granted, so it only settles as a wait.
 Resume == /\ run = "lost" /\ job = "live"
           /\ IF Mutation = "dialAgain" /\ ~OnCall
-             THEN asked' = asked + 1 /\ UNCHANGED run
-             ELSE ~OnCall /\ run' = "none" /\ UNCHANGED asked
+             THEN asked' = asked + 1 /\ UNCHANGED <<run, job>>
+             ELSE ~OnCall /\ run' = "none" /\ job' = AfterRun /\ UNCHANGED asked
           /\ asked < 3
-          /\ UNCHANGED <<job, runs, call, calls, dialing, phone, unread, told, saw, Rows, bad>>
+          /\ UNCHANGED <<runs, call, calls, dialing, phone, unread, told, saw, Rows, bad>>
 
 \* Somebody calls. While a call goes on they hear that nobody is available.
 Ring == /\ job = "live" /\ ~OnCall /\ run # "dialing" /\ calls < MaxCalls
@@ -154,4 +159,6 @@ DialedOnce == asked <= 1
 OneHolder == holders \in {{}, {"call"}, {"run"}}
 \* The model does not finish with a call it has not read about, or a function left half done.
 FinishKnows == job = "done" => unread = 0 /\ fn # "stopped"
+\* No call goes unread for want of a run, but for one after the run given to read it.
+CallsRead == job = "expired" => unread = 0 \/ runs > MaxRuns
 =============================================================================

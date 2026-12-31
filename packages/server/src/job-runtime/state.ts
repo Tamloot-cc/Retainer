@@ -365,6 +365,22 @@ export const runsUsed = (tx: Tx, jobId: string | Fragment) => tx`(select count(*
 export async function hasRunLeft(tx: Tx, job: JobView) {
   const [row] = await tx<{ left: boolean }[]>`select ${runsUsed(tx, job.id)}<${job.limits.maxRuns}
     +(exists(select 1 from job_inbox where workspace_id=${job.workspace_id} and job_id=${job.id}
-      and kind='call' and handled_at is null))::int as left`;
+      and kind='call' and handled_at is null and run_id is null))::int as left`;
   return !!row?.left;
+}
+
+/**
+ * Whether a call keeps an assignment open though a limit was reached: one that
+ * goes on, or one that ended and that a run may still read. Asked, under the
+ * job's lock, wherever the end of a last run would close it. Its last day then
+ * starts again for the run that reads the call.
+ */
+export async function keptByCall(tx: Tx, job: JobView) {
+  if (await isOnCall(tx, job.id)) return true;
+  const [unread] = await tx`select 1 from job_inbox where workspace_id=${job.workspace_id}
+    and job_id=${job.id} and kind='call' and handled_at is null and run_id is null limit 1`;
+  if (!unread || !(await hasRunLeft(tx, job))) return false;
+  if (job.final_due_at)
+    await tx`update jobs set final_due_at=null,final_run_id=null where id=${job.id}`;
+  return true;
 }
