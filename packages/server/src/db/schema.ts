@@ -6277,6 +6277,9 @@ export const jobActions = pgTable(
       .where(
         sql`${t.kind}='function' and ${t.status}='pending' and ${t.dispatchState}='submitted' and ${t.pickedUpAt} is null`,
       ),
+    index('job_actions_updates_idx')
+      .on(t.workspaceId,t.finishedAt.desc(),t.id.desc())
+      .where(sql`${t.kind}='agent_tool' and ${t.operation}='post_update' and ${t.status}='done' and not ${t.held} and ${t.finishedAt} is not null`),
     index('job_actions_first_run_idx').on(t.firstRunId),
     index('job_actions_provider_message_idx')
       .on(t.workspaceId, t.providerMessageId)

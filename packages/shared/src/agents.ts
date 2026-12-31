@@ -54,6 +54,7 @@ export const AGENT_ENDING_TOOLS = ['wait', 'ask', 'finish', AGENT_PHONE_CALL] as
 export type AgentEndingTool = (typeof AGENT_ENDING_TOOLS)[number];
 export const AGENT_ASSIGNMENT_TOOLS = [
   'notes_update',
+  'post_update',
   'wakeup_set',
   'wakeup_cancel',
   'watch_set',
@@ -602,6 +603,7 @@ export const pageLinkInputSchema = z.strictObject({
 export const AGENT_HISTORY_KINDS = ['event', 'message', 'action'] as const;
 
 export const assignmentToolInputs = {
+  post_update: z.strictObject({ text: z.string().trim().min(1).max(4000) }),
   notes_update: z.strictObject({
     notes: z.string().max(AGENT_NOTES_MAX).describe('The whole text of the notes.'),
   }),
@@ -1007,6 +1009,16 @@ export type AssignmentAction = {
   createdAt: string;
   finishedAt: string | null;
 };
+export const agentUpdateFilterSchema = z.strictObject({ agent: z.uuid().optional() });
+export type AgentUpdate = {
+  id: string;
+  agentId: string;
+  agentName: string;
+  assignmentId: string;
+  text: string;
+  postedAt: string;
+};
+
 export const agentFilterSchema = z.strictObject({
   objectType: z
     .string()
@@ -1036,6 +1048,7 @@ export const AGENT_TOOLS = [
   'set_agent_state',
   'start_assignment',
   'message_agent',
+  'list_agent_updates',
   'list_assignments',
   'get_assignment',
   'list_assignment_runs',

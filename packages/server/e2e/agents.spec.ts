@@ -106,7 +106,8 @@ test('a member runs an agent from its page, Home and a record', async ({
   await expect(page).toHaveURL(/assignment=/);
   const given = required(new URL(page.url()).searchParams.get('assignment'));
   await w.run(given, [
-    call('upsert_record', { object: 'person', id: dana, values: { jobTitle: 'Booked' } }),
+    call('post_update', { text: 'Two appointment slots opened this week.' }),
+    () => call('upsert_record', { object: 'person', id: dana, values: { jobTitle: 'Booked' } }),
     () => call('ask', { question: 'Offer Tuesday at ten?', options: ['Yes', 'No'] }),
   ]);
 
@@ -127,8 +128,11 @@ test('a member runs an agent from its page, Home and a record', async ({
     () => finish('Told Dana that Tuesday is free.'),
   ]);
 
+  await page.goto(`${app}/agents/${id}`);
+  await expect(page.getByText('Two appointment slots opened this week.')).toBeVisible();
   // Home asks the question with Jobs off, and the answer leaves no undo.
   await page.goto(`${app}/review`);
+  await expect(page.getByText('Two appointment slots opened this week.')).toBeVisible();
   const group = page.locator('[data-review-group=jobQuestions]');
   await expect(group).toContainText('Offer Tuesday at ten?');
   await expect(group.getByRole('link', { name: 'Visit follow-up' })).toBeVisible();

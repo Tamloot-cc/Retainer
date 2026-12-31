@@ -95,3 +95,19 @@ retainer assignment actions <assignment>
 
 See the [MCP tools](../mcp/tool-reference.md#agents), the [CLI commands](../cli/commands.mdx)
 and the [REST routes](../rest-api.md#agents).
+
+## Reports and team messages
+
+For a scheduled report, tell the agent to call `post_update` with up to 4,000
+characters of plain text suitable for everyone in the workspace. Home shows
+the latest three. Open an agent’s assignments tab for its earlier reports.
+Test runs keep the proposed report private. Read reports with
+`list_agent_updates`, `GET /v1/agent-updates`, `client.agentUpdates()` or
+`retainer agent updates`. Pass an agent ID to narrow the list.
+
+Editors and admins can link WhatsApp from their signed-in account and text
+an agent on its answering number. To guide specific work, type `#`, the
+assignment ID, a space and the answer. For example, replace the placeholder
+in `#<assignment ID> Move the visit to next week.` The agent gets context.
+Close the question in the app. A shared customer number or an unverified
+sender gets ordinary customer treatment. Email always stays external.

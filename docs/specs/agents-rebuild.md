@@ -401,10 +401,29 @@ the work in a normal run: records, the follow-up, the next wake-up.
 | Words for the team | A question (the ask ending) and an outcome (finish) | The agent's page, on the assignment      |
 | Its trail          | Notes, runs and actions                           | The agent's page                          |
 
-One output has no home yet: a **report**. A scout that tells the sales lead
-what changed this week can send an email, write a task or a note on a
-record, or build a page. None of them is a place where agents' findings
-collect. This is open (§14).
+**Post an update** collects a short plain-text finding for workspace readers
+without a record. Show updates newest first on the agent and in Home’s
+existing activity list. List them through REST, MCP, SDK and CLI. The run
+and tool call identify one post across retries. Tests hold the post.
+
+**Team messages.** Write to the agent’s answering WhatsApp number from
+your account’s linked WhatsApp. The signed Twilio form must have a visible
+From matching WaId. Use the existing signed-in, code-verified link, unique by
+phone, active before receipt, still fresh in this workspace with phone matching
+on. Require a current non-viewer member with WhatsApp access. A matching CRM
+person, hidden number, expired link or uncertain identity means external.
+Only the individual delivery carries the member’s name and ID. It follows
+the conversation it belongs to or starts work through the normal trigger.
+To steer another assignment or supply an answer, send
+`#<assignment UUID> <text>`. Route that context only to live work of the
+agent owning or answering this chat, never a test or a question for someone
+else. An invalid target gets no reply or fallback. This conveys information,
+leaving formal answers, permissions and private replies in the app.
+
+[Resend’s received email](https://resend.com/docs/api-reference/emails/retrieve-received-email)
+exposes headers and From without a documented trusted mailbox identity.
+Even passing SPF, DKIM and DMARC can establish domain alignment only.
+Keep email external, including mail from a member’s verified address.
 
 ## 8. Safety: two levels
 
@@ -678,7 +697,7 @@ added to it:
 
 - An instruction given three months ago, no longer among the recent
   messages, is still followed.
-- A member answers the agent's question by email. The next day the patient
+- A linked member supplies the answer by WhatsApp in the same assignment. The next day the patient
   calls, and the agent knows the answer before it says hello.
 
 ## 14. Open items
@@ -697,13 +716,11 @@ With the step that needs them:
 
 | # | Open item | Suggested answer |
 | - | --------- | ---------------- |
-| 4 | **Reports for people** (step 2 or later). Where findings land when they are for a person and belong to no record | Not built; left out of step 2. Until then a scout sends an email. The suggestion was one more tool, "post an update", shown on the agent's page |
 | 5 | **Sharing an address** (step 3). "Can we move both appointments?" | Built in step 3: one live assignment owns a channel, number and person, across agents ([contract §5.1](agents-rebuild-step-3.md#51-whose-conversation-it-is)). The two-children case is checked in the clinic's eval in step 5 |
 | 6 | **The chat pause** (step 3) | Built with 4 seconds since the latest message and 15 in total. Tune on real chats |
 | 7 | **Chat speed on Lambda** (step 3) | Measured: a median of 9.3 s, of which waking and starting take 0.1 s. No worker ([contract §12](agents-rebuild-step-3.md#12-done-means)) |
 | 8 | **Events during a call** (step 3) | Built as suggested: they wait, and the run after the call handles them |
 | 9 | **Asking the text agent during a call.** A tool the speech model calls when the brief is not enough | Not built. Later, if real calls show the brief falling short |
-| 10 | **A member messaging over WhatsApp or email** | Not built. Members use the agent's page, the Assistant, MCP, the CLI and the SDK |
 | 11 | **Summary quality** (built) | The agent's own model writes it, told to keep commitments and preferences. Notes are the safety net. The three-month case of §13 is the check |
 
 Product choices:

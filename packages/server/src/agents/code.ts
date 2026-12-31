@@ -102,6 +102,7 @@ export const schemaOf = (schema: z.ZodType) =>
 /** The assignment tools code may call, with what each does to the world outside its run. */
 export const STEP_TOOLS = [
   'history_read',
+  'post_update',
   'notes_update',
   'wakeup_set',
   'wakeup_cancel',

@@ -306,6 +306,19 @@ describe.concurrent('a test', () => {
     expect(items.find(({ tool }) => tool === 'finish')).toMatchObject({ names: {} });
   }, 60_000);
 
+  it('holds a report outside the workspace feed', async () => {
+    const w = tests(await agentWorld(db));
+    const agent = await w.draft(w.definition());
+    const { id } = await w.tried(agent, { goal: 'Report changes.' }, [
+      call('post_update', { text: 'Test only.' }),
+      finish(),
+    ]);
+    expect(
+      (await w.agents.actions(w.caller, id)).items.find(({ tool }) => tool === 'post_update'),
+    ).toMatchObject({ held: true });
+    expect((await w.agents.updates(w.caller)).items).toEqual([]);
+  });
+
   it('holds a message to other work, which never hears of it', async () => {
     const w = tests(await agentWorld(db));
     const dana = await person(w);

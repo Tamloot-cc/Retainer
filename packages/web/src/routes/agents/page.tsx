@@ -17,6 +17,7 @@ import {
   Tabs,
 } from '../../ui/index.js';
 import { EditChatPanel, EditChatToggle, useEditChat } from '../agent/edit-chat.js';
+import { AgentUpdates } from '../agents/updates.js';
 import { OperationFailure } from '../automations/failure.js';
 import { Strip } from '../jobs/decision.js';
 import { QueryError } from '../state.js';
@@ -170,7 +171,7 @@ function AgentView({ agent, failure }: { agent: AgentDetail; failure: ReactNode 
         </div>
         <AgentLine
           id={agent.id}
-          read={['get_agent', 'list_assignments']}
+          read={['get_agent', 'list_assignments', 'list_agent_updates']}
           write={['save_agent_version', 'set_agent_state']}
         />
         {failure}
@@ -243,6 +244,7 @@ function AgentView({ agent, failure }: { agent: AgentDetail; failure: ReactNode 
             {can('start_assignment') && agent.state === 'on' ? (
               <GiveTask agentId={agent.id} />
             ) : null}
+            <AgentUpdates agent={agent.id} />
             <AgentAssignments
               agent={agent}
               show={search.show}

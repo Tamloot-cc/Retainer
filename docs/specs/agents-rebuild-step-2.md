@@ -155,6 +155,7 @@ names and inputs, plus a step name in front:
 | `upsert_record`, `remember`, `log_event`             | write  |                                        |
 | `email_send`, `email_reply`                          | send   | Same ownership, gap, stop and limit rules |
 | `history_read`                                       | read   |                                        |
+| `post_update` | workspace | Plain text, 1–4,000 characters. A completed action is one update. Tests hold it. |
 | `notes_update`, `wakeup_set`, `wakeup_cancel`, `watch_set`, `watch_cancel` | own | |
 | `assignment_start`                                   | write  | `{ goal, instructions?, about?, key? }` for this same agent, acting for the same member. With `key: 'record'` it needs `about`, and a live assignment is woken. The start and the step's result commit together |
 | each listed extension tool                           | its own | On the bound account                  |

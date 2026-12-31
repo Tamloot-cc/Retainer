@@ -25,6 +25,7 @@ export type ReceivedMessage = {
   from: string;
   sid: string;
   body: string;
+  verifiedPhone?: string | undefined;
   profileName?: string | undefined;
   attachment?: { id?: string; type?: string } | undefined;
   at: Date;

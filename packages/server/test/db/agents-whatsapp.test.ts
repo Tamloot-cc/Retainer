@@ -16,6 +16,48 @@ const text = (to: string, body: string) => call('whatsapp_send', { to, text: bod
 const waits = call('wait', { for: 'reply', note: 'Waiting for their answer.' });
 
 describe('receiving', () => {
+  it('attributes only a matching signed WhatsApp sender without a customer match', async () => {
+    const w = await whatsappWorld(db);
+    const phone = newPhone();
+    const agent = await w.agent(w.answering);
+    await w.owner`insert into agent_whatsapp_links(workspace_id,user_id,phone,activated_at,last_used_at)
+      values(${w.workspaceId},${w.ada.id},${phone.slice(1)},now()-interval '1 minute',now())`;
+    const extra = { WaId: phone.slice(1), ProfileName: 'External' };
+    await w.write(phone, 'Move it to Monday.', { extra });
+    const id = required((await w.jobs(agent.id))[0]).id;
+    const peer = await w.start(agent.id, { goal: 'Check the delivery date.' });
+    await w.run(peer, [call('ask', { question: 'When should it arrive?' })]);
+    await w.write(phone, `#${peer}`, { extra });
+    await w.write(phone, `#${peer}: No guidance`, { extra });
+    expect((await w.inbox(id)).map((row) => row.kind)).toEqual(['start']);
+    const sid = newSid();
+    await w.write(phone, `#${peer} Next week.`, { extra, sid });
+    await w.write(phone, `#${peer} Next week.`, { extra, sid });
+    const replies = (await w.inbox(peer)).filter(({ kind }) => kind === 'message');
+    expect(replies).toHaveLength(1);
+    expect(replies[0]?.payload).toMatchObject({ teammate: { id: w.ada.id }, text: 'Next week.' });
+    expect((await w.agents.getAssignment(w.caller, peer)).openItems.questions).toHaveLength(1);
+    const question = required(
+      (await w.agents.getAssignment(w.caller, peer)).openItems.questions[0],
+    );
+    await Promise.all([
+      w.write(phone, `#${peer} Please double check.`, { extra }),
+      w.agents.answer(w.caller, peer, question.id, { text: 'Confirmed.' }),
+    ]);
+    expect((await w.inbox(peer)).filter(({ kind }) => kind === 'answer')).toHaveLength(1);
+    await w.write(phone, 'No proof.');
+    await w.person(phone);
+    await w.write(phone, 'Shared contact.', { extra });
+    await w.run(id, [
+      (turn) => {
+        expect(turn.context).toContain(`Workspace teammate Ada Admin (${w.ada.id})`);
+        expect(turn.context?.match(/Workspace teammate/g)).toHaveLength(1);
+        expect(turn.context).toContain('Shared contact.');
+        return finish();
+      },
+    ]);
+  });
+
   it('starts an assignment about the sender, which owns the chat and answers in it', async () => {
     const w = await whatsappWorld(db);
     const dana = newPhone();

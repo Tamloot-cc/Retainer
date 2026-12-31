@@ -715,6 +715,12 @@ export const commandGroups = [
         'agent test <agent> --file sample.json --idempotency-key test-1',
       ],
       [
+        'agent updates',
+        '[<agent>] [--cursor <cursor>]',
+        'Workspace · read findings from all agents or one agent, newest first',
+        'agent updates',
+      ],
+      [
         'agent conversations',
         '<agent> [--assignment <id>] [--channel <email|whatsapp|phone>] [--cursor <cursor>]',
         'Workspace · read what it and people said to each other, the latest first',

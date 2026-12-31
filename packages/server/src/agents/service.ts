@@ -12,6 +12,7 @@ import {
   type AgentSummary,
   type AgentTestReceipt,
   type AgentTriggerActivity,
+  type AgentUpdate,
   type AgentVersionDetail,
   type AgentVersionSaved,
   type AgentVersionSummary,
@@ -28,6 +29,7 @@ import {
   agentFilterSchema,
   agentMessageSchema,
   agentStateSchema,
+  agentUpdateFilterSchema,
   answerQuestionSchema,
   assignmentFilterSchema,
   type CreateAgentInput,
@@ -77,7 +79,7 @@ import { closeJob, isLiveJob, jobClock, lockJob, runsUsed } from '../job-runtime
 import type { JobAction, JobView } from '../job-runtime/types.js';
 import { wakeAgents } from '../job-runtime/wake.js';
 import { pendingWakeups } from '../job-runtime/wakeups.js';
-import { withoutPageKeys } from '../page-address.js';
+import { withoutPageAddresses, withoutPageKeys } from '../page-address.js';
 import { requireObject } from '../records/service.js';
 import { getSchema } from '../schema/compiled.js';
 import { actForPerson, readTrust, trustConnection, trustRequired } from '../trust.js';
@@ -1158,6 +1160,38 @@ export class Agents {
     const row = await assignmentRow(tx, caller.workspaceId, id);
     if (!row) throw notFound('assignment');
     return assignmentSummary(row, reads(caller));
+  }
+
+  async updates(
+    caller: Caller,
+    input: PageInput & { agent?: string } = {},
+  ): Promise<AgentPage<AgentUpdate>> {
+    this.reader(caller);
+    const { agent, cursor, limit } = pageInput.extend(agentUpdateFilterSchema.shape).parse(input);
+    const ws = caller.workspaceId;
+    return this.tx(caller, async (tx) => {
+      if (agent) await this.row(tx, caller, agent);
+      // The settled call itself is the post. Replaying a decision reuses the same action.
+      const rows = await tx<(AgentUpdate & { stamp: string })[]>`select a.id,j.plan_id as "agentId",
+          v.name as "agentName",j.id as "assignmentId",a.request->'input'->>'text' as text,
+          a.finished_at::text as stamp
+        from job_actions a join jobs j on j.workspace_id=a.workspace_id and j.id=a.job_id
+        join job_plan_versions v on v.workspace_id=j.workspace_id and v.id=j.version_id
+        where a.workspace_id=${ws} and j.plan_kind='agent' and j.test is null
+          and a.kind='agent_tool' and a.operation='post_update' and a.status='done' and not a.held and a.finished_at is not null
+          ${agent ? tx`and j.plan_id=${agent}` : tx``}
+          and ${after(tx, tx`a.finished_at`, tx`a.id`, cursor, true)}
+        order by a.finished_at desc,a.id desc limit ${limit + 1}`;
+      const { items, nextCursor } = page(rows, limit);
+      return {
+        items: items.map(({ stamp, ...item }) => ({
+          ...item,
+          text: withoutPageAddresses(item.text),
+          postedAt: new Date(stamp).toISOString(),
+        })),
+        nextCursor,
+      };
+    });
   }
 
   /**

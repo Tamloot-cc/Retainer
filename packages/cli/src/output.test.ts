@@ -667,6 +667,8 @@ it('sends each agent command to its route', async () => {
         'GET /v1/agents/a/conversations?channel=email',
       ],
       [['agent', 'conversation', 'a', 'k'], 'GET /v1/agents/a/conversations/k'],
+      [['agent', 'updates'], 'GET /v1/agent-updates'],
+      [['agent', 'updates', agent], `GET /v1/agent-updates?agent=${agent}`],
       [['assignments', agent], `GET /v1/assignments?agent=${agent}`],
       [
         ['assignments', agent, '--about', about, '--state', 'live'],

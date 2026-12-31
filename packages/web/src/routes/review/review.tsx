@@ -69,6 +69,7 @@ import {
 import { usePageShortcuts } from '../../ui/shortcut-page.js';
 import { AssignmentQuestionCard } from '../agents/question.js';
 import { type AskedByAgent, useAgentQuestions } from '../agents/state.js';
+import { AgentUpdates } from '../agents/updates.js';
 import { AccountAccessRequests, useAccessRequests } from '../automations/access-requests.js';
 import { AgentChangesSection } from '../automations/agent-changes.js';
 import { MergeSuggestionCard } from '../records/merge.js';
@@ -793,6 +794,7 @@ export function ReviewPage({ preview = false }: { preview?: boolean } = {}) {
               : ''}
           </h2>
         )}
+        {!preview && filter === 'all' && <AgentUpdates />}
         {!simple && filter === 'all' && (
           <AccountAccessRequests items={accessRequests.data?.items} />
         )}
@@ -1277,6 +1279,7 @@ export function ReviewPage({ preview = false }: { preview?: boolean } = {}) {
             }}
           />
         ) : null}
+        {preview && <AgentUpdates />}
         {preview && <AgentChangesSection />}
       </HomeScroll>
     </Page>

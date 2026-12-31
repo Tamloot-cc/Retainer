@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import { recordingOptions } from '../../src/api/app.js';
 import { inWorkspace, type Tx } from '../../src/db/tx.js';
+import { routeJobDelivery } from '../../src/job-runtime/delivery.js';
 import { storeLateTranscript } from '../../src/recordings/log.js';
 import type { RecordingRow } from '../../src/recordings/types.js';
 import { readRecord } from '../../src/records/service.js';
@@ -377,6 +378,27 @@ describe('a call that comes in', () => {
     ]);
     const [question] = (await w.agents.getAssignment(w.caller, id)).openItems.questions;
     await w.agents.answer(w.caller, id, required(question).id, { option: 'Yes' });
+    const planId = (await w.agents.getAssignment(w.caller, id)).agentId;
+    for (const [body, isMember] of [
+      ['Offer Thursday.', true],
+      ['Offer Saturday.', false],
+    ] as const) {
+      await inWorkspace(w.sql, w.workspaceId, (tx) =>
+        routeJobDelivery(tx, w.workspaceId, {
+          planId,
+          sourceKind: 'whatsapp_message',
+          sourceScope: 'sample',
+          sourceId: body,
+          kind: 'message',
+          payload: {
+            channel: 'whatsapp',
+            text: body,
+            ...(isMember ? { teammate: { id: w.ada.id, name: 'Team' } } : {}),
+          },
+          jobIds: [id],
+        }),
+      );
+    }
     await w.owner`update jobs set conversation_summary=${w.owner.json({
       text: 'Only morning appointments.',
       count: 3,
@@ -384,6 +406,8 @@ describe('a call that comes in', () => {
       through: new Date().toISOString(),
     })} where id=${id}`;
     const speaker = await required(await w.ring(to)).claim();
+    expect(speaker.session.instructions).toContain('Offer Thursday.');
+    expect(speaker.session.instructions).not.toContain('Offer Saturday.');
     expect(speaker.session.instructions).toContain('Only morning appointments.');
     expect(speaker.session.instructions).toContain('Confirm ten in the morning.');
     expect(speaker.session.instructions).toContain('Is Tuesday at ten free?');

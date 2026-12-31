@@ -158,6 +158,7 @@ const onlyOptions: Record<string, readonly (keyof Options)[]> = {
   'whatsapp chat': ['cursor'],
   'whatsapp page': [],
   assignments: ['about', 'attention', 'kind', 'state', 'cursor'],
+  'agent updates': ['cursor'],
   'agent conversations': ['assignment', 'channel', 'cursor'],
   'agent conversation': ['cursor'],
 };
@@ -200,6 +201,7 @@ function validateArguments(command: string, args: string[], options: Options) {
     command === 'page push' ||
     (command === 'page pull' && args.length > 0) ||
     command === 'whatsapp page' ||
+    command === 'agent updates' ||
     command === 'assignments';
   const many = command === 'record delete' && args.length > 0;
   if (many) required(options.reason, '--reason');
@@ -1532,6 +1534,8 @@ async function execute(ctx: CommandContext, command: string, args: string[]): Pr
           : await api.messageAssignment(first(), message),
       );
     }
+    case 'agent updates':
+      return wrap(await api.agentUpdates({ agent: args[0], cursor: options.cursor }));
     case 'assignments':
       return wrap(
         await api.assignments({
