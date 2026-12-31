@@ -22,6 +22,8 @@ import {
 import { expect, it } from 'vitest';
 import { googleCalendarManifest } from '../../../runner/src/google-calendar-contract.js';
 import { revokeCliLogin } from '../../src/accounts/cli-logins.js';
+import { jobRules } from '../../src/agents/rules.js';
+import { jobToolGrant } from '../../src/agents/tool-contracts.js';
 import { cliOAuthSettings, lookupOAuthToken, oauthSettings } from '../../src/auth/oauth-token.js';
 import { inWorkspace, lockWhatsAppAuthorization } from '../../src/db/tx.js';
 import { ExtensionCatalog } from '../../src/extensions/catalog.js';
@@ -29,8 +31,6 @@ import { installedTools } from '../../src/extensions/tools.js';
 import { lockJobConfiguration } from '../../src/job-runtime/delivery.js';
 import { discoverJobWorkspaces, JobEngine } from '../../src/job-runtime/engine.js';
 import { processJobPreview } from '../../src/jobs/previews.js';
-import { jobRules } from '../../src/jobs/rules.js';
-import { jobToolGrant } from '../../src/jobs/tool-contracts.js';
 import {
   assignCustomerNumber,
   unassignCustomerNumber,

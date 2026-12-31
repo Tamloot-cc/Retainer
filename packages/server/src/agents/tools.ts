@@ -40,7 +40,6 @@ import {
   type Json,
   jobAccountTarget,
 } from '../job-runtime/types.js';
-import { jobRules } from '../jobs/rules.js';
 import { matchEmails } from '../records/participant-matches.js';
 import { getSchema } from '../schema/compiled.js';
 import { SendRefused } from './addresses.js';
@@ -48,6 +47,7 @@ import { codeInputValidator, STEP_TOOLS, schemaOf } from './code.js';
 import { checkToolInput, type ListedTool } from './extension-tools.js';
 import type { MailAdapter } from './mail.js';
 import { decidePhoneCall } from './phone.js';
+import { jobRules } from './rules.js';
 import { decideWhatsApp } from './whatsapp.js';
 
 /**

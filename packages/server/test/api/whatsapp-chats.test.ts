@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { RetainerClient } from '@retainer/sdk';
 import type { Session, WhatsAppChat, WhatsAppChatDetail } from '@retainer/shared';
 import { expect, it } from 'vitest';
+import { whatsappNumbers } from '../../src/agents/whatsapp.js';
 import { type Caller, oauthActorId } from '../../src/caller.js';
 import { RUNTIME_ROLE } from '../../src/db/client.js';
 import {
@@ -9,7 +10,6 @@ import {
   setCustomerNumberWhatsApp,
   unassignCustomerNumber,
 } from '../../src/operator/customer-numbers.js';
-import { whatsappNumbers } from '../../src/voice-agents/numbers.js';
 import { saveReceived, saveSent } from '../../src/whatsapp-channel/messages.js';
 import { setWhatsAppPage } from '../../src/whatsapp-chats/service.js';
 import {

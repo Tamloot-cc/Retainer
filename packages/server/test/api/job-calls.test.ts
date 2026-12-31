@@ -20,6 +20,7 @@ import {
 } from '@retainer/shared';
 import twilioSdk from 'twilio';
 import { beforeEach, expect, it, vi } from 'vitest';
+import { jobRules } from '../../src/agents/rules.js';
 import { createJobsApi } from '../../src/api/routes/jobs-service.js';
 import { Automations } from '../../src/automations/service.js';
 import { FeatureBuilds } from '../../src/builds/service.js';
@@ -40,7 +41,6 @@ import { enqueueJobAgent, jobAgentTool, jobAgentWorker } from '../../src/jobs/ag
 import { jobCapabilities } from '../../src/jobs/capabilities.js';
 import { jobSdkDescription } from '../../src/jobs/check.js';
 import { jobRecordActions } from '../../src/jobs/record-actions.js';
-import { jobRules } from '../../src/jobs/rules.js';
 import { Jobs } from '../../src/jobs/service.js';
 import { JobSources } from '../../src/jobs/sources.js';
 import { logEventFor } from '../../src/memory/service.js';

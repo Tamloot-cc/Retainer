@@ -6,21 +6,28 @@ import { bindAgentAccounts } from '../agents/definition.js';
 import { ExtensionTools } from '../agents/extension-tools.js';
 import { FunctionQueue } from '../agents/functions.js';
 import { extensionMailboxes } from '../agents/mail.js';
+import { jobModelWorker } from '../agents/model-actions.js';
 import { modelUsd } from '../agents/prices.js';
+import { jobRules } from '../agents/rules.js';
 import { AgentRuntime } from '../agents/runtime.js';
 import { Agents } from '../agents/service.js';
 import { codeSurface } from '../agents/surface.js';
 import { AgentTriggers } from '../agents/triggers.js';
 import { AgentChecks } from '../agents/versions.js';
 import { AgentWhatsApp, type AgentWhatsAppProvider } from '../agents/whatsapp-send.js';
-import { accountsMode, accountsOrigin, type Config, customerApiConfig } from '../config.js';
-import type { Sql } from '../db/client.js';
+import {
+  accountsMode,
+  accountsOrigin,
+  type Config,
+  customerApiConfig,
+  EXECUTOR_ROLE,
+  ownerDatabaseUrl,
+} from '../config.js';
+import { createSql, type Sql } from '../db/client.js';
 import type { RuntimeCatalog } from '../extension-runtime/availability.js';
 import { ExtensionQueue } from '../extension-runtime/queue.js';
 import type { RunTokens } from '../extension-runtime/tokens.js';
 import { discoverJobWorkspaces, JobEngine } from '../job-runtime/engine.js';
-import { jobModelWorker } from '../jobs/model-actions.js';
-import { jobRules } from '../jobs/rules.js';
 import { log } from '../log.js';
 import { agentToolHost } from '../mcp/agent-tools.js';
 import type { CustomerDialer } from '../voice-agent-runtime/provider.js';
@@ -55,6 +62,17 @@ function directTwilio(config: Config): AgentPhoneProvider | undefined {
         dialer: twilioDialer(account, token),
       }
     : undefined;
+}
+
+/** Finds the workspaces with work that is due, across all of them. */
+export function jobDiscoverySql(config: Config) {
+  return config.RETAINER_EXECUTOR_DATABASE_URL
+    ? createSql(config.RETAINER_EXECUTOR_DATABASE_URL, { max: 1, statementTimeoutMs: 5_000 })
+    : createSql(ownerDatabaseUrl(config), {
+        role: EXECUTOR_ROLE,
+        max: 1,
+        statementTimeoutMs: 5_000,
+      });
 }
 
 /**

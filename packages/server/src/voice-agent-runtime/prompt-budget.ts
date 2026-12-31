@@ -1,5 +1,4 @@
 import { type CustomerSession, liveInstructions } from '@retainer/shared';
-import { boundedBrief } from './scope.js';
 
 // GPT-Live allows 16,384 initial tokens and 500 per append. Leave room for
 // tokenizer differences and the time, zone and record label at answer time.
@@ -45,4 +44,22 @@ export async function fitOutboundBrief(
   if (tokens(brief) <= remaining) return brief;
   // One less: the budget charges a comma for every entry, boundedBrief all but the first.
   return boundedBrief(JSON.parse(brief) as unknown[], remaining - 1, tokens);
+}
+
+/** The first entries that fit, as JSON. One that does not fit is left out, and smaller ones after it may go in. */
+export function boundedBrief(
+  entries: unknown[],
+  limit: number,
+  measure = (json: string) => json.length,
+) {
+  const result: string[] = [];
+  let size = 2;
+  for (const entry of entries) {
+    const json = JSON.stringify(entry);
+    const extra = measure(json) + Number(result.length > 0);
+    if (size + extra > limit) continue;
+    result.push(json);
+    size += extra;
+  }
+  return `[${result.join(',')}]`;
 }

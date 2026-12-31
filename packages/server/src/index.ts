@@ -24,20 +24,22 @@ import {
   type Sql,
 } from './db/client.js';
 import { applyLogins } from './db/logins.js';
-import { agentCodeWorkerFrom, agentsFrom, agentWorkerFrom } from './extension-control/agents.js';
+import {
+  agentCodeWorkerFrom,
+  agentsFrom,
+  agentWorkerFrom,
+  jobDiscoverySql,
+} from './extension-control/agents.js';
 import { createExtensionControlApp } from './extension-control/app.js';
 import { extensionServices } from './extension-control/configuration.js';
-import {
-  createJobExecutor,
-  jobDiscoverySql,
-  jobExecutable,
-} from './extension-control/job-execution.js';
+import { createJobExecutor, jobExecutable } from './extension-control/job-execution.js';
 import { jobRuntimeFrom } from './extension-control/job-runtime.js';
 import { setAgentWake } from './job-runtime/wake.js';
 import { log, setLogLevel } from './log.js';
 import { bootstrap, firstBootBanner } from './operator/bootstrap.js';
 import { rebuildLinkedInIdentifiers } from './records/rebuild-linkedin.js';
 import { rebuildSearchText } from './records/rebuild-search.js';
+import { sweepAgentCalls } from './worker/agent-calls.js';
 import { startWorker } from './worker/index.js';
 import { startMailer } from './worker/mail.js';
 import { startPurger } from './worker/purge.js';
@@ -227,6 +229,7 @@ if (config.RETAINER_ROLE === 'api') {
     const timer = setInterval(() => {
       running = running
         .then(() => sweepVoiceAgents(linesSql, () => stopped, lines))
+        .then(() => sweepAgentCalls(linesSql, () => stopped))
         .catch((error: unknown) =>
           log.error(`Customer conversation maintenance failed: ${(error as Error).message}`),
         );

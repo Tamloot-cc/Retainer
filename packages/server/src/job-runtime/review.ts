@@ -1,13 +1,9 @@
-import { gmailRegistrationId } from '@retainer/extension/gmail-provider';
 import {
   type AccessItem,
   type Allowed,
-  GOOGLE_CALENDAR_REGISTRATION_ID,
   jobGrantCeiling,
   type JobGrantCeiling as PresentedGrant,
-  RESEND_INBOX_REGISTRATION_ID,
   type RecordAction,
-  type ToolRole,
 } from '@retainer/shared';
 import type { Caller } from '../caller.js';
 import { canDecide, currentCliRole } from '../db/cli.js';
@@ -17,6 +13,7 @@ import { requestHash } from '../idempotency.js';
 import type { CompiledSchema } from '../schema/compiled.js';
 import { jobCliIdentity } from './cli-access.js';
 import { missedStart, startTimePassed } from './start-time.js';
+import { toolPermission, toolRole } from './tool-roles.js';
 import type { JobGrantCeiling, JobVersion, JobView, PlanKind } from './types.js';
 
 export function canEditJobPlan(
@@ -34,34 +31,6 @@ const recordPermission = new Map<string, { label: string; actions: RecordAction[
   ['records.patch', { label: 'Update', actions: ['update'] }],
   ['records.remember', { label: 'Remember facts about', actions: ['remember'] }],
 ]);
-
-const toolPermission = new Map<string, { label: string; role: ToolRole }>([
-  [`${gmailRegistrationId}:gmail_send_email`, { label: 'Send Gmail messages', role: 'email_send' }],
-  [
-    `${RESEND_INBOX_REGISTRATION_ID}:inbox_send_email`,
-    { label: 'Send email from the workspace inbox', role: 'email_send' },
-  ],
-  [
-    `${RESEND_INBOX_REGISTRATION_ID}:inbox_reply`,
-    { label: 'Reply to email in the workspace inbox', role: 'email_send' },
-  ],
-  [
-    `${GOOGLE_CALENDAR_REGISTRATION_ID}:google_calendar_create_event`,
-    { label: 'Create Google Calendar events', role: 'calendar_book' },
-  ],
-  [
-    `${GOOGLE_CALENDAR_REGISTRATION_ID}:google_calendar_update_event`,
-    { label: 'Update Google Calendar events', role: 'calendar_move' },
-  ],
-  [
-    `${GOOGLE_CALENDAR_REGISTRATION_ID}:google_calendar_cancel_event`,
-    { label: 'Cancel Google Calendar events', role: 'calendar_cancel' },
-  ],
-]);
-
-export function toolRole(registrationId: string, operation: string) {
-  return toolPermission.get(`${registrationId}:${operation}`)?.role ?? null;
-}
 
 /** `registration:operation` of every tool that emails a person. */
 export const EMAIL_TOOLS = [...toolPermission].flatMap(([key, { role }]) =>

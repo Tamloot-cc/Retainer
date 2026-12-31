@@ -9,6 +9,8 @@ import {
   voiceAgentDefinition,
 } from '@retainer/shared';
 import { expect, it, vi } from 'vitest';
+import { jobRules } from '../../src/agents/rules.js';
+import { jobToolBinding, jobToolGrant, jobToolReady } from '../../src/agents/tool-contracts.js';
 import { createJobsApi } from '../../src/api/routes/jobs-service.js';
 import { createApiKey } from '../../src/auth/keys.js';
 import type { Caller } from '../../src/caller.js';
@@ -29,9 +31,7 @@ import {
 } from '../../src/jobs/agent-bridge.js';
 import { jobPageLinks } from '../../src/jobs/page-links.js';
 import { jobRecordActions } from '../../src/jobs/record-actions.js';
-import { jobRules } from '../../src/jobs/rules.js';
 import { Jobs } from '../../src/jobs/service.js';
-import { jobToolBinding, jobToolGrant, jobToolReady } from '../../src/jobs/tool-contracts.js';
 import {
   assignCustomerNumber,
   setCustomerNumberWhatsApp,

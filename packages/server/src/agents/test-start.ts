@@ -9,13 +9,13 @@ import { jsonValue, type Tx } from '../db/tx.js';
 import { AppError } from '../errors.js';
 import { requestHash } from '../idempotency.js';
 import type { DeliveryKind, JobInput, JobTest, Json } from '../job-runtime/types.js';
-import { recordMatches } from '../jobs/rules.js';
 import { normalizeEmail } from '../records/derive.js';
 import { matchEmails } from '../records/participant-matches.js';
 import { getSchema } from '../schema/compiled.js';
 import type { Address } from './addresses.js';
 import { definitionMailbox } from './definition.js';
 import type { Mailboxes } from './mail.js';
+import { recordMatches } from './rules.js';
 import { triggerEvent, triggerWork } from './triggers.js';
 import { agentNumber, personTargets } from './whatsapp.js';
 

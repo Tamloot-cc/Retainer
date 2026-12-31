@@ -103,16 +103,6 @@ export function registerAutomationTools(
     (input) => run(caller, 'write', () => service.requestChange(caller, surface, input)),
   );
   server.registerTool(
-    'list_agent_changes',
-    {
-      description:
-        'List what agents did for your person in the last seven days: what went live and what changed, by which agent, and whether it can still be undone. Undo one with undo_change.',
-      inputSchema: z.strictObject({}),
-      annotations: { readOnlyHint: true, openWorldHint: false },
-    },
-    () => run(caller, 'read', () => service.agentChanges(caller, surface)),
-  );
-  server.registerTool(
     'preview_automation',
     {
       description:

@@ -8,6 +8,7 @@ import {
   jobRuntimeContextSchema,
 } from '@retainer/shared';
 import { z } from 'zod';
+import { jobRules } from '../agents/rules.js';
 import { queryCalendarInTransaction } from '../calendars/read.js';
 import type { Sql } from '../db/client.js';
 import { inWorkspace, type Tx } from '../db/tx.js';
@@ -32,7 +33,6 @@ import { timelineInputSchema, timelinePage } from '../retrieval/timeline.js';
 import { type CompiledObject, type CompiledSchema, getSchema } from '../schema/compiled.js';
 import { readJobEventContent } from './evidence.js';
 import { jobMembers, readsMembers } from './members.js';
-import { jobRules } from './rules.js';
 
 type ReadRequest = z.infer<typeof jobReadRequestSchema>;
 export type JobActionGuard = (tx: Tx) => Promise<void>;

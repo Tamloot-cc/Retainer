@@ -7,8 +7,8 @@ import {
 } from '@retainer/shared';
 import { countTokens } from 'gpt-tokenizer/encoding/o200k_base';
 import { expect, it } from 'vitest';
+import { compileCustomerSession } from '../voice-agents/session.js';
 import { fitOutboundBrief, fitsOutboundPrompt } from './prompt-budget.js';
-import { compileCustomerSession } from './session.js';
 
 const compile = (brief: string): CustomerSession => ({
   instructions: ' hello'.repeat(14000) + brief,

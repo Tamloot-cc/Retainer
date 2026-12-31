@@ -1,11 +1,10 @@
 import type { Actor, AgentChange, VoiceAgentDefinition } from '@retainer/shared';
-import { recentSavedChanges } from '../db/saved-undo.js';
 import type { Tx } from '../db/tx.js';
-import { liveJobMember } from '../job-runtime/authority.js';
 import { jobExternalAccess } from '../job-runtime/calls.js';
 import { jobAccess } from '../job-runtime/review.js';
 import type { JobVersion } from '../job-runtime/types.js';
 import { addsJobPower } from '../jobs/power.js';
+import { agentName, personName, savedAgentChanges } from '../reads/saved-changes.js';
 import { getSchema } from '../schema/compiled.js';
 import { addsVoicePower } from '../voice-agents/power.js';
 
@@ -22,15 +21,6 @@ export type LiveNotice = {
   path: string;
 };
 
-/** The agent's own name. Its actor also says whom it works for, which the reader knows. */
-const agentName = (origin: Actor, person: string | null) => {
-  const name = (origin.type === 'agent' ? origin.name : origin.via) || 'Your agent';
-  const suffix = ` for ${person}`;
-  return person && name.endsWith(suffix) ? name.slice(0, -suffix.length) : name;
-};
-/** Members the runtime may name: the workspace's own. */
-const personName = async (tx: Tx, workspaceId: string, userId: string) =>
-  (await liveJobMember(tx, workspaceId, userId))?.user_name ?? null;
 const decidePath = (slug: string, id: string) =>
   `/app/w/${encodeURIComponent(slug)}/automations/decide/${id}`;
 
@@ -139,10 +129,9 @@ export async function recentAutomationChanges(
       and (r.cancelled_at is null or r.undo is not null)
       and coalesce(r.live_at,r.updated_at)>now()-interval '7 days'
     order by at desc,r.id limit 50`;
-  const saved = await recentSavedChanges(tx, workspaceId, ownerId);
-  if (!rows.length && !saved.length) return [];
+  const saved = await savedAgentChanges(tx, workspaceId, ownerId);
+  if (!rows.length) return saved;
   const person = await personName(tx, workspaceId, ownerId);
-  const [ws] = await tx<{ slug: string }[]>`select slug from workspaces where id=${workspaceId}`;
   const automations = rows.map(
     (row): AgentChange => ({
       kind: 'automation',
@@ -157,24 +146,5 @@ export async function recentAutomationChanges(
       path: decidePath(row.slug, row.id),
     }),
   );
-  const items = saved.map(
-    (row): AgentChange => ({
-      kind: row.kind,
-      id: row.id,
-      title: row.name,
-      summary: null,
-      agent: agentName(row.actor, person),
-      at: row.at.toISOString(),
-      live: false,
-      change: row.created ? 'created' : row.deleted ? 'deleted' : 'edited',
-      undo: row.undone ? null : { id: row.id },
-      undone: row.undone,
-      path:
-        // It exists unless this change deleted it, or created it and was undone.
-        row.kind === 'dashboard' && !(row.undone ? row.created : row.deleted)
-          ? `/app/w/${encodeURIComponent(ws?.slug ?? '')}/dashboards/${row.item_id}`
-          : null,
-    }),
-  );
-  return [...automations, ...items].sort((a, b) => b.at.localeCompare(a.at)).slice(0, 50);
+  return [...automations, ...saved].sort((a, b) => b.at.localeCompare(a.at)).slice(0, 50);
 }

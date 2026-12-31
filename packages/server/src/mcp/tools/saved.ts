@@ -1,5 +1,6 @@
 import type { McpServer } from '@modelcontextprotocol/server';
 import { z } from 'zod';
+import { missingScope } from '../../auth/middleware.js';
 import type { Automations } from '../../automations/service.js';
 import type { BuildSurface } from '../../builds/service.js';
 import type { Caller } from '../../caller.js';
@@ -114,6 +115,19 @@ export function registerSavedTools(
     },
     ({ id }) => run(caller, 'write', () => deleteDashboard(sql, caller, id)),
   );
+  // A person's agents did them, so a connection without a person has none.
+  const person = caller.person && !caller.apiKey && !caller.staff && !missingScope(caller, 'write');
+  if (automations && (surface !== 'mcp' || person))
+    server.registerTool(
+      'list_agent_changes',
+      {
+        description:
+          'List what agents did for your person in the last seven days: what went live and what changed, by which agent, and whether it can still be undone. Undo one with undo_change.',
+        inputSchema: z.strictObject({}),
+        annotations: { readOnlyHint: true, openWorldHint: false },
+      },
+      () => run(caller, 'read', () => automations.agentChanges(caller, surface)),
+    );
   server.registerTool(
     'undo_change',
     {

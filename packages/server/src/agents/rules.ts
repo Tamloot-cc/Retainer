@@ -1,12 +1,14 @@
 import { isMemberSet, type JobRecordFilter } from '@retainer/shared';
 import type { Tx } from '../db/tx.js';
 import { AppError } from '../errors.js';
-import type { JobRules } from '../job-runtime/types.js';
+import type { JobRules, TriggerSource } from '../job-runtime/types.js';
 import { resolveMemberFilter } from '../records/members.js';
 import { mapFilter } from '../records/plan-data.js';
 import { matchingRecords } from '../records/query.js';
 import { type CompiledObject, type CompiledSchema, getSchema } from '../schema/compiled.js';
-import type { JobTriggerSpec } from './consent.js';
+
+/** A source as it is saved, or one a schema change still names by its object. */
+type FilteredSource = TriggerSource | { objectId: string };
 
 /** A trigger or rule filter that no longer fits the schema (jobs-upgrade §7.1). */
 export const invalidJobFilter = (message: string) => new AppError(422, 'invalid_filter', message);
@@ -55,7 +57,7 @@ export async function resolveJobFilter<T extends JobRecordFilter | undefined>(
 }
 
 /** A trigger's source with the members its filter, or the value it waits for, names resolved. */
-export const resolveTriggerMembers = async <T extends JobTriggerSpec>(
+export const resolveTriggerMembers = async <T extends FilteredSource>(
   tx: Tx,
   schema: CompiledSchema,
   source: T,
@@ -64,8 +66,8 @@ export const resolveTriggerMembers = async <T extends JobTriggerSpec>(
 async function resolvedSource(
   tx: Tx,
   schema: CompiledSchema,
-  source: JobTriggerSpec,
-): Promise<JobTriggerSpec> {
+  source: FilteredSource,
+): Promise<FilteredSource> {
   const within = async (part: { objectTypeId: string; filter?: JobRecordFilter | undefined }) => {
     const filter = await resolveJobFilter(tx, schema, part.objectTypeId, part.filter);
     return filter ? { filter } : {};

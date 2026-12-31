@@ -7,6 +7,7 @@ import {
 import { type GmailComposeResult, isoDateTimeSchema } from '@retainer/shared';
 import type { Hono } from 'hono';
 import { z } from 'zod';
+import { jobRules } from '../../agents/rules.js';
 import { requireScope } from '../../auth/middleware.js';
 import type { Caller } from '../../caller.js';
 import type { Sql } from '../../db/client.js';
@@ -33,7 +34,6 @@ import {
 import { admitJob, lockJobAdmission } from '../../job-runtime/authority.js';
 import { findJobThreadOwner } from '../../job-runtime/delivery.js';
 import { jobGmailEnvelope } from '../../jobs/gmail-actions.js';
-import { jobRules } from '../../jobs/rules.js';
 import { withRead, withWrite } from '../../records/service.js';
 import { getSchema } from '../../schema/compiled.js';
 import {

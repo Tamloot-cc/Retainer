@@ -14,7 +14,6 @@ import {
 import { answeringVersion, lockJob } from '../job-runtime/state.js';
 import type { JobAction, JobLease } from '../job-runtime/types.js';
 import { lockWorkspaceTemplates, workspaceTemplates } from '../job-runtime/whatsapp.js';
-import { jobRules } from '../jobs/rules.js';
 import { CustomerSendRefused, type CustomerTypingSender } from '../voice-agent-runtime/provider.js';
 import {
   deliveryAdvances,
@@ -40,6 +39,7 @@ import {
 } from './addresses.js';
 import type { HoldGrant, OutsideService } from './mail.js';
 import { callAddress, phoneEnvelope } from './phone.js';
+import { jobRules } from './rules.js';
 import {
   agentNumber,
   checkWindow,

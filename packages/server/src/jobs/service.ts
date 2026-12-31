@@ -42,6 +42,16 @@ import {
   type WorkspaceRole,
 } from '@retainer/shared';
 import { z } from 'zod';
+import {
+  checkJobFilter,
+  jobFilterClause,
+  jobFilterObject,
+  jobRules,
+  resolveJobFilter,
+  resolveTriggerMembers,
+} from '../agents/rules.js';
+import { liveJobCount, lockJobFocus, sweepQuery } from '../agents/sources.js';
+import { jobToolBinding, jobToolReady, matchesJobTool } from '../agents/tool-contracts.js';
 import { type BuildSurface, prepareAccess } from '../builds/service.js';
 import { type Caller, oauthActorId } from '../caller.js';
 import { agentPlan, planAgent } from '../db/agent-work.js';
@@ -198,29 +208,8 @@ import {
   withinTriggerPower,
 } from './power.js';
 import { createJobPreview, jobPreviewAccess, readJobPreview } from './previews.js';
-import {
-  checkJobFilter,
-  jobFilterClause,
-  jobFilterObject,
-  jobRules,
-  resolveJobFilter,
-  resolveTriggerMembers,
-} from './rules.js';
-import {
-  authorityFor,
-  dueWithJitter,
-  JobSources,
-  liveJobCount,
-  lockJobFocus,
-  sweepQuery,
-  triggerAvailable,
-} from './sources.js';
-import {
-  changedJobAccount,
-  jobToolBinding,
-  jobToolReady,
-  matchesJobTool,
-} from './tool-contracts.js';
+import { authorityFor, dueWithJitter, JobSources, triggerAvailable } from './sources.js';
+import { changedJobAccount } from './tool-contracts.js';
 
 const sourceSchema = z.strictObject({
   name: jobPlanVersionInput.shape.name,

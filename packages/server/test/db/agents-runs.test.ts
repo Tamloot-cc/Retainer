@@ -1,6 +1,8 @@
 import { randomUUID } from 'node:crypto';
 import { describe, expect, it, vi } from 'vitest';
 import { localTools } from '../../src/agents/local-tools.js';
+import { jobModelWorker } from '../../src/agents/model-actions.js';
+import { jobRules } from '../../src/agents/rules.js';
 import { RUN_ANSWERS } from '../../src/agents/run.js';
 import type { Caller } from '../../src/caller.js';
 import type { Sql } from '../../src/db/client.js';
@@ -15,8 +17,6 @@ import { lockJobConfiguration, lockPlanRouting } from '../../src/job-runtime/del
 import { abandonDispatches, lockJob } from '../../src/job-runtime/state.js';
 import type { JobRun } from '../../src/job-runtime/types.js';
 import { cancelWatch } from '../../src/job-runtime/watches.js';
-import { jobModelWorker } from '../../src/jobs/model-actions.js';
-import { jobRules } from '../../src/jobs/rules.js';
 import { createRecord, deleteRecord, mergeRecord, patchRecord } from '../../src/records/service.js';
 import { getSchema } from '../../src/schema/compiled.js';
 import {

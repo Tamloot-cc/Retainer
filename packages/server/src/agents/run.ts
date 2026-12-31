@@ -36,8 +36,8 @@ import type {
   JobSettlement,
   Json,
 } from '../job-runtime/types.js';
-import { jobRules } from '../jobs/rules.js';
 import type { HoldGrant, OutsideService } from './mail.js';
+import { jobRules } from './rules.js';
 import { isEndingTool } from './tools.js';
 
 /** The answers a run may take from the model, counted over its attempts (§5.1). */

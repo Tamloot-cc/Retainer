@@ -11,7 +11,7 @@ import { after, page } from '../db/pagination.js';
 import { inWorkspace, type Tx } from '../db/tx.js';
 import { notFound } from '../errors.js';
 import { admitCaller } from '../extension-runtime/admission.js';
-import { toolRole } from '../job-runtime/review.js';
+import { toolRole } from '../job-runtime/tool-roles.js';
 import type { JobGrantCeiling } from '../job-runtime/types.js';
 import { type CompiledSchema, getSchema } from '../schema/compiled.js';
 import { contactDetails, contacts } from './automation-contacts.js';

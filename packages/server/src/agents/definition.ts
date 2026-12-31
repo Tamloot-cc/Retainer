@@ -12,11 +12,11 @@ import {
 import type { Tx } from '../db/tx.js';
 import { AppError } from '../errors.js';
 import type { JobGrantCeiling, JobLimits, JobVersion } from '../job-runtime/types.js';
-import { recordMatches } from '../jobs/rules.js';
 import { getSchema } from '../schema/compiled.js';
 import { readWorkspaceBindings } from '../schema/workspace-bindings.js';
 import type { ExtensionTools } from './extension-tools.js';
 import type { MailAdapter, Mailbox, Mailboxes } from './mail.js';
+import { recordMatches } from './rules.js';
 import { leavesRoomForBrief, VOICEMAIL_TOOL } from './speaker.js';
 import { agentNumber } from './whatsapp.js';
 

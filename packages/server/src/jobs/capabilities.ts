@@ -1,18 +1,18 @@
 import { gmailRegistrationId } from '@retainer/extension/gmail-provider';
+import { jobToolBinding, jobToolGrant, jobToolReady } from '../agents/tool-contracts.js';
 import type { Caller } from '../caller.js';
 import type { Sql } from '../db/client.js';
 import { inWorkspace, type Tx } from '../db/tx.js';
 import { admitCaller } from '../extension-runtime/admission.js';
 import type { RuntimeCatalog } from '../extension-runtime/availability.js';
 import { installedTools } from '../extensions/tools.js';
-import { toolRole } from '../job-runtime/review.js';
+import { toolRole } from '../job-runtime/tool-roles.js';
 import { workspaceTemplates } from '../job-runtime/whatsapp.js';
 import { publishedPages } from '../pages/service.js';
 import { workspaceTimeZone } from '../records/relative-date.js';
 import { type CompiledSchema, getSchema } from '../schema/compiled.js';
 import { readWorkspaceBindings } from '../schema/workspace-bindings.js';
 import { availableWhatsAppLines } from '../voice-agents/service.js';
-import { jobToolBinding, jobToolGrant, jobToolReady } from './tool-contracts.js';
 
 /** The agents that may place calls, and the workspace's numbers with the agent that answers each. */
 async function callers(tx: Tx, workspaceId: string) {

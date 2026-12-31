@@ -34,6 +34,7 @@ import {
   verifyCustomerSecret,
 } from '../voice-agent-runtime/credentials.js';
 import { lockPhoneIngress } from '../voice-agent-runtime/phone-lock.js';
+import { fitOutboundBrief } from '../voice-agent-runtime/prompt-budget.js';
 import { voiceModel } from '../voice-agent-runtime/provider.js';
 import { workspaceZone } from '../voice-agent-runtime/times.js';
 import { recordUsage } from '../voice-agent-runtime/usage.js';
@@ -41,7 +42,6 @@ import { memberChoices, requireDefinition } from './definition.js';
 import { closeLineConversation, lineJob, lineTranscript } from './lines.js';
 import { tryLogMissedCustomerEvent } from './missed.js';
 import { forgetMailbox, isUnanswered, jobStopped, unansweredSummary } from './outbound.js';
-import { fitOutboundBrief } from './prompt-budget.js';
 import {
   type ConversationRow,
   callRecordingLogsEvent,

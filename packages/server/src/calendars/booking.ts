@@ -1,6 +1,8 @@
 import type { Caller } from '../caller.js';
 import type { Tx } from '../db/tx.js';
+import { mapCalendarFields } from '../schema/calendar.js';
 import type { CompiledObject, CompiledSchema } from '../schema/compiled.js';
+import type { FieldState } from '../schema/types.js';
 import { readBlockedIntervals, readRecordBlock } from './object-items.js';
 import { CALENDAR_RANGE_MS, queryCalendarInTransaction } from './read.js';
 
@@ -76,4 +78,21 @@ export async function bookingFits(
     [record.id],
   );
   return block.members.every((member) => schedules.get(member)?.length === 0);
+}
+
+/** Whether a write can change when a record takes someone's time, or whose. */
+export function touchesTime(
+  object: CompiledObject,
+  writes: ReadonlyMap<FieldState, unknown>,
+  creates: boolean,
+) {
+  const calendar = object.state.calendar;
+  if (!calendar?.blocks) return false;
+  if (creates) return true;
+  const ids = new Set<string>();
+  mapCalendarFields(calendar, (id) => {
+    ids.add(id);
+    return id;
+  });
+  return [...writes.keys()].some((field) => ids.has(field.universalId));
 }

@@ -1,6 +1,7 @@
 import { gmailRegistrationId } from '@retainer/extension/gmail-provider';
 import { gmailComposeInputSchema } from '@retainer/shared';
 import { z } from 'zod';
+import { jobRules } from '../agents/rules.js';
 import type { Tx } from '../db/tx.js';
 import { AppError } from '../errors.js';
 import type { RuntimeCatalog } from '../extension-runtime/availability.js';
@@ -28,7 +29,6 @@ import { getSchema } from '../schema/compiled.js';
 import { providerId } from '../sources/gmail.js';
 import { gmailReplyTarget, resolveGmailRecipients } from '../sources/gmail-compose.js';
 import type { JobActionGuard } from './action-broker.js';
-import { jobRules } from './rules.js';
 
 const send = 'gmail_send_email';
 

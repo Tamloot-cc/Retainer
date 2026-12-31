@@ -31,6 +31,12 @@ export const workspaceNumbers = (tx: Tx, workspaceId: string) =>
     where workspace_id=${workspaceId} and provider='twilio' and unassigned_at is null
     order by number`;
 
+/** The workspace's numbers that have WhatsApp now. */
+export const whatsappNumbers = async (tx: Tx, workspaceId: string): Promise<string[]> =>
+  (await workspaceNumbers(tx, workspaceId)).flatMap(({ number, whatsapp }) =>
+    whatsapp ? [number] : [],
+  );
+
 /** A number as it stands, or nothing once an operator took it away. */
 export async function agentNumber(tx: Tx, workspaceId: string, id: string) {
   const [row] = await tx<AgentNumber[]>`select id,number,whatsapp from customer_numbers

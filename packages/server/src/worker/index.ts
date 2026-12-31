@@ -1,6 +1,7 @@
 import type { Sql } from '../db/client.js';
 import { log as serverLog } from '../log.js';
 import type { CustomerLines } from '../voice-agents/lines.js';
+import { sweepAgentCalls } from './agent-calls.js';
 import { consolidateWorkspace } from './consolidate.js';
 import { sweepVoiceAgents } from './voice-agents.js';
 
@@ -53,9 +54,13 @@ export type ConsolidatePass = { consolidated: number; failed: number };
 export async function consolidateDue(options: ConsolidateDueOptions): Promise<ConsolidatePass> {
   const { sql } = options;
   const log = options.log ?? serverLog;
-  await sweepVoiceAgents(sql, options.stopped, options.lines).catch((error: unknown) => {
-    log.error(`Customer conversation maintenance failed: ${(error as Error).message}`);
-  });
+  for (const sweep of [
+    () => sweepAgentCalls(sql, options.stopped),
+    () => sweepVoiceAgents(sql, options.stopped, options.lines),
+  ])
+    await sweep().catch((error: unknown) => {
+      log.error(`Customer conversation maintenance failed: ${(error as Error).message}`);
+    });
   const interval = `${options.intervalMinutes} minutes`;
   const pass: ConsolidatePass = { consolidated: 0, failed: 0 };
   const due = await sql<{ id: string }[]>`

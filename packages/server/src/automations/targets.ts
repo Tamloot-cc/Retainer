@@ -1,11 +1,11 @@
 import type { AutomationDetail, AutomationRef } from '@retainer/shared';
+import { liveJobCount } from '../agents/sources.js';
 import { after, page } from '../db/pagination.js';
 import type { Tx } from '../db/tx.js';
 import { requestHash } from '../idempotency.js';
 import type { JobVersion } from '../job-runtime/types.js';
 import { jobAuthoringDefinition, ownedOneOff } from '../jobs/drafts.js';
 import { routingWork } from '../jobs/edit-routing.js';
-import { liveJobCount } from '../jobs/sources.js';
 
 /** The active version as an author writes it. It carries the whole source, so load it only to show it. */
 export async function planDefinition(tx: Tx, workspaceId: string, id: string) {

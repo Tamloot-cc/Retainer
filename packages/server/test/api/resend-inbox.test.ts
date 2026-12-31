@@ -9,6 +9,8 @@ import {
 } from '@retainer/shared';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { extensionMailboxes } from '../../src/agents/mail.js';
+import { jobRules } from '../../src/agents/rules.js';
+import { jobToolBinding, jobToolGrant, jobToolReady } from '../../src/agents/tool-contracts.js';
 import type { Caller } from '../../src/caller.js';
 import { inWorkspace, lockSchemaShared } from '../../src/db/tx.js';
 import { ExtensionCatalog } from '../../src/extensions/catalog.js';
@@ -26,10 +28,8 @@ import type { JobAuthority, JobLease } from '../../src/job-runtime/types.js';
 import { JobActionBroker } from '../../src/jobs/action-broker.js';
 import { jobExtensionTools } from '../../src/jobs/extension-tools.js';
 import { jobRecordActions } from '../../src/jobs/record-actions.js';
-import { jobRules } from '../../src/jobs/rules.js';
 import { Jobs } from '../../src/jobs/service.js';
 import { JobSources } from '../../src/jobs/sources.js';
-import { jobToolBinding, jobToolGrant, jobToolReady } from '../../src/jobs/tool-contracts.js';
 import {
   assignCustomerNumber,
   setCustomerNumberWhatsApp,

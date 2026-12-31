@@ -19,6 +19,7 @@ import {
   type OutsideService,
   type ResolvedMail,
 } from '../../src/agents/mail.js';
+import { jobRules } from '../../src/agents/rules.js';
 import { AgentRuntime } from '../../src/agents/runtime.js';
 import { Agents } from '../../src/agents/service.js';
 import { AgentTriggers } from '../../src/agents/triggers.js';
@@ -27,7 +28,6 @@ import type { Caller } from '../../src/caller.js';
 import { RUNTIME_ROLE, type Sql } from '../../src/db/client.js';
 import { inWorkspace } from '../../src/db/tx.js';
 import { AppError } from '../../src/errors.js';
-
 import { JobEngine } from '../../src/job-runtime/engine.js';
 import {
   type JobAccountBinding,
@@ -36,7 +36,6 @@ import {
   type JobLease,
   jobThreadAccount,
 } from '../../src/job-runtime/types.js';
-import { jobRules } from '../../src/jobs/rules.js';
 import { agentToolHost } from '../../src/mcp/agent-tools.js';
 import { logEventFor } from '../../src/memory/service.js';
 import { normalizeEmail } from '../../src/records/derive.js';

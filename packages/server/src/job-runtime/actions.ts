@@ -15,8 +15,8 @@ import {
 import { dispatchState } from './dispatch.js';
 import { checkFamilyTool } from './family-fence.js';
 import { sendRefusal } from './plan-rules.js';
-import { toolRole } from './review.js';
 import { lockJob, staleLease } from './state.js';
+import { toolRole } from './tool-roles.js';
 import {
   agentStepSchema,
   type IntentSteps,
