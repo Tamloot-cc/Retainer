@@ -121,12 +121,18 @@ start from. Save it to a file, then:
 
 ```sh
 retainer agent create --file agent.json
+retainer agent test <agent> --file sample.json --idempotency-key test-1
 retainer agent on <agent>
 retainer agent start <agent> --file assignment.json --idempotency-key visit-1
 retainer assignment show <assignment>
 ```
 
-The changes need a login that can act for you, or an unattended window. On a server
+Also there: `agent versions <agent>`, `agent conversations <agent>`,
+`agent conversation <agent> <key>`, and `assignments`, by agent or `--about` a record, or
+`--attention mine` for those that ask you.
+
+A login that can't act for you prepares and tests its own drafts, and hands you a link to
+turn one on. The other changes need one that can, or an unattended window. On a server
 without agents the commands answer `unsupported_feature`. `retainer agent chat` is
 something else: it talks to Retainer's own Assistant.
 

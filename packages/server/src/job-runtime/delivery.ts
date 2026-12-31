@@ -12,6 +12,7 @@ import {
   type JobDeliverySource,
   type JobInput,
   type JobLimits,
+  type JobTest,
   type JobThreadIdentity,
   type JobView,
   type KeyMode,
@@ -243,6 +244,7 @@ export async function createJob(
     startedBy: Actor;
     startAt?: JobStartAt;
     unavailable?: string;
+    test?: JobTest | undefined;
   },
 ) {
   if (input.authority.fence && !input.focusRecordId)
@@ -251,13 +253,14 @@ export async function createJob(
     select clock_timestamp() as requested_at,${input.startAt?.at ?? null}::timestamptz as start_at
   )
   insert into jobs(workspace_id,plan_id,plan_kind,version_id,key_mode,focus_record_id,
-    input,state,authority,started_by,started_at,start_at,start_zone,expires_at,limits,state_reason,failing_since)
+    input,state,authority,started_by,started_at,start_at,start_zone,expires_at,limits,state_reason,failing_since,test)
     select ${workspaceId},${input.planId},${input.planKind},${input.versionId},${input.keyMode},${input.focusRecordId},
       ${tx.json(jsonValue(input.input))},${input.unavailable || input.startAt ? 'waiting' : 'running'},
       ${tx.json(jsonValue(input.authority))},${tx.json(jsonValue(input.startedBy))},requested_at,start_at,
       ${input.startAt?.timeZone ?? null},coalesce(start_at,requested_at)+${input.limits.maxDays}*interval '24 hours',
       ${tx.json(jsonValue(input.limits))},${input.unavailable ?? null},
-      ${input.unavailable ? tx`requested_at` : null}
+      ${input.unavailable ? tx`requested_at` : null},
+      ${input.test ? tx.json(jsonValue(input.test)) : null}::jsonb
     from timing where start_at is null or start_at>requested_at returning *`;
   if (!job && input.startAt) throw startTimePassed();
   if (!job) throw new Error('job insert returned no row');

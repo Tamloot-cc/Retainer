@@ -71,6 +71,10 @@ msgstr "תדריך לסוכן"
 msgid "Agent view"
 msgstr "תצוגת סוכן"
 
+#: src/ui/shell.tsx
+msgid "Agents"
+msgstr "סוכנים"
+
 #: src/ui/review.tsx
 msgid "All ({total})"
 msgstr "הכול ({total})"

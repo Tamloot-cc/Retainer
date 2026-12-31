@@ -24,6 +24,7 @@ import { Jobs } from '../src/jobs/service.js';
 import { CustomerConversations } from '../src/voice-agents/conversation.js';
 import { VoiceAgents } from '../src/voice-agents/service.js';
 import { RUNTIME_SECRET } from '../test/helpers/agent.js';
+import { phoneWorld } from '../test/helpers/agent-calls.js';
 import { extensionFixture } from '../test/helpers/extensions.js';
 import {
   type FakeMicrosoft,
@@ -57,6 +58,8 @@ export const test = base.extend<
     phoneFixture: boolean;
     pagesFixture: boolean;
     whatsappFixture: boolean;
+    /** Agents are on, over the made-up world of the database tests. */
+    agentsFixture: boolean;
     accounts: {
       url: string;
       /** The Pages address (`pagesFixture`): 127.0.0.1, a host apart from the app's localhost. */
@@ -67,6 +70,8 @@ export const test = base.extend<
       /** The fake Microsoft, when it is on. */
       microsoft: FakeMicrosoft | null;
       anthropic?: FakeAnthropic;
+      /** `agentsFixture`: sign in as its `ada` or `eve`. Nothing it does reaches anybody. */
+      agentWorld?: Awaited<ReturnType<typeof phoneWorld>>;
       lastWhatsAppCode: () => string | undefined;
       checkJobDrafts: (workspaceId: string) => Promise<void>;
       runJobPreview: (workspaceId: string) => Promise<boolean>;
@@ -106,6 +111,7 @@ export const test = base.extend<
   phoneFixture: [false, { option: true }],
   pagesFixture: [false, { option: true }],
   whatsappFixture: [false, { option: true }],
+  agentsFixture: [false, { option: true }],
   accounts: async (
     {
       browserName: _browserName,
@@ -118,6 +124,7 @@ export const test = base.extend<
       phoneFixture,
       pagesFixture,
       whatsappFixture,
+      agentsFixture,
       fakeAnthropic,
     },
     use,
@@ -227,7 +234,10 @@ export const test = base.extend<
       });
     }
     let agentServer: ReturnType<typeof serve> | undefined;
-    const anthropic = platformAdmin || jobsAuthoring || whatsappFixture ? fakeAnthropic : undefined;
+    const anthropic =
+      platformAdmin || jobsAuthoring || whatsappFixture || agentsFixture
+        ? fakeAnthropic
+        : undefined;
     let agentOrigin: string | undefined;
     let runTokens: RunTokens | undefined;
     const originalAnthropicOrigin = process.env.ANTHROPIC_BASE_URL;
@@ -297,6 +307,23 @@ export const test = base.extend<
       await jobs.sources.process(workspaceId);
       return { id: open.id, outcome: ended.outcome };
     }
+    const pools: ReturnType<typeof createSql>[] = [];
+    const agentWorld = agentsFixture
+      ? await phoneWorld({
+          name,
+          url: dbUrl.toString(),
+          owner,
+          connect: (options) => {
+            const pool = createSql(dbUrl.toString(), options);
+            pools.push(pool);
+            return pool;
+          },
+          connectUrl: () => {
+            throw new Error('Not in the browser fixture');
+          },
+          drop: async () => {},
+        })
+      : undefined;
     let lastCode: string | undefined;
     const api = createApp({
       sql: runtime,
@@ -314,6 +341,14 @@ export const test = base.extend<
           }
         : {}),
       platformAdmin,
+      ...(agentWorld && {
+        agents: {
+          service: agentWorld.agents,
+          whatsapp: agentWorld.whatsapp,
+          calls: agentWorld.calls,
+          runtime: () => agentWorld.runtime,
+        },
+      }),
       ...(phoneFixture && { voiceAgents: phone }),
       ...(agentOrigin && {
         agent: {
@@ -427,6 +462,7 @@ export const test = base.extend<
         checkJobDrafts,
         runJobPreview,
         call,
+        ...(agentWorld ? { agentWorld } : {}),
         ...(anthropic ? { anthropic } : {}),
       });
     } finally {
@@ -434,6 +470,7 @@ export const test = base.extend<
         server.close((e) => (e ? reject(e) : resolve()));
         if ('closeAllConnections' in server) server.closeAllConnections();
       });
+      await Promise.all(pools.map((pool) => pool.end()));
       await Promise.all([runtime.end(), control.end(), authControl.end(), owner.end()]);
       if (agentServer) {
         const runtimeServer = agentServer;

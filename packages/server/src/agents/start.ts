@@ -11,7 +11,14 @@ import {
   saveReceipt,
 } from '../job-runtime/delivery.js';
 import { agentAuthority } from '../job-runtime/plan-rules.js';
-import type { JobInput, JobLease, JobVersion, JobView, Json } from '../job-runtime/types.js';
+import type {
+  JobInput,
+  JobLease,
+  JobTest,
+  JobVersion,
+  JobView,
+  Json,
+} from '../job-runtime/types.js';
 
 /** A chain of agents' effects stops at this depth (agents-rebuild-step-2 §8.4). */
 
@@ -26,6 +33,7 @@ type Start = {
   input?: Record<string, Json>;
   member: { principalUserId: string; questionRecipientUserId: string };
   startedBy: Actor;
+  test?: JobTest;
 };
 
 /** Creates an assignment. The caller holds the agent's routing lock and appends the event. */
@@ -44,6 +52,7 @@ export const createAssignment = (tx: Tx, workspaceId: string, start: Start) =>
     authority: agentAuthority(start.member),
     limits: start.version.limits,
     startedBy: start.startedBy,
+    test: start.test,
   });
 
 /**
@@ -67,6 +76,12 @@ export async function activeVersion(tx: Tx, workspaceId: string, planId: string)
   return version;
 }
 
+export async function versionById(tx: Tx, workspaceId: string, id: string | null) {
+  const [version] = await tx<JobVersion[]>`select * from job_plan_versions
+    where workspace_id=${workspaceId} and id=${id}`;
+  return version;
+}
+
 const invalid = (message: string) => new AppError(422, 'invalid_input', message);
 
 /**
@@ -86,7 +101,10 @@ export async function startFromStep(
       join job_runs r on r.workspace_id=j.workspace_id and r.id=${lease.runId}
       join job_plan_versions v on v.workspace_id=j.workspace_id and v.id=j.version_id
     where j.workspace_id=${ws} and j.id=${lease.jobId}`;
-  const version = me && (await activeVersion(tx, ws, me.plan_id));
+  // What a test starts would run on its own version, which need not be live.
+  const version =
+    me &&
+    (me.test ? await versionById(tx, ws, me.version_id) : await activeVersion(tx, ws, me.plan_id));
   if (!me || !version) throw new AppError(409, 'agent_not_on', 'This agent is not on.');
   const depth = me.cause_depth + 1;
   if (depth >= MAX_CAUSE_DEPTH)

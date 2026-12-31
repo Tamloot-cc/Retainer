@@ -1,25 +1,14 @@
 import { Trans, useLingui } from '@lingui/react/macro';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import { api, canMutate, useWorkspace } from '../api/client.js';
+import { timeZoneKey, useTimeZone } from '../api/time-zone.js';
 import { failedToLoad, QueryError } from '../routes/state.js';
 import { ActionGroup, Button, Muted, Notice, SelectMenu, Stack } from '../ui/index.js';
 import { commonMessages } from '../ui/messages.js';
 import { SettingsSection } from '../ui/settings-section.js';
 import { SettingsDialog } from './settings-dialog.js';
 import { SettingsWriteError, settingsFailureBlocked } from './settings-errors.js';
-
-const timeZoneKey = (workspace: string) => [workspace, 'time-zone'] as const;
-
-function useTimeZone() {
-  const { session } = useWorkspace();
-  return useQuery({
-    queryKey: timeZoneKey(session.workspace.id),
-    queryFn: ({ signal }) => api.workspaceTimeZone(signal),
-    select: (settings) => settings.timeZone,
-    staleTime: 5 * 60_000,
-  });
-}
 
 /** Every IANA zone this browser knows, UTC first. */
 function zones() {

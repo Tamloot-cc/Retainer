@@ -83,7 +83,7 @@ describe('managing an agent', () => {
       state: 'draft',
       versionNumber: 1,
       mailbox: { provider: 'resend_inbox' },
-      actions: ['turn_on', 'archive', 'save_version'],
+      actions: ['turn_on', 'archive', 'save_version', 'test'],
     });
     expect(await refusal(w.start(draft.id))).toBe('agent_not_on');
     expect(await refusal(w.agents.setState(w.caller, draft.id, { state: 'paused' }))).toBe(
@@ -300,7 +300,7 @@ describe('starting and messaging', () => {
     ]);
     expect(new Set(receipts.map((receipt) => receipt.assignment.id)).size).toBe(1);
     expect(receipts.filter((receipt) => receipt.created)).toHaveLength(1);
-    expect((await w.agents.listAssignments(w.caller, agent.id)).items).toHaveLength(1);
+    expect((await w.agents.listAssignments(w.caller, { agent: agent.id })).items).toHaveLength(1);
     // The same key with another goal is not the same request.
     expect(
       await refusal(w.agents.start(w.caller, agent.id, { ...input, goal: 'Something else.' })),
@@ -339,7 +339,7 @@ describe('starting and messaging', () => {
     // Waiting on the wake-up alone: nothing to run until it fires.
     expect(await due()).toBeNull();
     const detail = await w.agents.getAssignment(w.caller, id);
-    const wakeAt = Date.parse(required(detail.nextWakeupAt));
+    const wakeAt = Date.parse(required(detail.nextWake).at);
     expect(Math.abs(wakeAt - (Date.now() + 3 * 86_400_000))).toBeLessThan(120_000);
     expect(await w.claim(id)).toBeUndefined();
 
@@ -405,9 +405,10 @@ describe('REST', () => {
     expect(agents.body.items).toMatchObject([{ id: agent.id, name: 'Follow-up', state: 'on' }]);
     expect((await app.request(`/v1/agents/${agent.id}`, { key: reader })).body).toMatchObject({
       definition: { instructions: 'You follow up with patients of the clinic.' },
-      actions: expect.arrayContaining(['start_assignment']),
+      // A key that only reads is offered nothing to do.
+      actions: [],
     });
-    const listed = await app.request(`/v1/agents/${agent.id}/assignments`, { key: reader });
+    const listed = await app.request(`/v1/assignments?agent=${agent.id}`, { key: reader });
     expect(listed.body.items).toMatchObject([{ id, agentName: 'Follow-up' }]);
 
     const detail = await app.request(`/v1/assignments/${id}`, { key: reader });
@@ -427,7 +428,7 @@ describe('REST', () => {
           },
         ],
       },
-      actions: expect.arrayContaining(['answer', 'stop']),
+      actions: [],
     });
     const runs = await app.request(`/v1/assignments/${id}/runs`, { key: reader });
     expect(runs.body.items).toMatchObject([
@@ -452,7 +453,7 @@ describe('REST', () => {
     expect(started.status).toBe(403);
     expect(started.body.error.code).toEqual(expect.any(String));
     expect(
-      (await app.request(`/v1/agents/${agent.id}/assignments`, { key: reader })).body.items,
+      (await app.request(`/v1/assignments?agent=${agent.id}`, { key: reader })).body.items,
     ).toHaveLength(1);
     // A body that does not fit is refused with what to send.
     const bad = await app.request(`/v1/agents/${agent.id}/assignments`, { key: writer, body: {} });

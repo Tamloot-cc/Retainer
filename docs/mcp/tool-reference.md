@@ -68,7 +68,7 @@ always waits for that member. Without the switch, a change with new power return
 
 ## Agents
 
-Agents work on assignments by themselves over email. These tools exist only on a server
+Agents work on assignments by themselves, over email, WhatsApp and the phone. These tools exist only on a server
 where agents are turned on. Read `get_guide("agents")` first, or the
 [Agents guide](../guides/agents.md).
 
@@ -76,15 +76,19 @@ where agents are turned on. Read `get_guide("agents")` first, or the
 | --- | --- |
 | Find an agent | `list_agents`, `get_agent` |
 | Make or change one, and go back | `create_agent`, `save_agent_version`, `restore_agent_version` |
+| See its versions | `list_agent_versions`, `get_agent_version` |
+| Test one version, with nothing sent or written | `test_agent` |
 | Turn it on, pause or archive it | `set_agent_state` |
 | Give it work | `start_assignment`, `message_agent` |
 | Follow the work | `list_assignments`, `get_assignment` |
+| Read what was said to people | `list_agent_conversations`, `get_agent_conversation` |
 | See what it did and why | `list_assignment_runs`, `list_assignment_actions` |
 | Tell it something, or answer its question | `message_assignment`, `answer_assignment_question` |
 | Settle a send whose result is unknown | `resolve_assignment_action` |
 | End one assignment | `stop_assignment` |
 
-Every change needs **Can act for me**. Without it the tools answer `trust_required`.
+Changes need **Can act for me**, except creating, changing and testing your own drafts. Without
+it the tools answer `trust_required` with a link to the page where you do it yourself.
 
 ## Jobs authoring
 

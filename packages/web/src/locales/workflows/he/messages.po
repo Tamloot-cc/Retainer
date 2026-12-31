@@ -224,6 +224,12 @@ msgstr "{0} דורש מערך JSON."
 msgid "{0} needs a JSON object."
 msgstr "{0} דורש אובייקט JSON."
 
+#. placeholder {0}: number(used, i18n)
+#. placeholder {1}: number(limit, i18n)
+#: src/routes/agents/words.ts
+msgid "{0} of {1}"
+msgstr " {0} מתוך {1}"
+
 #. placeholder {0}: result.affectedJobs
 #: src/routes/automations/people.tsx
 msgid "{0} put back in line"
@@ -282,6 +288,14 @@ msgstr "{begins} ופועלת מטעם {member}."
 msgid "{begins}."
 msgstr "{begins}."
 
+#: src/routes/agents/words.ts
+msgid "{count, plural, one {# needs someone} other {# need someone}}"
+msgstr "{count, plural, one {אחת דורשת טיפול} other {# דורשות טיפול}}"
+
+#: src/routes/agents/words.ts
+msgid "{count, plural, one {# working} other {# working}}"
+msgstr "{count, plural, one {אחת בעבודה} other {# בעבודה}}"
+
 #: src/routes/extensions/run-inspection.tsx
 msgid "{count} already populated"
 msgstr "{count} שכבר מולאו"
@@ -297,6 +311,10 @@ msgstr "{count} שמולאו"
 #: src/routes/extensions/run-inspection.tsx
 msgid "{count} previously cleared"
 msgstr "{count} שנוקו קודם"
+
+#: src/routes/agents/words.ts
+msgid "{days, plural, one {# day} other {# days}}"
+msgstr "{days, plural, one {יום אחד} other {# ימים}}"
 
 #: src/routes/jobs/draft-decision.tsx
 msgid "{displayName} can’t be turned on yet"
@@ -443,6 +461,16 @@ msgstr "{summary} הפעולה מתבצעת בשמך."
 msgid "{text} ({n} times)"
 msgstr "{text} ({n} פעמים)"
 
+#. placeholder {0}: item.message.by.name ?? t`A member`
+#: src/routes/agents/assignment.tsx
+msgid "<0>{0}</0> told it"
+msgstr "הודעה מאת <0>{0}</0>"
+
+#. placeholder {0}: item.answer.recipient.name ?? t`A member`
+#: src/routes/agents/assignment.tsx
+msgid "<0>{0}</0> was asked"
+msgstr "שאלה אל <0>{0}</0>"
+
 #: src/routes/jobs/detail.tsx
 msgid "<0>{focusLabel}</0>’s record"
 msgstr "הרשומה של <0>{focusLabel}</0>"
@@ -495,6 +523,14 @@ msgstr "השם המלא של מי שהשתתפו בפגישה."
 msgid "A meeting participant's phone numbers, used to match them to a person when no email does."
 msgstr "מספרי הטלפון של מי שהשתתפו בפגישה, לזיהוי כשאין התאמה לפי דוא״ל."
 
+#: src/routes/agents/assignment.tsx
+msgid "a member"
+msgstr "חבר"
+
+#: src/routes/agents/assignment.tsx
+msgid "A member"
+msgstr "משתמש בסביבה"
+
 #: src/routes/automations/conversations.tsx
 msgid "A message was not answered"
 msgstr "הודעה נשארה בלי מענה"
@@ -510,6 +546,10 @@ msgstr "{what} חדש"
 #: src/routes/jobs/plain.ts
 msgid "a new message or event"
 msgstr "הודעה או אירוע חדש"
+
+#: src/routes/agents/setup.tsx
+msgid "A new version is being checked."
+msgstr "גרסה חדשה בבדיקה."
 
 #: src/routes/automations/copy.ts
 msgid "A new version waits for your approval."
@@ -559,6 +599,22 @@ msgstr "הגדרה ממתינה לשלב הבא."
 #: src/routes/automations/one-page.tsx
 msgid "A start rule is blocked"
 msgstr "כלל התחלה חסום"
+
+#: src/routes/agents/assignment.tsx
+msgid "A step is stuck"
+msgstr "אחד השלבים תקוע"
+
+#: src/routes/agents/words.ts
+msgid "A step of its code"
+msgstr "שלב בקוד של הסוכן"
+
+#: src/routes/agents/setup.tsx
+msgid "A tool that is not here now"
+msgstr "כלי שאינו זמין כרגע"
+
+#: src/routes/agents/words.ts
+msgid "A WhatsApp message arrives"
+msgstr "מגיעה הודעת WhatsApp"
 
 #: src/routes/jobs/plain.ts
 msgid "a WhatsApp message failed to deliver"
@@ -655,6 +711,10 @@ msgstr "הוספת ״{name}״ כאפשרות"
 msgid "Add {0}"
 msgstr "הוספת {0}"
 
+#: src/routes/agents/words.ts
+msgid "Add and change records"
+msgstr "הוספה ושינוי של רשומות"
+
 #: src/routes/automations/setup-tab.tsx
 msgid "Address"
 msgstr "כתובת"
@@ -711,6 +771,25 @@ msgstr "חשבון להמשך טיפול"
 msgid "again for the same {who} once the last one ends"
 msgstr "שוב עבור אותו {who} כשהקודם מסתיים"
 
+#: src/routes/agents/page.tsx
+msgid "Agent"
+msgstr "סוכן"
+
+#: src/routes/agents/page.tsx
+msgid "Agent actions"
+msgstr "פעולות הסוכן"
+
+#: src/routes/agents/list.tsx
+#: src/routes/agents/parts.tsx
+#: src/routes/agents/record-agents.tsx
+msgid "Agents"
+msgstr "סוכנים"
+
+#: src/routes/agents/setup.tsx
+msgid "AI cost"
+msgstr "עלות AI"
+
+#: src/routes/agents/conversations.tsx
 #: src/routes/automations/conversations.tsx
 msgctxt "Conversation channels"
 msgid "All"
@@ -807,6 +886,10 @@ msgstr "מודל בינה מלאכותית"
 msgid "An editor of this workspace can turn it on."
 msgstr "עורך במרחב העבודה יכול להפעיל אותה."
 
+#: src/routes/agents/words.ts
+msgid "An email arrives"
+msgstr "מגיע אימייל"
+
 #: src/routes/automations/people.tsx
 msgid "And {more} more"
 msgstr "ועוד {more}"
@@ -818,6 +901,10 @@ msgstr "ועוד {more} שינויים."
 #: src/routes/jobs/plain.ts
 msgid "And 1 more change."
 msgstr "ועוד שינוי אחד."
+
+#: src/routes/agents/words.ts
+msgid "Another action"
+msgstr "פעולה אחרת"
 
 #: src/routes/jobs/draft-review.tsx
 msgid "Another automation also starts from these events. Check that they don’t do the same work."
@@ -841,6 +928,7 @@ msgstr "מענה"
 msgid "Answer a question"
 msgstr "מענה על שאלה"
 
+#: src/routes/agents/words.ts
 #: src/routes/jobs/plain.ts
 msgid "Answered"
 msgstr "נענה"
@@ -920,10 +1008,15 @@ msgstr "תבנית WhatsApp מאושרת"
 msgid "approved WhatsApp templates"
 msgstr "תבניות WhatsApp מאושרות"
 
+#: src/routes/agents/page.tsx
 #: src/routes/automations/change.tsx
 #: src/routes/jobs/plan-controls.tsx
 msgid "Archive"
 msgstr "העברה לארכיון"
+
+#: src/routes/agents/page.tsx
+msgid "Archive {name}?"
+msgstr "להעביר את {name} לארכיון?"
 
 #: src/routes/jobs/plan-controls.tsx
 msgid "Archive automation"
@@ -933,6 +1026,7 @@ msgstr "העברת האוטומציה לארכיון"
 msgid "Archive…"
 msgstr "העברה לארכיון…"
 
+#: src/routes/agents/parts.tsx
 #: src/routes/automations/copy.ts
 #: src/routes/automations/one-page.tsx
 #: src/routes/jobs/state.tsx
@@ -968,6 +1062,10 @@ msgstr "בקשו מהסוכן להכין אותה שוב."
 msgid "Ask the model"
 msgstr "בקשה מהמודל"
 
+#: src/routes/agents/list.tsx
+msgid "Ask your own agent to build one, through MCP or the CLI."
+msgstr "אפשר לבקש מהסוכן האישי לבנות אחד, דרך MCP או ה-CLI."
+
 #. placeholder {0}: ending.question
 #: src/routes/jobs/detail.tsx
 msgid "Asked: {0}{last}"
@@ -986,6 +1084,16 @@ msgstr "מבקש עבור כל {0}"
 msgid "Assign a line"
 msgstr "שיוך קו"
 
+#: src/routes/agents/assignment.tsx
+msgid "Assignment"
+msgstr "עבודה"
+
+#: src/routes/agents/assignment.tsx
+#: src/routes/agents/assignments.tsx
+#: src/routes/agents/page.tsx
+msgid "Assignments"
+msgstr "עבודות"
+
 #. placeholder {0}: hours(rules.sendGapHours, i18n)
 #. placeholder {1}: plural(noun ?? 'message', i18n)
 #: src/routes/jobs/plain.ts
@@ -995,6 +1103,10 @@ msgstr "לפחות {0} בין {1} שלו. תשובות להודעות יוצאו
 #: src/routes/automations/setup-tab.tsx
 msgid "At the latest"
 msgstr "לכל המאוחר"
+
+#: src/routes/agents/conversations.tsx
+msgid "Attachment"
+msgstr "קובץ מצורף"
 
 #: src/routes/jobs/detail.tsx
 msgid "Authorize another attempt?"
@@ -1026,6 +1138,7 @@ msgstr "השינוי באוטומציה הוחל"
 msgid "Automation decision"
 msgstr "החלטה על אוטומציה"
 
+#: src/routes/agents/list.tsx
 #: src/routes/automations/copy.ts
 #: src/routes/jobs/record-start.tsx
 msgid "Automations"
@@ -1093,6 +1206,8 @@ msgstr "חסימת זמני הזמנה"
 msgid "Block booking times from {0}"
 msgstr "חסימת זמני הזמנה מ־{0}"
 
+#: src/routes/agents/list.tsx
+#: src/routes/agents/setup.tsx
 #: src/routes/automations/copy.ts
 #: src/routes/automations/page.tsx
 #: src/routes/jobs/triggers.tsx
@@ -1119,6 +1234,11 @@ msgstr "תואם פריט ביומן"
 msgid "books"
 msgstr "מתאם"
 
+#: src/routes/agents/parts.tsx
+msgid "Breadcrumb"
+msgstr "נתיב ניווט"
+
+#: src/routes/agents/words.ts
 #: src/routes/jobs/plain.ts
 msgid "Busy"
 msgstr "תפוס"
@@ -1165,6 +1285,7 @@ msgstr "התקשרות לאדם"
 msgid "Call follow-up line"
 msgstr "קו להמשך טיפול אחרי שיחה"
 
+#: src/routes/agents/words.ts
 #: src/routes/automations/channel.ts
 msgid "Call from {who}"
 msgstr "שיחה מאת {who}"
@@ -1185,6 +1306,10 @@ msgstr "שיחה אל {who}"
 #: src/routes/jobs/plain.ts
 msgid "Called {0}"
 msgstr "התקשר אל {0}"
+
+#: src/routes/agents/words.ts
+msgid "Called {who}"
+msgstr "שיחה אל {who}"
 
 #: src/routes/automations/channel.ts
 msgid "Called in"
@@ -1223,6 +1348,15 @@ msgstr "מתקשרת ועונה"
 msgid "Calls from"
 msgstr "מתקשרת מ־"
 
+#: src/routes/agents/words.ts
+msgid "Calls from the same person go to the work that is already open."
+msgstr "שיחות מאותו אדם מגיעות לעבודה שכבר פתוחה."
+
+#: src/routes/agents/setup.tsx
+msgctxt "What an agent can do"
+msgid "Can"
+msgstr "יכולות"
+
 #: src/routes/jobs/plain.ts
 msgid "Can be started from a different kind of record"
 msgstr "אפשר להפעיל אותה מסוג רשומה אחר"
@@ -1241,6 +1375,7 @@ msgstr "יכולה לעשות במקום"
 msgid "Can’t run"
 msgstr "לא יכול לפעול"
 
+#: src/routes/agents/parts.tsx
 #: src/routes/automations/change.tsx
 #: src/routes/automations/manage.tsx
 #: src/routes/automations/pause-dialog.tsx
@@ -1272,6 +1407,7 @@ msgstr "ביטול ההתחלה המתוזמנת"
 msgid "Cancel signup"
 msgstr "ביטול הרשמה"
 
+#: src/routes/agents/words.ts
 #: src/routes/extensions/model.ts
 #: src/routes/extensions/run-history.tsx
 msgid "Cancelled"
@@ -1322,6 +1458,10 @@ msgstr "שינוי פרטי התחברות"
 msgid "Change destinations"
 msgstr "שינוי יעדים"
 
+#: src/routes/agents/list.tsx
+msgid "Change failed"
+msgstr "השינוי נכשל"
+
 #: src/routes/automations/manage.tsx
 msgid "Change history"
 msgstr "היסטוריית שינויים"
@@ -1333,6 +1473,10 @@ msgstr "תוקף היסטוריית השינויים פג. ההרחבה זקוק
 #: src/routes/jobs/plain.ts
 msgid "Change not approved"
 msgstr "השינוי לא אושר"
+
+#: src/routes/agents/page.tsx
+msgid "Change with chat"
+msgstr "שינוי בצ׳אט"
 
 #: src/routes/jobs/how.tsx
 msgid "Changed"
@@ -1426,6 +1570,7 @@ msgstr "משנה למי מותר לפנות"
 msgid "Changing the list resets its field mappings."
 msgstr "שינוי הרשימה מאפס את מיפוי השדות שלה."
 
+#: src/routes/agents/conversations.tsx
 #: src/routes/automations/conversations.tsx
 msgid "Channel to show"
 msgstr "ערוץ להצגה"
@@ -1567,6 +1712,14 @@ msgstr "סגירה לעת עתה"
 msgid "Close without starting"
 msgstr "סגירה בלי להתחיל"
 
+#: src/routes/agents/assignment.tsx
+msgid "Closed without an answer"
+msgstr "נסגרה בלי תשובה"
+
+#: src/routes/agents/setup.tsx
+msgid "Code"
+msgstr "קוד"
+
 #: src/routes/extensions/connections.tsx
 msgid "Complete Google authorization to connect Gmail."
 msgstr "להתחברות ל־Gmail יש להשלים את ההרשאה ב־Google."
@@ -1676,6 +1829,10 @@ msgstr "המשך הגדרת מה שהיא עושה"
 msgid "Continue to WhatsApp"
 msgstr "המשך ל־WhatsApp"
 
+#: src/routes/agents/words.ts
+msgid "Continues {when}"
+msgstr "ממשיך {when}"
+
 #: src/routes/jobs/plain.ts
 msgid "Continues the work on the {what}"
 msgstr "ממשיכה את העבודה על {what}"
@@ -1688,6 +1845,13 @@ msgstr "ממשיכה את הליווי"
 msgid "continues with them, or starts"
 msgstr "ממשיכה את הליווי, או מתחילה"
 
+#: src/routes/agents/conversations.tsx
+msgid "Conversation"
+msgstr "שיחה"
+
+#: src/routes/agents/assignment.tsx
+#: src/routes/agents/conversations.tsx
+#: src/routes/agents/page.tsx
 #: src/routes/automations/conversations.tsx
 #: src/routes/automations/one-page.tsx
 msgid "Conversations"
@@ -1758,13 +1922,23 @@ msgstr "טעינת פרטי ההתחברות נכשלה"
 msgid "Couldn’t load earlier changes"
 msgstr "לא ניתן היה לטעון שינויים קודמים"
 
+#: src/routes/agents/assignment.tsx
+#: src/routes/agents/conversations.tsx
 #: src/routes/automations/conversations.tsx
 msgid "Couldn’t load earlier conversations"
 msgstr "לא ניתן היה לטעון שיחות קודמות"
 
+#: src/routes/agents/conversations.tsx
+msgid "Couldn’t load earlier messages"
+msgstr "לא הצלחנו לטעון הודעות קודמות"
+
 #: src/routes/automations/change-list.tsx
 msgid "Couldn’t load every change"
 msgstr "לא ניתן היה לטעון את כל השינויים"
+
+#: src/routes/agents/record-agents.tsx
+msgid "Couldn’t load everything agents did here"
+msgstr "לא הצלחנו לטעון את כל מה שהסוכנים עשו כאן"
 
 #: src/routes/extensions/detail.tsx
 msgid "Couldn’t load extension details"
@@ -1782,9 +1956,30 @@ msgstr "טעינת נתוני השימוש בהרחבה נכשלה"
 msgid "Couldn’t load extensions"
 msgstr "טעינת ההרחבות נכשלה"
 
+#: src/routes/agents/setup.tsx
+msgid "Couldn’t load its own tools"
+msgstr "לא הצלחנו לטעון את הכלים של הסוכן"
+
+#: src/routes/agents/assignments.tsx
+#: src/routes/agents/record-agents.tsx
+msgid "Couldn’t load more"
+msgstr "לא הצלחנו לטעון עוד"
+
+#: src/routes/agents/list.tsx
+msgid "Couldn’t load more agents"
+msgstr "לא הצלחנו לטעון עוד סוכנים"
+
 #: src/routes/automations/copy.ts
 msgid "Couldn’t load more automations"
 msgstr "טעינת אוטומציות נוספות נכשלה"
+
+#: src/routes/agents/assignment.tsx
+msgid "Couldn’t load more of what happened"
+msgstr "לא הצלחנו לטעון עוד ממה שקרה"
+
+#: src/routes/agents/setup.tsx
+msgid "Couldn’t load more versions"
+msgstr "לא הצלחנו לטעון עוד גרסאות"
 
 #: src/routes/extensions/setup.tsx
 msgid "Couldn’t load saved destinations"
@@ -1794,6 +1989,16 @@ msgstr "טעינת היעדים השמורים נכשלה"
 msgid "Couldn’t load scheduled runs"
 msgstr "טעינת ההרצות המתוזמנות נכשלה"
 
+#: src/routes/agents/list.tsx
+msgid "Couldn’t load the agents"
+msgstr "לא הצלחנו לטעון את הסוכנים"
+
+#: src/routes/agents/conversations.tsx
+msgid "Couldn’t load the conversation"
+msgstr "לא הצלחנו לטעון את השיחה"
+
+#: src/routes/agents/assignment.tsx
+#: src/routes/agents/conversations.tsx
 #: src/routes/automations/conversations.tsx
 msgid "Couldn’t load the conversations"
 msgstr "לא ניתן היה לטעון את השיחות"
@@ -1802,10 +2007,15 @@ msgstr "לא ניתן היה לטעון את השיחות"
 msgid "Couldn’t load the counts"
 msgstr "טעינת הספירות נכשלה"
 
+#: src/routes/agents/setup.tsx
+msgid "Couldn’t load the earlier versions"
+msgstr "לא הצלחנו לטעון את הגרסאות הקודמות"
+
 #: src/routes/extensions/inbox-address.tsx
 msgid "Couldn’t load the email domain"
 msgstr "לא הצלחנו לטעון את דומיין האימייל"
 
+#: src/routes/agents/assignments.tsx
 #: src/routes/automations/people.tsx
 msgid "Couldn’t load the list"
 msgstr "לא ניתן היה לטעון את הרשימה"
@@ -1813,6 +2023,14 @@ msgstr "לא ניתן היה לטעון את הרשימה"
 #: src/routes/jobs/detail.tsx
 msgid "Couldn’t load this"
 msgstr "לא ניתן היה לטעון את הדף"
+
+#: src/routes/agents/page.tsx
+msgid "Couldn’t load this agent"
+msgstr "לא הצלחנו לטעון את הסוכן"
+
+#: src/routes/agents/assignment.tsx
+msgid "Couldn’t load this assignment"
+msgstr "לא הצלחנו לטעון את העבודה"
 
 #: src/routes/automations/one-page.tsx
 #: src/routes/jobs/plan.tsx
@@ -1835,6 +2053,7 @@ msgstr "טעינת הרצת ההרחבה נכשלה"
 msgid "Couldn’t load what each one can do"
 msgstr "לא ניתן היה לטעון מה כל אחד יכול לעשות"
 
+#: src/routes/agents/assignment.tsx
 #: src/routes/jobs/detail.tsx
 msgid "Couldn’t load what happened"
 msgstr "לא ניתן היה לטעון את מה שקרה"
@@ -1863,9 +2082,22 @@ msgstr "רענון האוטומציות נכשל"
 msgid "Couldn’t refresh extensions"
 msgstr "רענון ההרחבות נכשל"
 
+#: src/routes/agents/list.tsx
+msgid "Couldn’t refresh the agents"
+msgstr "לא הצלחנו לרענן את הסוכנים"
+
+#: src/routes/agents/conversations.tsx
 #: src/routes/automations/conversations.tsx
 msgid "Couldn’t refresh the conversations"
 msgstr "לא ניתן היה לרענן את השיחות"
+
+#: src/routes/agents/assignments.tsx
+msgid "Couldn’t refresh the list"
+msgstr "לא הצלחנו לרענן את הרשימה"
+
+#: src/routes/agents/page.tsx
+msgid "Couldn’t refresh this agent"
+msgstr "לא הצלחנו לרענן את הסוכן"
 
 #: src/routes/automations/failure.tsx
 msgid "Couldn’t save the dashboard. Ask the agent to fix the draft."
@@ -1879,6 +2111,10 @@ msgstr "שמירת היעדים נכשלה. יש לבדוק את הבחירות 
 #: src/routes/extensions/record-buttons.tsx
 msgid "Couldn’t start “<0>{0}</0>”."
 msgstr "הפעלת ״<0>{0}</0>״ נכשלה."
+
+#: src/routes/agents/page.tsx
+msgid "Couldn’t turn it on. Check that its mailbox and numbers are still here."
+msgstr "ההפעלה לא הצליחה. כדאי לבדוק שתיבת האימייל והמספרים עדיין קיימים."
 
 #: src/routes/extensions/setup.tsx
 msgid "Couldn’t verify extension availability"
@@ -1973,6 +2209,10 @@ msgstr "מחיקה לצמיתות"
 msgid "Deleted by {agent}"
 msgstr "נמחק על ידי {agent}"
 
+#: src/routes/agents/words.ts
+msgid "Delivered"
+msgstr "נמסר"
+
 #: src/routes/extensions/bindings.tsx
 msgid "Destination"
 msgstr "יעד"
@@ -1996,6 +2236,10 @@ msgstr "יעדים"
 #: src/routes/jobs/start-card.tsx
 msgid "Details"
 msgstr "פרטים"
+
+#: src/routes/agents/assignment.tsx
+msgid "Did this happen?"
+msgstr "האם זה קרה?"
 
 #: src/routes/jobs/plain.ts
 msgid "Didn’t {step}"
@@ -2115,6 +2359,8 @@ msgstr "סגירת הסקירה"
 msgid "Don’t import"
 msgstr "ללא ייבוא"
 
+#: src/routes/agents/assignment.tsx
+#: src/routes/agents/words.ts
 #: src/routes/automations/copy.ts
 #: src/routes/extensions/detail.tsx
 #: src/routes/jobs/detail.tsx
@@ -2137,6 +2383,7 @@ msgstr "הושלם כאשר"
 msgid "Done: {what}"
 msgstr "בוצע: {what}"
 
+#: src/routes/agents/parts.tsx
 #: src/routes/automations/copy.ts
 #: src/routes/automations/one-page.tsx
 #: src/routes/jobs/draft-decision.tsx
@@ -2159,6 +2406,10 @@ msgstr "טיוטה לסקירה"
 #: src/routes/extensions/connections.tsx
 msgid "Drafting and sending email is allowed."
 msgstr "כתיבת טיוטות ושליחת דוא״ל מותרות."
+
+#: src/routes/agents/assignment.tsx
+msgid "Drop"
+msgstr "ויתור"
 
 #: src/routes/automations/one-page.tsx
 #: src/routes/jobs/draft-review.tsx
@@ -2211,6 +2462,8 @@ msgstr "היסטוריית הצ׳אט הקודמת לא תיובא. רק הוד�
 msgid "Earlier checks"
 msgstr "בדיקות קודמות"
 
+#: src/routes/agents/assignment.tsx
+#: src/routes/agents/conversations.tsx
 #: src/routes/automations/conversations.tsx
 msgid "Earlier conversations"
 msgstr "שיחות קודמות"
@@ -2218,6 +2471,14 @@ msgstr "שיחות קודמות"
 #: src/routes/jobs/draft-decision.tsx
 msgid "Earlier events aren’t replayed."
 msgstr "אירועים קודמים לא יופעלו מחדש."
+
+#: src/routes/agents/conversations.tsx
+msgid "Earlier messages"
+msgstr "הודעות קודמות"
+
+#: src/routes/agents/setup.tsx
+msgid "Earlier versions"
+msgstr "גרסאות קודמות"
 
 #: src/routes/jobs/record-start.tsx
 msgid "Edit inputs"
@@ -2231,6 +2492,8 @@ msgstr "עריכת שמות API של הרשימה"
 msgid "email"
 msgstr "דוא״ל"
 
+#: src/routes/agents/setup.tsx
+#: src/routes/agents/words.ts
 #: src/routes/automations/channel.ts
 msgid "Email"
 msgstr "דוא״ל"
@@ -2254,6 +2517,10 @@ msgstr "הדוא״ל עדיין לא הוגדר. יש לפנות למי שמפע
 #: src/routes/automations/channel.ts
 msgid "Email received"
 msgstr "מייל נכנס"
+
+#: src/routes/agents/words.ts
+msgid "Email reply"
+msgstr "תשובה לאימייל"
 
 #: src/routes/automations/channel.ts
 msgid "Email sent"
@@ -2322,10 +2589,15 @@ msgstr "יש להפעיל את האפליקציה לפני יצירת מפתח �
 msgid "Enable this extension to change destinations."
 msgstr "כדי לשנות יעדים יש להפעיל את ההרחבה."
 
+#: src/routes/agents/assignments.tsx
 #: src/routes/automations/people.tsx
 #: src/routes/jobs/state.tsx
 msgid "Ended"
 msgstr "הסתיים"
+
+#: src/routes/agents/words.ts
+msgid "Ended early"
+msgstr "הסתיימה מוקדם"
 
 #: src/routes/automations/people.tsx
 #: src/routes/automations/setup-tab.tsx
@@ -2482,6 +2754,11 @@ msgstr "הגדרות הרחבה"
 msgid "Extensions"
 msgstr "הרחבות"
 
+#: src/routes/agents/words.ts
+msgid "Fact"
+msgstr "עובדה"
+
+#: src/routes/agents/words.ts
 #: src/routes/extensions/model.ts
 #: src/routes/extensions/run-history.tsx
 msgid "Failed"
@@ -2498,6 +2775,10 @@ msgstr "ייבואים שנכשלו"
 #: src/routes/jobs/detail.tsx
 msgid "Failed once. It tries again soon."
 msgstr "נכשל פעם אחת. בקרוב ינסה שוב."
+
+#: src/routes/agents/list.tsx
+msgid "Failing"
+msgstr "נכשל"
 
 #: src/routes/jobs/plain.ts
 msgid "family"
@@ -2577,6 +2858,14 @@ msgstr "המשך טיפול דורש תשומת לב"
 msgid "for"
 msgstr "עבור"
 
+#: src/routes/agents/list.tsx
+msgid "For a new one, ask your own agent, through MCP or the CLI."
+msgstr "לסוכן חדש, אפשר לבקש מהסוכן האישי, דרך MCP או ה-CLI."
+
+#: src/routes/agents/setup.tsx
+msgid "For each piece of work. It ends when it reaches one."
+msgstr "לכל עבודה בנפרד. העבודה מסתיימת כשהיא מגיעה לאחת מהן."
+
 #: src/routes/jobs/plain.ts
 msgid "For every {who}."
 msgstr "עבור כל {who}."
@@ -2640,6 +2929,10 @@ msgstr "קבלת הצעות"
 msgid "Give it a phone number or a web link."
 msgstr "צריך לחבר מספר טלפון או קישור אינטרנט."
 
+#: src/routes/agents/page.tsx
+msgid "Give it a task"
+msgstr "מתן משימה לסוכן"
+
 #: src/routes/extensions/connections.tsx
 msgid "Gmail access ended. Disconnect this account and connect it again."
 msgstr "הגישה ל־Gmail הסתיימה. יש לנתק את החשבון ולחבר אותו מחדש."
@@ -2669,9 +2962,17 @@ msgstr "יעד"
 msgid "Goal and instructions"
 msgstr "מטרה והנחיות"
 
+#: src/routes/agents/words.ts
+msgid "Goes on with the same work each time."
+msgstr "ממשיך באותה עבודה בכל פעם."
+
 #: src/routes/extensions/connections.tsx
 msgid "Google may show the name Composio, the service that connects us. It asks for full Gmail access, and may list your contacts and profile. Retainer only imports qualifying email, and drafts or sends only if you allow it below."
 msgstr "במסך Google עשוי להופיע השם Composio, השירות שמחבר בינינו. הוא מבקש גישה מלאה ל־Gmail, ועשוי לבקש גם גישה לאנשי הקשר ולפרופיל. Retainer מייבא רק הודעות מתאימות, וכותב טיוטות או שולח רק אם ההרשאה להלן מופעלת."
+
+#: src/routes/agents/setup.tsx
+msgid "Had a problem"
+msgstr "נמצאה בעיה"
 
 #. placeholder {0}: voice.silenceSeconds
 #: src/routes/automations/setup-tab.tsx
@@ -2702,9 +3003,17 @@ msgstr "עם שגיאות"
 msgid "have questions for you"
 msgstr "ממתינות לתשובה שלך"
 
+#: src/routes/agents/words.ts
+msgid "Held back"
+msgstr "לא בוצע"
+
 #: src/routes/automations/change.tsx
 msgid "Held work"
 msgstr "עבודה ממתינה"
+
+#: src/routes/agents/conversations.tsx
+msgid "Hidden number"
+msgstr "מספר חסוי"
 
 #: src/routes/jobs/triggers.tsx
 msgid "Hide examples"
@@ -2760,6 +3069,10 @@ msgstr "איך היא כותבת"
 msgid "How much it may do is in"
 msgstr "כמה מותר לה לעשות מופיע תחת"
 
+#: src/routes/agents/words.ts
+msgid "Hung up early"
+msgstr "ניתוק מוקדם"
+
 #: src/routes/extensions/connections.tsx
 msgid "I agree to share qualifying Gmail messages"
 msgstr "אני מסכים לשיתוף הודעות Gmail מתאימות"
@@ -2813,6 +3126,9 @@ msgstr "בהנחיות שלה"
 msgid "in progress"
 msgstr "בתהליך"
 
+#: src/routes/agents/assignment.tsx
+#: src/routes/agents/assignments.tsx
+#: src/routes/agents/words.ts
 #: src/routes/automations/copy.ts
 #: src/routes/automations/people.tsx
 #: src/routes/extensions/run-history.tsx
@@ -2878,9 +3194,14 @@ msgstr "מותקן"
 msgid "Installing"
 msgstr "מתקין"
 
+#: src/routes/agents/setup.tsx
 #: src/routes/automations/setup-tab.tsx
 msgid "Instructions"
 msgstr "הוראות"
+
+#: src/routes/agents/setup.tsx
+msgid "Instructions for calls"
+msgstr "הנחיות לשיחות"
 
 #: src/routes/extensions/inbox-address.tsx
 msgid "is already in use at the email provider."
@@ -2958,6 +3279,14 @@ msgstr "השיחות נעשות בחשבון פרטי. בעל החשבון צר�
 msgid "It can hand tasks to the workspace agent."
 msgstr "היא יכולה להעביר משימות לסוכן של סביבת העבודה."
 
+#: src/routes/agents/assignment.tsx
+msgid "It can’t go on afterwards. What it already sent stays sent."
+msgstr "אי אפשר יהיה להמשיך אותה. מה שכבר נשלח נשאר."
+
+#: src/routes/agents/words.ts
+msgid "It can’t start work this way. Save the agent again to retry."
+msgstr "אי אפשר להתחיל עבודה בדרך הזו. שמירה מחדש של הסוכן תנסה שוב."
+
 #: src/routes/jobs/draft-decision.tsx
 msgid "It can’t use {memberName}’s account, so it stays off."
 msgstr "אין אישור לשימוש בחשבון של {memberName}, ולכן האוטומציה נשארת כבויה."
@@ -2965,6 +3294,10 @@ msgstr "אין אישור לשימוש בחשבון של {memberName}, ולכן 
 #: src/routes/automations/copy.ts
 msgid "It can’t use the account until you allow it."
 msgstr "היא לא תשתמש בחשבון עד שתאשרו."
+
+#: src/routes/agents/setup.tsx
+msgid "It contacts nobody"
+msgstr "לא פונה לאיש"
 
 #. placeholder {0}: countFocus(focus, waiting)
 #: src/routes/automations/one-page.tsx
@@ -2987,6 +3320,10 @@ msgstr "הניסיון לא הצליח: יש לבקש מהסוכן לבדוק א
 msgid "It does nothing until you resume."
 msgstr "לא עושה דבר עד לחידוש."
 
+#: src/routes/agents/page.tsx
+msgid "It does nothing until you resume. What arrives meanwhile waits."
+msgstr "שום דבר לא קורה עד לחידוש. מה שמגיע בינתיים ממתין."
+
 #: src/routes/automations/setup-tab.tsx
 msgid "It doesn’t call, and callers hear that the line is unavailable."
 msgstr "לא מתקשרת, ומתקשרים שומעים שהקו לא זמין."
@@ -3006,6 +3343,10 @@ msgstr "הפעולה נכשלה"
 #: src/routes/automations/one-page.tsx
 msgid "It failed five times in a row, so it paused itself"
 msgstr "חמישה כישלונות ברצף, ולכן האוטומציה השהתה את עצמה"
+
+#: src/routes/agents/page.tsx
+msgid "It failed several times in a row, so it paused itself"
+msgstr "הסוכן נכשל כמה פעמים ברצף ועצר את עצמו"
 
 #: src/routes/jobs/plain.ts
 msgid "It fell too far behind new messages and events, so it stopped listening. Ask the agent to set it up again."
@@ -3027,6 +3368,7 @@ msgstr "מתבצע עכשיו ניסיון נוסף."
 msgid "It lost access to an account or record it needs, since {since}. It continues once access is back."
 msgstr "אין גישה לחשבון או לרשומה שהמשימה צריכה, מאז {since}. המשימה תמשיך כשהגישה תחזור."
 
+#: src/routes/agents/words.ts
 #: src/routes/jobs/plain.ts
 msgid "It lost access to an account or record it needs."
 msgstr "איבד גישה לחשבון או לרשומה הנדרשים לו."
@@ -3059,9 +3401,14 @@ msgstr "הגיע למגבלת ההרצות."
 msgid "it reached its time limit"
 msgstr "הגיע למגבלת הזמן"
 
+#: src/routes/agents/words.ts
 #: src/routes/jobs/plain.ts
 msgid "It reached its time limit."
 msgstr "הגיע למגבלת הזמן."
+
+#: src/routes/agents/words.ts
+msgid "It reached one of its limits."
+msgstr "העבודה הגיעה לאחת המגבלות."
 
 #: src/routes/automations/setup-tab.tsx
 msgid "It reads the reply and answers."
@@ -3113,14 +3460,26 @@ msgstr "היא עדיין עונה לפונים. כל השאר ימתין עד �
 msgid "It still answers people who get in touch. Everything else waits until you resume."
 msgstr "היא עדיין עונה לפונים. כל השאר ימתין עד לחידוש."
 
+#: src/routes/agents/words.ts
+msgid "It stopped without saying what comes next."
+msgstr "ההרצה נעצרה בלי לומר מה השלב הבא."
+
 #: src/routes/extensions/detail.tsx
 msgid "It stops running and loses access. Its data, fields and views stay."
 msgstr "ההרחבה מפסיקה לפעול והגישה שלה נחסמת. הנתונים, השדות והתצוגות שלה נשארים."
+
+#: src/routes/agents/words.ts
+msgid "It took too long."
+msgstr "זה נמשך יותר מדי זמן."
 
 #. placeholder {0}: whenText(error.nextTryAt, now, timeZone, i18n, false)
 #: src/routes/jobs/plain.ts
 msgid "It tries again {0}."
 msgstr "הניסיון הבא: {0}."
+
+#: src/routes/agents/words.ts
+msgid "It used all its runs."
+msgstr "כל ההרצות נוצלו."
 
 #: src/routes/jobs/draft-decision.tsx
 msgid "It uses {memberName}’s account, so {memberName} must allow it first."
@@ -3134,6 +3493,32 @@ msgstr "יש שאלה שממתינה לתשובה שלך."
 msgid "It wasn’t delivered"
 msgstr "לא הגיע ליעד"
 
+#. placeholder {0}: ending.recipient.name ?? t`a member`
+#: src/routes/agents/assignment.tsx
+msgid "It would have asked {0}:"
+msgstr "הייתה נשלחת שאלה אל {0}:"
+
+#. placeholder {0}: ending.to
+#: src/routes/agents/assignment.tsx
+msgid "It would have called {0}:"
+msgstr "הייתה יוצאת שיחה אל {0}:"
+
+#: src/routes/agents/assignment.tsx
+msgid "It would have finished:"
+msgstr "העבודה הייתה מסתיימת:"
+
+#: src/routes/agents/assignment.tsx
+msgid "It would have waited for a reply:"
+msgstr "העבודה הייתה ממתינה לתשובה:"
+
+#: src/routes/agents/assignment.tsx
+msgid "It would have waited until {at}:"
+msgstr "העבודה הייתה ממתינה עד {at}:"
+
+#: src/routes/agents/assignment.tsx
+msgid "It would have waited:"
+msgstr "העבודה הייתה ממתינה:"
+
 #: src/routes/automations/setup-tab.tsx
 msgid "It writes first, with templates WhatsApp approved."
 msgstr "פונה ראשונה, בתבניות ש־WhatsApp אישרה."
@@ -3145,6 +3530,10 @@ msgstr "לא כותבת כאן לאיש, והודעות נשארות בלי מע
 #: src/routes/automations/setup-tab.tsx
 msgid "It writes, and answers when people reply."
 msgstr "כותבת, ועונה כשמשיבים לה."
+
+#: src/routes/agents/words.ts
+msgid "Its agent was archived."
+msgstr "הסוכן הועבר לארכיון."
 
 #: src/routes/jobs/plain.ts
 msgid "Its automation was changed, and the person it works for hasn’t approved the change."
@@ -3175,6 +3564,7 @@ msgstr "ההנחיות יכולות לבקש עוד, כמו שעות לכתיב�
 msgid "Its last {0} runs failed, since {since}."
 msgstr "{0} ההרצות האחרונות נכשלו, מאז {since}."
 
+#: src/routes/agents/words.ts
 #: src/routes/jobs/plain.ts
 msgid "Its last run did not finish in time."
 msgstr "ההרצה האחרונה לא הסתיימה בזמן."
@@ -3187,17 +3577,46 @@ msgstr "ההרצה האחרונה נכשלה {since}."
 msgid "Its last run failed, or it lost access. It keeps trying; retry to try again now."
 msgstr "ההרצה האחרונה נכשלה, או שהגישה אבדה. הניסיונות נמשכים מעצמם, ואפשר גם לנסות שוב עכשיו."
 
+#: src/routes/agents/words.ts
+msgid "Its last run failed. It tries again."
+msgstr "ההרצה האחרונה נכשלה. יהיה ניסיון נוסף."
+
+#: src/routes/agents/setup.tsx
+msgid "Its mailbox is missing"
+msgstr "תיבת האימייל חסרה"
+
 #: src/routes/jobs/plain.ts
 msgid "its next look came due"
 msgstr "הגיע מועד הבדיקה הבאה"
+
+#: src/routes/agents/assignment.tsx
+msgid "Its notes"
+msgstr "הערות הסוכן"
+
+#: src/routes/agents/setup.tsx
+msgid "Its number is missing"
+msgstr "המספר חסר"
+
+#: src/routes/agents/page.tsx
+msgid "Its open work stops, and it can’t be turned on again. What it did stays."
+msgstr "העבודות הפתוחות ייעצרו, ואי אפשר יהיה להפעיל את הסוכן שוב. מה שכבר נעשה נשאר."
 
 #: src/routes/jobs/plain.ts
 msgid "Its record matches the automation’s stop rule."
 msgstr "הרשומה תואמת את כלל העצירה של האוטומציה."
 
+#: src/routes/agents/words.ts
+msgid "Its record matches the stop rule."
+msgstr "הרשומה תואמת את כלל העצירה."
+
+#: src/routes/agents/words.ts
 #: src/routes/jobs/plain.ts
 msgid "Its record was deleted."
 msgstr "הרשומה נמחקה."
+
+#: src/routes/agents/words.ts
+msgid "Its record was merged into one that already had work in progress."
+msgstr "הרשומה מוזגה לרשומה שכבר הייתה לה עבודה פתוחה."
 
 #: src/routes/jobs/plain.ts
 msgid "Its record was merged into one that was already in progress."
@@ -3259,6 +3678,7 @@ msgstr "קשר אחרון"
 msgid "Last outcome"
 msgstr "התוצאה האחרונה"
 
+#: src/routes/agents/words.ts
 #: src/routes/jobs/plain.ts
 msgid "Last run failed"
 msgstr "ההרצה האחרונה נכשלה"
@@ -3288,6 +3708,7 @@ msgstr "לאפשר למשימות להסתיים"
 msgid "Let what is already in progress finish."
 msgstr "לאפשר למה שכבר בתהליך להסתיים."
 
+#: src/routes/agents/setup.tsx
 #: src/routes/automations/setup-tab.tsx
 #: src/routes/jobs/draft-review.tsx
 #: src/routes/jobs/plain.ts
@@ -3303,6 +3724,14 @@ msgstr "המשכי טיפול מקושרים ·"
 msgid "Live"
 msgstr "פעיל"
 
+#: src/routes/agents/page.tsx
+msgid "Loading agent…"
+msgstr "הסוכן נטען…"
+
+#: src/routes/agents/list.tsx
+msgid "Loading agents…"
+msgstr "הסוכנים נטענים…"
+
 #: src/routes/automations/one-page.tsx
 #: src/routes/jobs/plan.tsx
 msgid "Loading automation…"
@@ -3316,6 +3745,7 @@ msgstr "טעינת אוטומציות…"
 msgid "Loading changes…"
 msgstr "טעינת שינויים…"
 
+#: src/routes/agents/conversations.tsx
 #: src/routes/automations/conversations.tsx
 msgid "Loading conversations…"
 msgstr "טעינת שיחות…"
@@ -3396,10 +3826,22 @@ msgstr "טוען הגדרות WhatsApp…"
 msgid "Loading your connection…"
 msgstr "טוען את החיבור שלך…"
 
+#: src/routes/agents/assignment.tsx
+#: src/routes/agents/assignments.tsx
+#: src/routes/agents/conversations.tsx
+#: src/routes/agents/setup.tsx
 #: src/routes/automations/people.tsx
 #: src/routes/jobs/detail.tsx
 msgid "Loading…"
 msgstr "בטעינה…"
+
+#: src/routes/agents/words.ts
+msgid "Log activity"
+msgstr "תיעוד פעילות"
+
+#: src/routes/agents/words.ts
+msgid "Logged activity"
+msgstr "פעילות שתועדה"
 
 #: src/routes/automations/setup-tab.tsx
 msgid "Longest call"
@@ -3408,6 +3850,10 @@ msgstr "אורך שיחה מרבי"
 #: src/routes/extensions/run-details.ts
 msgid "Look through past meetings"
 msgstr "מעבר על פגישות קודמות"
+
+#: src/routes/agents/words.ts
+msgid "Look through records"
+msgstr "עיון ברשומות"
 
 #: src/routes/jobs/plain.ts
 msgid "Lost access"
@@ -3432,6 +3878,10 @@ msgstr "יצירת קישור לדף"
 #: src/routes/automations/abilities.ts
 msgid "Make a personal page link"
 msgstr "יצירת קישור אישי לדף"
+
+#: src/routes/agents/setup.tsx
+msgid "Make phone calls"
+msgstr "ביצוע שיחות טלפון"
 
 #: src/routes/jobs/detail.tsx
 msgid "Make reusable"
@@ -3478,6 +3928,10 @@ msgstr "כרגע תואם ל־{0}."
 msgid "May have tried to {step}; it isn’t known whether it went through"
 msgstr "ייתכן שניסה לבצע {step}; לא ידוע אם הצליח"
 
+#: src/routes/agents/words.ts
+msgid "May not have been sent"
+msgstr "ייתכן שלא נשלח"
+
 #. placeholder {0}: ending.outcome
 #: src/routes/jobs/detail.tsx
 msgid "Meant to finish ({0}), but news had arrived, so it runs again"
@@ -3507,6 +3961,10 @@ msgstr "הודעה או שיחה"
 msgid "Message sync is stuck."
 msgstr "סנכרון ההודעות תקוע."
 
+#: src/routes/agents/words.ts
+msgid "Message to other work"
+msgstr "הודעה לעבודה אחרת"
+
 #: src/routes/jobs/plain.ts
 msgid "messages"
 msgstr "שולח הודעות"
@@ -3524,9 +3982,22 @@ msgstr "הודעות"
 msgid "messages and phones"
 msgstr "שולח הודעות ומתקשר"
 
+#: src/routes/agents/words.ts
+msgid "Messages from the same person go to the work that is already open."
+msgstr "הודעות מאותו אדם מגיעות לעבודה שכבר פתוחה."
+
+#: src/routes/agents/setup.tsx
+msgid "Messages it sends"
+msgstr "הודעות שנשלחות"
+
 #: src/routes/jobs/plain.ts
 msgid "messages or calls"
 msgstr "הודעות או שיחות"
+
+#. placeholder {0}: usedText(limits.sendsUsed, limits.sends, i18n)
+#: src/routes/agents/assignment.tsx
+msgid "Messages: {0}"
+msgstr "הודעות: {0}"
 
 #: src/routes/automations/change.tsx
 msgid "Messaging"
@@ -3544,6 +4015,7 @@ msgstr "דקה"
 msgid "minutes"
 msgstr "דקות"
 
+#: src/routes/agents/words.ts
 #: src/routes/jobs/plain.ts
 msgid "Missed"
 msgstr "לא נענתה"
@@ -3568,11 +4040,22 @@ msgstr "החמיצו את מועד ההתחלה"
 msgid "Model use this month"
 msgstr "שימוש במודלים החודש"
 
+#. placeholder {0}: dollars(limits.modelUsdUsed)
+#. placeholder {1}: dollars(limits.modelUsd)
+#: src/routes/agents/assignment.tsx
+msgid "Model: {0} of {1}"
+msgstr "מודל: {0} מתוך {1}"
+
+#: src/routes/agents/page.tsx
 #: src/routes/automations/one-page.tsx
 #: src/routes/jobs/detail.tsx
 #: src/routes/jobs/plan-controls.tsx
 msgid "More actions"
 msgstr "פעולות נוספות"
+
+#: src/routes/agents/list.tsx
+msgid "More agents"
+msgstr "סוכנים נוספים"
 
 #: src/routes/automations/copy.ts
 msgid "More automations"
@@ -3659,6 +4142,11 @@ msgstr "נדרש חיבור מחדש"
 msgid "Needs review"
 msgstr "ממתין לבדיקה"
 
+#: src/routes/agents/assignments.tsx
+msgid "Needs someone"
+msgstr "דורשות טיפול"
+
+#: src/routes/agents/words.ts
 #: src/routes/automations/conversations.tsx
 #: src/routes/automations/copy.ts
 #: src/routes/automations/people.tsx
@@ -3743,6 +4231,10 @@ msgstr "כללי ההתחלה החדשים מחליפים את הקיימים."
 msgid "New version of"
 msgstr "גרסה חדשה של"
 
+#: src/routes/agents/words.ts
+msgid "New work"
+msgstr "עבודה חדשה"
+
 #: src/routes/extensions/run-history.tsx
 msgid "Newer runs"
 msgstr "הרצות חדשות יותר"
@@ -3764,6 +4256,11 @@ msgstr "בדיקה הבאה"
 msgid "Next step"
 msgstr "השלב הבא"
 
+#. placeholder {0}: whenText(trigger.nextAt, now, timeZone, i18n)
+#: src/routes/agents/setup.tsx
+msgid "Next: {0}"
+msgstr "הבא: {0}"
+
 #: src/routes/automations/setup-tab.tsx
 #: src/routes/jobs/input-fields.tsx
 #: src/routes/jobs/plain.ts
@@ -3779,10 +4276,16 @@ msgstr "ללא {0}"
 msgid "No active automations"
 msgstr "אין אוטומציות פעילות"
 
+#: src/routes/agents/list.tsx
+msgid "No agents yet"
+msgstr "אין עדיין סוכנים"
+
+#: src/routes/agents/words.ts
 #: src/routes/jobs/plain.ts
 msgid "No answer"
 msgstr "ללא מענה"
 
+#: src/routes/agents/words.ts
 #: src/routes/jobs/plain.ts
 msgid "No answer needed"
 msgstr "אין צורך במענה"
@@ -3803,6 +4306,7 @@ msgstr "אין הרצות שבוטלו"
 msgid "No check has run yet. The first runs at the next scheduled time."
 msgstr "עדיין לא בוצעה בדיקה. הראשונה תתבצע במועד המתוזמן הבא."
 
+#: src/routes/agents/conversations.tsx
 #: src/routes/automations/conversations.tsx
 msgid "No conversations yet"
 msgstr "אין עדיין שיחות"
@@ -3851,6 +4355,10 @@ msgstr "אין רשומות או אירועים תואמים"
 msgid "No meetings to import yet. Record a meeting with Tamloot and it shows up here a few minutes after it ends."
 msgstr "עדיין אין פגישות לייבוא. פגישה שמוקלטת ב־Tamloot תופיע כאן כמה דקות אחרי שתסתיים."
 
+#: src/routes/agents/conversations.tsx
+msgid "No messages"
+msgstr "אין הודעות"
+
 #: src/routes/extensions/detail.tsx
 msgid "No model calls this month yet"
 msgstr "אין עדיין קריאות למודלים החודש"
@@ -3874,6 +4382,10 @@ msgstr "לא שויך קו טלפון."
 #: src/routes/extensions/run-details.ts
 msgid "No reliable Exa match was found."
 msgstr "לא נמצאה התאמה אמינה ב־Exa."
+
+#: src/routes/agents/assignments.tsx
+msgid "No routines yet"
+msgstr "אין עדיין שגרות"
 
 #: src/routes/extensions/run-history.tsx
 msgid "No runs in progress"
@@ -3899,6 +4411,10 @@ msgstr "אין הרצות מוצלחות"
 #: src/routes/extensions/detail.tsx
 msgid "No successful source scan yet"
 msgstr "עדיין לא הושלמה סריקה מוצלחת של המקור"
+
+#: src/routes/agents/conversations.tsx
+msgid "No transcript"
+msgstr "אין תמלול"
 
 #: src/routes/jobs/input-fields.tsx
 msgid "No value"
@@ -3965,6 +4481,7 @@ msgstr "לא התקיימה שיחה: האדם בשיחה או לא ענה בש�
 msgid "Not called: too many calls right now, or the day’s minutes are used up"
 msgstr "לא התקיימה שיחה: יותר מדי שיחות כרגע או שנגמרה מכסת הדקות ליום"
 
+#: src/routes/agents/assignment.tsx
 #: src/routes/jobs/detail.tsx
 msgid "Not done"
 msgstr "לא בוצע"
@@ -4034,6 +4551,14 @@ msgstr "לא בוצע שינוי."
 msgid "Nothing goes out until it is fixed and resumed."
 msgstr "שום דבר לא יוצא עד שהיא מתוקנת ומחודשת."
 
+#: src/routes/agents/assignments.tsx
+msgid "Nothing has ended yet"
+msgstr "עוד לא הסתיימה אף עבודה"
+
+#: src/routes/agents/assignments.tsx
+msgid "Nothing in progress"
+msgstr "אין עבודה פתוחה"
+
 #: src/routes/automations/copy.ts
 msgid "Nothing needs attention"
 msgstr "אין פריטים לטיפול"
@@ -4045,6 +4570,14 @@ msgstr "דבר חדש לא יתחיל. מה שכבר התחיל יכול להמ�
 #: src/routes/jobs/starts.tsx
 msgid "Nothing skipped."
 msgstr "לא דולג דבר."
+
+#: src/routes/agents/assignment.tsx
+msgid "Nothing was sent or saved."
+msgstr "שום דבר לא נשלח ולא נשמר."
+
+#: src/routes/agents/assignment.tsx
+msgid "Nothing yet"
+msgstr "אין עדיין כלום"
 
 #: src/routes/jobs/detail.tsx
 msgid "Nothing yet. It starts soon."
@@ -4093,6 +4626,7 @@ msgstr "ישן יותר"
 msgid "Older runs"
 msgstr "הרצות ישנות יותר"
 
+#: src/routes/agents/parts.tsx
 #: src/routes/automations/copy.ts
 #: src/routes/automations/one-page.tsx
 #: src/routes/automations/setup-tab.tsx
@@ -4102,6 +4636,10 @@ msgstr "הרצות ישנות יותר"
 #: src/routes/jobs/triggers.tsx
 msgid "On"
 msgstr "פעיל"
+
+#: src/routes/agents/words.ts
+msgid "On a call"
+msgstr "בשיחה"
 
 #: src/routes/jobs/plain.ts
 msgid "on a custom schedule"
@@ -4170,6 +4708,10 @@ msgstr "אחד לא נעצר. אפשר לנסות שוב."
 msgid "One in progress"
 msgstr "אחד מאלה שבתהליך"
 
+#: src/routes/agents/page.tsx
+msgid "One of the ways it starts is blocked"
+msgstr "אחת מדרכי ההתחלה חסומה"
+
 #: src/routes/jobs/draft-review.tsx
 #: src/routes/jobs/start-card.tsx
 msgid "One-off automation"
@@ -4206,6 +4748,10 @@ msgstr "רק אנשים שיצרת איתם קשר תחילה"
 #: src/routes/automations/setup-tab.tsx
 msgid "Only talk"
 msgstr "רק לשוחח"
+
+#: src/routes/agents/setup.tsx
+msgid "Only what every agent can: keep notes, wait, ask and finish"
+msgstr "רק מה שכל סוכן יכול: לרשום הערות, להמתין, לשאול ולסיים"
 
 #: src/routes/automations/abilities.ts
 msgid "Only: {list}"
@@ -4268,9 +4814,17 @@ msgstr "פתיחת החלטה"
 msgid "Open email"
 msgstr "פתיחת המייל"
 
+#: src/routes/agents/setup.tsx
+msgid "Open for"
+msgstr "זמן פתיחה מרבי"
+
 #: src/routes/extensions/connections.tsx
 msgid "Open Gmail authorization"
 msgstr "פתיחת הרשאת Gmail"
+
+#: src/routes/agents/conversations.tsx
+msgid "Open in the timeline"
+msgstr "פתיחה בציר הזמן"
 
 #: src/routes/extensions/setup.tsx
 #: src/routes/jobs/draft-review.tsx
@@ -4301,6 +4855,14 @@ msgstr "פתיחת תצוגה שמורה"
 msgid "Open Tamloot"
 msgstr "פתיחת Tamloot"
 
+#: src/routes/agents/conversations.tsx
+msgid "Open the assignment"
+msgstr "פתיחת העבודה"
+
+#: src/routes/agents/assignment.tsx
+msgid "Open the call"
+msgstr "פתיחת השיחה"
+
 #: src/routes/jobs/draft-decision.tsx
 msgid "Open the newer draft"
 msgstr "פתיחת הטיוטה החדשה יותר"
@@ -4310,6 +4872,7 @@ msgstr "פתיחת הטיוטה החדשה יותר"
 msgid "Open until {0}"
 msgstr "פתוח עד {0}"
 
+#: src/routes/agents/page.tsx
 #: src/routes/automations/one-page.tsx
 msgid "Opening chat…"
 msgstr "פתיחת צ׳אט…"
@@ -4370,6 +4933,7 @@ msgstr "עבר"
 msgid "Past version"
 msgstr "גרסה קודמת"
 
+#: src/routes/agents/page.tsx
 #: src/routes/automations/change.tsx
 #: src/routes/automations/one-page.tsx
 #: src/routes/automations/pause-dialog.tsx
@@ -4389,6 +4953,7 @@ msgstr "השהיית מענה לשיחות"
 msgid "Pause follow-up"
 msgstr "השהיית המשך טיפול"
 
+#: src/routes/agents/parts.tsx
 #: src/routes/automations/copy.ts
 #: src/routes/automations/one-page.tsx
 #: src/routes/automations/page.tsx
@@ -4441,10 +5006,15 @@ msgstr "לכל {0}: עד {1}."
 msgid "Person"
 msgstr "אדם"
 
+#: src/routes/agents/setup.tsx
 #: src/routes/automations/change.tsx
 #: src/routes/automations/channel.ts
 msgid "Phone"
 msgstr "טלפון"
+
+#: src/routes/agents/words.ts
+msgid "Phone call"
+msgstr "שיחת טלפון"
 
 #: src/routes/automations/setup-tab.tsx
 msgid "Phone number"
@@ -4476,6 +5046,7 @@ msgstr "מתקשרת לאנשים בדרך חדשה"
 msgid "Picked up, said nothing"
 msgstr "ענה אך לא דיבר"
 
+#: src/routes/agents/words.ts
 #: src/routes/jobs/plain.ts
 msgid "Placed a call"
 msgstr "בוצעה שיחה"
@@ -4581,6 +5152,10 @@ msgstr "תשובה מהירה: {0}"
 msgid "Raises the limit from {0} to {1} {2}"
 msgstr "מעלה את המגבלה מ-{0} ל-{1} {2}"
 
+#: src/routes/agents/words.ts
+msgid "Ran its own code"
+msgstr "הרצת הקוד של הסוכן"
+
 #: src/routes/jobs/plain.ts
 msgid "Ran without sending or changing anything."
 msgstr "פעל בלי לשלוח או לשנות דבר."
@@ -4589,20 +5164,42 @@ msgstr "פעל בלי לשלוח או לשנות דבר."
 msgid "Reached its time limit"
 msgstr "הגיע למגבלת הזמן"
 
+#: src/routes/agents/words.ts
+msgid "Reached voicemail"
+msgstr "הגיעה לתא קולי"
+
 #. placeholder {0}: focus.many
 #: src/routes/automations/people.tsx
 msgid "Reaches {0} by"
 msgstr "דרכי הקשר עם {0}"
 
+#: src/routes/agents/setup.tsx
 #: src/routes/automations/copy.ts
 #: src/routes/automations/people.tsx
 msgid "Reaches people by"
 msgstr "דרכי קשר"
 
+#: src/routes/agents/words.ts
+msgctxt "A message was read"
+msgid "Read"
+msgstr "נקראה"
+
 #. placeholder {0}: many.toLowerCase()
 #: src/routes/automations/abilities.ts
 msgid "Read {0}"
 msgstr "קריאת {0}"
+
+#: src/routes/agents/words.ts
+msgid "Read a record and its history"
+msgstr "קריאת רשומה וההיסטוריה שלה"
+
+#: src/routes/agents/words.ts
+msgid "Read a record’s timeline"
+msgstr "קריאת ציר הזמן של רשומה"
+
+#: src/routes/agents/words.ts
+msgid "Read emails, calls and notes"
+msgstr "קריאת אימיילים, שיחות והערות"
 
 #: src/routes/automations/abilities.ts
 msgid "Read past conversations"
@@ -4688,6 +5285,7 @@ msgstr "רשומה"
 msgid "Record button"
 msgstr "כפתור רשומה"
 
+#: src/routes/agents/words.ts
 #: src/routes/extensions/run-details.ts
 msgid "Record change"
 msgstr "שינוי רשומה"
@@ -4765,6 +5363,14 @@ msgstr "הוחלפה בטיוטה חדשה יותר."
 msgid "Replaces"
 msgstr "מחליף"
 
+#: src/routes/agents/words.ts
+msgid "Replies go to the work that is already open."
+msgstr "תשובות מגיעות לעבודה שכבר פתוחה."
+
+#: src/routes/agents/words.ts
+msgid "Reply to emails"
+msgstr "מענה לאימיילים"
+
 #: src/routes/builds/preview.tsx
 msgid "Request access"
 msgstr "בקשת גישה"
@@ -4781,6 +5387,7 @@ msgstr "מועד הבקשה"
 msgid "Requesting suggestions…"
 msgstr "מבקש הצעות…"
 
+#: src/routes/agents/setup.tsx
 #: src/routes/automations/change.tsx
 #: src/routes/jobs/plan-controls.tsx
 msgid "Restore"
@@ -4789,6 +5396,10 @@ msgstr "שחזור"
 #: src/routes/extensions/whatsapp-settings.tsx
 msgid "Restore the Person phone field and the Conversation Message medium to connect WhatsApp."
 msgstr "כדי לחבר WhatsApp יש לשחזר את שדה הטלפון של Person ואת השדה medium ב־Conversation Message."
+
+#: src/routes/agents/setup.tsx
+msgid "Restore the version of {when}"
+msgstr "שחזור הגרסה מ-{when}"
 
 #: src/routes/jobs/version-page.tsx
 msgid "Restore this version?"
@@ -4802,6 +5413,11 @@ msgstr "שחזור גרסה"
 msgid "Result code"
 msgstr "קוד תוצאה"
 
+#: src/routes/agents/words.ts
+msgid "Result unknown"
+msgstr "התוצאה לא ידועה"
+
+#: src/routes/agents/page.tsx
 #: src/routes/automations/change.tsx
 #: src/routes/automations/one-page.tsx
 msgid "Resume"
@@ -4985,6 +5601,14 @@ msgstr "ביטול גישה"
 msgid "Revoke account consent"
 msgstr "ביטול הרשאת החשבון"
 
+#: src/routes/agents/words.ts
+msgid "Ringing"
+msgstr "מצלצל"
+
+#: src/routes/agents/assignments.tsx
+msgid "Routines"
+msgstr "שגרות"
+
 #: src/routes/jobs/plain.ts
 msgid "run"
 msgstr "הרצה"
@@ -4995,6 +5619,7 @@ msgid "Run"
 msgstr "הרצה"
 
 #. placeholder {0}: run.number
+#: src/routes/agents/assignment.tsx
 #: src/routes/jobs/detail.tsx
 msgid "Run {0}"
 msgstr "הרצה {0}"
@@ -5034,6 +5659,7 @@ msgstr "מתבצעת"
 msgid "runs"
 msgstr "הרצות"
 
+#: src/routes/agents/setup.tsx
 #: src/routes/automations/one-page.tsx
 #: src/routes/automations/people.tsx
 #: src/routes/extensions/detail.tsx
@@ -5052,6 +5678,11 @@ msgstr "פועל פעם אחת, עכשיו."
 #: src/routes/jobs/draft-review.tsx
 msgid "Runs once."
 msgstr "פועל פעם אחת."
+
+#. placeholder {0}: usedText(limits.runsUsed, limits.runs, i18n)
+#: src/routes/agents/assignment.tsx
+msgid "Runs: {0}"
+msgstr "הרצות: {0}"
 
 #: src/routes/jobs/preview.tsx
 msgid "Sample record ·"
@@ -5085,6 +5716,10 @@ msgstr "שמירת לוח המחוונים"
 #: src/routes/extensions/detail.tsx
 msgid "Save extension settings"
 msgstr "שמירת הגדרות הרחבה"
+
+#: src/routes/agents/words.ts
+msgid "Save facts"
+msgstr "שמירת עובדות"
 
 #. placeholder {0}: many.toLowerCase()
 #: src/routes/automations/abilities.ts
@@ -5168,6 +5803,10 @@ msgstr "חיפוש לפי שם…"
 msgid "Search the web"
 msgstr "חיפוש ברשת"
 
+#: src/routes/agents/words.ts
+msgid "Search the workspace"
+msgstr "חיפוש בסביבת העבודה"
+
 #. placeholder {0}: listWords(searches, i18n)
 #: src/routes/jobs/plain.ts
 msgid "searches {0}"
@@ -5209,10 +5848,12 @@ msgstr "למה"
 msgid "Select up to"
 msgstr "בחירה של עד"
 
+#: src/routes/agents/assignment.tsx
 #: src/routes/jobs/detail.tsx
 msgid "Send"
 msgstr "שליחה"
 
+#: src/routes/agents/assignment.tsx
 #: src/routes/jobs/plain.ts
 msgid "Send a message"
 msgstr "שליחת הודעה"
@@ -5229,9 +5870,21 @@ msgstr "שליחה חוזרת"
 msgid "Send an email"
 msgstr "שליחת דוא״ל"
 
+#: src/routes/agents/words.ts
+msgid "Send approved WhatsApp templates"
+msgstr "שליחת תבניות WhatsApp מאושרות"
+
+#: src/routes/agents/words.ts
+msgid "Send emails"
+msgstr "שליחת אימיילים"
+
 #: src/routes/jobs/detail.tsx
 msgid "Send note"
 msgstr "שליחת הערה"
+
+#: src/routes/agents/words.ts
+msgid "Send WhatsApp messages"
+msgstr "שליחת הודעות WhatsApp"
 
 #: src/routes/jobs/plain.ts
 msgid "sends"
@@ -5263,6 +5916,10 @@ msgstr "שולח הודעות WhatsApp מהמספר {0}{1}{limit}"
 #: src/routes/jobs/plain.ts
 msgid "Sends WhatsApp messages from a new number or with new text"
 msgstr "שולחת הודעות וואטסאפ ממספר חדש או בנוסח חדש"
+
+#: src/routes/agents/words.ts
+msgid "Sent"
+msgstr "נשלח"
 
 #: src/routes/jobs/plain.ts
 msgid "Sent a WhatsApp message"
@@ -5306,6 +5963,8 @@ msgstr "הגדרות"
 msgid "Settings saved."
 msgstr "ההגדרות נשמרו."
 
+#: src/routes/agents/page.tsx
+#: src/routes/agents/setup.tsx
 #: src/routes/automations/one-page.tsx
 #: src/routes/automations/setup-tab.tsx
 msgid "Setup"
@@ -5323,6 +5982,7 @@ msgstr "שיתוף הפגישות שהסתיימו והמשימות מ־Tamloot 
 msgid "Shared with workspace"
 msgstr "משותף עם סביבת העבודה"
 
+#: src/routes/agents/page.tsx
 #: src/routes/automations/one-page.tsx
 msgid "Show"
 msgstr "הצגה"
@@ -5361,9 +6021,16 @@ msgstr "פחות"
 msgid "Show less"
 msgstr "הצגת פחות"
 
+#: src/routes/agents/assignment.tsx
+#: src/routes/agents/assignments.tsx
+#: src/routes/agents/record-agents.tsx
 #: src/routes/automations/people.tsx
 msgid "Show more"
 msgstr "הצגת עוד"
+
+#: src/routes/agents/setup.tsx
+msgid "Show more versions"
+msgstr "הצגת גרסאות נוספות"
 
 #: src/routes/extensions/list.tsx
 msgid "Showing the last loaded catalog and installations."
@@ -5373,6 +6040,9 @@ msgstr "מוצגים הקטלוג וההתקנות האחרונים שנטענו
 msgid "Showing the last loaded results."
 msgstr "מוצגות התוצאות האחרונות שנטענו."
 
+#: src/routes/agents/assignment.tsx
+#: src/routes/agents/page.tsx
+#: src/routes/agents/parts.tsx
 #: src/routes/automations/conversations.tsx
 #: src/routes/automations/one-page.tsx
 msgid "Showing what was last loaded."
@@ -5451,6 +6121,18 @@ msgstr "חלק מההגדרות אינן תקינות. יש לבדוק אותן 
 msgid "Some starts"
 msgstr "כמה התחלות"
 
+#: src/routes/agents/words.ts
+msgid "Someone called"
+msgstr "שיחה נכנסת"
+
+#: src/routes/agents/words.ts
+msgid "Someone calls"
+msgstr "נכנסת שיחה"
+
+#: src/routes/agents/setup.tsx
+msgid "Someone gives it a task"
+msgstr "הסוכן מקבל משימה"
+
 #: src/routes/jobs/draft-review.tsx
 msgid "Someone starts it, from a record or a chat."
 msgstr "אדם מפעיל אותה מרשומה או מצ׳אט."
@@ -5467,9 +6149,14 @@ msgstr "מי שמורשה לערוך את סביבת העבודה יכול לה�
 msgid "Something it needs changed, so it stopped"
 msgstr "משהו שנחוץ לה השתנה, ולכן היא נעצרה"
 
+#: src/routes/agents/words.ts
 #: src/routes/automations/conversations.tsx
 msgid "Something to check"
 msgstr "דורש בדיקה"
+
+#: src/routes/agents/words.ts
+msgid "Something went wrong in this run."
+msgstr "משהו השתבש בהרצה."
 
 #: src/routes/extensions/detail.tsx
 msgid "Source scan in progress."
@@ -5487,6 +6174,7 @@ msgstr "סגנון דיבור"
 msgid "start"
 msgstr "התחלה"
 
+#: src/routes/agents/page.tsx
 #: src/routes/jobs/batch-approval.tsx
 #: src/routes/jobs/bulk-review.tsx
 #: src/routes/jobs/draft-decision.tsx
@@ -5640,6 +6328,10 @@ msgstr "מתחילה פעם אחת בכל מועד."
 msgid "Starts waiting under the current rules won’t run. This can’t be undone."
 msgstr "התחלות שממתינות לפי הכללים הנוכחיים לא יופעלו. אי אפשר לבטל את הפעולה."
 
+#: src/routes/agents/setup.tsx
+msgid "Starts when"
+msgstr "מתחיל כאשר"
+
 #: src/routes/jobs/bulk-review.tsx
 msgid "Starts with"
 msgstr "מתחיל עם"
@@ -5653,6 +6345,7 @@ msgstr "מצב"
 msgid "Still running"
 msgstr "עדיין פעיל"
 
+#: src/routes/agents/assignment.tsx
 #: src/routes/automations/change.tsx
 msgid "Stop"
 msgstr "עצירה"
@@ -5683,10 +6376,15 @@ msgstr "לעצור גם את המשימות"
 msgid "Stop this"
 msgstr "עצירה"
 
+#: src/routes/agents/assignment.tsx
+msgid "Stop this work?"
+msgstr "לעצור את העבודה?"
+
 #: src/routes/automations/change.tsx
 msgid "stopped"
 msgstr "נעצרו"
 
+#: src/routes/agents/words.ts
 #: src/routes/automations/copy.ts
 #: src/routes/jobs/plain.ts
 #: src/routes/jobs/state.tsx
@@ -5713,6 +6411,7 @@ msgstr "נעצר לפני שנענתה השיחה"
 msgid "Stopped it."
 msgstr "נעצר."
 
+#: src/routes/agents/words.ts
 #: src/routes/jobs/plain.ts
 msgid "Stopped on request."
 msgstr "נעצר לפי בקשה."
@@ -5729,6 +6428,7 @@ msgstr "נעצר. כל מה שכבר נשלח נשאר."
 msgid "Stops what is held with work queued. History stays, and the automation stays paused."
 msgstr "עוצר את מה שממתין עם עבודה בתור. ההיסטוריה נשמרת והאוטומציה נשארת מושהית."
 
+#: src/routes/agents/setup.tsx
 #: src/routes/jobs/plain.ts
 msgid "Stops when"
 msgstr "נעצר כאשר"
@@ -5818,6 +6518,10 @@ msgstr "מה כדאי לדעת על <0>{0}</0>?"
 #: src/routes/jobs/detail.tsx
 msgid "Tell it something new"
 msgstr "מה עוד כדאי לדעת?"
+
+#: src/routes/agents/assignment.tsx
+msgid "Test"
+msgstr "ניסיון"
 
 #: src/routes/automations/setup-tab.tsx
 msgid "Test call"
@@ -6052,9 +6756,21 @@ msgstr "המודל סירב לבדוק התאמה."
 msgid "The model returned an unusable match result."
 msgstr "המודל החזיר תוצאת התאמה שאינה שמישה."
 
+#: src/routes/agents/setup.tsx
+msgid "The new version couldn’t be checked."
+msgstr "לא הצלחנו לבדוק את הגרסה החדשה."
+
+#: src/routes/agents/setup.tsx
+msgid "The new version has a problem, so it isn’t used."
+msgstr "יש בעיה בגרסה החדשה, ולכן היא אינה בשימוש."
+
 #: src/routes/jobs/triggers.tsx
 msgid "The original customer link changed."
 msgstr "הקישור המקורי ללקוח השתנה."
+
+#: src/routes/agents/words.ts
+msgid "The person it works for can no longer edit this workspace. Have someone who can save the agent again."
+msgstr "למי שהסוכן פועל בשמו אין יותר הרשאת עריכה בסביבה. צריך שמישהו עם הרשאה ישמור את הסוכן מחדש."
 
 #: src/routes/automations/setup.tsx
 msgid "The person who started it can finish it in its chat."
@@ -6111,6 +6827,22 @@ msgstr "השולח או הנמען השתנו"
 #: src/routes/builds/preview.tsx
 msgid "The target changed or is unavailable. Ask the agent to prepare the update again."
 msgstr "היעד השתנה או שאינו זמין. יש לבקש מהסוכן להכין את העדכון מחדש."
+
+#: src/routes/agents/assignment.tsx
+msgid "The test ended"
+msgstr "הניסיון הסתיים"
+
+#: src/routes/agents/assignment.tsx
+msgid "The test failed"
+msgstr "הניסיון נכשל"
+
+#: src/routes/agents/assignment.tsx
+msgid "The test is running. Nothing it does is sent or saved."
+msgstr "הניסיון רץ. שום דבר לא נשלח ולא נשמר."
+
+#: src/routes/agents/setup.tsx
+msgid "The version from before keeps running."
+msgstr "הגרסה הקודמת ממשיכה לפעול."
 
 #: src/routes/jobs/plain.ts
 msgid "The WhatsApp sender is unavailable"
@@ -6420,6 +7152,7 @@ msgstr "כיבוי"
 msgid "Turn off channel"
 msgstr "כיבוי ערוץ"
 
+#: src/routes/agents/page.tsx
 #: src/routes/automations/setup-tab.tsx
 #: src/routes/jobs/draft-decision.tsx
 #: src/routes/jobs/draft-review.tsx
@@ -6513,6 +7246,7 @@ msgstr "הוסר"
 msgid "Uninstalling…"
 msgstr "מסיר התקנה…"
 
+#: src/routes/agents/conversations.tsx
 #: src/routes/automations/conversations.tsx
 msgid "Unknown address"
 msgstr "כתובת לא מוכרת"
@@ -6537,6 +7271,7 @@ msgstr "אוטומציה ללא שם"
 msgid "Untitled event"
 msgstr "אירוע ללא שם"
 
+#: src/routes/agents/parts.tsx
 #: src/routes/automations/people.tsx
 #: src/routes/jobs/batch-approval.tsx
 #: src/routes/jobs/bulk-review.tsx
@@ -6548,6 +7283,10 @@ msgstr "אירוע ללא שם"
 #: src/routes/jobs/triggers.tsx
 msgid "Untitled record"
 msgstr "רשומה ללא שם"
+
+#: src/routes/agents/words.ts
+msgid "Untitled work"
+msgstr "עבודה ללא שם"
 
 #. placeholder {0}: count(limits.maxRuns, 'run', i18n)
 #. placeholder {0}: count(limits.maxSends, noun, i18n)
@@ -6681,6 +7420,8 @@ msgid "Version"
 msgstr "גרסה"
 
 #. placeholder {0}: version.number
+#. placeholder {0}: versionNumber ?? 0
+#: src/routes/agents/assignment.tsx
 #: src/routes/jobs/version-page.tsx
 msgid "Version {0}"
 msgstr "גרסה {0}"
@@ -6751,6 +7492,7 @@ msgstr "הגדרות קול"
 msgid "waiting"
 msgstr "ממתין"
 
+#: src/routes/agents/words.ts
 #: src/routes/automations/copy.ts
 #: src/routes/jobs/state.tsx
 msgid "Waiting"
@@ -6765,6 +7507,27 @@ msgstr "ממתינה ל־{0}"
 msgid "Waiting for {memberName}"
 msgstr "ממתינה ל־{memberName}"
 
+#. placeholder {0}: question.recipient.name
+#: src/routes/agents/question.tsx
+msgid "Waiting for <0>{0}</0>"
+msgstr "ממתין ל-<0>{0}</0>"
+
+#: src/routes/agents/words.ts
+msgid "Waiting for a call to end"
+msgstr "ממתין לסיום שיחה"
+
+#: src/routes/agents/words.ts
+msgid "Waiting for a record to change"
+msgstr "ממתין לשינוי ברשומה"
+
+#: src/routes/agents/words.ts
+msgid "Waiting for a reply"
+msgstr "ממתין לתשובה מהצד השני"
+
+#: src/routes/agents/words.ts
+msgid "Waiting for an answer"
+msgstr "ממתין לתשובה"
+
 #: src/routes/jobs/draft-decision.tsx
 msgid "Waiting for an editor"
 msgstr "ממתינה לעורך"
@@ -6773,9 +7536,17 @@ msgstr "ממתינה לעורך"
 msgid "Waiting for destinations:"
 msgstr "ממתין ליעדים:"
 
+#: src/routes/agents/words.ts
+msgid "Waiting for its own routine"
+msgstr "ממתין לשגרה של הסוכן"
+
 #: src/routes/extensions/whatsapp-settings.tsx
 msgid "Waiting for signup"
 msgstr "ממתינה להרשמה"
+
+#: src/routes/agents/question.tsx
+msgid "Waiting for someone who left the workspace"
+msgstr "ממתין למי שכבר אינו בסביבה"
 
 #: src/routes/jobs/bulk-review.tsx
 #: src/routes/jobs/draft-decision.tsx
@@ -6834,6 +7605,10 @@ msgstr "אינטרנט"
 msgid "Were all {n} messages sent?"
 msgstr "האם כל {n} ההודעות נשלחו?"
 
+#: src/routes/agents/record-agents.tsx
+msgid "What agents do about this record. Open one to see what happened."
+msgstr "מה סוכנים עושים לגבי הרשומה. בפתיחת עבודה רואים מה קרה."
+
 #: src/routes/automations/setup-tab.tsx
 msgid "What changed, and who changed it."
 msgstr "מה השתנה, ומי שינה."
@@ -6842,6 +7617,7 @@ msgstr "מה השתנה, ומי שינה."
 msgid "What each one can do"
 msgstr "מה כל אחד יכול לעשות"
 
+#: src/routes/agents/assignment.tsx
 #: src/routes/jobs/detail.tsx
 msgid "What happened"
 msgstr "מה קרה"
@@ -6897,10 +7673,12 @@ msgstr "מה הסוכן יכול לעשות"
 msgid "What the app uses to reach this workspace. It can’t read personal memory."
 msgstr "מה שהאפליקציה משתמשת בו כדי להתחבר לסביבת העבודה. אין לו גישה לזיכרון אישי."
 
+#: src/routes/agents/assignments.tsx
 #: src/routes/automations/people.tsx
 msgid "What to show"
 msgstr "מה להציג"
 
+#: src/routes/agents/setup.tsx
 #: src/routes/automations/channel.ts
 #: src/routes/extensions/whatsapp-settings.tsx
 msgid "WhatsApp"
@@ -6914,6 +7692,7 @@ msgstr "הודעת WhatsApp מאת {who}"
 msgid "WhatsApp is turned off"
 msgstr "WhatsApp כבוי"
 
+#: src/routes/agents/words.ts
 #: src/routes/jobs/plain.ts
 msgid "WhatsApp message"
 msgstr "הודעת WhatsApp"
@@ -6945,6 +7724,10 @@ msgstr "הגדרת WhatsApp"
 #: src/routes/extensions/whatsapp-settings.tsx
 msgid "WhatsApp setup is currently unavailable."
 msgstr "הגדרת WhatsApp אינה זמינה כעת."
+
+#: src/routes/agents/words.ts
+msgid "WhatsApp template"
+msgstr "תבנית WhatsApp"
 
 #: src/routes/automations/channel.ts
 msgid "WhatsApp to {who}"
@@ -7089,6 +7872,15 @@ msgstr "למה ההצעות האלה?"
 #: src/routes/automations/change.tsx
 msgid "Work that contacts people"
 msgstr "עבודה שפונה לאנשים"
+
+#: src/routes/agents/words.ts
+msgid "Worked on it"
+msgstr "עבודה על המשימה"
+
+#: src/routes/agents/assignments.tsx
+#: src/routes/agents/words.ts
+msgid "Working"
+msgstr "בעבודה"
 
 #: src/routes/jobs/detail.tsx
 #: src/routes/jobs/plain.ts

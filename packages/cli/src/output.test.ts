@@ -1,4 +1,5 @@
 import { execFile } from 'node:child_process';
+import { randomUUID } from 'node:crypto';
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
@@ -639,6 +640,7 @@ it('sends each agent command to its route', async () => {
     await writeFile(file, JSON.stringify({ goal: 'Ask Dana.' }));
     const key = ['--idempotency-key', 'key-1'];
     const said = { text: 'Hello', idempotencyKey: 'key-1' };
+    const [agent, about] = [randomUUID(), randomUUID()];
     const commands: [args: string[], request: string, body?: unknown][] = [
       [['agents'], 'GET /v1/agents'],
       [['agent', 'show', 'a'], 'GET /v1/agents/a'],
@@ -654,7 +656,23 @@ it('sends each agent command to its route', async () => {
         { goal: 'Ask Dana.', idempotencyKey: 'key-1' },
       ],
       [['agent', 'message', 'a', '--message', 'Hello', ...key], 'POST /v1/agents/a/messages', said],
-      [['assignments', 'a'], 'GET /v1/agents/a/assignments'],
+      [
+        ['agent', 'test', 'a', '--file', file, ...key],
+        'POST /v1/agents/a/test',
+        { goal: 'Ask Dana.', idempotencyKey: 'key-1' },
+      ],
+      [['agent', 'versions', 'a'], 'GET /v1/agents/a/versions'],
+      [
+        ['agent', 'conversations', 'a', '--channel', 'email'],
+        'GET /v1/agents/a/conversations?channel=email',
+      ],
+      [['agent', 'conversation', 'a', 'k'], 'GET /v1/agents/a/conversations/k'],
+      [['assignments', agent], `GET /v1/assignments?agent=${agent}`],
+      [
+        ['assignments', agent, '--about', about, '--state', 'live'],
+        `GET /v1/assignments?agent=${agent}&about=${about}&state=live`,
+      ],
+      [['assignments', '--attention', 'mine'], 'GET /v1/assignments?attention=mine'],
       [['assignment', 'show', 's'], 'GET /v1/assignments/s'],
       [['assignment', 'runs', 's'], 'GET /v1/assignments/s/runs'],
       [['assignment', 'actions', 's'], 'GET /v1/assignments/s/actions'],

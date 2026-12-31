@@ -1,3 +1,4 @@
+import { equal } from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import type {
   AgentDefinition,
@@ -6,17 +7,17 @@ import type {
   AgentRunPending,
   AgentRunSettlement,
 } from '@retainer/shared';
-import { expect } from 'vitest';
 import type { AgentCalls } from '../../src/agents/calls.js';
 import { bindAgentAccounts } from '../../src/agents/definition.js';
 import type { ExtensionTools } from '../../src/agents/extension-tools.js';
-import type {
-  MailAdapter,
-  Mailbox,
-  Mailboxes,
-  MailMessage,
-  OutsideService,
-  ResolvedMail,
+import {
+  emailSender,
+  type MailAdapter,
+  type Mailbox,
+  type Mailboxes,
+  type MailMessage,
+  type OutsideService,
+  type ResolvedMail,
 } from '../../src/agents/mail.js';
 import { AgentRuntime } from '../../src/agents/runtime.js';
 import { Agents } from '../../src/agents/service.js';
@@ -180,7 +181,11 @@ export class FakeMail {
         accountId === jobThreadAccount(this.account)
           ? { account: this.account, tools, label: 'clinic@example.test' }
           : undefined,
-      resolve: async (_tx, _ws, _account, request): Promise<ResolvedMail> => {
+      received: async (tx, ws, _account, eventId) => {
+        const mail = this.incoming.find((entry) => entry.eventId === eventId);
+        return mail && { record: await emailSender(tx, ws, eventId, mail.from) };
+      },
+      resolve: async (_tx, _ws, _account, request, pretend): Promise<ResolvedMail> => {
         const invalid = (message: string) => new AppError(422, 'invalid_input', message);
         if (request.tool === 'email_send') {
           const { to, subject, text } = request.input;
@@ -193,6 +198,12 @@ export class FakeMail {
             recipients,
           };
         }
+        if (pretend?.eventId === request.input.replyTo)
+          return {
+            operation: REPLY[provider],
+            input: { replyTo: pretend.eventId, body: request.input.text },
+            recipients: [normalizeEmail(pretend.from)],
+          };
         const target = this.incoming.find((mail) => mail.eventId === request.input.replyTo);
         if (!target) throw invalid('`replyTo` must be an email in this agent’s mailbox.');
         const recipients = [target.from].map(normalizeEmail);
@@ -328,6 +339,7 @@ export async function agentWorld(
   const host = agentToolHost(sql, {});
   const agents = new Agents(sql, mailboxes, {
     host,
+    web: { origin: 'https://retainer.example.test', slugs: true },
     ...(extensions && { extensions }),
     ...(calls && {
       voices: ['marin', 'cedar'],
@@ -587,5 +599,6 @@ export const call = (tool: string, input: unknown): ScriptedAnswer => ({
 });
 
 export function expectError(turn: ModelTurn, code: string, index = 0) {
-  expect(result(turn, index).error?.code, JSON.stringify(turn.results[index])).toBe(code);
+  // Not Vitest's own, so that the browser tests can use this world too.
+  equal(result(turn, index).error?.code, code, JSON.stringify(turn.results[index]));
 }

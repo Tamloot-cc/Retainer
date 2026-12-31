@@ -42,7 +42,7 @@ export function agentToolHost(sql: Sql, options: InProcessMcpOptions = {}): Reta
             return { ok: false, error: { code, message, details: { successor: successor.data } } };
         }
         // These answers are only useful whole: the counts to choose from, or where a person decides.
-        if (code === 'choice_required' || code === 'person_required')
+        if (['choice_required', 'person_required', 'trust_required'].includes(code))
           return { ok: false, error: { code, message, details: body?.error?.details } };
         return { ok: false, error: { code, message } };
       }

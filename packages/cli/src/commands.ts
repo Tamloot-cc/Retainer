@@ -703,6 +703,30 @@ export const commandGroups = [
         'agent version <agent> <version>',
       ],
       [
+        'agent versions',
+        '<agent> [--cursor <cursor>]',
+        'Workspace · read every version, who saved it, and which one runs',
+        'agent versions <agent>',
+      ],
+      [
+        'agent test',
+        '<agent> --file <path|-> --idempotency-key <key>',
+        'Workspace editor/admin. Runs {versionId, goal | trigger | incoming, about} once and sends and changes nothing; on your own draft it needs no trust. assignment show has the result',
+        'agent test <agent> --file sample.json --idempotency-key test-1',
+      ],
+      [
+        'agent conversations',
+        '<agent> [--assignment <id>] [--channel <email|whatsapp|phone>] [--cursor <cursor>]',
+        'Workspace · read what it and people said to each other, the latest first',
+        'agent conversations <agent>',
+      ],
+      [
+        'agent conversation',
+        '<agent> <key> [--cursor <cursor>]',
+        'Workspace · read one conversation’s latest messages, or a call’s turns',
+        'agent conversation <agent> <key>',
+      ],
+      [
         'agent triggers',
         '<agent> [--cursor <cursor>]',
         'Workspace · read what fired its triggers, what that started, or why it started nothing',
@@ -717,7 +741,7 @@ export const commandGroups = [
       [
         'agent create',
         '--file <path|->',
-        'Workspace editor/admin · acts for you. Creates a draft from {name, description, definition}',
+        'Workspace editor/admin. Creates a draft from {name, description, definition}; give your person its url to turn it on',
         'agent create --file agent.json',
       ],
       [
@@ -759,9 +783,9 @@ export const commandGroups = [
       ],
       [
         'assignments',
-        '<agent> [--cursor <cursor>]',
-        'Workspace · read an agent’s assignments',
-        'assignments <agent>',
+        '[<agent>] [--about <record>] [--attention <mine|unknown|failed>] [--kind <work|routine>] [--state <live|ended>] [--cursor <cursor>]',
+        'Workspace · read assignments of an agent, about a record, or with a question to you',
+        'assignments --attention mine',
       ],
       [
         'assignment show',

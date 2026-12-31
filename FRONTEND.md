@@ -80,7 +80,7 @@ packages/web/
     fields/             one folder per field type (6), shared code in common.tsx
     provenance/         actor badges, sourced values, pending markers
     routes/             the screens (5), grouped: records/, views/, events/, calendars/, review/,
-                        automations/, jobs/, voice-agents/, agent/ (chat), builds/, dashboards/, pages/,
+                        automations/, agents/, jobs/, voice-agents/, agent/ (chat), builds/, dashboards/, pages/,
                         recordings/, schema/, extensions/, briefing/
     ui/                 the only source of UI (8): shell, data grid, sheet, popovers
 ```
@@ -420,7 +420,8 @@ One route for every object. Source: `POST /v1/objects/:object/query`.
 
 - The sidebar starts with the workspace switcher and **Search** (⌘K).
   The main links are **Home**, **Chat**, **WhatsApp**, **Calendar**,
-  **Dashboards**, **Pages** and **Automations**. WhatsApp appears while an Admin
+  **Dashboards**, **Pages** and **Automations**. Where the server has agents,
+  **Agents** (5.17) takes the place of Automations. WhatsApp appears while an Admin
   has its page on. Chat and Dashboards appear when the workspace agent is
   available, and Pages when the server has a Pages address, except in Simple. Home carries the count of items waiting for review. In Simple it opens Needs you, Today and Recent activity. In Standard and above it opens the inbox when there are items, otherwise the activity feed.
 - **Record** follows Automations for members who can write, once an admin
@@ -809,7 +810,7 @@ plain words. At Agent, how agents address, read and write what is on the page:
   connected calendar manages). An event says how it was logged (`log_event`)
   and how it is corrected: `upsert_record`, or `correct_synced_event` when it
   is synced.
-- Lists, dashboards, pages and automations show the same in one line
+- Lists, dashboards, pages, agents and automations show the same in one line
   (`AgentLine`): the ID, except on a list, and the tools that read and write
   them.
 - Event rows show their raw identity: on a record's timeline, `via` and
@@ -1116,6 +1117,35 @@ screens. The search and the filters are in the address.
 
 Screens are in `routes/whatsapp/`, their looks in `ui/chats.tsx`. See the
 [spec](docs/specs/whatsapp-page-v0.md).
+
+### 5.17 Agents — `/app/agents`
+
+What the workspace's agents do, and the places a person steps in. The page
+edits no definition: a person changes an agent by asking for it. The routes
+say "Agents are unavailable" where the session has no `agentsAvailable`.
+
+- **The list** has every agent that is not archived, how much it works on and
+  what needs someone, with one link to Automations. **New agent** opens a chat
+  with the Assistant, as the other New buttons do. Where there is no Assistant
+  it says to ask your own agent.
+- **An agent** (`/app/agents/:id`) has **Assignments**, **Conversations** and
+  **Setup**. The tab, the filter and what is open are in the address.
+  **Change with chat** opens one chat for as long as the page is open.
+- **An open assignment** starts with what it needs: a question, or an action
+  whose result is unknown. Then a message, **Stop**, what was said, and what
+  happened. Its bookkeeping (notes, wake-ups, looking things up) shows only in
+  Agent view.
+- **A test** opens at its own link and is in no list. It shows what it held
+  back and how it would have ended.
+- Times are in the workspace's time zone. Lists are read again every 15
+  seconds, and open work and a version being checked every 5.
+- An agent's questions join those of automations on Home, with Jobs off too.
+  They are their own read (`GET /v1/assignments?attention=mine`), counted into
+  the badge. An answer has no undo.
+- A record lists the assignments about it, live ones first.
+
+Screens are in `routes/agents/`; `routes/agent/` is the Assistant. See the
+[build contract](docs/specs/agents-rebuild-step-4.md) §7.
 
 ### Not in v1
 

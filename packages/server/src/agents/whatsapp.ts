@@ -56,17 +56,35 @@ export async function sendingNumber(tx: Tx, workspaceId: string, definition: Age
 export const freeTextUntil = (lastInboundAt: Date | null) =>
   lastInboundAt && new Date(lastInboundAt.getTime() + FREE_TEXT_HOURS * 3_600_000);
 
-/** Until when free text may be sent to a person, or null when they never wrote. */
-export async function textWindow(tx: Tx, workspaceId: string, number: string, person: string) {
-  const [chat] = await tx<{ at: Date | null }[]>`select last_inbound_at as at
-    from whatsapp_number_chats where workspace_id=${workspaceId} and number=${number}
-      and contact=${person}`;
+/**
+ * Until when free text may be sent to a person, or null when they never wrote. For a test, the
+ * message it was given counts as written.
+ */
+export async function textWindow(
+  tx: Tx,
+  workspaceId: string,
+  number: string,
+  person: string,
+  jobId: string,
+) {
+  const [chat] = await tx<{ at: Date | null }[]>`select greatest(
+      (select last_inbound_at from whatsapp_number_chats where workspace_id=${workspaceId}
+        and number=${number} and contact=${person}),
+      (select (test->>'wroteAt')::timestamptz from jobs where workspace_id=${workspaceId}
+        and id=${jobId} and test->'addresses' @> ${tx.json([{ channel: 'whatsapp', number, person }])}))
+    as at`;
   return freeTextUntil(chat?.at ?? null);
 }
 
 /** The same while it is open, and null once it is closed. */
-export async function openWindow(tx: Tx, workspaceId: string, number: string, person: string) {
-  const until = await textWindow(tx, workspaceId, number, person);
+export async function openWindow(
+  tx: Tx,
+  workspaceId: string,
+  number: string,
+  person: string,
+  jobId: string,
+) {
+  const until = await textWindow(tx, workspaceId, number, person, jobId);
   return until && until > (await jobClock(tx)) ? until : null;
 }
 
@@ -158,7 +176,11 @@ export async function decideWhatsApp(
   await refuseOwned(tx, workspaceId, envelopeAddress(envelope), jobId);
   const { targets } = await personTargets(tx, workspaceId, input.to);
   if ('text' in input) {
-    await checkWindow(tx, workspaceId, await textWindow(tx, workspaceId, number.number, input.to));
+    await checkWindow(
+      tx,
+      workspaceId,
+      await textWindow(tx, workspaceId, number.number, input.to, jobId),
+    );
     return { input: input as Json, resolvedInput: { ...envelope, text: input.text }, targets };
   }
   const [template] = await workspaceTemplates(tx, workspaceId, [input.templateId]);
@@ -202,7 +224,7 @@ export async function whatsappInfo(
   const number = await sendingNumber(tx, workspaceId, definition);
   const templates = await templatesOf(tx, workspaceId);
   if (!to) return { number: number.number, templates };
-  const until = await openWindow(tx, workspaceId, number.number, to);
+  const until = await openWindow(tx, workspaceId, number.number, to, jobId);
   const owner = await addressOwner(tx, workspaceId, {
     channel: 'whatsapp',
     numberId: number.id,

@@ -44,14 +44,20 @@ export async function promptedRun(tx: Tx, lease: JobLease) {
 /**
  * The plan's last send to one focus record, in any job: a pending or Unknown
  * send counts as sent, a failed or refused one does not. Neither does a call
- * nobody answered: the person received nothing.
+ * nobody answered: the person received nothing. What a test held counts only for itself.
  */
-async function lastPlanSend(tx: Tx, workspaceId: string, planId: string, focus: string) {
+async function lastPlanSend(
+  tx: Tx,
+  workspaceId: string,
+  planId: string,
+  focus: string,
+  jobId: string | null,
+) {
   const [row] = await tx<{ at: Date | null }[]>`
     select max(a.created_at) as at from job_actions a join jobs j
       on j.workspace_id=a.workspace_id and j.id=a.job_id
     where j.workspace_id=${workspaceId} and j.plan_id=${planId} and j.focus_record_id=${focus}
-      and a.effect_class='send' and a.status in ('pending','done','unknown')
+      and (j.test is null or j.id=${jobId}) and a.effect_class='send' and a.status in ('pending','done','unknown')
       and not (a.kind='whatsapp' and coalesce(a.result->>'status','')='failed')
       and not exists(select 1 from customer_conversations c where c.workspace_id=a.workspace_id
         and c.job_action_id=a.id and c.outcome not in ('answered','abandoned'))`;
@@ -66,9 +72,10 @@ export async function sendAllowedAt(
   focus: string | null,
   rules: JobPlanRules | null,
   now: Date,
+  jobId: string | null = null,
 ) {
   if (!focus || !rules?.sendGapHours) return null;
-  const last = await lastPlanSend(tx, workspaceId, planId, focus);
+  const last = await lastPlanSend(tx, workspaceId, planId, focus, jobId);
   if (!last) return null;
   const allowed = new Date(last.getTime() + rules.sendGapHours * HOUR_MS);
   return allowed > now ? allowed : null;
@@ -108,6 +115,7 @@ export async function sendRefusal(
     job.focus_record_id,
     job.rules,
     await jobClock(tx),
+    lease.jobId,
   );
   return allowed;
 }
@@ -124,7 +132,7 @@ export async function planPrevious(
   const jobs = await tx<
     { id: string; state: 'done' | 'stopped' | 'expired'; outcome: string | null; ended_at: Date }[]
   >`select id,state,outcome,ended_at from jobs where workspace_id=${workspaceId} and plan_id=${planId}
-      and focus_record_id=${focus} and id<>${jobId} and ended_at is not null
+      and focus_record_id=${focus} and id<>${jobId} and ended_at is not null and test is null
     order by ended_at desc,id desc limit 5`;
   const sends = await tx<
     {
@@ -136,7 +144,7 @@ export async function planPrevious(
   >`select a.created_at,a.operation,a.status,a.job_id from job_actions a join jobs j
       on j.workspace_id=a.workspace_id and j.id=a.job_id
     where j.workspace_id=${workspaceId} and j.plan_id=${planId} and j.focus_record_id=${focus}
-      and a.effect_class='send' and (a.error_code is null or a.error_code<>all(${SEND_REFUSALS}::text[]))
+      and j.test is null and a.effect_class='send' and (a.error_code is null or a.error_code<>all(${SEND_REFUSALS}::text[]))
     order by a.created_at desc,a.id desc limit 20`;
   return {
     jobs: jobs.map((row) => ({

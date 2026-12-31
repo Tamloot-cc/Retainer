@@ -2,6 +2,7 @@ import type { Sql } from '../db/client.js';
 import { inWorkspace, type Tx } from '../db/tx.js';
 import { AppError } from '../errors.js';
 import {
+  holdAction,
   markTold,
   readAction,
   refuseReserved,
@@ -22,20 +23,21 @@ import {
 } from '../job-runtime/decisions.js';
 import { dispatchState } from '../job-runtime/dispatch.js';
 import type { JobEngine } from '../job-runtime/engine.js';
-import { addRunCause, heldByCall } from '../job-runtime/state.js';
+import { addRunCause, heldByCall, testOf } from '../job-runtime/state.js';
 import type {
   ClaimedJobRun,
   JobAction,
   JobActionOutcome,
   JobDelivery,
   JobEffect,
+  JobInput,
   JobLease,
   JobReport,
   JobSettlement,
   Json,
 } from '../job-runtime/types.js';
 import { jobRules } from '../jobs/rules.js';
-import type { OutsideService } from './mail.js';
+import type { HoldGrant, OutsideService } from './mail.js';
 import { isEndingTool } from './tools.js';
 
 /** The answers a run may take from the model, counted over its attempts (§5.1). */
@@ -66,12 +68,15 @@ export type RunPorts = {
   /** Why the latest answer's ending cannot stand, beyond what every run checks. */
   refuseEnding?(lease: JobLease, decision: SavedDecision): Promise<EndingRefusal | null>;
   /** The settlement report for an ending that stands. */
-  report(
-    lease: JobLease,
-    decision: SavedDecision,
-  ): Promise<{ report: JobReport; questionRecipient?: string }>;
+  report(lease: JobLease, decision: SavedDecision): Promise<RunReport>;
   /** Test hook: called as each boundary a worker may die at is passed. */
   passed?(boundary: 'saved' | 'granted' | 'written', action?: JobAction): Promise<void>;
+};
+export type RunReport = {
+  report: JobReport;
+  questionRecipient?: string;
+  /** The ending a test is kept with, which its report cannot hold in full. */
+  testEnding?: JobInput;
 };
 export type EndingRefusal = { code: string; details?: Record<string, unknown> };
 
@@ -93,6 +98,7 @@ export class AgentRun {
   /** When the request this run is held in stops waiting. */
   until = Date.now() + REQUEST_WAIT_MS;
   private readonly reconciled = new Set<string>();
+  private test: boolean | undefined;
 
   constructor(
     private readonly ports: RunPorts,
@@ -103,6 +109,12 @@ export class AgentRun {
 
   tx<T>(fn: (tx: Tx) => Promise<T>) {
     return inWorkspace(this.ports.sql, this.lease.workspaceId, fn);
+  }
+
+  /** Whether this run is a test, whose effects are held (agents-rebuild-step-4 §5.3). */
+  private async isTest() {
+    this.test ??= !!(await this.tx((tx) => testOf(tx, this.lease.workspaceId, this.lease.jobId)));
+    return this.test;
   }
 
   /** Ends a run that cannot go on. A lost lease is not this worker's to end. */
@@ -271,13 +283,9 @@ export class AgentRun {
             result: { ended: true },
           });
       });
-    const { report, questionRecipient } = await this.ports.report(this.lease, last);
+    const { report, ...options } = await this.ports.report(this.lease, last);
     try {
-      return await this.ports.engine.settle(
-        this.lease,
-        report,
-        questionRecipient ? { questionRecipient } : {},
-      );
+      return await this.ports.engine.settle(this.lease, report, options);
     } catch (error) {
       // The phone rang after the ending was looked at. The model is told, and waits for the call.
       if (!call || !(error instanceof AppError) || error.code !== 'call_in_progress') throw error;
@@ -298,8 +306,8 @@ export class AgentRun {
         and seq>${last.inbox_seq}::bigint limit 1`,
     );
     if (told) return;
-    const { report } = await this.ports.report(this.lease, last);
-    return this.ports.engine.settle(this.lease, report);
+    const { report, ...options } = await this.ports.report(this.lease, last);
+    return this.ports.engine.settle(this.lease, report, options);
   }
 
   /**
@@ -421,6 +429,17 @@ export class AgentRun {
   /** Sends through the action log as Jobs do: grant, request, result. */
   private async dispatch(action: JobAction) {
     const service = this.service(action);
+    // Kept as a proposal instead, once the grant itself was seen to stand.
+    const hold: HoldGrant | undefined =
+      action.effect_class !== 'read' && (await this.isTest())
+        ? (tx, grant) =>
+            holdAction(tx, this.lease, action.id, async (inner) => {
+              const granted = await grant(inner);
+              return granted.status === 'pending'
+                ? { result: { settled: true } }
+                : { refused: granted };
+            })
+        : undefined;
     const granted = await this.tx(async (tx) => {
       // Before the job's lock, which a mail thread's lock comes before.
       const prepared = service.dispatch
@@ -434,34 +453,38 @@ export class AgentRun {
         if (refusal) return refuseReserved(tx, action, refusal);
       }
       if (service.dispatch) return { ...action, dispatchGranted: true };
-      return submitJobAction(tx, this.lease, action.id, {
-        providerIdempotencyKey: action.id,
-        ...prepared,
-      });
+      const grant = (inner: Tx) =>
+        submitJobAction(inner, this.lease, action.id, {
+          providerIdempotencyKey: action.id,
+          ...prepared,
+        });
+      return hold ? hold(tx, grant) : grant(tx);
     });
     if (!granted.dispatchGranted) return granted;
     if (service.dispatch) {
-      const sent = await service.dispatch(this.lease, action, this.until).catch(async (error) => {
-        if (endsRun(error)) throw error;
-        // Refused before it left, as a message too long for the provider: the model is told.
-        const refused = await this.tx(async (tx) => {
-          // Under the job's lock, on the action as it is now: a retry of this request that
-          // overlaps it refuses once, and the charge comes back once.
-          await admitJob(tx, this.lease);
-          const now = await readAction(
-            tx,
-            this.lease.workspaceId,
-            this.lease.jobId,
-            action.id,
-            true,
-          );
-          if (now.status !== 'pending' || now.dispatch_state !== 'reserved') return now;
-          const { code, message } = error as AppError;
-          return refuseReserved(tx, now, code, { message });
+      const sent = await service
+        .dispatch(this.lease, action, this.until, hold)
+        .catch(async (error) => {
+          if (endsRun(error)) throw error;
+          // Refused before it left, as a message too long for the provider: the model is told.
+          const refused = await this.tx(async (tx) => {
+            // Under the job's lock, on the action as it is now: a retry of this request that
+            // overlaps it refuses once, and the charge comes back once.
+            await admitJob(tx, this.lease);
+            const now = await readAction(
+              tx,
+              this.lease.workspaceId,
+              this.lease.jobId,
+              action.id,
+              true,
+            );
+            if (now.status !== 'pending' || now.dispatch_state !== 'reserved') return now;
+            const { code, message } = error as AppError;
+            return refuseReserved(tx, now, code, { message });
+          });
+          if (refused.status !== 'failed') throw error;
+          return refused;
         });
-        if (refused.status !== 'failed') throw error;
-        return refused;
-      });
       if (sent.status === 'pending') throw new Pending();
       return sent;
     }

@@ -112,6 +112,7 @@ export function agentsFrom(
     extensions,
     service: new Agents(sql, mailboxes, {
       extensions,
+      ...(origin && { web: { origin, slugs: accountsMode(config) } }),
       host: agentToolHost(sql),
       ...(calls && {
         voices: [

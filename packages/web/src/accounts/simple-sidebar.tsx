@@ -101,7 +101,12 @@ export function SimpleSidebarSetting() {
               {tools.map((tool) => (
                 <Checkbox
                   key={tool}
-                  label={i18n._(toolLabels[tool])}
+                  label={
+                    // Agents take the place of Automations, under the same choice.
+                    tool === 'automations' && session.agentsAvailable
+                      ? t`Agents`
+                      : i18n._(toolLabels[tool])
+                  }
                   checked={selection.tools.includes(tool)}
                   onChange={(event) =>
                     setDraft({

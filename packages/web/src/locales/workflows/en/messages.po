@@ -224,6 +224,12 @@ msgstr "{0} needs a JSON array."
 msgid "{0} needs a JSON object."
 msgstr "{0} needs a JSON object."
 
+#. placeholder {0}: number(used, i18n)
+#. placeholder {1}: number(limit, i18n)
+#: src/routes/agents/words.ts
+msgid "{0} of {1}"
+msgstr "{0} of {1}"
+
 #. placeholder {0}: result.affectedJobs
 #: src/routes/automations/people.tsx
 msgid "{0} put back in line"
@@ -282,6 +288,14 @@ msgstr "{begins} and acts for {member}."
 msgid "{begins}."
 msgstr "{begins}."
 
+#: src/routes/agents/words.ts
+msgid "{count, plural, one {# needs someone} other {# need someone}}"
+msgstr "{count, plural, one {# needs someone} other {# need someone}}"
+
+#: src/routes/agents/words.ts
+msgid "{count, plural, one {# working} other {# working}}"
+msgstr "{count, plural, one {# working} other {# working}}"
+
 #: src/routes/extensions/run-inspection.tsx
 msgid "{count} already populated"
 msgstr "{count} already populated"
@@ -297,6 +311,10 @@ msgstr "{count} filled"
 #: src/routes/extensions/run-inspection.tsx
 msgid "{count} previously cleared"
 msgstr "{count} previously cleared"
+
+#: src/routes/agents/words.ts
+msgid "{days, plural, one {# day} other {# days}}"
+msgstr "{days, plural, one {# day} other {# days}}"
 
 #: src/routes/jobs/draft-decision.tsx
 msgid "{displayName} can’t be turned on yet"
@@ -443,6 +461,16 @@ msgstr "{summary} It acts as you."
 msgid "{text} ({n} times)"
 msgstr "{text} ({n} times)"
 
+#. placeholder {0}: item.message.by.name ?? t`A member`
+#: src/routes/agents/assignment.tsx
+msgid "<0>{0}</0> told it"
+msgstr "<0>{0}</0> told it"
+
+#. placeholder {0}: item.answer.recipient.name ?? t`A member`
+#: src/routes/agents/assignment.tsx
+msgid "<0>{0}</0> was asked"
+msgstr "<0>{0}</0> was asked"
+
 #: src/routes/jobs/detail.tsx
 msgid "<0>{focusLabel}</0>’s record"
 msgstr "<0>{focusLabel}</0>’s record"
@@ -495,6 +523,14 @@ msgstr "A meeting participant's full name."
 msgid "A meeting participant's phone numbers, used to match them to a person when no email does."
 msgstr "A meeting participant's phone numbers, used to match them to a person when no email does."
 
+#: src/routes/agents/assignment.tsx
+msgid "a member"
+msgstr "a member"
+
+#: src/routes/agents/assignment.tsx
+msgid "A member"
+msgstr "A member"
+
 #: src/routes/automations/conversations.tsx
 msgid "A message was not answered"
 msgstr "A message was not answered"
@@ -510,6 +546,10 @@ msgstr "A new {what}"
 #: src/routes/jobs/plain.ts
 msgid "a new message or event"
 msgstr "a new message or event"
+
+#: src/routes/agents/setup.tsx
+msgid "A new version is being checked."
+msgstr "A new version is being checked."
 
 #: src/routes/automations/copy.ts
 msgid "A new version waits for your approval."
@@ -559,6 +599,22 @@ msgstr "A setup is waiting for its next step."
 #: src/routes/automations/one-page.tsx
 msgid "A start rule is blocked"
 msgstr "A start rule is blocked"
+
+#: src/routes/agents/assignment.tsx
+msgid "A step is stuck"
+msgstr "A step is stuck"
+
+#: src/routes/agents/words.ts
+msgid "A step of its code"
+msgstr "A step of its code"
+
+#: src/routes/agents/setup.tsx
+msgid "A tool that is not here now"
+msgstr "A tool that is not here now"
+
+#: src/routes/agents/words.ts
+msgid "A WhatsApp message arrives"
+msgstr "A WhatsApp message arrives"
 
 #: src/routes/jobs/plain.ts
 msgid "a WhatsApp message failed to deliver"
@@ -655,6 +711,10 @@ msgstr "Add “{name}” as an option"
 msgid "Add {0}"
 msgstr "Add {0}"
 
+#: src/routes/agents/words.ts
+msgid "Add and change records"
+msgstr "Add and change records"
+
 #: src/routes/automations/setup-tab.tsx
 msgid "Address"
 msgstr "Address"
@@ -711,6 +771,25 @@ msgstr "After-call account"
 msgid "again for the same {who} once the last one ends"
 msgstr "again for the same {who} once the last one ends"
 
+#: src/routes/agents/page.tsx
+msgid "Agent"
+msgstr "Agent"
+
+#: src/routes/agents/page.tsx
+msgid "Agent actions"
+msgstr "Agent actions"
+
+#: src/routes/agents/list.tsx
+#: src/routes/agents/parts.tsx
+#: src/routes/agents/record-agents.tsx
+msgid "Agents"
+msgstr "Agents"
+
+#: src/routes/agents/setup.tsx
+msgid "AI cost"
+msgstr "AI cost"
+
+#: src/routes/agents/conversations.tsx
 #: src/routes/automations/conversations.tsx
 msgctxt "Conversation channels"
 msgid "All"
@@ -807,6 +886,10 @@ msgstr "an AI model"
 msgid "An editor of this workspace can turn it on."
 msgstr "An editor of this workspace can turn it on."
 
+#: src/routes/agents/words.ts
+msgid "An email arrives"
+msgstr "An email arrives"
+
 #: src/routes/automations/people.tsx
 msgid "And {more} more"
 msgstr "And {more} more"
@@ -818,6 +901,10 @@ msgstr "And {more} more changes."
 #: src/routes/jobs/plain.ts
 msgid "And 1 more change."
 msgstr "And 1 more change."
+
+#: src/routes/agents/words.ts
+msgid "Another action"
+msgstr "Another action"
 
 #: src/routes/jobs/draft-review.tsx
 msgid "Another automation also starts from these events. Check that they don’t do the same work."
@@ -841,6 +928,7 @@ msgstr "Answer"
 msgid "Answer a question"
 msgstr "Answer a question"
 
+#: src/routes/agents/words.ts
 #: src/routes/jobs/plain.ts
 msgid "Answered"
 msgstr "Answered"
@@ -920,10 +1008,15 @@ msgstr "approved WhatsApp template"
 msgid "approved WhatsApp templates"
 msgstr "approved WhatsApp templates"
 
+#: src/routes/agents/page.tsx
 #: src/routes/automations/change.tsx
 #: src/routes/jobs/plan-controls.tsx
 msgid "Archive"
 msgstr "Archive"
+
+#: src/routes/agents/page.tsx
+msgid "Archive {name}?"
+msgstr "Archive {name}?"
 
 #: src/routes/jobs/plan-controls.tsx
 msgid "Archive automation"
@@ -933,6 +1026,7 @@ msgstr "Archive automation"
 msgid "Archive…"
 msgstr "Archive…"
 
+#: src/routes/agents/parts.tsx
 #: src/routes/automations/copy.ts
 #: src/routes/automations/one-page.tsx
 #: src/routes/jobs/state.tsx
@@ -968,6 +1062,10 @@ msgstr "Ask the agent to prepare it again."
 msgid "Ask the model"
 msgstr "Ask the model"
 
+#: src/routes/agents/list.tsx
+msgid "Ask your own agent to build one, through MCP or the CLI."
+msgstr "Ask your own agent to build one, through MCP or the CLI."
+
 #. placeholder {0}: ending.question
 #: src/routes/jobs/detail.tsx
 msgid "Asked: {0}{last}"
@@ -986,6 +1084,16 @@ msgstr "Asks for each {0}"
 msgid "Assign a line"
 msgstr "Assign a line"
 
+#: src/routes/agents/assignment.tsx
+msgid "Assignment"
+msgstr "Assignment"
+
+#: src/routes/agents/assignment.tsx
+#: src/routes/agents/assignments.tsx
+#: src/routes/agents/page.tsx
+msgid "Assignments"
+msgstr "Assignments"
+
 #. placeholder {0}: hours(rules.sendGapHours, i18n)
 #. placeholder {1}: plural(noun ?? 'message', i18n)
 #: src/routes/jobs/plain.ts
@@ -995,6 +1103,10 @@ msgstr "At least {0} between its own {1}. Answers to a reply go out at once."
 #: src/routes/automations/setup-tab.tsx
 msgid "At the latest"
 msgstr "At the latest"
+
+#: src/routes/agents/conversations.tsx
+msgid "Attachment"
+msgstr "Attachment"
 
 #: src/routes/jobs/detail.tsx
 msgid "Authorize another attempt?"
@@ -1026,6 +1138,7 @@ msgstr "Automation change applied"
 msgid "Automation decision"
 msgstr "Automation decision"
 
+#: src/routes/agents/list.tsx
 #: src/routes/automations/copy.ts
 #: src/routes/jobs/record-start.tsx
 msgid "Automations"
@@ -1093,6 +1206,8 @@ msgstr "Block booking times"
 msgid "Block booking times from {0}"
 msgstr "Block booking times from {0}"
 
+#: src/routes/agents/list.tsx
+#: src/routes/agents/setup.tsx
 #: src/routes/automations/copy.ts
 #: src/routes/automations/page.tsx
 #: src/routes/jobs/triggers.tsx
@@ -1119,6 +1234,11 @@ msgstr "Booked a calendar entry"
 msgid "books"
 msgstr "books"
 
+#: src/routes/agents/parts.tsx
+msgid "Breadcrumb"
+msgstr "Breadcrumb"
+
+#: src/routes/agents/words.ts
 #: src/routes/jobs/plain.ts
 msgid "Busy"
 msgstr "Busy"
@@ -1165,6 +1285,7 @@ msgstr "Call a person"
 msgid "Call follow-up line"
 msgstr "Call follow-up line"
 
+#: src/routes/agents/words.ts
 #: src/routes/automations/channel.ts
 msgid "Call from {who}"
 msgstr "Call from {who}"
@@ -1185,6 +1306,10 @@ msgstr "Call to {who}"
 #: src/routes/jobs/plain.ts
 msgid "Called {0}"
 msgstr "Called {0}"
+
+#: src/routes/agents/words.ts
+msgid "Called {who}"
+msgstr "Called {who}"
 
 #: src/routes/automations/channel.ts
 msgid "Called in"
@@ -1223,6 +1348,15 @@ msgstr "Calls and answers"
 msgid "Calls from"
 msgstr "Calls from"
 
+#: src/routes/agents/words.ts
+msgid "Calls from the same person go to the work that is already open."
+msgstr "Calls from the same person go to the work that is already open."
+
+#: src/routes/agents/setup.tsx
+msgctxt "What an agent can do"
+msgid "Can"
+msgstr "Can"
+
 #: src/routes/jobs/plain.ts
 msgid "Can be started from a different kind of record"
 msgstr "Can be started from a different kind of record"
@@ -1241,6 +1375,7 @@ msgstr "Can do on the spot"
 msgid "Can’t run"
 msgstr "Can’t run"
 
+#: src/routes/agents/parts.tsx
 #: src/routes/automations/change.tsx
 #: src/routes/automations/manage.tsx
 #: src/routes/automations/pause-dialog.tsx
@@ -1272,6 +1407,7 @@ msgstr "Cancel scheduled start"
 msgid "Cancel signup"
 msgstr "Cancel signup"
 
+#: src/routes/agents/words.ts
 #: src/routes/extensions/model.ts
 #: src/routes/extensions/run-history.tsx
 msgid "Cancelled"
@@ -1322,6 +1458,10 @@ msgstr "Change credentials"
 msgid "Change destinations"
 msgstr "Change destinations"
 
+#: src/routes/agents/list.tsx
+msgid "Change failed"
+msgstr "Change failed"
+
 #: src/routes/automations/manage.tsx
 msgid "Change history"
 msgstr "Change history"
@@ -1333,6 +1473,10 @@ msgstr "Change history expired. This extension needs a catch-up scan before trig
 #: src/routes/jobs/plain.ts
 msgid "Change not approved"
 msgstr "Change not approved"
+
+#: src/routes/agents/page.tsx
+msgid "Change with chat"
+msgstr "Change with chat"
 
 #: src/routes/jobs/how.tsx
 msgid "Changed"
@@ -1426,6 +1570,7 @@ msgstr "Changes who it may contact"
 msgid "Changing the list resets its field mappings."
 msgstr "Changing the list resets its field mappings."
 
+#: src/routes/agents/conversations.tsx
 #: src/routes/automations/conversations.tsx
 msgid "Channel to show"
 msgstr "Channel to show"
@@ -1567,6 +1712,14 @@ msgstr "Close for now"
 msgid "Close without starting"
 msgstr "Close without starting"
 
+#: src/routes/agents/assignment.tsx
+msgid "Closed without an answer"
+msgstr "Closed without an answer"
+
+#: src/routes/agents/setup.tsx
+msgid "Code"
+msgstr "Code"
+
 #: src/routes/extensions/connections.tsx
 msgid "Complete Google authorization to connect Gmail."
 msgstr "Complete Google authorization to connect Gmail."
@@ -1676,6 +1829,10 @@ msgstr "Continue setup of what it does"
 msgid "Continue to WhatsApp"
 msgstr "Continue to WhatsApp"
 
+#: src/routes/agents/words.ts
+msgid "Continues {when}"
+msgstr "Continues {when}"
+
 #: src/routes/jobs/plain.ts
 msgid "Continues the work on the {what}"
 msgstr "Continues the work on the {what}"
@@ -1688,6 +1845,13 @@ msgstr "continues with them"
 msgid "continues with them, or starts"
 msgstr "continues with them, or starts"
 
+#: src/routes/agents/conversations.tsx
+msgid "Conversation"
+msgstr "Conversation"
+
+#: src/routes/agents/assignment.tsx
+#: src/routes/agents/conversations.tsx
+#: src/routes/agents/page.tsx
 #: src/routes/automations/conversations.tsx
 #: src/routes/automations/one-page.tsx
 msgid "Conversations"
@@ -1758,13 +1922,23 @@ msgstr "Couldn’t load credentials"
 msgid "Couldn’t load earlier changes"
 msgstr "Couldn’t load earlier changes"
 
+#: src/routes/agents/assignment.tsx
+#: src/routes/agents/conversations.tsx
 #: src/routes/automations/conversations.tsx
 msgid "Couldn’t load earlier conversations"
 msgstr "Couldn’t load earlier conversations"
 
+#: src/routes/agents/conversations.tsx
+msgid "Couldn’t load earlier messages"
+msgstr "Couldn’t load earlier messages"
+
 #: src/routes/automations/change-list.tsx
 msgid "Couldn’t load every change"
 msgstr "Couldn’t load every change"
+
+#: src/routes/agents/record-agents.tsx
+msgid "Couldn’t load everything agents did here"
+msgstr "Couldn’t load everything agents did here"
 
 #: src/routes/extensions/detail.tsx
 msgid "Couldn’t load extension details"
@@ -1782,9 +1956,30 @@ msgstr "Couldn’t load extension usage"
 msgid "Couldn’t load extensions"
 msgstr "Couldn’t load extensions"
 
+#: src/routes/agents/setup.tsx
+msgid "Couldn’t load its own tools"
+msgstr "Couldn’t load its own tools"
+
+#: src/routes/agents/assignments.tsx
+#: src/routes/agents/record-agents.tsx
+msgid "Couldn’t load more"
+msgstr "Couldn’t load more"
+
+#: src/routes/agents/list.tsx
+msgid "Couldn’t load more agents"
+msgstr "Couldn’t load more agents"
+
 #: src/routes/automations/copy.ts
 msgid "Couldn’t load more automations"
 msgstr "Couldn’t load more automations"
+
+#: src/routes/agents/assignment.tsx
+msgid "Couldn’t load more of what happened"
+msgstr "Couldn’t load more of what happened"
+
+#: src/routes/agents/setup.tsx
+msgid "Couldn’t load more versions"
+msgstr "Couldn’t load more versions"
 
 #: src/routes/extensions/setup.tsx
 msgid "Couldn’t load saved destinations"
@@ -1794,6 +1989,16 @@ msgstr "Couldn’t load saved destinations"
 msgid "Couldn’t load scheduled runs"
 msgstr "Couldn’t load scheduled runs"
 
+#: src/routes/agents/list.tsx
+msgid "Couldn’t load the agents"
+msgstr "Couldn’t load the agents"
+
+#: src/routes/agents/conversations.tsx
+msgid "Couldn’t load the conversation"
+msgstr "Couldn’t load the conversation"
+
+#: src/routes/agents/assignment.tsx
+#: src/routes/agents/conversations.tsx
 #: src/routes/automations/conversations.tsx
 msgid "Couldn’t load the conversations"
 msgstr "Couldn’t load the conversations"
@@ -1802,10 +2007,15 @@ msgstr "Couldn’t load the conversations"
 msgid "Couldn’t load the counts"
 msgstr "Couldn’t load the counts"
 
+#: src/routes/agents/setup.tsx
+msgid "Couldn’t load the earlier versions"
+msgstr "Couldn’t load the earlier versions"
+
 #: src/routes/extensions/inbox-address.tsx
 msgid "Couldn’t load the email domain"
 msgstr "Couldn’t load the email domain"
 
+#: src/routes/agents/assignments.tsx
 #: src/routes/automations/people.tsx
 msgid "Couldn’t load the list"
 msgstr "Couldn’t load the list"
@@ -1813,6 +2023,14 @@ msgstr "Couldn’t load the list"
 #: src/routes/jobs/detail.tsx
 msgid "Couldn’t load this"
 msgstr "Couldn’t load this"
+
+#: src/routes/agents/page.tsx
+msgid "Couldn’t load this agent"
+msgstr "Couldn’t load this agent"
+
+#: src/routes/agents/assignment.tsx
+msgid "Couldn’t load this assignment"
+msgstr "Couldn’t load this assignment"
 
 #: src/routes/automations/one-page.tsx
 #: src/routes/jobs/plan.tsx
@@ -1835,6 +2053,7 @@ msgstr "Couldn’t load this extension run"
 msgid "Couldn’t load what each one can do"
 msgstr "Couldn’t load what each one can do"
 
+#: src/routes/agents/assignment.tsx
 #: src/routes/jobs/detail.tsx
 msgid "Couldn’t load what happened"
 msgstr "Couldn’t load what happened"
@@ -1863,9 +2082,22 @@ msgstr "Couldn’t refresh automations"
 msgid "Couldn’t refresh extensions"
 msgstr "Couldn’t refresh extensions"
 
+#: src/routes/agents/list.tsx
+msgid "Couldn’t refresh the agents"
+msgstr "Couldn’t refresh the agents"
+
+#: src/routes/agents/conversations.tsx
 #: src/routes/automations/conversations.tsx
 msgid "Couldn’t refresh the conversations"
 msgstr "Couldn’t refresh the conversations"
+
+#: src/routes/agents/assignments.tsx
+msgid "Couldn’t refresh the list"
+msgstr "Couldn’t refresh the list"
+
+#: src/routes/agents/page.tsx
+msgid "Couldn’t refresh this agent"
+msgstr "Couldn’t refresh this agent"
 
 #: src/routes/automations/failure.tsx
 msgid "Couldn’t save the dashboard. Ask the agent to fix the draft."
@@ -1879,6 +2111,10 @@ msgstr "Couldn’t save the destinations. Check your choices and the records aff
 #: src/routes/extensions/record-buttons.tsx
 msgid "Couldn’t start “<0>{0}</0>”."
 msgstr "Couldn’t start “<0>{0}</0>”."
+
+#: src/routes/agents/page.tsx
+msgid "Couldn’t turn it on. Check that its mailbox and numbers are still here."
+msgstr "Couldn’t turn it on. Check that its mailbox and numbers are still here."
 
 #: src/routes/extensions/setup.tsx
 msgid "Couldn’t verify extension availability"
@@ -1973,6 +2209,10 @@ msgstr "Delete permanently"
 msgid "Deleted by {agent}"
 msgstr "Deleted by {agent}"
 
+#: src/routes/agents/words.ts
+msgid "Delivered"
+msgstr "Delivered"
+
 #: src/routes/extensions/bindings.tsx
 msgid "Destination"
 msgstr "Destination"
@@ -1996,6 +2236,10 @@ msgstr "Destinations"
 #: src/routes/jobs/start-card.tsx
 msgid "Details"
 msgstr "Details"
+
+#: src/routes/agents/assignment.tsx
+msgid "Did this happen?"
+msgstr "Did this happen?"
 
 #: src/routes/jobs/plain.ts
 msgid "Didn’t {step}"
@@ -2115,6 +2359,8 @@ msgstr "Dismiss review"
 msgid "Don’t import"
 msgstr "Don’t import"
 
+#: src/routes/agents/assignment.tsx
+#: src/routes/agents/words.ts
 #: src/routes/automations/copy.ts
 #: src/routes/extensions/detail.tsx
 #: src/routes/jobs/detail.tsx
@@ -2137,6 +2383,7 @@ msgstr "Done when"
 msgid "Done: {what}"
 msgstr "Done: {what}"
 
+#: src/routes/agents/parts.tsx
 #: src/routes/automations/copy.ts
 #: src/routes/automations/one-page.tsx
 #: src/routes/jobs/draft-decision.tsx
@@ -2159,6 +2406,10 @@ msgstr "Draft to review"
 #: src/routes/extensions/connections.tsx
 msgid "Drafting and sending email is allowed."
 msgstr "Drafting and sending email is allowed."
+
+#: src/routes/agents/assignment.tsx
+msgid "Drop"
+msgstr "Drop"
 
 #: src/routes/automations/one-page.tsx
 #: src/routes/jobs/draft-review.tsx
@@ -2211,6 +2462,8 @@ msgstr "Earlier chat history won't be imported. Only new messages sync."
 msgid "Earlier checks"
 msgstr "Earlier checks"
 
+#: src/routes/agents/assignment.tsx
+#: src/routes/agents/conversations.tsx
 #: src/routes/automations/conversations.tsx
 msgid "Earlier conversations"
 msgstr "Earlier conversations"
@@ -2218,6 +2471,14 @@ msgstr "Earlier conversations"
 #: src/routes/jobs/draft-decision.tsx
 msgid "Earlier events aren’t replayed."
 msgstr "Earlier events aren’t replayed."
+
+#: src/routes/agents/conversations.tsx
+msgid "Earlier messages"
+msgstr "Earlier messages"
+
+#: src/routes/agents/setup.tsx
+msgid "Earlier versions"
+msgstr "Earlier versions"
 
 #: src/routes/jobs/record-start.tsx
 msgid "Edit inputs"
@@ -2231,6 +2492,8 @@ msgstr "Edit list API names"
 msgid "email"
 msgstr "email"
 
+#: src/routes/agents/setup.tsx
+#: src/routes/agents/words.ts
 #: src/routes/automations/channel.ts
 msgid "Email"
 msgstr "Email"
@@ -2254,6 +2517,10 @@ msgstr "Email isn’t set up yet. Ask whoever runs Retainer for you."
 #: src/routes/automations/channel.ts
 msgid "Email received"
 msgstr "Email received"
+
+#: src/routes/agents/words.ts
+msgid "Email reply"
+msgstr "Email reply"
 
 #: src/routes/automations/channel.ts
 msgid "Email sent"
@@ -2322,10 +2589,15 @@ msgstr "Enable this app before creating a new key."
 msgid "Enable this extension to change destinations."
 msgstr "Enable this extension to change destinations."
 
+#: src/routes/agents/assignments.tsx
 #: src/routes/automations/people.tsx
 #: src/routes/jobs/state.tsx
 msgid "Ended"
 msgstr "Ended"
+
+#: src/routes/agents/words.ts
+msgid "Ended early"
+msgstr "Ended early"
 
 #: src/routes/automations/people.tsx
 #: src/routes/automations/setup-tab.tsx
@@ -2482,6 +2754,11 @@ msgstr "Extension settings"
 msgid "Extensions"
 msgstr "Extensions"
 
+#: src/routes/agents/words.ts
+msgid "Fact"
+msgstr "Fact"
+
+#: src/routes/agents/words.ts
 #: src/routes/extensions/model.ts
 #: src/routes/extensions/run-history.tsx
 msgid "Failed"
@@ -2498,6 +2775,10 @@ msgstr "Failed imports"
 #: src/routes/jobs/detail.tsx
 msgid "Failed once. It tries again soon."
 msgstr "Failed once. It tries again soon."
+
+#: src/routes/agents/list.tsx
+msgid "Failing"
+msgstr "Failing"
 
 #: src/routes/jobs/plain.ts
 msgid "family"
@@ -2577,6 +2858,14 @@ msgstr "Follow-up needs attention"
 msgid "for"
 msgstr "for"
 
+#: src/routes/agents/list.tsx
+msgid "For a new one, ask your own agent, through MCP or the CLI."
+msgstr "For a new one, ask your own agent, through MCP or the CLI."
+
+#: src/routes/agents/setup.tsx
+msgid "For each piece of work. It ends when it reaches one."
+msgstr "For each piece of work. It ends when it reaches one."
+
 #: src/routes/jobs/plain.ts
 msgid "For every {who}."
 msgstr "For every {who}."
@@ -2640,6 +2929,10 @@ msgstr "Get suggestions"
 msgid "Give it a phone number or a web link."
 msgstr "Give it a phone number or a web link."
 
+#: src/routes/agents/page.tsx
+msgid "Give it a task"
+msgstr "Give it a task"
+
 #: src/routes/extensions/connections.tsx
 msgid "Gmail access ended. Disconnect this account and connect it again."
 msgstr "Gmail access ended. Disconnect this account and connect it again."
@@ -2669,9 +2962,17 @@ msgstr "Goal"
 msgid "Goal and instructions"
 msgstr "Goal and instructions"
 
+#: src/routes/agents/words.ts
+msgid "Goes on with the same work each time."
+msgstr "Goes on with the same work each time."
+
 #: src/routes/extensions/connections.tsx
 msgid "Google may show the name Composio, the service that connects us. It asks for full Gmail access, and may list your contacts and profile. Retainer only imports qualifying email, and drafts or sends only if you allow it below."
 msgstr "Google may show the name Composio, the service that connects us. It asks for full Gmail access, and may list your contacts and profile. Retainer only imports qualifying email, and drafts or sends only if you allow it below."
+
+#: src/routes/agents/setup.tsx
+msgid "Had a problem"
+msgstr "Had a problem"
 
 #. placeholder {0}: voice.silenceSeconds
 #: src/routes/automations/setup-tab.tsx
@@ -2702,9 +3003,17 @@ msgstr "have errors"
 msgid "have questions for you"
 msgstr "have questions for you"
 
+#: src/routes/agents/words.ts
+msgid "Held back"
+msgstr "Held back"
+
 #: src/routes/automations/change.tsx
 msgid "Held work"
 msgstr "Held work"
+
+#: src/routes/agents/conversations.tsx
+msgid "Hidden number"
+msgstr "Hidden number"
 
 #: src/routes/jobs/triggers.tsx
 msgid "Hide examples"
@@ -2760,6 +3069,10 @@ msgstr "How it writes"
 msgid "How much it may do is in"
 msgstr "How much it may do is in"
 
+#: src/routes/agents/words.ts
+msgid "Hung up early"
+msgstr "Hung up early"
+
 #: src/routes/extensions/connections.tsx
 msgid "I agree to share qualifying Gmail messages"
 msgstr "I agree to share qualifying Gmail messages"
@@ -2813,6 +3126,9 @@ msgstr "In its instructions"
 msgid "in progress"
 msgstr "in progress"
 
+#: src/routes/agents/assignment.tsx
+#: src/routes/agents/assignments.tsx
+#: src/routes/agents/words.ts
 #: src/routes/automations/copy.ts
 #: src/routes/automations/people.tsx
 #: src/routes/extensions/run-history.tsx
@@ -2878,9 +3194,14 @@ msgstr "Installed"
 msgid "Installing"
 msgstr "Installing"
 
+#: src/routes/agents/setup.tsx
 #: src/routes/automations/setup-tab.tsx
 msgid "Instructions"
 msgstr "Instructions"
+
+#: src/routes/agents/setup.tsx
+msgid "Instructions for calls"
+msgstr "Instructions for calls"
 
 #: src/routes/extensions/inbox-address.tsx
 msgid "is already in use at the email provider."
@@ -2958,6 +3279,14 @@ msgstr "It calls with a private account. The account’s owner must review and p
 msgid "It can hand tasks to the workspace agent."
 msgstr "It can hand tasks to the workspace agent."
 
+#: src/routes/agents/assignment.tsx
+msgid "It can’t go on afterwards. What it already sent stays sent."
+msgstr "It can’t go on afterwards. What it already sent stays sent."
+
+#: src/routes/agents/words.ts
+msgid "It can’t start work this way. Save the agent again to retry."
+msgstr "It can’t start work this way. Save the agent again to retry."
+
 #: src/routes/jobs/draft-decision.tsx
 msgid "It can’t use {memberName}’s account, so it stays off."
 msgstr "It can’t use {memberName}’s account, so it stays off."
@@ -2965,6 +3294,10 @@ msgstr "It can’t use {memberName}’s account, so it stays off."
 #: src/routes/automations/copy.ts
 msgid "It can’t use the account until you allow it."
 msgstr "It can’t use the account until you allow it."
+
+#: src/routes/agents/setup.tsx
+msgid "It contacts nobody"
+msgstr "It contacts nobody"
 
 #. placeholder {0}: countFocus(focus, waiting)
 #: src/routes/automations/one-page.tsx
@@ -2987,6 +3320,10 @@ msgstr "It didn’t work: Ask the agent to review the dry run and correct the dr
 msgid "It does nothing until you resume."
 msgstr "It does nothing until you resume."
 
+#: src/routes/agents/page.tsx
+msgid "It does nothing until you resume. What arrives meanwhile waits."
+msgstr "It does nothing until you resume. What arrives meanwhile waits."
+
 #: src/routes/automations/setup-tab.tsx
 msgid "It doesn’t call, and callers hear that the line is unavailable."
 msgstr "It doesn’t call, and callers hear that the line is unavailable."
@@ -3006,6 +3343,10 @@ msgstr "It failed"
 #: src/routes/automations/one-page.tsx
 msgid "It failed five times in a row, so it paused itself"
 msgstr "It failed five times in a row, so it paused itself"
+
+#: src/routes/agents/page.tsx
+msgid "It failed several times in a row, so it paused itself"
+msgstr "It failed several times in a row, so it paused itself"
 
 #: src/routes/jobs/plain.ts
 msgid "It fell too far behind new messages and events, so it stopped listening. Ask the agent to set it up again."
@@ -3027,6 +3368,7 @@ msgstr "It is trying again now."
 msgid "It lost access to an account or record it needs, since {since}. It continues once access is back."
 msgstr "It lost access to an account or record it needs, since {since}. It continues once access is back."
 
+#: src/routes/agents/words.ts
 #: src/routes/jobs/plain.ts
 msgid "It lost access to an account or record it needs."
 msgstr "It lost access to an account or record it needs."
@@ -3059,9 +3401,14 @@ msgstr "It reached its run limit."
 msgid "it reached its time limit"
 msgstr "it reached its time limit"
 
+#: src/routes/agents/words.ts
 #: src/routes/jobs/plain.ts
 msgid "It reached its time limit."
 msgstr "It reached its time limit."
+
+#: src/routes/agents/words.ts
+msgid "It reached one of its limits."
+msgstr "It reached one of its limits."
 
 #: src/routes/automations/setup-tab.tsx
 msgid "It reads the reply and answers."
@@ -3113,14 +3460,26 @@ msgstr "It still answers people who get in touch. Everything else waits until th
 msgid "It still answers people who get in touch. Everything else waits until you resume."
 msgstr "It still answers people who get in touch. Everything else waits until you resume."
 
+#: src/routes/agents/words.ts
+msgid "It stopped without saying what comes next."
+msgstr "It stopped without saying what comes next."
+
 #: src/routes/extensions/detail.tsx
 msgid "It stops running and loses access. Its data, fields and views stay."
 msgstr "It stops running and loses access. Its data, fields and views stay."
+
+#: src/routes/agents/words.ts
+msgid "It took too long."
+msgstr "It took too long."
 
 #. placeholder {0}: whenText(error.nextTryAt, now, timeZone, i18n, false)
 #: src/routes/jobs/plain.ts
 msgid "It tries again {0}."
 msgstr "It tries again {0}."
+
+#: src/routes/agents/words.ts
+msgid "It used all its runs."
+msgstr "It used all its runs."
 
 #: src/routes/jobs/draft-decision.tsx
 msgid "It uses {memberName}’s account, so {memberName} must allow it first."
@@ -3134,6 +3493,32 @@ msgstr "It waits for your answer."
 msgid "It wasn’t delivered"
 msgstr "It wasn’t delivered"
 
+#. placeholder {0}: ending.recipient.name ?? t`a member`
+#: src/routes/agents/assignment.tsx
+msgid "It would have asked {0}:"
+msgstr "It would have asked {0}:"
+
+#. placeholder {0}: ending.to
+#: src/routes/agents/assignment.tsx
+msgid "It would have called {0}:"
+msgstr "It would have called {0}:"
+
+#: src/routes/agents/assignment.tsx
+msgid "It would have finished:"
+msgstr "It would have finished:"
+
+#: src/routes/agents/assignment.tsx
+msgid "It would have waited for a reply:"
+msgstr "It would have waited for a reply:"
+
+#: src/routes/agents/assignment.tsx
+msgid "It would have waited until {at}:"
+msgstr "It would have waited until {at}:"
+
+#: src/routes/agents/assignment.tsx
+msgid "It would have waited:"
+msgstr "It would have waited:"
+
 #: src/routes/automations/setup-tab.tsx
 msgid "It writes first, with templates WhatsApp approved."
 msgstr "It writes first, with templates WhatsApp approved."
@@ -3145,6 +3530,10 @@ msgstr "It writes to nobody here, and messages get no answer."
 #: src/routes/automations/setup-tab.tsx
 msgid "It writes, and answers when people reply."
 msgstr "It writes, and answers when people reply."
+
+#: src/routes/agents/words.ts
+msgid "Its agent was archived."
+msgstr "Its agent was archived."
 
 #: src/routes/jobs/plain.ts
 msgid "Its automation was changed, and the person it works for hasn’t approved the change."
@@ -3175,6 +3564,7 @@ msgstr "Its instructions can ask for more, like hours to write in. It follows th
 msgid "Its last {0} runs failed, since {since}."
 msgstr "Its last {0} runs failed, since {since}."
 
+#: src/routes/agents/words.ts
 #: src/routes/jobs/plain.ts
 msgid "Its last run did not finish in time."
 msgstr "Its last run did not finish in time."
@@ -3187,17 +3577,46 @@ msgstr "Its last run failed {since}."
 msgid "Its last run failed, or it lost access. It keeps trying; retry to try again now."
 msgstr "Its last run failed, or it lost access. It keeps trying; retry to try again now."
 
+#: src/routes/agents/words.ts
+msgid "Its last run failed. It tries again."
+msgstr "Its last run failed. It tries again."
+
+#: src/routes/agents/setup.tsx
+msgid "Its mailbox is missing"
+msgstr "Its mailbox is missing"
+
 #: src/routes/jobs/plain.ts
 msgid "its next look came due"
 msgstr "its next look came due"
+
+#: src/routes/agents/assignment.tsx
+msgid "Its notes"
+msgstr "Its notes"
+
+#: src/routes/agents/setup.tsx
+msgid "Its number is missing"
+msgstr "Its number is missing"
+
+#: src/routes/agents/page.tsx
+msgid "Its open work stops, and it can’t be turned on again. What it did stays."
+msgstr "Its open work stops, and it can’t be turned on again. What it did stays."
 
 #: src/routes/jobs/plain.ts
 msgid "Its record matches the automation’s stop rule."
 msgstr "Its record matches the automation’s stop rule."
 
+#: src/routes/agents/words.ts
+msgid "Its record matches the stop rule."
+msgstr "Its record matches the stop rule."
+
+#: src/routes/agents/words.ts
 #: src/routes/jobs/plain.ts
 msgid "Its record was deleted."
 msgstr "Its record was deleted."
+
+#: src/routes/agents/words.ts
+msgid "Its record was merged into one that already had work in progress."
+msgstr "Its record was merged into one that already had work in progress."
 
 #: src/routes/jobs/plain.ts
 msgid "Its record was merged into one that was already in progress."
@@ -3259,6 +3678,7 @@ msgstr "Last contact"
 msgid "Last outcome"
 msgstr "Last outcome"
 
+#: src/routes/agents/words.ts
 #: src/routes/jobs/plain.ts
 msgid "Last run failed"
 msgstr "Last run failed"
@@ -3288,6 +3708,7 @@ msgstr "Let them finish"
 msgid "Let what is already in progress finish."
 msgstr "Let what is already in progress finish."
 
+#: src/routes/agents/setup.tsx
 #: src/routes/automations/setup-tab.tsx
 #: src/routes/jobs/draft-review.tsx
 #: src/routes/jobs/plain.ts
@@ -3303,6 +3724,14 @@ msgstr "linked follow-ups ·"
 msgid "Live"
 msgstr "Live"
 
+#: src/routes/agents/page.tsx
+msgid "Loading agent…"
+msgstr "Loading agent…"
+
+#: src/routes/agents/list.tsx
+msgid "Loading agents…"
+msgstr "Loading agents…"
+
 #: src/routes/automations/one-page.tsx
 #: src/routes/jobs/plan.tsx
 msgid "Loading automation…"
@@ -3316,6 +3745,7 @@ msgstr "Loading automations…"
 msgid "Loading changes…"
 msgstr "Loading changes…"
 
+#: src/routes/agents/conversations.tsx
 #: src/routes/automations/conversations.tsx
 msgid "Loading conversations…"
 msgstr "Loading conversations…"
@@ -3396,10 +3826,22 @@ msgstr "Loading WhatsApp setup…"
 msgid "Loading your connection…"
 msgstr "Loading your connection…"
 
+#: src/routes/agents/assignment.tsx
+#: src/routes/agents/assignments.tsx
+#: src/routes/agents/conversations.tsx
+#: src/routes/agents/setup.tsx
 #: src/routes/automations/people.tsx
 #: src/routes/jobs/detail.tsx
 msgid "Loading…"
 msgstr "Loading…"
+
+#: src/routes/agents/words.ts
+msgid "Log activity"
+msgstr "Log activity"
+
+#: src/routes/agents/words.ts
+msgid "Logged activity"
+msgstr "Logged activity"
 
 #: src/routes/automations/setup-tab.tsx
 msgid "Longest call"
@@ -3408,6 +3850,10 @@ msgstr "Longest call"
 #: src/routes/extensions/run-details.ts
 msgid "Look through past meetings"
 msgstr "Look through past meetings"
+
+#: src/routes/agents/words.ts
+msgid "Look through records"
+msgstr "Look through records"
 
 #: src/routes/jobs/plain.ts
 msgid "Lost access"
@@ -3432,6 +3878,10 @@ msgstr "Make a page link"
 #: src/routes/automations/abilities.ts
 msgid "Make a personal page link"
 msgstr "Make a personal page link"
+
+#: src/routes/agents/setup.tsx
+msgid "Make phone calls"
+msgstr "Make phone calls"
 
 #: src/routes/jobs/detail.tsx
 msgid "Make reusable"
@@ -3478,6 +3928,10 @@ msgstr "Matches {0} now."
 msgid "May have tried to {step}; it isn’t known whether it went through"
 msgstr "May have tried to {step}; it isn’t known whether it went through"
 
+#: src/routes/agents/words.ts
+msgid "May not have been sent"
+msgstr "May not have been sent"
+
 #. placeholder {0}: ending.outcome
 #: src/routes/jobs/detail.tsx
 msgid "Meant to finish ({0}), but news had arrived, so it runs again"
@@ -3507,6 +3961,10 @@ msgstr "message or call"
 msgid "Message sync is stuck."
 msgstr "Message sync is stuck."
 
+#: src/routes/agents/words.ts
+msgid "Message to other work"
+msgstr "Message to other work"
+
 #: src/routes/jobs/plain.ts
 msgid "messages"
 msgstr "messages"
@@ -3524,9 +3982,22 @@ msgstr "Messages"
 msgid "messages and phones"
 msgstr "messages and phones"
 
+#: src/routes/agents/words.ts
+msgid "Messages from the same person go to the work that is already open."
+msgstr "Messages from the same person go to the work that is already open."
+
+#: src/routes/agents/setup.tsx
+msgid "Messages it sends"
+msgstr "Messages it sends"
+
 #: src/routes/jobs/plain.ts
 msgid "messages or calls"
 msgstr "messages or calls"
+
+#. placeholder {0}: usedText(limits.sendsUsed, limits.sends, i18n)
+#: src/routes/agents/assignment.tsx
+msgid "Messages: {0}"
+msgstr "Messages: {0}"
 
 #: src/routes/automations/change.tsx
 msgid "Messaging"
@@ -3544,6 +4015,7 @@ msgstr "minute"
 msgid "minutes"
 msgstr "minutes"
 
+#: src/routes/agents/words.ts
 #: src/routes/jobs/plain.ts
 msgid "Missed"
 msgstr "Missed"
@@ -3568,11 +4040,22 @@ msgstr "missed their start"
 msgid "Model use this month"
 msgstr "Model use this month"
 
+#. placeholder {0}: dollars(limits.modelUsdUsed)
+#. placeholder {1}: dollars(limits.modelUsd)
+#: src/routes/agents/assignment.tsx
+msgid "Model: {0} of {1}"
+msgstr "Model: {0} of {1}"
+
+#: src/routes/agents/page.tsx
 #: src/routes/automations/one-page.tsx
 #: src/routes/jobs/detail.tsx
 #: src/routes/jobs/plan-controls.tsx
 msgid "More actions"
 msgstr "More actions"
+
+#: src/routes/agents/list.tsx
+msgid "More agents"
+msgstr "More agents"
 
 #: src/routes/automations/copy.ts
 msgid "More automations"
@@ -3659,6 +4142,11 @@ msgstr "Needs reconnect"
 msgid "Needs review"
 msgstr "Needs review"
 
+#: src/routes/agents/assignments.tsx
+msgid "Needs someone"
+msgstr "Needs someone"
+
+#: src/routes/agents/words.ts
 #: src/routes/automations/conversations.tsx
 #: src/routes/automations/copy.ts
 #: src/routes/automations/people.tsx
@@ -3743,6 +4231,10 @@ msgstr "New start rules replace the current ones."
 msgid "New version of"
 msgstr "New version of"
 
+#: src/routes/agents/words.ts
+msgid "New work"
+msgstr "New work"
+
 #: src/routes/extensions/run-history.tsx
 msgid "Newer runs"
 msgstr "Newer runs"
@@ -3764,6 +4256,11 @@ msgstr "Next look"
 msgid "Next step"
 msgstr "Next step"
 
+#. placeholder {0}: whenText(trigger.nextAt, now, timeZone, i18n)
+#: src/routes/agents/setup.tsx
+msgid "Next: {0}"
+msgstr "Next: {0}"
+
 #: src/routes/automations/setup-tab.tsx
 #: src/routes/jobs/input-fields.tsx
 #: src/routes/jobs/plain.ts
@@ -3779,10 +4276,16 @@ msgstr "no {0}"
 msgid "No active automations"
 msgstr "No active automations"
 
+#: src/routes/agents/list.tsx
+msgid "No agents yet"
+msgstr "No agents yet"
+
+#: src/routes/agents/words.ts
 #: src/routes/jobs/plain.ts
 msgid "No answer"
 msgstr "No answer"
 
+#: src/routes/agents/words.ts
 #: src/routes/jobs/plain.ts
 msgid "No answer needed"
 msgstr "No answer needed"
@@ -3803,6 +4306,7 @@ msgstr "No cancelled runs"
 msgid "No check has run yet. The first runs at the next scheduled time."
 msgstr "No check has run yet. The first runs at the next scheduled time."
 
+#: src/routes/agents/conversations.tsx
 #: src/routes/automations/conversations.tsx
 msgid "No conversations yet"
 msgstr "No conversations yet"
@@ -3851,6 +4355,10 @@ msgstr "No matching records or events"
 msgid "No meetings to import yet. Record a meeting with Tamloot and it shows up here a few minutes after it ends."
 msgstr "No meetings to import yet. Record a meeting with Tamloot and it shows up here a few minutes after it ends."
 
+#: src/routes/agents/conversations.tsx
+msgid "No messages"
+msgstr "No messages"
+
 #: src/routes/extensions/detail.tsx
 msgid "No model calls this month yet"
 msgstr "No model calls this month yet"
@@ -3874,6 +4382,10 @@ msgstr "No phone line assigned. "
 #: src/routes/extensions/run-details.ts
 msgid "No reliable Exa match was found."
 msgstr "No reliable Exa match was found."
+
+#: src/routes/agents/assignments.tsx
+msgid "No routines yet"
+msgstr "No routines yet"
 
 #: src/routes/extensions/run-history.tsx
 msgid "No runs in progress"
@@ -3899,6 +4411,10 @@ msgstr "No successful runs"
 #: src/routes/extensions/detail.tsx
 msgid "No successful source scan yet"
 msgstr "No successful source scan yet"
+
+#: src/routes/agents/conversations.tsx
+msgid "No transcript"
+msgstr "No transcript"
 
 #: src/routes/jobs/input-fields.tsx
 msgid "No value"
@@ -3965,6 +4481,7 @@ msgstr "Not called: this person is on a call, or did not answer within the last 
 msgid "Not called: too many calls right now, or the day’s minutes are used up"
 msgstr "Not called: too many calls right now, or the day’s minutes are used up"
 
+#: src/routes/agents/assignment.tsx
 #: src/routes/jobs/detail.tsx
 msgid "Not done"
 msgstr "Not done"
@@ -4034,6 +4551,14 @@ msgstr "Nothing changed."
 msgid "Nothing goes out until it is fixed and resumed."
 msgstr "Nothing goes out until it is fixed and resumed."
 
+#: src/routes/agents/assignments.tsx
+msgid "Nothing has ended yet"
+msgstr "Nothing has ended yet"
+
+#: src/routes/agents/assignments.tsx
+msgid "Nothing in progress"
+msgstr "Nothing in progress"
+
 #: src/routes/automations/copy.ts
 msgid "Nothing needs attention"
 msgstr "Nothing needs attention"
@@ -4045,6 +4570,14 @@ msgstr "Nothing new starts. What already started can continue."
 #: src/routes/jobs/starts.tsx
 msgid "Nothing skipped."
 msgstr "Nothing skipped."
+
+#: src/routes/agents/assignment.tsx
+msgid "Nothing was sent or saved."
+msgstr "Nothing was sent or saved."
+
+#: src/routes/agents/assignment.tsx
+msgid "Nothing yet"
+msgstr "Nothing yet"
 
 #: src/routes/jobs/detail.tsx
 msgid "Nothing yet. It starts soon."
@@ -4093,6 +4626,7 @@ msgstr "Older"
 msgid "Older runs"
 msgstr "Older runs"
 
+#: src/routes/agents/parts.tsx
 #: src/routes/automations/copy.ts
 #: src/routes/automations/one-page.tsx
 #: src/routes/automations/setup-tab.tsx
@@ -4102,6 +4636,10 @@ msgstr "Older runs"
 #: src/routes/jobs/triggers.tsx
 msgid "On"
 msgstr "On"
+
+#: src/routes/agents/words.ts
+msgid "On a call"
+msgstr "On a call"
 
 #: src/routes/jobs/plain.ts
 msgid "on a custom schedule"
@@ -4170,6 +4708,10 @@ msgstr "One couldn’t be stopped. Try again."
 msgid "One in progress"
 msgstr "One in progress"
 
+#: src/routes/agents/page.tsx
+msgid "One of the ways it starts is blocked"
+msgstr "One of the ways it starts is blocked"
+
 #: src/routes/jobs/draft-review.tsx
 #: src/routes/jobs/start-card.tsx
 msgid "One-off automation"
@@ -4206,6 +4748,10 @@ msgstr "Only people you contacted first"
 #: src/routes/automations/setup-tab.tsx
 msgid "Only talk"
 msgstr "Only talk"
+
+#: src/routes/agents/setup.tsx
+msgid "Only what every agent can: keep notes, wait, ask and finish"
+msgstr "Only what every agent can: keep notes, wait, ask and finish"
 
 #: src/routes/automations/abilities.ts
 msgid "Only: {list}"
@@ -4268,9 +4814,17 @@ msgstr "Open decision"
 msgid "Open email"
 msgstr "Open email"
 
+#: src/routes/agents/setup.tsx
+msgid "Open for"
+msgstr "Open for"
+
 #: src/routes/extensions/connections.tsx
 msgid "Open Gmail authorization"
 msgstr "Open Gmail authorization"
+
+#: src/routes/agents/conversations.tsx
+msgid "Open in the timeline"
+msgstr "Open in the timeline"
 
 #: src/routes/extensions/setup.tsx
 #: src/routes/jobs/draft-review.tsx
@@ -4301,6 +4855,14 @@ msgstr "Open saved view"
 msgid "Open Tamloot"
 msgstr "Open Tamloot"
 
+#: src/routes/agents/conversations.tsx
+msgid "Open the assignment"
+msgstr "Open the assignment"
+
+#: src/routes/agents/assignment.tsx
+msgid "Open the call"
+msgstr "Open the call"
+
 #: src/routes/jobs/draft-decision.tsx
 msgid "Open the newer draft"
 msgstr "Open the newer draft"
@@ -4310,6 +4872,7 @@ msgstr "Open the newer draft"
 msgid "Open until {0}"
 msgstr "Open until {0}"
 
+#: src/routes/agents/page.tsx
 #: src/routes/automations/one-page.tsx
 msgid "Opening chat…"
 msgstr "Opening chat…"
@@ -4370,6 +4933,7 @@ msgstr "Past"
 msgid "Past version"
 msgstr "Past version"
 
+#: src/routes/agents/page.tsx
 #: src/routes/automations/change.tsx
 #: src/routes/automations/one-page.tsx
 #: src/routes/automations/pause-dialog.tsx
@@ -4389,6 +4953,7 @@ msgstr "Pause answering"
 msgid "Pause follow-up"
 msgstr "Pause follow-up"
 
+#: src/routes/agents/parts.tsx
 #: src/routes/automations/copy.ts
 #: src/routes/automations/one-page.tsx
 #: src/routes/automations/page.tsx
@@ -4441,10 +5006,15 @@ msgstr "Per {0}: up to {1}."
 msgid "Person"
 msgstr "Person"
 
+#: src/routes/agents/setup.tsx
 #: src/routes/automations/change.tsx
 #: src/routes/automations/channel.ts
 msgid "Phone"
 msgstr "Phone"
+
+#: src/routes/agents/words.ts
+msgid "Phone call"
+msgstr "Phone call"
 
 #: src/routes/automations/setup-tab.tsx
 msgid "Phone number"
@@ -4476,6 +5046,7 @@ msgstr "Phones people in a new way"
 msgid "Picked up, said nothing"
 msgstr "Picked up, said nothing"
 
+#: src/routes/agents/words.ts
 #: src/routes/jobs/plain.ts
 msgid "Placed a call"
 msgstr "Placed a call"
@@ -4581,6 +5152,10 @@ msgstr "Quick reply: {0}"
 msgid "Raises the limit from {0} to {1} {2}"
 msgstr "Raises the limit from {0} to {1} {2}"
 
+#: src/routes/agents/words.ts
+msgid "Ran its own code"
+msgstr "Ran its own code"
+
 #: src/routes/jobs/plain.ts
 msgid "Ran without sending or changing anything."
 msgstr "Ran without sending or changing anything."
@@ -4589,20 +5164,42 @@ msgstr "Ran without sending or changing anything."
 msgid "Reached its time limit"
 msgstr "Reached its time limit"
 
+#: src/routes/agents/words.ts
+msgid "Reached voicemail"
+msgstr "Reached voicemail"
+
 #. placeholder {0}: focus.many
 #: src/routes/automations/people.tsx
 msgid "Reaches {0} by"
 msgstr "Reaches {0} by"
 
+#: src/routes/agents/setup.tsx
 #: src/routes/automations/copy.ts
 #: src/routes/automations/people.tsx
 msgid "Reaches people by"
 msgstr "Reaches people by"
 
+#: src/routes/agents/words.ts
+msgctxt "A message was read"
+msgid "Read"
+msgstr "Read"
+
 #. placeholder {0}: many.toLowerCase()
 #: src/routes/automations/abilities.ts
 msgid "Read {0}"
 msgstr "Read {0}"
+
+#: src/routes/agents/words.ts
+msgid "Read a record and its history"
+msgstr "Read a record and its history"
+
+#: src/routes/agents/words.ts
+msgid "Read a record’s timeline"
+msgstr "Read a record’s timeline"
+
+#: src/routes/agents/words.ts
+msgid "Read emails, calls and notes"
+msgstr "Read emails, calls and notes"
 
 #: src/routes/automations/abilities.ts
 msgid "Read past conversations"
@@ -4688,6 +5285,7 @@ msgstr "Record"
 msgid "Record button"
 msgstr "Record button"
 
+#: src/routes/agents/words.ts
 #: src/routes/extensions/run-details.ts
 msgid "Record change"
 msgstr "Record change"
@@ -4765,6 +5363,14 @@ msgstr "Replaced by a newer draft."
 msgid "Replaces"
 msgstr "Replaces"
 
+#: src/routes/agents/words.ts
+msgid "Replies go to the work that is already open."
+msgstr "Replies go to the work that is already open."
+
+#: src/routes/agents/words.ts
+msgid "Reply to emails"
+msgstr "Reply to emails"
+
 #: src/routes/builds/preview.tsx
 msgid "Request access"
 msgstr "Request access"
@@ -4781,6 +5387,7 @@ msgstr "Requested"
 msgid "Requesting suggestions…"
 msgstr "Requesting suggestions…"
 
+#: src/routes/agents/setup.tsx
 #: src/routes/automations/change.tsx
 #: src/routes/jobs/plan-controls.tsx
 msgid "Restore"
@@ -4789,6 +5396,10 @@ msgstr "Restore"
 #: src/routes/extensions/whatsapp-settings.tsx
 msgid "Restore the Person phone field and the Conversation Message medium to connect WhatsApp."
 msgstr "Restore the Person phone field and the Conversation Message medium to connect WhatsApp."
+
+#: src/routes/agents/setup.tsx
+msgid "Restore the version of {when}"
+msgstr "Restore the version of {when}"
 
 #: src/routes/jobs/version-page.tsx
 msgid "Restore this version?"
@@ -4802,6 +5413,11 @@ msgstr "Restore version"
 msgid "Result code"
 msgstr "Result code"
 
+#: src/routes/agents/words.ts
+msgid "Result unknown"
+msgstr "Result unknown"
+
+#: src/routes/agents/page.tsx
 #: src/routes/automations/change.tsx
 #: src/routes/automations/one-page.tsx
 msgid "Resume"
@@ -4985,6 +5601,14 @@ msgstr "Revoke"
 msgid "Revoke account consent"
 msgstr "Revoke account consent"
 
+#: src/routes/agents/words.ts
+msgid "Ringing"
+msgstr "Ringing"
+
+#: src/routes/agents/assignments.tsx
+msgid "Routines"
+msgstr "Routines"
+
 #: src/routes/jobs/plain.ts
 msgid "run"
 msgstr "run"
@@ -4995,6 +5619,7 @@ msgid "Run"
 msgstr "Run"
 
 #. placeholder {0}: run.number
+#: src/routes/agents/assignment.tsx
 #: src/routes/jobs/detail.tsx
 msgid "Run {0}"
 msgstr "Run {0}"
@@ -5034,6 +5659,7 @@ msgstr "Running"
 msgid "runs"
 msgstr "runs"
 
+#: src/routes/agents/setup.tsx
 #: src/routes/automations/one-page.tsx
 #: src/routes/automations/people.tsx
 #: src/routes/extensions/detail.tsx
@@ -5052,6 +5678,11 @@ msgstr "Runs once, now."
 #: src/routes/jobs/draft-review.tsx
 msgid "Runs once."
 msgstr "Runs once."
+
+#. placeholder {0}: usedText(limits.runsUsed, limits.runs, i18n)
+#: src/routes/agents/assignment.tsx
+msgid "Runs: {0}"
+msgstr "Runs: {0}"
 
 #: src/routes/jobs/preview.tsx
 msgid "Sample record ·"
@@ -5085,6 +5716,10 @@ msgstr "Save dashboard"
 #: src/routes/extensions/detail.tsx
 msgid "Save extension settings"
 msgstr "Save extension settings"
+
+#: src/routes/agents/words.ts
+msgid "Save facts"
+msgstr "Save facts"
 
 #. placeholder {0}: many.toLowerCase()
 #: src/routes/automations/abilities.ts
@@ -5168,6 +5803,10 @@ msgstr "Search by name…"
 msgid "Search the web"
 msgstr "Search the web"
 
+#: src/routes/agents/words.ts
+msgid "Search the workspace"
+msgstr "Search the workspace"
+
 #. placeholder {0}: listWords(searches, i18n)
 #: src/routes/jobs/plain.ts
 msgid "searches {0}"
@@ -5209,10 +5848,12 @@ msgstr "See why"
 msgid "Select up to"
 msgstr "Select up to"
 
+#: src/routes/agents/assignment.tsx
 #: src/routes/jobs/detail.tsx
 msgid "Send"
 msgstr "Send"
 
+#: src/routes/agents/assignment.tsx
 #: src/routes/jobs/plain.ts
 msgid "Send a message"
 msgstr "Send a message"
@@ -5229,9 +5870,21 @@ msgstr "Send again"
 msgid "Send an email"
 msgstr "Send an email"
 
+#: src/routes/agents/words.ts
+msgid "Send approved WhatsApp templates"
+msgstr "Send approved WhatsApp templates"
+
+#: src/routes/agents/words.ts
+msgid "Send emails"
+msgstr "Send emails"
+
 #: src/routes/jobs/detail.tsx
 msgid "Send note"
 msgstr "Send note"
+
+#: src/routes/agents/words.ts
+msgid "Send WhatsApp messages"
+msgstr "Send WhatsApp messages"
 
 #: src/routes/jobs/plain.ts
 msgid "sends"
@@ -5263,6 +5916,10 @@ msgstr "Sends WhatsApp messages from {0}{1}{limit}"
 #: src/routes/jobs/plain.ts
 msgid "Sends WhatsApp messages from a new number or with new text"
 msgstr "Sends WhatsApp messages from a new number or with new text"
+
+#: src/routes/agents/words.ts
+msgid "Sent"
+msgstr "Sent"
 
 #: src/routes/jobs/plain.ts
 msgid "Sent a WhatsApp message"
@@ -5306,6 +5963,8 @@ msgstr "Settings"
 msgid "Settings saved."
 msgstr "Settings saved."
 
+#: src/routes/agents/page.tsx
+#: src/routes/agents/setup.tsx
 #: src/routes/automations/one-page.tsx
 #: src/routes/automations/setup-tab.tsx
 msgid "Setup"
@@ -5323,6 +5982,7 @@ msgstr "Share each connected member’s completed Tamloot meetings and tasks wit
 msgid "Shared with workspace"
 msgstr "Shared with workspace"
 
+#: src/routes/agents/page.tsx
 #: src/routes/automations/one-page.tsx
 msgid "Show"
 msgstr "Show"
@@ -5361,9 +6021,16 @@ msgstr "Show fewer"
 msgid "Show less"
 msgstr "Show less"
 
+#: src/routes/agents/assignment.tsx
+#: src/routes/agents/assignments.tsx
+#: src/routes/agents/record-agents.tsx
 #: src/routes/automations/people.tsx
 msgid "Show more"
 msgstr "Show more"
+
+#: src/routes/agents/setup.tsx
+msgid "Show more versions"
+msgstr "Show more versions"
 
 #: src/routes/extensions/list.tsx
 msgid "Showing the last loaded catalog and installations."
@@ -5373,6 +6040,9 @@ msgstr "Showing the last loaded catalog and installations."
 msgid "Showing the last loaded results."
 msgstr "Showing the last loaded results."
 
+#: src/routes/agents/assignment.tsx
+#: src/routes/agents/page.tsx
+#: src/routes/agents/parts.tsx
 #: src/routes/automations/conversations.tsx
 #: src/routes/automations/one-page.tsx
 msgid "Showing what was last loaded."
@@ -5451,6 +6121,18 @@ msgstr "Some settings aren’t valid. Check them and try again."
 msgid "Some starts"
 msgstr "Some starts"
 
+#: src/routes/agents/words.ts
+msgid "Someone called"
+msgstr "Someone called"
+
+#: src/routes/agents/words.ts
+msgid "Someone calls"
+msgstr "Someone calls"
+
+#: src/routes/agents/setup.tsx
+msgid "Someone gives it a task"
+msgstr "Someone gives it a task"
+
 #: src/routes/jobs/draft-review.tsx
 msgid "Someone starts it, from a record or a chat."
 msgstr "Someone starts it, from a record or a chat."
@@ -5467,9 +6149,14 @@ msgstr "Someone who can edit this workspace can turn it on."
 msgid "Something it needs changed, so it stopped"
 msgstr "Something it needs changed, so it stopped"
 
+#: src/routes/agents/words.ts
 #: src/routes/automations/conversations.tsx
 msgid "Something to check"
 msgstr "Something to check"
+
+#: src/routes/agents/words.ts
+msgid "Something went wrong in this run."
+msgstr "Something went wrong in this run."
 
 #: src/routes/extensions/detail.tsx
 msgid "Source scan in progress."
@@ -5487,6 +6174,7 @@ msgstr "Speaking style"
 msgid "start"
 msgstr "start"
 
+#: src/routes/agents/page.tsx
 #: src/routes/jobs/batch-approval.tsx
 #: src/routes/jobs/bulk-review.tsx
 #: src/routes/jobs/draft-decision.tsx
@@ -5640,6 +6328,10 @@ msgstr "Starts once each time."
 msgid "Starts waiting under the current rules won’t run. This can’t be undone."
 msgstr "Starts waiting under the current rules won’t run. This can’t be undone."
 
+#: src/routes/agents/setup.tsx
+msgid "Starts when"
+msgstr "Starts when"
+
 #: src/routes/jobs/bulk-review.tsx
 msgid "Starts with"
 msgstr "Starts with"
@@ -5653,6 +6345,7 @@ msgstr "Status"
 msgid "Still running"
 msgstr "Still running"
 
+#: src/routes/agents/assignment.tsx
 #: src/routes/automations/change.tsx
 msgid "Stop"
 msgstr "Stop"
@@ -5683,10 +6376,15 @@ msgstr "Stop them too"
 msgid "Stop this"
 msgstr "Stop this"
 
+#: src/routes/agents/assignment.tsx
+msgid "Stop this work?"
+msgstr "Stop this work?"
+
 #: src/routes/automations/change.tsx
 msgid "stopped"
 msgstr "stopped"
 
+#: src/routes/agents/words.ts
 #: src/routes/automations/copy.ts
 #: src/routes/jobs/plain.ts
 #: src/routes/jobs/state.tsx
@@ -5713,6 +6411,7 @@ msgstr "Stopped before anyone answered"
 msgid "Stopped it."
 msgstr "Stopped it."
 
+#: src/routes/agents/words.ts
 #: src/routes/jobs/plain.ts
 msgid "Stopped on request."
 msgstr "Stopped on request."
@@ -5729,6 +6428,7 @@ msgstr "Stopped. Anything it already sent stays sent."
 msgid "Stops what is held with work queued. History stays, and the automation stays paused."
 msgstr "Stops what is held with work queued. History stays, and the automation stays paused."
 
+#: src/routes/agents/setup.tsx
 #: src/routes/jobs/plain.ts
 msgid "Stops when"
 msgstr "Stops when"
@@ -5818,6 +6518,10 @@ msgstr "Tell it something about <0>{0}</0>"
 #: src/routes/jobs/detail.tsx
 msgid "Tell it something new"
 msgstr "Tell it something new"
+
+#: src/routes/agents/assignment.tsx
+msgid "Test"
+msgstr "Test"
 
 #: src/routes/automations/setup-tab.tsx
 msgid "Test call"
@@ -6052,9 +6756,21 @@ msgstr "The model declined to check the match."
 msgid "The model returned an unusable match result."
 msgstr "The model returned an unusable match result."
 
+#: src/routes/agents/setup.tsx
+msgid "The new version couldn’t be checked."
+msgstr "The new version couldn’t be checked."
+
+#: src/routes/agents/setup.tsx
+msgid "The new version has a problem, so it isn’t used."
+msgstr "The new version has a problem, so it isn’t used."
+
 #: src/routes/jobs/triggers.tsx
 msgid "The original customer link changed."
 msgstr "The original customer link changed."
+
+#: src/routes/agents/words.ts
+msgid "The person it works for can no longer edit this workspace. Have someone who can save the agent again."
+msgstr "The person it works for can no longer edit this workspace. Have someone who can save the agent again."
 
 #: src/routes/automations/setup.tsx
 msgid "The person who started it can finish it in its chat."
@@ -6111,6 +6827,22 @@ msgstr "The sender or recipient has changed"
 #: src/routes/builds/preview.tsx
 msgid "The target changed or is unavailable. Ask the agent to prepare the update again."
 msgstr "The target changed or is unavailable. Ask the agent to prepare the update again."
+
+#: src/routes/agents/assignment.tsx
+msgid "The test ended"
+msgstr "The test ended"
+
+#: src/routes/agents/assignment.tsx
+msgid "The test failed"
+msgstr "The test failed"
+
+#: src/routes/agents/assignment.tsx
+msgid "The test is running. Nothing it does is sent or saved."
+msgstr "The test is running. Nothing it does is sent or saved."
+
+#: src/routes/agents/setup.tsx
+msgid "The version from before keeps running."
+msgstr "The version from before keeps running."
 
 #: src/routes/jobs/plain.ts
 msgid "The WhatsApp sender is unavailable"
@@ -6420,6 +7152,7 @@ msgstr "Turn off"
 msgid "Turn off channel"
 msgstr "Turn off channel"
 
+#: src/routes/agents/page.tsx
 #: src/routes/automations/setup-tab.tsx
 #: src/routes/jobs/draft-decision.tsx
 #: src/routes/jobs/draft-review.tsx
@@ -6513,6 +7246,7 @@ msgstr "Uninstalled"
 msgid "Uninstalling…"
 msgstr "Uninstalling…"
 
+#: src/routes/agents/conversations.tsx
 #: src/routes/automations/conversations.tsx
 msgid "Unknown address"
 msgstr "Unknown address"
@@ -6537,6 +7271,7 @@ msgstr "Untitled automation"
 msgid "Untitled event"
 msgstr "Untitled event"
 
+#: src/routes/agents/parts.tsx
 #: src/routes/automations/people.tsx
 #: src/routes/jobs/batch-approval.tsx
 #: src/routes/jobs/bulk-review.tsx
@@ -6548,6 +7283,10 @@ msgstr "Untitled event"
 #: src/routes/jobs/triggers.tsx
 msgid "Untitled record"
 msgstr "Untitled record"
+
+#: src/routes/agents/words.ts
+msgid "Untitled work"
+msgstr "Untitled work"
 
 #. placeholder {0}: count(limits.maxRuns, 'run', i18n)
 #. placeholder {0}: count(limits.maxSends, noun, i18n)
@@ -6681,6 +7420,8 @@ msgid "Version"
 msgstr "Version"
 
 #. placeholder {0}: version.number
+#. placeholder {0}: versionNumber ?? 0
+#: src/routes/agents/assignment.tsx
 #: src/routes/jobs/version-page.tsx
 msgid "Version {0}"
 msgstr "Version {0}"
@@ -6751,6 +7492,7 @@ msgstr "Voice settings"
 msgid "waiting"
 msgstr "waiting"
 
+#: src/routes/agents/words.ts
 #: src/routes/automations/copy.ts
 #: src/routes/jobs/state.tsx
 msgid "Waiting"
@@ -6765,6 +7507,27 @@ msgstr "Waiting for {0}"
 msgid "Waiting for {memberName}"
 msgstr "Waiting for {memberName}"
 
+#. placeholder {0}: question.recipient.name
+#: src/routes/agents/question.tsx
+msgid "Waiting for <0>{0}</0>"
+msgstr "Waiting for <0>{0}</0>"
+
+#: src/routes/agents/words.ts
+msgid "Waiting for a call to end"
+msgstr "Waiting for a call to end"
+
+#: src/routes/agents/words.ts
+msgid "Waiting for a record to change"
+msgstr "Waiting for a record to change"
+
+#: src/routes/agents/words.ts
+msgid "Waiting for a reply"
+msgstr "Waiting for a reply"
+
+#: src/routes/agents/words.ts
+msgid "Waiting for an answer"
+msgstr "Waiting for an answer"
+
 #: src/routes/jobs/draft-decision.tsx
 msgid "Waiting for an editor"
 msgstr "Waiting for an editor"
@@ -6773,9 +7536,17 @@ msgstr "Waiting for an editor"
 msgid "Waiting for destinations:"
 msgstr "Waiting for destinations:"
 
+#: src/routes/agents/words.ts
+msgid "Waiting for its own routine"
+msgstr "Waiting for its own routine"
+
 #: src/routes/extensions/whatsapp-settings.tsx
 msgid "Waiting for signup"
 msgstr "Waiting for signup"
+
+#: src/routes/agents/question.tsx
+msgid "Waiting for someone who left the workspace"
+msgstr "Waiting for someone who left the workspace"
 
 #: src/routes/jobs/bulk-review.tsx
 #: src/routes/jobs/draft-decision.tsx
@@ -6834,6 +7605,10 @@ msgstr "Web"
 msgid "Were all {n} messages sent?"
 msgstr "Were all {n} messages sent?"
 
+#: src/routes/agents/record-agents.tsx
+msgid "What agents do about this record. Open one to see what happened."
+msgstr "What agents do about this record. Open one to see what happened."
+
 #: src/routes/automations/setup-tab.tsx
 msgid "What changed, and who changed it."
 msgstr "What changed, and who changed it."
@@ -6842,6 +7617,7 @@ msgstr "What changed, and who changed it."
 msgid "What each one can do"
 msgstr "What each one can do"
 
+#: src/routes/agents/assignment.tsx
 #: src/routes/jobs/detail.tsx
 msgid "What happened"
 msgstr "What happened"
@@ -6897,10 +7673,12 @@ msgstr "What the agent can do"
 msgid "What the app uses to reach this workspace. It can’t read personal memory."
 msgstr "What the app uses to reach this workspace. It can’t read personal memory."
 
+#: src/routes/agents/assignments.tsx
 #: src/routes/automations/people.tsx
 msgid "What to show"
 msgstr "What to show"
 
+#: src/routes/agents/setup.tsx
 #: src/routes/automations/channel.ts
 #: src/routes/extensions/whatsapp-settings.tsx
 msgid "WhatsApp"
@@ -6914,6 +7692,7 @@ msgstr "WhatsApp from {who}"
 msgid "WhatsApp is turned off"
 msgstr "WhatsApp is turned off"
 
+#: src/routes/agents/words.ts
 #: src/routes/jobs/plain.ts
 msgid "WhatsApp message"
 msgstr "WhatsApp message"
@@ -6945,6 +7724,10 @@ msgstr "WhatsApp setup"
 #: src/routes/extensions/whatsapp-settings.tsx
 msgid "WhatsApp setup is currently unavailable."
 msgstr "WhatsApp setup is currently unavailable."
+
+#: src/routes/agents/words.ts
+msgid "WhatsApp template"
+msgstr "WhatsApp template"
 
 #: src/routes/automations/channel.ts
 msgid "WhatsApp to {who}"
@@ -7089,6 +7872,15 @@ msgstr "Why these suggestions?"
 #: src/routes/automations/change.tsx
 msgid "Work that contacts people"
 msgstr "Work that contacts people"
+
+#: src/routes/agents/words.ts
+msgid "Worked on it"
+msgstr "Worked on it"
+
+#: src/routes/agents/assignments.tsx
+#: src/routes/agents/words.ts
+msgid "Working"
+msgstr "Working"
 
 #: src/routes/jobs/detail.tsx
 #: src/routes/jobs/plain.ts

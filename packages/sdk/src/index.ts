@@ -1,17 +1,23 @@
 import type {
   AgentCapabilities,
   AgentChanges,
+  AgentConversation,
+  AgentConversationDetail,
+  AgentConversationFilter,
   AgentDetail,
   AgentMessageInput,
   AgentPage,
   AgentState,
   AgentSummary,
+  AgentTestReceipt,
   AgentTriggerActivity,
   AgentVersionDetail,
   AgentVersionSaved,
+  AgentVersionSummary,
   AnswerQuestionInput,
   AssignmentAction,
   AssignmentDetail,
+  AssignmentFilter,
   AssignmentReceipt,
   AssignmentRun,
   AssignmentSummary,
@@ -31,6 +37,7 @@ import type {
   ResolveActionInput,
   SaveAgentVersionInput,
   StartAssignmentInput,
+  TestAgentInput,
   Undone,
 } from '@retainer/shared';
 
@@ -2638,6 +2645,37 @@ export class RetainerClient {
       signal,
     );
   }
+  /** Every version, newest first. */
+  agentVersions(agentId: string, { signal, ...params }: PageOptions = {}) {
+    return this.get<AgentPage<AgentVersionSummary>>(
+      `/v1/agents/${encodeURIComponent(agentId)}/versions`,
+      params,
+      signal,
+    );
+  }
+  /** Runs one version once on a sample and holds everything it would do. `assignment` has the result. */
+  testAgent(agentId: string, input: TestAgentInput) {
+    return this.post<AgentTestReceipt>(`/v1/agents/${encodeURIComponent(agentId)}/test`, input);
+  }
+  /** What the agent and people said to each other, on every channel. */
+  agentConversations(
+    agentId: string,
+    { signal, ...params }: PageOptions & AgentConversationFilter = {},
+  ) {
+    return this.get<AgentPage<AgentConversation>>(
+      `/v1/agents/${encodeURIComponent(agentId)}/conversations`,
+      params,
+      signal,
+    );
+  }
+  /** One conversation's latest messages, or a call's turns. `nextCursor` goes to earlier ones. */
+  agentConversation(agentId: string, key: string, { signal, ...params }: PageOptions = {}) {
+    return this.get<AgentConversationDetail>(
+      `/v1/agents/${encodeURIComponent(agentId)}/conversations/${encodeURIComponent(key)}`,
+      params,
+      signal,
+    );
+  }
   /** What fired the agent's triggers, newest first, and why some of it started nothing. */
   agentTriggerActivity(agentId: string, { signal, ...params }: PageOptions = {}) {
     return this.get<AgentPage<AgentTriggerActivity>>(
@@ -2682,12 +2720,9 @@ export class RetainerClient {
       input,
     );
   }
-  assignments(agentId: string, { signal, ...params }: PageOptions = {}) {
-    return this.get<AgentPage<AssignmentSummary>>(
-      `/v1/agents/${encodeURIComponent(agentId)}/assignments`,
-      params,
-      signal,
-    );
+  /** Assignments, newest first. Give `agent`, `about` (a record), or `attention: 'mine'`. */
+  assignments({ signal, ...params }: PageOptions & AssignmentFilter = {}) {
+    return this.get<AgentPage<AssignmentSummary>>('/v1/assignments', params, signal);
   }
   /** One assignment, with its notes, open questions and what the caller may do next. */
   assignment(assignmentId: string, signal?: AbortSignal) {
@@ -2957,6 +2992,10 @@ export class RetainerClient {
   /** The person's chat beside a page: the open one, or a new one. */
   pageChat(pageId: string, signal?: AbortSignal) {
     return this.post<AgentChat>(`/v1/agent/page-chats/${encodeURIComponent(pageId)}`, {}, signal);
+  }
+  /** A new chat of the person's, open beside one agent. */
+  chatAboutAgent(agentId: string, signal?: AbortSignal) {
+    return this.post<AgentChat>(`/v1/agent/agent-chats/${encodeURIComponent(agentId)}`, {}, signal);
   }
   automationChat(planId: string, signal?: AbortSignal) {
     return this.post<AgentChat>(

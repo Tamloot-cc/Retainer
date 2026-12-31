@@ -355,6 +355,7 @@ export function createApp(deps: AppDeps) {
         ? createJobsApi(deps.sql, jobService, jobCapabilityOptions)
         : undefined));
   const jobsAvailable = !!jobs;
+  const agentsAvailable = !!deps.agents && !deps.restricted;
   const web = !!(
     publicOrigin &&
     !deps.restricted &&
@@ -428,6 +429,7 @@ export function createApp(deps: AppDeps) {
             platformAdmin: !!deps.accountsSecret && deps.platformAdmin === true && !deps.restricted,
             extensionWaitMs: deps.agent.extensionWaitMs,
             jobs: jobsAvailable,
+            agents: agentsAvailable,
           },
           {
             ...agentExtensions(deps.sql, deps.extensionCatalog ?? new ExtensionCatalog()),
@@ -503,6 +505,7 @@ export function createApp(deps: AppDeps) {
   if (!deps.accountsSecret)
     sessionRoutes(app, deps.sql, publicOrigin, {
       jobsAvailable,
+      agentsAvailable,
       voiceAvailable: calling,
       agentAvailable,
       pagesAvailable,
@@ -536,6 +539,7 @@ export function createApp(deps: AppDeps) {
   v1.use('*', limit);
   meRoute(v1, deps.sql, {
     jobsAvailable,
+    agentsAvailable,
     voiceAvailable: calling,
     agentAvailable,
     pagesAvailable,

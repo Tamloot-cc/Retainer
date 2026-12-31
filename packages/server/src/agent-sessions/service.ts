@@ -81,6 +81,7 @@ import {
   CHAT_LIMITS,
   type ExtensionToolRef,
   pinnedTools,
+  pinsAgents,
   pinsBuilds,
   pinsJobAuthoring,
   pinsJobBatchReview,
@@ -124,6 +125,8 @@ export type AgentConfig = {
   /** How long one tool request waits for an extension job; tests shorten it. */
   extensionWaitMs?: number | undefined;
   jobs?: boolean | undefined;
+  /** Agents of the rebuild are on, so a member's chat can build them. */
+  agents?: boolean | undefined;
 };
 
 /** A saved chat message as the read endpoint returns it. */
@@ -304,6 +307,26 @@ export class AgentSessions {
     });
   }
 
+  /** A new chat of the person's, open beside one agent of the rebuild. */
+  async chatAboutAgent(caller: Caller, id: string) {
+    const owned = this.owner(caller);
+    if (!this.config.agents || !z.uuid().safeParse(id).success) throw notFound('agent');
+    if (
+      !owned.personId ||
+      caller.staff ||
+      !caller.scopes.some((scope) => scope === 'write' || scope === 'admin')
+    )
+      throw forbidden('An editor must open the chat beside an agent.');
+    return inWorkspace(this.sql, caller.workspaceId, async (tx) => {
+      const [agent] = await tx`select 1 from job_plans
+        where workspace_id=${caller.workspaceId} and id=${id} and kind='agent' and status<>'archived'`;
+      if (!agent) throw notFound('agent');
+      const row = await this.insertChat(tx, caller, owned, 'web');
+      await tx`update agent_sessions set automation_plan_ids=array[${id}::uuid] where id=${row.id}`;
+      return { id: row.id, title: row.title, createdAt: row.created_at.toISOString() };
+    });
+  }
+
   async automationChat(
     caller: Caller,
     id: string,
@@ -399,6 +422,10 @@ export class AgentSessions {
         !caller.staff &&
         ((client === 'web' && caller.person?.check.kind === 'session') ||
           (client === 'cli' && !!jobCliIdentity(caller))),
+      this.config.agents === true &&
+        !!caller.person &&
+        !caller.staff &&
+        (client === 'web' || (client === 'cli' && !!caller.cli)),
     );
     if (client === 'whatsapp') tools.push(reactionTool);
     const [row] = await tx<SessionRow[]>`
@@ -888,14 +915,17 @@ export class AgentSessions {
       select name, settings from workspaces where id = ${session.workspace_id}`;
     const date = workspaceDate(new Date(), workspace?.settings.timeZone);
     const plans = await tx<
-      { id: string; name: string; note: string | null }[]
-    >`select p.id,v.name,v.note from job_plans p
+      { id: string; kind: string; name: string | null; note: string | null }[]
+    >`select p.id,p.kind,v.note,coalesce(v.name,(select l.name from job_plan_versions l
+        where l.workspace_id=p.workspace_id and l.plan_id=p.id order by l.number desc limit 1)) as name
+      from job_plans p
       left join job_plan_versions v on v.workspace_id=p.workspace_id and v.id=p.active_version_id
       where p.workspace_id=${session.workspace_id} and (p.chat_id=${session.id} or exists(
         select 1 from agent_sessions s where s.workspace_id=p.workspace_id and s.id=${session.id} and p.id=any(s.automation_plan_ids)))`;
-    const automationContext = plans.map(
-      (plan) =>
-        `Automation in this chat: ${plan.name ?? 'Draft'} (plan:${plan.id}). Read get_automation before changing it.${plan.note ? ` Latest version note: ${plan.note}` : ''}`,
+    const automationContext = plans.map((plan) =>
+      plan.kind === 'agent'
+        ? `This chat is open beside the agent ${JSON.stringify(plan.name)} (agent ID ${plan.id}). "It" is this agent. Read get_guide("agents") and get_agent before changing it.`
+        : `Automation in this chat: ${plan.name ?? 'Draft'} (plan:${plan.id}). Read get_automation before changing it.${plan.note ? ` Latest version note: ${plan.note}` : ''}`,
     );
     const voices = await tx<
       { id: string; name: string; note: string | null }[]
@@ -940,6 +970,7 @@ export class AgentSessions {
         client: session.client,
         jobs: pinsJobs(tools),
         jobAuthoring: pinsJobAuthoring(tools),
+        agents: pinsAgents(tools),
         automations: tools.some(({ name }) => name === 'prepare_automation'),
         jobBatchReview: pinsJobBatchReview(tools),
         builds: pinsBuilds(tools),

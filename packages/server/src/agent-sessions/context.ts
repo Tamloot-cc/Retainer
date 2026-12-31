@@ -45,6 +45,7 @@ export function chatContext(input: {
   eventTypes: string[];
   client?: 'web' | 'cli' | 'whatsapp' | 'task' | null;
   jobs?: boolean;
+  agents?: boolean;
   jobAuthoring?: boolean;
   automations?: boolean;
   jobBatchReview?: boolean;
@@ -60,6 +61,11 @@ export function chatContext(input: {
     `- Workspace: ${input.workspaceName}.`,
     `- Objects: ${list(input.objects)}. Event types: ${list(input.eventTypes)}.`,
     `- ${datePart(input.date)}`,
+    ...(input.agents
+      ? [
+          '- Work that runs by itself is an agent, also on a schedule, on a record change, or over email, WhatsApp and calls. For anything new, read get_guide("agents"), create a draft, test it, and turn it on when the person asked for it to run. Give them its url. Use the automation tools below only for automations that exist already.',
+        ]
+      : []),
     ...(input.automations
       ? [
           '- For automation authoring, read get_guide("automations"). Use get_automation_capabilities and prepare_automation. Find saved setups with list_automations and check their progress with get_automation_status. For pause, resume and retirement, use request_automation_change when available and report applied changes in a sentence, with undo. What you prepare goes live by itself after its checks when the person trusts this chat, as describe_schema says. Read the status once to report it: goingLive needs nothing from anyone. Point to a decision only when the result has needsDecision. Include a short note explaining changes.',

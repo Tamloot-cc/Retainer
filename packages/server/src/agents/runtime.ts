@@ -27,11 +27,12 @@ import { claimJobThread, readAction, reserveJobAction } from '../job-runtime/act
 import { admitJob, liveJobMember } from '../job-runtime/authority.js';
 import { modelSpend, type SavedDecision } from '../job-runtime/decisions.js';
 import type { JobEngine } from '../job-runtime/engine.js';
-import { closeJob, isOnCall, lockJob } from '../job-runtime/state.js';
+import { closeJob, isOnCall, lockJob, testOf } from '../job-runtime/state.js';
 import type {
   ClaimedJobRun,
   JobAccountBinding,
   JobDelivery,
+  JobInput,
   JobLease,
   JobSettlement,
   Json,
@@ -64,6 +65,7 @@ import {
   RUN_ANSWERS,
   RUN_ANSWERS_WARNING,
   type RunPorts,
+  type RunReport,
 } from './run.js';
 import {
   type Decided,
@@ -73,7 +75,7 @@ import {
   toolList,
   toolOutput,
 } from './tools.js';
-import { comingWakes, routineDue } from './wakes.js';
+import { answersEmail, comingWakes, heldForReply, routineDue } from './wakes.js';
 import type { AgentWhatsApp } from './whatsapp-send.js';
 
 /** A record in the prompt takes at most this many characters. */
@@ -244,6 +246,7 @@ export class AgentRuntime {
             };
       }
       if (ending.kind !== 'wait') return null;
+      const test = await testOf(tx, ws, lease.jobId);
       const coming = await comingWakes(tx, ws, lease.jobId);
       const routine = await routineDue(tx, ws, lease.jobId, coming);
       const waits: Record<Exclude<typeof ending.for, 'call'>, () => Promise<boolean>> = {
@@ -252,13 +255,16 @@ export class AgentRuntime {
         routine: async () => !!routine,
         watch: async () => (await pendingWatches(tx, ws, lease.jobId)).length > 0,
         reply: async () =>
+          answersEmail(test) ||
           (await ownedAddresses(tx, ws, lease.jobId)).length > 0 ||
           (
             await tx`select 1 from job_threads t where t.workspace_id=${ws}
                 and t.job_id=${lease.jobId} and not ${isAddress(tx)}
               union all select 1 from job_actions where workspace_id=${ws} and job_id=${lease.jobId}
-                and effect_class='send' and status='done' and kind not in ('whatsapp','call')
-                and (provider_thread_id is not null or provider_message_id is not null) limit 1`
+                and effect_class='send' and status='done'
+                and (kind not in ('whatsapp','call')
+                    and (provider_thread_id is not null or provider_message_id is not null)
+                  or ${heldForReply(tx)}) limit 1`
           ).length > 0,
         answer: async () =>
           (
@@ -288,9 +294,25 @@ export class AgentRuntime {
     return job?.notes ?? {};
   }
 
-  /** The settlement report, from the ending tool's input and the notes as they stand. */
-  private async report(lease: JobLease, decision: SavedDecision) {
+  /** The settlement report, with the ending in full for a test. */
+  private async report(lease: JobLease, decision: SavedDecision): Promise<RunReport> {
     const ending = decision.ending as unknown as AgentEnding;
+    const report = await this.reportOf(lease, ending);
+    const testEnding = await this.tx(lease, async (tx) => {
+      if (!(await testOf(tx, lease.workspaceId, lease.jobId))) return undefined;
+      if (ending.kind !== 'wait' || (ending.for !== 'wakeup' && ending.for !== 'routine'))
+        return ending;
+      // Its wake-ups are cancelled as it ends, so what it waits for is kept with it.
+      const next = (await comingWakes(tx, lease.workspaceId, lease.jobId))
+        .filter((wake) => !!wake.routine === (ending.for === 'routine'))
+        .sort((a, b) => Number(a.at) - Number(b.at))[0];
+      return { ...ending, at: next?.at?.toISOString() ?? null, reason: next?.reason ?? null };
+    });
+    return { ...report, ...(testEnding && { testEnding: testEnding as unknown as JobInput }) };
+  }
+
+  /** From the ending tool's input and the notes as they stand. */
+  private async reportOf(lease: JobLease, ending: AgentEnding): Promise<RunReport> {
     const notes = await this.notes(lease);
     if (ending.kind === 'wait' || ending.kind === 'phone_call')
       return {
@@ -349,10 +371,9 @@ export class AgentRuntime {
         const job = await lockJob(tx, lease.workspaceId, lease.jobId);
         // It ends after the call it is on. Money has no extra run to read that call (step 3 §6.3).
         if (!job || (await isOnCall(tx, lease.jobId))) return false;
-        await closeJob(tx, job, 'expired', 'limit_reached');
-        return true;
+        return closeJob(tx, job, 'expired', 'limit_reached');
       });
-      if (closed) return { ended: { state: 'expired' as const, retrying: false } };
+      if (closed) return { ended: { state: closed, retrying: false } };
       const settled = await this.options.engine.settle(lease, {
         ending: { kind: 'wait' },
         notes: await this.notes(lease),
@@ -390,7 +411,12 @@ export class AgentRuntime {
             order by number desc offset 1 limit 1`;
       return {
         bodies: deliveries.length
-          ? await eventBodies(tx, lease.workspaceId, deliveries)
+          ? await eventBodies(
+              tx,
+              lease.workspaceId,
+              deliveries,
+              (await testOf(tx, lease.workspaceId, lease.jobId))?.email,
+            )
           : undefined,
         live: await liveCallNote(tx, lease.workspaceId, lease.jobId, seen?.at ?? null),
       };
@@ -488,6 +514,7 @@ export class AgentRuntime {
         nextNumber: next?.number ?? 1,
         deadline: until.toISOString(),
         ...(this.options.whatsapp &&
+          !claimed.job.test &&
           deliveries.some(({ payload }) => payload.channel === 'whatsapp') && {
             typing: true as const,
           }),
@@ -522,6 +549,7 @@ export class AgentRuntime {
         async (tx) => {
           const { definition, mail, manifest } = await this.definition(tx, lease);
           const extensions = await this.listed(tx, lease, definition);
+          const test = await testOf(tx, lease.workspaceId, lease.jobId);
           decided.length = 0;
           ending = null;
           for (const call of step.calls) {
@@ -534,6 +562,7 @@ export class AgentRuntime {
                 mail,
                 manifest,
                 extensions,
+                test,
               },
               call,
             );
@@ -736,6 +765,7 @@ export class AgentRuntime {
             jobId,
             definition,
             mail: this.mail(definition, accounts),
+            test: await testOf(tx, workspaceId, jobId),
             extensions:
               (await this.options.extensions?.boundTo(tx, workspaceId, definition, accounts)) ?? [],
           };

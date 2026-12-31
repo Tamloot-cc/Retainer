@@ -1,8 +1,8 @@
 import { Trans, useLingui } from '@lingui/react/macro';
 import { RetainerApiError } from '@retainer/sdk';
-import type { JobQuestion } from '@retainer/shared';
+import type { AnswerQuestionInput, JobQuestion } from '@retainer/shared';
 import { useMutation } from '@tanstack/react-query';
-import { Link } from '@tanstack/react-router';
+import { Link, type LinkProps } from '@tanstack/react-router';
 import { useEffect, useId, useRef, useState } from 'react';
 import { api } from '../../api/client.js';
 import { Button, Notice, RecordLink, RelativeTime } from '../../ui/index.js';
@@ -26,12 +26,15 @@ export function AgentQuestionCard({
   onAnswered,
   onWithdrawn,
   inline = false,
+  agent,
 }: {
   item: Item;
   writable: boolean;
   onAnswered: () => void;
   onWithdrawn?: () => void;
   inline?: boolean;
+  /** A question of an agent's work, which has its own way to answer and no undo. */
+  agent?: { name: string; link: LinkProps; send: (input: AnswerQuestionInput) => Promise<unknown> };
 }) {
   const { t, i18n } = useLingui();
   const id = useId();
@@ -41,8 +44,11 @@ export function AgentQuestionCard({
   const options = [...new Set(item.options)];
   const { ask, context } = questionParts(item.question);
   const answer = useMutation({
-    mutationFn: (input: { text: string; option?: string }) =>
-      api.answerAgentQuestion(item.id, input),
+    mutationFn: async (input: { text: string; option?: string }) => {
+      if (!agent) return (await api.answerAgentQuestion(item.id, input)).answerId;
+      await agent.send(input.option ? { option: input.option } : { text: input.text });
+      return undefined;
+    },
     onSuccess: onAnswered,
   });
   const undo = useMutation({
@@ -69,20 +75,25 @@ export function AgentQuestionCard({
   }, [writing]);
   if (answer.isSuccess) {
     const given = answer.variables.option ?? answer.variables.text;
+    const answerId = answer.data;
     const tooLate = undo.error instanceof RetainerApiError && undo.error.status === 409;
     return (
       <DoneStrip
         undo={
-          tooLate
+          tooLate || !answerId
             ? undefined
             : {
-                run: () => undo.mutate(answer.data.answerId),
+                run: () => undo.mutate(answerId),
                 pending: undo.isPending,
                 error: undo.error,
               }
         }
         after={
-          !inline && item.job ? (
+          inline ? null : agent ? (
+            <Link className={linkClass} {...agent.link}>
+              <Trans>Open</Trans>
+            </Link>
+          ) : item.job ? (
             <Link className={linkClass} to="/jobs/$jobId" params={{ jobId: item.job.id }}>
               <Trans>Open</Trans>
             </Link>
@@ -105,7 +116,7 @@ export function AgentQuestionCard({
         <p className="text-xs font-medium text-muted-foreground">
           <Trans>The agent asks you</Trans>
         </p>
-      ) : item.job && item.createdAt ? (
+      ) : (agent || item.job) && item.createdAt ? (
         <div className="flex min-w-0 flex-wrap items-center gap-x-2 text-muted-foreground">
           {item.record ? (
             <span className="text-foreground">
@@ -114,13 +125,19 @@ export function AgentQuestionCard({
           ) : null}
           <span className="wrap-anywhere">
             {item.record ? t`in ` : ''}
-            <Link
-              className="hover:underline focus-visible:underline"
-              to="/jobs/$jobId"
-              params={{ jobId: item.job.id }}
-            >
-              <bdi>{item.job.name}</bdi>
-            </Link>
+            {agent ? (
+              <Link className="hover:underline focus-visible:underline" {...agent.link}>
+                <bdi>{agent.name}</bdi>
+              </Link>
+            ) : item.job ? (
+              <Link
+                className="hover:underline focus-visible:underline"
+                to="/jobs/$jobId"
+                params={{ jobId: item.job.id }}
+              >
+                <bdi>{item.job.name}</bdi>
+              </Link>
+            ) : null}
             {' · '}
             <RelativeTime at={item.createdAt} />
           </span>

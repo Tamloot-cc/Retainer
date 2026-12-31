@@ -293,6 +293,23 @@ export type JobView = {
   ended_at: Date | null;
   outcome: string | null;
   state_reason: string | null;
+  /** Set on a test (agents-rebuild-step-4 §5): one run, whose effects are held. */
+  test: JobTest | null;
+};
+export type JobTest = {
+  sample: JobInput;
+  /** A made-up email the test was given, by the reference its tools take. */
+  email?: { eventId: string; from: string; subject: string; text: string } | undefined;
+  /** Whose conversation it is, as if the person had written or called. Nothing is claimed. */
+  addresses?:
+    | { channel: 'whatsapp' | 'phone'; numberId: string; number: string; person: string }[]
+    | undefined;
+  /** When the person of `addresses` wrote on WhatsApp, which opens the free text window. */
+  wroteAt?: string | undefined;
+  /** The trigger the sample goes through, by its name in the definition. */
+  trigger?: string | undefined;
+  /** How its run ended. Without one, `state_reason` says what went wrong. */
+  ending?: JobInput | undefined;
 };
 export type FinalReason = 'time_limit' | 'run_limit';
 export type JobRun = {
@@ -454,6 +471,8 @@ export type JobAction = {
   status: 'pending' | JobActionOutcome['status'];
   effect_class: 'read' | 'write' | 'send';
   dispatch_state: 'reserved' | 'submitted';
+  /** A test's effect, kept as a proposal. */
+  held: boolean;
   dispatch_nonce: string | null;
   dispatch_run_id: string | null;
   dispatch_at: Date | null;

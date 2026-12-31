@@ -1,7 +1,7 @@
 # Agents: one entity, rebuilt
 
 **Status** · Being built. As of 2026-12-31, steps 1 to 3 are built and on for
-the hosted service, step 4 has its build contract and is not built, and step 5 is not started
+the hosted service, step 4 is built and goes on with the deploy of its merge, and step 5 is not started
 ([delivery](#13-delivery)).
 High level. It replaces the direction in
 [Persistent agents](persistent-agents.md) and would replace
@@ -645,7 +645,7 @@ Build it as a new feature beside today's, then delete the old one.
 | 1. The loop | Built and on for the hosted service since 2026-12-30 ([live results](agents-rebuild-step-1.md#the-live-tests-on-the-hosted-service)) |
 | 2. Code and triggers | Built and on since 2026-12-30 (#567). The merged code has not run on a real mailbox ([done means](agents-rebuild-step-2.md#13-done-means)) |
 | 3. Channels | Built and on since 2026-12-31 (#569, #570). Tried on real phones; one check is left, a template delivered after a real closed window ([done means](agents-rebuild-step-3.md#12-done-means)) |
-| 4. Building and screens | [Contract written](agents-rebuild-step-4.md), not built. The operations in REST, the SDK, the CLI and MCP, and the guide, came with steps 1 to 3. The test run and the screens are not built |
+| 4. Building and screens | Built on 2026-12-31: the test run, the reads, the Assistant and the screens. It goes on for the hosted service with the deploy of its merge ([done means](agents-rebuild-step-4.md#13-done-means)) |
 | 5. Switch | Not started |
 
 1. **The loop** ([build contract](agents-rebuild-step-1.md)). Agent,
@@ -698,7 +698,7 @@ With the step that needs them:
 | 7 | **Chat speed on Lambda** (step 3) | Measured: a median of 9.3 s, of which waking and starting take 0.1 s. No worker ([contract §12](agents-rebuild-step-3.md#12-done-means)) |
 | 8 | **Events during a call** (step 3) | Built as suggested: they wait, and the run after the call handles them |
 | 9 | **Asking the text agent during a call.** A tool the speech model calls when the brief is not enough | Not built. Later, if real calls show the brief falling short |
-| 10 | **A member messaging over WhatsApp or email** | Not built. Members use MCP, the CLI and the SDK, and the page once step 4 builds it |
+| 10 | **A member messaging over WhatsApp or email** | Not built. Members use the agent's page, the Assistant, MCP, the CLI and the SDK |
 | 11 | **Summary quality** (when compaction is built) | The agent's own model writes it, told to keep commitments and preferences. Notes are the safety net. The three-month case of §13 is the check |
 
 Product choices:

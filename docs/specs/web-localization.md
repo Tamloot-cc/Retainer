@@ -176,7 +176,7 @@ component into a route to avoid a dependency.
 | `shell` | `main.tsx`, `accounts/`, `auth/`, `routes/` files directly under that directory, `routes/briefing/` |
 | `records` | `fields/`, `provenance/`, `routes/{records,schema,review}/` |
 | `views` | `routes/{views,calendars,dashboards}/` |
-| `workflows` | `routes/{automations,jobs,extensions,builds}/` |
+| `workflows` | `routes/{agents,automations,jobs,extensions,builds}/` |
 | `conversations` | `routes/{agent,events,recordings,voice-agents,whatsapp}/` |
 | `shared` | `ui/`, `api/`, shared styles and remaining product copy outside the groups above |
 

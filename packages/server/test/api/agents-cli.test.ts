@@ -24,7 +24,13 @@ describe('agents through the CLI login', () => {
       [`/v1/agents/${agent.id}/versions/${agent.versionId}/restore`, {}],
       [`/v1/agents/${agent.id}/state`, { state: 'on' }],
       [`/v1/agents/${agent.id}/messages`, { text: 'Write to Dana.', idempotencyKey: 'a' }],
-      [`/v1/agents/${agent.id}/assignments`],
+      [`/v1/agents/${agent.id}/versions`],
+      [
+        `/v1/agents/${agent.id}/test`,
+        { versionId: agent.versionId, goal: 'Write to Dana.', idempotencyKey: 't' },
+      ],
+      [`/v1/agents/${agent.id}/conversations`],
+      [`/v1/assignments?agent=${agent.id}`],
     ];
     for (const [path, body] of steps) {
       const response = await cli.request(path, body);
@@ -64,6 +70,22 @@ describe('agents through the CLI login', () => {
     expect(refused.status).toBe(403);
     expect(await refused.json()).toMatchObject({ error: { code: 'trust_required' } });
     expect((await f.w.agents.get(f.w.caller, agent.id)).state).toBe('on');
+
+    // It prepares its person's own draft all the same, and says where they turn it on.
+    const created = await cli.request('/v1/agents', { name: 'Mine', definition: f.w.definition() });
+    expect(created.status, await created.clone().text()).toBe(201);
+    const draft = (await created.json()) as { id: string; versionId: string; url: string };
+    const tested = await cli.request(`/v1/agents/${draft.id}/test`, {
+      versionId: draft.versionId,
+      goal: 'Try.',
+      idempotencyKey: 'a',
+    });
+    expect(tested.status, await tested.clone().text()).toBe(201);
+    expect(await (await cli.request(`/v1/agents/${draft.id}`)).json()).toMatchObject({
+      actions: ['save_version', 'test'],
+    });
+    const on = await cli.request(`/v1/agents/${draft.id}/state`, { state: 'on' });
+    expect(await on.json()).toMatchObject({ error: { details: { url: draft.url } } });
   });
 
   it('lets a trusted write and a logout of the same login both finish', async () => {

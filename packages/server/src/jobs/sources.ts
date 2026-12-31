@@ -207,7 +207,7 @@ export { jobScheduleDueAt as dueWithJitter };
 export async function liveJobCount(tx: Tx, workspaceId: string, planId: string) {
   // Counting stops at the cap: past it, the exact number changes nothing.
   const [row] = await tx<{ n: number }[]>`select count(*)::integer as n from (select 1 from jobs
-    where workspace_id=${workspaceId} and plan_id=${planId}
+    where workspace_id=${workspaceId} and plan_id=${planId} and test is null
       and state=any(${[...liveJobStates]}::text[]) limit ${JOB_PLAN_LIVE_JOBS_MAX}) live`;
   return row?.n ?? 0;
 }

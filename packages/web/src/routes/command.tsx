@@ -50,7 +50,7 @@ import { ObjectIcon, RecordAvatar } from '../ui/index.js';
 import { DISMISS_SHORTCUT, SUBMIT_SHORTCUT } from '../ui/keyboard.js';
 import { ActionTooltip } from '../ui/tooltip.js';
 import { isSimple, VIEW_ICONS, VIEW_LEVELS, VIEW_SHORTCUT, ViewContext } from '../ui/view-level.js';
-import { canStart } from './agent/chats-search.js';
+import { canStart, newWorkKind } from './agent/chats-search.js';
 import {
   type RecentCommand,
   readRecentCommands,
@@ -252,7 +252,14 @@ function PaletteContents({
       to: '/extensions',
     },
     { id: 'calendar', title: t`Calendar`, icon: <CalendarDays size={17} />, to: '/calendar' },
-    { id: 'automations', title: t`Automations`, icon: <Workflow size={17} />, to: '/automations' },
+    session.agentsAvailable
+      ? { id: 'agents', title: t`Agents`, icon: <Workflow size={17} />, to: '/agents' }
+      : {
+          id: 'automations',
+          title: t`Automations`,
+          icon: <Workflow size={17} />,
+          to: '/automations',
+        },
     // Always here, so a server without a Pages address can say how to set one.
     { id: 'pages', title: t`Pages`, icon: <FileText size={17} />, to: '/pages' },
     ...(whatsappOn
@@ -314,12 +321,13 @@ function PaletteContents({
           create: o,
         }))
     : [];
-  if (!simple && canStart('automation', session))
+  const starts = newWorkKind(session);
+  if (!simple && canStart(starts, session))
     actions.unshift({
-      id: 'new-automation',
-      title: t`New automation`,
+      id: `new-${starts}`,
+      title: starts === 'agent' ? t`New agent` : t`New automation`,
       icon: <Plus size={17} />,
-      run: () => void navigate({ to: '/chat', search: { new: 'automation' } }),
+      run: () => void navigate({ to: '/chat', search: { new: starts } }),
     });
   // The View control's levels, for everyone (agent view spec §3).
   const viewTitles = {

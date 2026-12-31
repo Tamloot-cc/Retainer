@@ -19,6 +19,7 @@ import {
   type JobDispatch,
   type JobGrantCeiling,
   type JobLease,
+  type JobTest,
   type JobThreadIdentity,
   type Json,
   jobThreadAccount,
@@ -44,12 +45,24 @@ export type OutsideService = {
    * its own dispatch, as the extension queue does. Returns the action as it stands,
    * at `until` at the latest: a pending one is asked for again.
    */
-  dispatch?(lease: JobLease, action: JobAction, until: number): Promise<JobAction>;
+  dispatch?(
+    lease: JobLease,
+    action: JobAction,
+    until: number,
+    /** Set for a test, whose grant is undone and whose request never leaves. */
+    hold?: HoldGrant,
+  ): Promise<JobAction>;
   /** Looks for a request that may have arrived. Null when nothing can be established. */
   find?(action: JobAction): Promise<JobActionOutcome | null>;
   /** The provider recognizes a repeated request by the action's ID, so it may be sent again. */
   repeatable?: boolean;
 };
+
+/** Takes the grant of a dispatch, made in a transaction it may undo. */
+export type HoldGrant = (tx: Tx, grant: (tx: Tx) => Promise<JobAction>) => Promise<JobAction>;
+
+/** The email a test pretends came in. No event and no thread is behind it. */
+export type PretendEmail = NonNullable<JobTest['email']>;
 
 export type MailRequest =
   { tool: 'email_send'; input: EmailSendInput } | { tool: 'email_reply'; input: EmailReplyInput };
@@ -97,6 +110,7 @@ export type MailAdapter = {
     workspaceId: string,
     account: JobAccountBinding,
     request: MailRequest,
+    pretend?: PretendEmail,
   ): Promise<ResolvedMail>;
   /** The synced messages on the threads an assignment owns, oldest first. */
   conversation(
@@ -105,6 +119,13 @@ export type MailAdapter = {
     account: JobAccountBinding,
     address: { threads: string[]; messageIds: string[] },
   ): Promise<MailMessage[]>;
+  /** An email this mailbox received, by its event, for a test to start from. */
+  received(
+    tx: Tx,
+    workspaceId: string,
+    account: JobAccountBinding,
+    eventId: string,
+  ): Promise<{ record: string | null } | undefined>;
   /** The address an imported email is from, read from its stored text. */
   sender?(body: string): string | undefined;
   /** Sends from a reserved action. */
@@ -116,6 +137,10 @@ export const adapterFor = (mailboxes: Mailboxes, account: JobAccountBinding) =>
   Object.values(mailboxes).find(
     (adapter) => (adapter.accountProvider ?? adapter.provider) === account.provider,
   );
+
+/** A made-up email's text, headed as an imported one's is. */
+export const pretendBody = ({ from, subject, text }: Omit<PretendEmail, 'eventId'>) =>
+  `From: ${from}\nReply goes to: ${from}\nSubject: ${subject}\n\n${text}`;
 
 const invalid = (message: string, details?: Record<string, unknown>) =>
   new AppError(422, 'invalid_input', message, details);
@@ -129,6 +154,14 @@ export function senderAddress(body: string) {
   const raw = line?.slice('From: '.length).trim();
   const address = raw && (/<([^<>]+)>\s*$/.exec(raw)?.[1]?.trim() ?? raw);
   return address?.includes('@') ? normalizeEmail(address) : undefined;
+}
+
+/** The person an email is from, when its import matched exactly one record to the address. */
+export async function emailSender(tx: Tx, workspaceId: string, eventId: string, address: string) {
+  const people = await tx<{ id: string }[]>`select distinct record_id as id from event_links
+    where workspace_id=${workspaceId} and event_id=${eventId} and link='participant'
+      and handle=${address} and record_id is not null and private_to_user is null`;
+  return people.length === 1 ? (people[0]?.id ?? null) : null;
 }
 
 /** The addresses the header of an imported email says a reply goes to. */
@@ -163,7 +196,11 @@ export function queueService(
 ) {
   const tools = jobExtensionTools(catalog, queue);
   return {
-    async dispatch(lease: JobLease, action: JobAction, until: number) {
+    async dispatch(lease: JobLease, action: JobAction, until: number, hold?: HoldGrant) {
+      if (hold)
+        return inWorkspace(sql, lease.workspaceId, (tx) =>
+          hold(tx, (inner) => tools.retry(inner, lease, action)),
+        );
       const queued = await inWorkspace(sql, lease.workspaceId, (tx) =>
         tools.retry(tx, lease, action),
       );
@@ -235,7 +272,7 @@ export function extensionMailboxes(
         label: installation.label,
       };
     },
-    async resolve(tx, workspaceId, account, request) {
+    async resolve(tx, workspaceId, account, request, pretend) {
       if (request.tool === 'email_send') {
         const { to, subject, text, html } = request.input;
         const [address] = to;
@@ -254,6 +291,12 @@ export function extensionMailboxes(
       // The event's ID, or the reply reference printed in the email, which is all
       // the model has for a message it reads in the conversation.
       const { replyTo, text } = request.input;
+      if (pretend?.eventId === replyTo)
+        return {
+          operation: 'inbox_reply',
+          input: { replyReference: replyTo, body: text },
+          recipients: [normalizeEmail(pretend.from)],
+        };
       const [target] = await tx<
         { item_id: string; account_id: string; thread_id: string | null; body: string }[]
       >`select i.id as item_id,i.account_id,i.thread_id,b.body from source_revisions r
@@ -303,6 +346,21 @@ export function extensionMailboxes(
         order by b.occurred_at,v.event_id`;
     },
     sender: senderAddress,
+    async received(tx, workspaceId, account, eventId) {
+      const [email] = await tx<{ body: string; address: string | null }[]>`
+        select b.body,x.settings->>'address' as address from source_revisions r
+          join source_items i on i.workspace_id=r.workspace_id and i.id=r.item_id
+          join source_bindings s on s.workspace_id=i.workspace_id and s.account_id=i.account_id
+          join extension_installations x on x.workspace_id=s.workspace_id and x.id=s.installation_id
+          join event_bodies b on b.workspace_id=r.workspace_id and b.event_id=r.event_id
+          join records e on e.workspace_id=r.workspace_id and e.id=r.event_id and e.deleted_at is null
+        where r.workspace_id=${workspaceId} and r.is_current and r.event_id=${eventId}
+          and i.state='live' and x.id=${account.installationId} and s.connection_id is null`;
+      const from = email && senderAddress(email.body);
+      // What the inbox sent itself was not received.
+      if (!from || (email.address && normalizeEmail(email.address) === from)) return;
+      return { record: await emailSender(tx, workspaceId, eventId, from) };
+    },
     service,
   };
   return { resend_inbox: resendInbox };

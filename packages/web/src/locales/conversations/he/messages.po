@@ -329,6 +329,7 @@ msgstr "אוטומציה לאחר שיחה"
 msgid "After-call details and dry run"
 msgstr "פרטי הפעולות והרצת ניסיון לאחר שיחה"
 
+#: src/routes/agent/skills.ts
 #: src/routes/voice-agents/conversation-trace.tsx
 msgid "Agent"
 msgstr "סוכן"
@@ -508,6 +509,10 @@ msgstr "נתיב ניווט"
 #: src/routes/agent/skills.ts
 msgid "Build a dashboard from workspace data"
 msgstr "בניית לוח מחוונים מנתוני סביבת העבודה"
+
+#: src/routes/agent/skills.ts
+msgid "Build an agent that works on its own"
+msgstr "בניית סוכן שעובד באופן עצמאי"
 
 #: src/routes/events/whatsapp-reply.tsx
 msgid "Business App check acknowledged. The previous send remains unconfirmed."
@@ -1102,6 +1107,10 @@ msgid "Describe the {plural} you want to see, and how to sort or group them. Sav
 msgstr "מתארים אילו {plural} להציג, ואיך למיין או לקבץ. שמירה משתפת את התצוגה עם סביבת העבודה."
 
 #: src/routes/agent/skills.ts
+msgid "Describe what it should do…"
+msgstr "תיאור של מה שהסוכן צריך לעשות…"
+
+#: src/routes/agent/skills.ts
 msgid "Describe what you want done…"
 msgstr "תיאור הפעולה הרצויה…"
 
@@ -1661,6 +1670,11 @@ msgstr "מתן שם ל־{0}"
 #: src/routes/recordings/event-recording.tsx
 msgid "Name for {0}"
 msgstr "שם עבור {0}"
+
+#: src/routes/agent/automation.tsx
+#: src/routes/agent/chat.tsx
+msgid "New agent"
+msgstr "סוכן חדש"
 
 #: src/routes/agent/chat.tsx
 msgid "New automation"
@@ -2413,6 +2427,10 @@ msgstr "שמירה בסביבת העבודה שלך…"
 #: src/routes/recordings/page.tsx
 msgid "Saving…"
 msgstr "בשמירה…"
+
+#: src/routes/agent/starter.ts
+msgid "Say what it should do and when. It is built and tested in the chat, and does nothing until it is turned on."
+msgstr "אפשר לתאר מה הסוכן צריך לעשות ומתי. הוא נבנה ונבדק בצ׳אט, ולא עושה דבר עד להפעלה."
 
 #: src/routes/agent/starter.ts
 msgid "Say what should happen and when. It can go live as soon as its checks pass, and you can undo that."

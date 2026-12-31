@@ -11,7 +11,7 @@ import {
   lockPlanRouting,
   routeJobDelivery,
 } from '../job-runtime/delivery.js';
-import { lockJob } from '../job-runtime/state.js';
+import { answeringVersion, lockJob } from '../job-runtime/state.js';
 import type { JobAction, JobLease } from '../job-runtime/types.js';
 import { lockWorkspaceTemplates, workspaceTemplates } from '../job-runtime/whatsapp.js';
 import { jobRules } from '../jobs/rules.js';
@@ -38,14 +38,14 @@ import {
   SendRefused,
   takeAddress,
 } from './addresses.js';
-import type { OutsideService } from './mail.js';
+import type { HoldGrant, OutsideService } from './mail.js';
 import { callAddress, phoneEnvelope } from './phone.js';
 import {
   agentNumber,
   checkWindow,
   envelopeAddress,
-  freeTextUntil,
   templateUnavailable,
+  textWindow,
   type WhatsAppEnvelope,
   whatsappEnvelope,
 } from './whatsapp.js';
@@ -154,7 +154,12 @@ export class AgentWhatsApp implements OutsideService {
     private readonly publicOrigin: string,
   ) {}
 
-  dispatch = async (lease: JobLease, action: JobAction): Promise<JobAction> => {
+  dispatch = async (
+    lease: JobLease,
+    action: JobAction,
+    _until?: number,
+    hold?: HoldGrant,
+  ): Promise<JobAction> => {
     const envelope = whatsappEnvelope.parse(action.resolved_input);
     const ws = lease.workspaceId;
     let granted: JobAction;
@@ -163,9 +168,8 @@ export class AgentWhatsApp implements OutsideService {
       const approved =
         envelope.template &&
         (await this.provider.templates.lookup(envelope.template.sid).catch(() => null));
-      granted = await inWorkspace(this.sql, ws, (tx) =>
-        this.grant(tx, lease, action, envelope, approved),
-      );
+      const grant = (tx: Tx) => this.grant(tx, lease, action, envelope, approved);
+      granted = await inWorkspace(this.sql, ws, (tx) => (hold ? hold(tx, grant) : grant(tx)));
     } catch (error) {
       if (!(error instanceof SendRefused)) throw error;
       return refuseSend(this.sql, lease, action.id, error);
@@ -196,7 +200,7 @@ export class AgentWhatsApp implements OutsideService {
     const [current] = await tx<{ id: string | null }[]>`
       select v.definition#>>'{channels,whatsapp,numberId}' as id from jobs j
         join job_plans p on p.workspace_id=j.workspace_id and p.id=j.plan_id
-        join job_plan_versions v on v.workspace_id=p.workspace_id and v.id=p.active_version_id
+        join job_plan_versions v on v.workspace_id=p.workspace_id and v.id=${answeringVersion(tx)}
       where j.workspace_id=${ws} and j.id=${lease.jobId}`;
     if (current?.id !== envelope.numberId)
       throw new SendRefused(
@@ -225,7 +229,8 @@ export class AgentWhatsApp implements OutsideService {
     }
     // Thrown after the grant, it undoes it: the send is refused in a transaction of its own.
     // What the person just wrote is told first, since it also opens the window.
-    if (!envelope.template) await checkWindow(tx, ws, freeTextUntil(chat.lastInboundAt));
+    if (!envelope.template)
+      await checkWindow(tx, ws, await textWindow(tx, ws, envelope.from, envelope.to, lease.jobId));
     await takeAddress(tx, ws, address, lease.jobId, action.id);
     const [author] = await tx<{ name: string }[]>`select v.name from jobs j
       join job_plan_versions v on v.workspace_id=j.workspace_id and v.id=j.version_id

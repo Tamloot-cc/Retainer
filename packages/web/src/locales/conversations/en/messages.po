@@ -329,6 +329,7 @@ msgstr "After-call automation"
 msgid "After-call details and dry run"
 msgstr "After-call details and dry run"
 
+#: src/routes/agent/skills.ts
 #: src/routes/voice-agents/conversation-trace.tsx
 msgid "Agent"
 msgstr "Agent"
@@ -508,6 +509,10 @@ msgstr "Breadcrumb"
 #: src/routes/agent/skills.ts
 msgid "Build a dashboard from workspace data"
 msgstr "Build a dashboard from workspace data"
+
+#: src/routes/agent/skills.ts
+msgid "Build an agent that works on its own"
+msgstr "Build an agent that works on its own"
 
 #: src/routes/events/whatsapp-reply.tsx
 msgid "Business App check acknowledged. The previous send remains unconfirmed."
@@ -1102,6 +1107,10 @@ msgid "Describe the {plural} you want to see, and how to sort or group them. Sav
 msgstr "Describe the {plural} you want to see, and how to sort or group them. Save the view to share it with the workspace."
 
 #: src/routes/agent/skills.ts
+msgid "Describe what it should do…"
+msgstr "Describe what it should do…"
+
+#: src/routes/agent/skills.ts
 msgid "Describe what you want done…"
 msgstr "Describe what you want done…"
 
@@ -1661,6 +1670,11 @@ msgstr "Name {0}"
 #: src/routes/recordings/event-recording.tsx
 msgid "Name for {0}"
 msgstr "Name for {0}"
+
+#: src/routes/agent/automation.tsx
+#: src/routes/agent/chat.tsx
+msgid "New agent"
+msgstr "New agent"
 
 #: src/routes/agent/chat.tsx
 msgid "New automation"
@@ -2413,6 +2427,10 @@ msgstr "Saving to your workspace…"
 #: src/routes/recordings/page.tsx
 msgid "Saving…"
 msgstr "Saving…"
+
+#: src/routes/agent/starter.ts
+msgid "Say what it should do and when. It is built and tested in the chat, and does nothing until it is turned on."
+msgstr "Say what it should do and when. It is built and tested in the chat, and does nothing until it is turned on."
 
 #: src/routes/agent/starter.ts
 msgid "Say what should happen and when. It can go live as soon as its checks pass, and you can undo that."

@@ -5,7 +5,7 @@ import {
   type ToolAnswer,
   WEB_MAX_USES,
 } from '@retainer/agent';
-import { AUTOMATION_TOOLS, JOB_AUTHORING_TOOLS } from '@retainer/shared';
+import { AGENT_TOOLS, AUTOMATION_TOOLS, JOB_AUTHORING_TOOLS } from '@retainer/shared';
 import type { Caller } from '../caller.js';
 import type { Tx } from '../db/tx.js';
 import type { RuntimeCatalog } from '../extension-runtime/availability.js';
@@ -48,6 +48,9 @@ export const extensionToolName = (tool: string) => `${EXTENSION_PREFIX}${tool}`;
  */
 export const pinsBuilds = (tools: readonly { name: string }[]) =>
   tools.some((tool) => tool.name === 'prepare_build');
+/** Whether the chat can build and run agents. Chats started before then cannot. */
+export const pinsAgents = (tools: readonly { name: string }[]) =>
+  tools.some((tool) => tool.name === 'create_agent');
 /** Whether the chat can make and change pages. Chats started before then cannot. */
 export const pinsPages = (tools: readonly { name: string }[]) =>
   tools.some((tool) => tool.name === 'save_page');
@@ -102,12 +105,14 @@ export async function pinnedTools(
   web = false,
   cli = false,
   jobs = false,
+  agents = false,
 ): Promise<{ tools: PinnedTool[]; extensionTools: Record<string, ExtensionToolRef> }> {
   const retainer = await host.list(caller, [
     ...RETAINER_TOOL_NAMES,
     ...(web || cli
       ? [...CHAT_BUILD_TOOLS, ...(caller.person ? AUTOMATION_TOOLS : ['list_automations'])]
       : []),
+    ...(agents ? AGENT_TOOLS : []),
     ...(jobs ? JOB_AUTHORING_TOOLS : []),
     ...(jobs && (web || cli) ? ['get_job_reuse_context'] : []),
     ...(jobs && web ? ['list_job_record_actions', 'prepare_job_bulk_start'] : []),

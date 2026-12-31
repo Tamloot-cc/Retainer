@@ -173,7 +173,7 @@ export async function fireRecordWatches(
   >`select w.id,w.job_id,j.plan_id,w.record_id,w.condition,w.reason
     from job_watches w join jobs j on j.workspace_id=w.workspace_id and j.id=w.job_id
     where w.workspace_id=${workspaceId} and w.record_id=any(${changes.map((c) => c.recordId)}::uuid[])
-      and w.cancelled_at is null and w.fired_at is null and j.ended_at is null
+      and w.cancelled_at is null and w.fired_at is null and j.ended_at is null and j.test is null
       and (${writerJobId}::uuid is null or w.job_id<>${writerJobId}::uuid)
     order by j.plan_id,w.job_id,w.id`;
   for (const watch of watches) {

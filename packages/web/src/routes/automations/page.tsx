@@ -6,12 +6,13 @@ import { Search } from 'lucide-react';
 import { type ReactNode, useEffect, useRef, useState } from 'react';
 import { api, useWorkspace } from '../../api/client.js';
 import { isTransientReadError, readWithStaleData } from '../../api/read-errors.js';
+import { useTimeZone } from '../../api/time-zone.js';
 import { useUiLanguage } from '../../locales/context.js';
 import { type uiFormat, useUiFormat } from '../../locales/format.js';
 import { Badge, Button, Empty, Loading, Notice, Page } from '../../ui/index.js';
 import { SelectMenu } from '../../ui/picker.js';
 import { NewAutomation } from '../agent/automation.js';
-import { canStart } from '../agent/chats-search.js';
+import { canStart, newWorkKind } from '../agent/chats-search.js';
 import { byCursor, QueryError, ReadMore } from '../state.js';
 import { useSimple } from '../view.js';
 import { type AttentionJob, type AttentionLine, attentionLines } from './attention.js';
@@ -98,15 +99,12 @@ export function AutomationsPage() {
   const items = data?.pages.flatMap((page) => page.items) ?? [];
   const setups = data?.pages.flatMap((page) => page.workspaceSetups ?? []) ?? [];
   const unavailable = data?.pages[0]?.unavailable ?? [];
-  const canCreate = canStart('automation', session);
+  const canCreate = canStart(newWorkKind(session), session);
   const attentionData =
     !attention.error || isTransientReadError(attention.error) ? attention.data : undefined;
-  const { data: zone } = useQuery({
-    queryKey: [session.workspace.id, 'time-zone'],
-    queryFn: ({ signal }) => api.workspaceTimeZone(signal),
+  const { data: timeZone = 'UTC' } = useTimeZone({
     enabled: items.length > 0 || setups.length > 0 || !!attentionData,
   });
-  const timeZone = zone?.timeZone ?? 'UTC';
 
   useEffect(() => {
     if (restored.current || !restoreItem || !data) return;

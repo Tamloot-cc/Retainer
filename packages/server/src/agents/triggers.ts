@@ -53,7 +53,7 @@ import {
 import { liveJobCount, lockJobFocus, sweepQuery, systemActor } from '../jobs/sources.js';
 import { type CompiledSchema, getSchema } from '../schema/compiled.js';
 import { claimedThreadOwner } from '../sources/job-messages.js';
-import { adapterFor, type Mailboxes } from './mail.js';
+import { adapterFor, emailSender, type Mailboxes } from './mail.js';
 import { activeVersion, createAssignment } from './start.js';
 import { scheduleIds, standingAssignment } from './wakes.js';
 
@@ -501,6 +501,43 @@ export async function memberLost(tx: Tx, workspaceId: string, { trigger, version
   return true;
 }
 
+/** What a trigger asks for. */
+export const triggerWork = ({ do: what }: TriggerAction) =>
+  'start' in what
+    ? { goal: what.start.goal, instructions: what.start.instructions }
+    : {
+        goal: what.goal ?? `Look after what the routine ${what.routine} started.`,
+        instructions: undefined,
+      };
+
+/** The `start` event of what a trigger fired for. A test tells its run the same. */
+export function triggerEvent({
+  trigger,
+  at,
+  record,
+  eventId,
+  said,
+}: Pick<Fired, 'at' | 'record' | 'said'> & {
+  trigger: Pick<TriggerRow, 'id' | 'name' | 'action'>;
+  eventId?: string | undefined;
+}): JobInput {
+  const { do: what } = trigger.action;
+  const { goal, instructions } = triggerWork(trigger.action);
+  return jsonValue({
+    trigger: { id: trigger.id, name: trigger.name },
+    // What the core reads to tell a timer's start from a person's or an email's.
+    triggerId: trigger.id,
+    ...(eventId && { eventId }),
+    ...('routine' in what && { routine: what.routine }),
+    goal,
+    ...(instructions && { instructions }),
+    ...(record && { record: { id: record } }),
+    ...(eventId && { email: { eventId } }),
+    ...said,
+    at: at.toISOString(),
+  }) as JobInput;
+}
+
 /**
  * Creates an assignment, or wakes the one given, and tells it what fired.
  * The caller holds the agent's routing lock. Returns why it started nothing.
@@ -513,12 +550,7 @@ export async function startOrWake(
   hash: string,
   existing: JobView | undefined,
 ): Promise<JobView | 'stop_rule' | 'plan_capacity'> {
-  const { do: what } = trigger.action;
-  const goal =
-    'start' in what
-      ? what.start.goal
-      : (what.goal ?? `Look after what the routine ${what.routine} started.`);
-  const instructions = 'start' in what ? what.start.instructions : undefined;
+  const { goal, instructions } = triggerWork(trigger.action);
   if (!existing) {
     if (await jobRules.stopMatches(tx, workspaceId, version.rules, record ?? null))
       return 'stop_rule';
@@ -554,19 +586,7 @@ export async function startOrWake(
     job,
     receipt,
     'start',
-    jsonValue({
-      trigger: { id: trigger.id, name: trigger.name },
-      // What the core reads to tell a timer's start from a person's or an email's.
-      triggerId: trigger.id,
-      ...(eventId && { eventId }),
-      ...('routine' in what && { routine: what.routine }),
-      goal,
-      ...(instructions && { instructions }),
-      ...(record && { record: { id: record } }),
-      ...(eventId && { email: { eventId } }),
-      ...said,
-      at: at.toISOString(),
-    }) as JobInput,
+    triggerEvent({ trigger, at, record, eventId, said }),
     cause,
     depth,
   );
@@ -821,11 +841,7 @@ export class AgentTriggers {
   private async sender(tx: Tx, workspaceId: string, email: IncomingEmail) {
     const adapter = adapterFor(this.mailboxes, email.account);
     const address = email.body && adapter?.sender?.(email.body);
-    if (!address) return null;
-    const people = await tx<{ id: string }[]>`select distinct record_id as id from event_links
-      where workspace_id=${workspaceId} and event_id=${email.eventId} and link='participant'
-        and handle=${address} and record_id is not null and private_to_user is null`;
-    return people.length === 1 ? (people[0]?.id ?? null) : null;
+    return address ? emailSender(tx, workspaceId, email.eventId, address) : null;
   }
 
   private async tick(tx: Tx, workspaceId: string, id: string) {

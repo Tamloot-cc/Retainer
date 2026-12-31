@@ -1,6 +1,7 @@
 # Agents, rebuilt: the build contract for step 4
 
-**Status** · Proposed. The design is [Agents, rebuilt](agents-rebuild.md).
+**Status** · Built. What ran, and what did not, is in [done means](#13-done-means).
+The design is [Agents, rebuilt](agents-rebuild.md).
 Steps [1](agents-rebuild-step-1.md), [2](agents-rebuild-step-2.md) and
 [3](agents-rebuild-step-3.md) are built, and everything they say still holds
 unless this file changes it. Where this file and the design differ, this file
@@ -295,7 +296,8 @@ links, refresh and Back work.
 
 **Header**: name and state; **Turn on**, **Pause** or **Resume**; **Change with
 chat**, the side panel Automations uses (`routes/agent/edit-chat.tsx`), with a
-new chat that is told which agent; a menu with **Archive**. A line says why it
+new chat that is told which agent (`POST /v1/agent/agent-chats/:id`, for the
+web app only, as the one of Automations is); a menu with **Archive**. A line says why it
 is paused or blocked. A box, **Give it a task**, messages the agent.
 
 **Assignments**: those that need someone first, then working, then ended behind
@@ -333,7 +335,8 @@ editor and the old setup are not carried over.
 
 ### 7.4 Home and record pages
 
-- **Home**: open agent questions for the member join "Questions from
+- **Home**: open agent questions for the member (the read of §6, not the Review
+  read, which stays with Jobs) join "Questions from
   automations", with its badge, the agent's name and a link to the assignment,
   also when Jobs is off. Use the assignment answer operation for these
   questions and refresh the count and list together. There is no undo
@@ -387,8 +390,9 @@ narrow each other. Nothing falls back to everything. Names come beside IDs.
 
 ## 10. Data model
 
-One migration: a `test` mark on `jobs`, and whatever holds a held call and a
-test's ending, so they survive a reload.
+Two migrations. `0341`: a `test` mark on `jobs` that also keeps how the test
+ended, and a `held` mark on `job_actions`. `0342`: the function that says which
+workspaces have work due, so a test runs also while its agent is paused.
 
 ## 11. Running it
 
@@ -440,6 +444,33 @@ mailbox and providers. No test sends real email.
 
 The design's acceptance, the clinic's agent with its evals and continuity
 cases, is step 5.
+
+### Agents built from outside
+
+Run on 2026-12-31 with `test/db/agents-builder-live.test.ts`: Claude Sonnet 5.6
+as the outside agent, with Retainer's MCP tools and requests in plain words.
+The workers, the sandbox and the agents' model were real. The mailbox was a
+fake that only records, so no email was sent.
+
+- **The coordinator.** Built in 16 turns: a send tool that looks the patient up
+  and refuses, a confirmation routine, and triggers on the stage and the visit
+  time. It tested the first message, the confirmation and a patient who must
+  not be contacted, with nothing sent, told its person what each would have done
+  and what it had not tested, and turned the agent on.
+- **A change.** It made a copy, tested it, saved the same definition to the live
+  agent and archived the copy.
+- **A refusal.** Given a colleague's draft whose code read the address from a
+  field no person has, it found that in the test, fixed the line, tested again
+  and turned it on.
+- **An untrusted connection.** It built and tested a draft, and gave its person
+  the link. The person turned it on.
+
+What the runs changed:
+
+- The test of a routine that sent something said it waited for "undefined". It
+  now says it waits for a reply, with what the routine returned.
+- The guide did not say that `sendGapHours` lets the first run of work a person
+  started send freely, so a test of it looked wrong. It does now.
 
 ## 14. Left to the implementer
 

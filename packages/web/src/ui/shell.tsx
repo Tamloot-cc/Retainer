@@ -140,6 +140,8 @@ type ShellProps = {
   settingsActive?: boolean;
   /** The workspace agent's chat runs on this server (agent spec §6). */
   agentAvailable?: boolean;
+  /** Agents take the place of Automations. */
+  agentsAvailable?: boolean;
   pagesAvailable?: boolean;
   /** An Admin turned on the page of WhatsApp chats. */
   whatsappOn?: boolean;
@@ -448,6 +450,7 @@ function Sidebar({
   onHomeNavigate,
   settingsActive,
   agentAvailable,
+  agentsAvailable,
   pagesAvailable,
   whatsappOn,
   apps,
@@ -483,7 +486,11 @@ function Sidebar({
   const simple = isSimple(viewLevel);
   // One person's story and a new voice agent are part of an automation, at addresses of their own.
   const working = useLocation({
-    select: ({ pathname }) => /^\/(jobs|voice-agents)\//.test(pathname),
+    select: ({ pathname }) =>
+      (agentsAvailable
+        ? /^\/(automations|jobs|voice-agents)(\/|$)/
+        : /^\/(jobs|voice-agents)\//
+      ).test(pathname),
   });
   const showTool = (tool: SimpleSidebarTool) =>
     !simple || !simpleSidebar || simpleSidebar.tools.includes(tool);
@@ -697,10 +704,10 @@ function Sidebar({
         ) : null}
         {showTool('automations') ? (
           <NavLink
-            to="/automations"
+            to={agentsAvailable ? '/agents' : '/automations'}
             active={working}
             icon={workflowAnimation}
-            label={t`Automations`}
+            label={agentsAvailable ? t`Agents` : t`Automations`}
             collapsed={collapsed}
             onNavigate={onNavigate}
           />
@@ -1146,6 +1153,7 @@ function NavLink({
     | '/calendar'
     | '/o/$object'
     | '/briefing'
+    | '/agents'
     | '/automations'
     | '/chat'
     | '/whatsapp'

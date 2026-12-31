@@ -4,6 +4,7 @@ import { AppError } from '../errors.js';
 import { readAction, refuseReserved } from '../job-runtime/actions.js';
 import { admitJob } from '../job-runtime/authority.js';
 import { lockJobThread } from '../job-runtime/delivery.js';
+import { testOf } from '../job-runtime/state.js';
 import {
   type JobAction,
   type JobLease,
@@ -165,8 +166,15 @@ async function releaseOne(
 }
 
 /** The addresses an assignment owns, in the order it got them. A message on one wakes it. */
-export const ownedAddresses = (tx: Tx, workspaceId: string, jobId: string) =>
-  tx<Address[]>`select t.provider as channel,t.account_id as "numberId",
+export async function ownedAddresses(
+  tx: Tx,
+  workspaceId: string,
+  jobId: string,
+): Promise<Address[]> {
+  // A test claims nothing. It goes on as if it had the conversation it was given.
+  const test = await testOf(tx, workspaceId, jobId);
+  if (test) return test.addresses ?? [];
+  return tx<Address[]>`select t.provider as channel,t.account_id as "numberId",
       t.account_binding->>'number' as number,t.provider_thread_id as person
     from job_threads t join jobs j on j.workspace_id=t.workspace_id and j.id=t.job_id
       join job_plans p on p.workspace_id=j.workspace_id and p.id=j.plan_id
@@ -174,6 +182,7 @@ export const ownedAddresses = (tx: Tx, workspaceId: string, jobId: string) =>
     where t.workspace_id=${workspaceId} and t.job_id=${jobId}
       and ${isAddress(tx)} and ${owns(tx)}
     order by t.created_at,t.provider,t.provider_thread_id`;
+}
 
 /** Thrown inside a transaction to undo what it prepared, then told to the model. */
 export class SendRefused extends AppError {

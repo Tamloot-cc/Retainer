@@ -1164,6 +1164,7 @@ const responses = {
       person: z.boolean(),
       jobsAvailable: z.literal(true).optional(),
       voiceAvailable: z.literal(true).optional(),
+      agentsAvailable: z.literal(true).optional(),
       agentAvailable: z.literal(true).optional(),
       pagesAvailable: z.literal(true).optional(),
       whatsappPage: z.literal(true).optional(),
