@@ -193,9 +193,8 @@ async function readReply(
   message: ReceivedMessage,
 ): Promise<Reply | string | undefined> {
   const said = { body: message.body.trim(), sid: message.sid };
-  // After a list, a member can distinguish a numeric answer from a list number.
-  if (!message.attachment) said.body = answerText(said.body);
-  if (said.body !== message.body.trim() && message.quotedSid === undefined) return said;
+  if (/^#[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}(?:\s|$)/i.test(said.body))
+    return 'Please reply directly to the agent message for that assignment.';
   const pick = message.attachment ? undefined : /^#?([0-9]+)[.)]?$/.exec(said.body)?.[1];
   if (message.quotedSid !== undefined) {
     const [quoted, another] = await tx<{ id: string | null }[]>`select author->>'id' as id
@@ -226,7 +225,7 @@ async function readReply(
     return 'That list has expired. To answer with a number type Answer and the number, for example Answer 2. Otherwise resend the original answer in words.';
   if (!prior.text) return 'That message is no longer available.';
   return {
-    body: answerText(prior.text),
+    body: prior.text,
     sid: choices.original,
     choices,
     selected,
@@ -245,6 +244,7 @@ const choicePrompt = (questions: readonly Question[]) =>
 
 /** An offered option word for word, or plain text for a question without options. */
 function directAnswer(options: string[] | null, body: string): AnswerQuestionInput | undefined {
+  if (!options?.includes(body)) body = answerText(body);
   const offered = options?.includes(body);
   if (!offered && (options?.length || GUIDANCE.some((pattern) => pattern.test(body)))) return;
   return answerQuestionSchema.safeParse(offered ? { option: body } : { text: body }).data;

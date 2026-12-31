@@ -38,6 +38,9 @@ describe('receiving', () => {
     await w.run(direct, [call('ask', { question: 'How many boxes?' })]);
     await w.write(phone, 'Three', { extra });
     await w.write(phone, 'Monday', { extra: quote });
+    expect(await (await w.write(phone, `#${chat} Move it.`, { extra })).text()).toContain(
+      'reply directly',
+    );
     expect(await (await w.write(phone, '2', { extra })).text()).toContain('expired');
     expect((await w.agents.getAssignment(w.caller, direct)).openItems.questions).toHaveLength(1);
     const spare = await w.start(agent.id, { goal: 'Choose delivery window.' });
@@ -155,6 +158,16 @@ describe('receiving', () => {
         .filter((row) => row.kind === 'answer')
         .map((row) => row.payload.answer),
     ).toEqual(['2']);
+    const literal = await w.start(agent.id, { goal: 'Pick a label.' });
+    await w.run(literal, [
+      call('ask', { question: 'Which label?', options: ['Answer 1', 'Answer 2'] }),
+    ]);
+    await w.write(phone, 'Answer 2', { extra });
+    expect(
+      (await w.inbox(literal))
+        .filter((row) => row.kind === 'answer')
+        .map((row) => row.payload.answer),
+    ).toEqual(['Answer 2']);
     const fourth = await w.start(agent.id, { goal: 'Confirm size.' });
     const fifth = await w.start(agent.id, { goal: 'Confirm colour.' });
     await w.run(fourth, [call('ask', { question: 'Which size?' })]);
