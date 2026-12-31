@@ -40,7 +40,12 @@ describe('receiving', () => {
     await w.write(phone, 'Monday', { extra: quote });
     expect(await (await w.write(phone, '2', { extra })).text()).toContain('expired');
     expect((await w.agents.getAssignment(w.caller, direct)).openItems.questions).toHaveLength(1);
-    await w.write(phone, 'Answer 2', { extra });
+    const spare = await w.start(agent.id, { goal: 'Choose delivery window.' });
+    await w.run(spare, [call('ask', { question: 'When should it arrive?' })]);
+    expect(await (await w.write(phone, 'Answer 2.', { extra })).text()).toContain(
+      '1. How many boxes?',
+    );
+    await w.write(phone, '1', { extra });
     expect(
       (await w.inbox(direct))
         .filter((row) => row.kind === 'answer')

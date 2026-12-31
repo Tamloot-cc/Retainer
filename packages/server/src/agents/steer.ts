@@ -182,6 +182,9 @@ async function currentList(tx: Tx, ws: string, chat: string) {
   return list;
 }
 
+const answerText = (text: string) =>
+  /^answer\s+([0-9]+)[.)]?$/i.exec(text.trim())?.[1] ?? text.trim();
+
 /** Undefined when it quotes or picks something that is not this teammate's to answer here. */
 async function readReply(
   tx: Tx,
@@ -191,9 +194,8 @@ async function readReply(
 ): Promise<Reply | string | undefined> {
   const said = { body: message.body.trim(), sid: message.sid };
   // After a list, a member can distinguish a numeric answer from a list number.
-  const explicit = /^answer\s+([0-9]+)$/i.exec(said.body)?.[1];
-  if (explicit && message.quotedSid === undefined && !message.attachment)
-    return { ...said, body: explicit };
+  if (!message.attachment) said.body = answerText(said.body);
+  if (said.body !== message.body.trim() && message.quotedSid === undefined) return said;
   const pick = message.attachment ? undefined : /^#?([0-9]+)[.)]?$/.exec(said.body)?.[1];
   if (message.quotedSid !== undefined) {
     const [quoted, another] = await tx<{ id: string | null }[]>`select author->>'id' as id
@@ -224,7 +226,7 @@ async function readReply(
     return 'That list has expired. To answer with a number type Answer and the number, for example Answer 2. Otherwise resend the original answer in words.';
   if (!prior.text) return 'That message is no longer available.';
   return {
-    body: prior.text,
+    body: answerText(prior.text),
     sid: choices.original,
     choices,
     selected,
