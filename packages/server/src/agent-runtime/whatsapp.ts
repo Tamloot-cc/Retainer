@@ -36,12 +36,12 @@ export async function lockWhatsAppLink(tx: Tx, id: string) {
 /** The editor or admin whose usable link has this phone (digits, no plus) and predates the message. */
 export async function linkedTeammate(tx: Tx, workspaceId: string, phone: string, at: Date) {
   const [teammate] = await tx<{ id: string; name: string }[]>`
-    select l.user_id as id,m.name from agent_whatsapp_links l
-    join retainer_workspace_members() m on m.user_id=l.user_id
-    where l.workspace_id=${workspaceId} and l.phone=${phone} and l.phone_match
+    update agent_whatsapp_links l set last_used_at=clock_timestamp()
+    from retainer_workspace_members() m
+    where m.user_id=l.user_id and l.workspace_id=${workspaceId} and l.phone=${phone} and l.phone_match
       and l.activated_at < ${at} and l.last_used_at > clock_timestamp() - ${WHATSAPP_IDLE}::interval
       and not m.disabled and m.role in ('admin','editor') and not exists (select 1 from agent_whatsapp_blocks b
-        where b.workspace_id=l.workspace_id and b.user_id=l.user_id)`;
+        where b.workspace_id=l.workspace_id and b.user_id=l.user_id) returning l.user_id as id,m.name`;
   return teammate;
 }
 

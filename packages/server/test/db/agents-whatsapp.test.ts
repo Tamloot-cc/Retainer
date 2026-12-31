@@ -21,9 +21,12 @@ describe('receiving', () => {
     const phone = newPhone();
     const agent = await w.agent(w.answering);
     await w.owner`insert into agent_whatsapp_links(workspace_id,user_id,phone,activated_at,last_used_at)
-      values(${w.workspaceId},${w.ada.id},${phone.slice(1)},now()-interval '1 minute',now())`;
+      values(${w.workspaceId},${w.ada.id},${phone.slice(1)},now()-interval '3 days',now()-interval '1 day')`;
     const extra = { WaId: phone.slice(1), ProfileName: 'External' };
     await w.write(phone, 'Move it to Monday.', { extra });
+    const lastUsed = () =>
+      w.owner`select last_used_at > now()-interval '10 minutes' as fresh from agent_whatsapp_links where user_id=${w.ada.id}`;
+    expect(await lastUsed()).toMatchObject([{ fresh: true }]);
     const id = required((await w.jobs(agent.id))[0]).id;
     const peer = await w.start(agent.id, { goal: 'Check the delivery date.' });
     await w.run(peer, [call('ask', { question: 'When should it arrive?' })]);
@@ -44,6 +47,10 @@ describe('receiving', () => {
       w.agents.answer(w.caller, peer, question.id, { text: 'Confirmed.' }),
     ]);
     expect((await w.inbox(peer)).filter(({ kind }) => kind === 'answer')).toHaveLength(1);
+    await w.owner`update agent_whatsapp_links set last_used_at=now()-interval '91 days',activated_at=now()-interval '92 days' where user_id=${w.ada.id}`;
+    await w.write(phone, 'Expired link.', { extra });
+    expect(await lastUsed()).toMatchObject([{ fresh: false }]);
+    await w.owner`update agent_whatsapp_links set last_used_at=now(),activated_at=now()-interval '1 minute' where user_id=${w.ada.id}`;
     await w.write(phone, 'No proof.');
     await w.person(phone);
     await w.write(phone, 'Shared contact.', { extra });

@@ -412,6 +412,7 @@ From matching WaId. Use the existing signed-in, code-verified link, unique by
 phone, active before receipt, still fresh in this workspace with phone matching
 on. Require a current non-viewer member with WhatsApp access. A matching CRM
 person, hidden number, expired link or uncertain identity means external.
+An attributed message counts as activity on the link. An expired link stays expired.
 Only the individual delivery carries the member’s name and ID. It follows
 the conversation it belongs to or starts work through the normal trigger.
 To steer another assignment or supply an answer, send
