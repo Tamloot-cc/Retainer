@@ -47,8 +47,12 @@ describe('receiving', () => {
       extra: { ...extra, NumMedia: '1', MediaContentType0: 'image/png' },
     });
     expect(await media.text()).toContain('reply directly');
-    const prompt = await w.write(phone, 'Monday', { extra });
-    expect(await prompt.text()).toContain('1. Which day?');
+    const promptSid = newSid();
+    const requestPrompt = async () =>
+      (await w.write(phone, 'Monday', { extra, sid: promptSid })).text();
+    const prompt = await requestPrompt();
+    expect(prompt).toContain('1. Which day?');
+    expect(await requestPrompt()).toBe(prompt);
     expect(await (await w.write(phone, '9', { extra })).text()).toContain('1. Which day?');
     const sid = newSid();
     await Promise.all([w.write(phone, '1', { extra, sid }), w.write(phone, '1', { extra, sid })]);
@@ -57,6 +61,7 @@ describe('receiving', () => {
         .filter((row) => row.kind === 'answer')
         .map((row) => row.payload.answer),
     ).toEqual(['Monday']);
+    expect(await (await w.write(phone, '2', { extra })).text()).toContain('expired');
     expect((await w.agents.getAssignment(w.caller, second)).openItems.questions).toHaveLength(1);
   });
 

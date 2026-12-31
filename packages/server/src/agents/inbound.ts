@@ -99,7 +99,16 @@ async function receive(tx: Tx, workspaceId: string, message: ReceivedMessage) {
     contact: message.from,
     at: message.at,
   });
-  if (!(await keepReceived(tx, workspaceId, chat.id, message)) || hidden) return;
+  const fresh = await keepReceived(tx, workspaceId, chat.id, message);
+  if (hidden) return;
+  // Only a prompt can be replayed. A retry can never enter ordinary delivery.
+  if (!fresh) {
+    if (!candidate) return;
+    const [saved] =
+      await tx`select 1 from whatsapp_number_messages where workspace_id=${workspaceId}
+      and chat_id=${chat.id} and key=${message.sid} and reply_choices is not null`;
+    if (!saved) return;
+  }
   await lockAddress(tx, workspaceId, address);
   const owner = await addressOwner(tx, workspaceId, address);
   if (owner?.jobId !== expected?.jobId) throw new Moved();
@@ -114,10 +123,11 @@ async function receive(tx: Tx, workspaceId: string, message: ReceivedMessage) {
     const plan = owner?.planId ?? answering?.plan_id;
     if (!plan && message.quotedSid !== undefined) return;
     if (plan) {
-      const result = await steer(tx, workspaceId, chat.id, plan, teammate, message);
+      const result = await steer(tx, workspaceId, chat.id, plan, teammate, message, !fresh);
       if (result !== false) return result;
     }
   }
+  if (!fresh) return;
   const said = jsonValue({
     channel: 'whatsapp',
     messageId: message.sid,

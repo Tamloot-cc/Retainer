@@ -46,10 +46,14 @@ export async function steer(
   plan: string,
   teammate: { id: string; name: string },
   message: ReceivedMessage,
+  replay: boolean,
 ): Promise<string | false | undefined> {
   const member = await liveJobMember(tx, ws, teammate.id);
   if (!member || member.role === 'viewer') return;
-  const reply = await readReply(tx, ws, { chat, plan, teammate }, message);
+  const reply = replay
+    ? ({ body: message.body, sid: message.sid } as Reply)
+    : await readReply(tx, ws, { chat, plan, teammate }, message);
+  if (typeof reply === 'string') return reply;
   if (!reply) return;
   const { body, sid, target, choices, selected } = reply;
   await lockPlanRouting(tx, ws, plan);
@@ -63,6 +67,24 @@ export async function steer(
       and not exists(select 1 from job_questions other where other.job_id=j.id
         and other.closed_at is null and other.recipient_user_id is distinct from ${teammate.id})
     order by q.created_at,q.id limit ${MAX_CHOICES + 1}`;
+  // The same inbound SID may be retried after commit if Twilio lost our response.
+  // Rebuild only the latest prompt, never route an earlier delivery again.
+  if (replay) {
+    const [last] = await tx<
+      { key: string; reply_choices: WhatsAppReplyChoices | null }[]
+    >`select key,reply_choices from whatsapp_number_messages
+      where workspace_id=${ws} and chat_id=${chat} and direction='in'
+        and sent_at>clock_timestamp()-interval '15 minutes' order by id desc limit 1`;
+    const prior = last?.reply_choices;
+    if (
+      last?.key === message.sid &&
+      prior?.member === teammate.id &&
+      prior.plan === plan &&
+      questions.map((q) => q.id).join() === prior.questions.join()
+    )
+      return choicePrompt(questions);
+    return;
+  }
   const [question] = questions;
   const id = target ?? question?.job_id;
   if (!id) return selected ? undefined : false;
@@ -137,23 +159,35 @@ async function readReply(
   ws: string,
   { chat, plan, teammate }: Conversation,
   message: ReceivedMessage,
-): Promise<Reply | undefined> {
+): Promise<Reply | string | undefined> {
   const said = { body: message.body.trim(), sid: message.sid };
   if (message.quotedSid !== undefined) {
     const [quoted, another] = await tx<{ id: string | null }[]>`select author->>'id' as id
       from whatsapp_number_messages where workspace_id=${ws} and chat_id=${chat}
         and direction='out' and author->>'type'='agent' and status='sent'
         and provider_message_id=${message.quotedSid} limit 2`;
-    return quoted?.id && !another ? { ...said, target: quoted.id } : undefined;
+    if (quoted?.id && !another) return { ...said, target: quoted.id };
+    // TwiML prompts have no stored outbound SID. Never let an unknown quote select work.
+    if (message.quotedSid && /^\d+$/.test(said.body))
+      return 'Please send your message again without quoting. Then type the number without quoting the list.';
+    return;
   }
   if (!/^\d+$/.test(said.body) || message.attachment) return said;
   // A number picks from a prompt only when the message just before it got one.
-  const [prior] = await tx<{ reply_choices: WhatsAppReplyChoices | null }[]>`select reply_choices
-    from whatsapp_number_messages where workspace_id=${ws} and chat_id=${chat}
-      and key<>${said.sid} and direction='in'
-      and sent_at>clock_timestamp()-interval '15 minutes' order by id desc limit 1`;
+  // A used or expired pick must never turn into a free-text answer on the remaining work.
+  const [prior] = await tx<
+    { reply_choices: WhatsAppReplyChoices; fresh: boolean; latest: boolean }[]
+  >`
+    select reply_choices,sent_at>clock_timestamp()-interval '15 minutes' as fresh,
+      not exists(select 1 from whatsapp_number_messages n where n.workspace_id=${ws}
+        and n.chat_id=${chat} and n.direction='in' and n.id>m.id and n.key<>${said.sid}) as latest
+    from whatsapp_number_messages m where workspace_id=${ws} and chat_id=${chat}
+      and direction='in' and key<>${said.sid} and (reply_choices is not null or text is null or text !~ '^[0-9]+$')
+    order by id desc limit 1`;
   const choices = prior?.reply_choices;
   if (!choices) return said;
+  if (!prior.fresh || !prior.latest)
+    return 'That list has expired. Please send your message again.';
   if (choices.member !== teammate.id || choices.plan !== plan) return;
   const [original] = await tx<{ text: string | null }[]>`select text from whatsapp_number_messages
     where workspace_id=${ws} and chat_id=${chat} and key=${choices.original} and direction='in'`;
