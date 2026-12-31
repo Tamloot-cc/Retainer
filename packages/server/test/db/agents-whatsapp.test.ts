@@ -113,6 +113,14 @@ describe('receiving', () => {
         .filter((row) => row.kind === 'answer')
         .map((row) => row.payload.answer),
     ).toEqual(['5']);
+    const seats = await w.start(agent.id, { goal: 'Confirm the number of seats.' });
+    await w.run(seats, [call('ask', { question: 'How many seats?', options: ['1', '2', '3'] })]);
+    await w.write(phone, '2', { extra });
+    expect(
+      (await w.inbox(seats))
+        .filter((row) => row.kind === 'answer')
+        .map((row) => row.payload.answer),
+    ).toEqual(['2']);
     const fourth = await w.start(agent.id, { goal: 'Confirm size.' });
     const fifth = await w.start(agent.id, { goal: 'Confirm colour.' });
     await w.run(fourth, [call('ask', { question: 'Which size?' })]);

@@ -137,6 +137,12 @@ export async function steer(
       by,
       source: { channel: 'whatsapp', messageId: sid },
     });
+    // A direct answer supersedes the list that offered this question. A pick
+    // itself retains the used marker so a second selection cannot answer twice.
+    if (!choices)
+      await tx`update whatsapp_number_messages set reply_choices=null
+      where workspace_id=${ws} and chat_id=${chat} and reply_choices->>'member'=${teammate.id}
+        and reply_choices->>'plan'=${plan} and reply_choices->'questions' ? ${question.id}::text`;
     return;
   }
   await routeJobDelivery(tx, ws, {
@@ -192,6 +198,13 @@ async function readReply(
   const ordinary = message.quotedSid === undefined ? said : undefined;
   if (!prior || !choices || choices.member !== teammate.id || choices.plan !== plan)
     return ordinary;
+  if (choices.state !== 'open' || !prior.fresh) {
+    const [remaining] =
+      await tx`select 1 from job_questions q join jobs j on q.workspace_id=j.workspace_id and q.job_id=j.id
+      where q.workspace_id=${ws} and j.plan_id=${plan} and j.state in ${tx(liveJobStates)}
+        and q.recipient_user_id=${teammate.id} and q.closed_at is null and q.id in ${tx(choices.questions)} limit 1`;
+    if (!remaining) return ordinary;
+  }
   const pending = prior.fresh && choices.state === 'open';
   if (message.quotedSid !== undefined || message.attachment) {
     if (!pending) return ordinary;
