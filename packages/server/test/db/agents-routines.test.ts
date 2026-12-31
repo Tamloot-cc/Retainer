@@ -629,7 +629,7 @@ describe.concurrent('a routine', () => {
     await w.owner`update jobs set model_finish=null where id=${id}`;
     await w.owner.unsafe(
       await readFile(
-        new URL('../../drizzle/0344_backfill_assignment_finish.sql', import.meta.url),
+        new URL('../../drizzle/0345_backfill_assignment_finish.sql', import.meta.url),
         'utf8',
       ),
     );
