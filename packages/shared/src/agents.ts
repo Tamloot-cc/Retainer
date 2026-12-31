@@ -953,7 +953,7 @@ export type AssignmentDetail = AssignmentSummary & {
   openItems: AssignmentOpenItems;
   /** The people whose messages reach this assignment, for as long as it is live. */
   addresses: AssignmentAddress[];
-  /** Earlier conversation, with the exact messages available through history_read. */
+  /** Earlier conversation. Use get_agent_conversation for the original messages. */
   conversationSummary: string | null;
   /** What the speaker is told if the person calls. */
   callBrief: string | null;
