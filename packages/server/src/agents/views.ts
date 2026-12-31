@@ -85,6 +85,7 @@ export type AssignmentRow = {
   ended_at: Date | null;
   expires_at: Date;
   notes: unknown;
+  conversation_summary: { text: string } | null;
   call_brief: string | null;
   send_count: number;
   version_id: string;
@@ -127,7 +128,7 @@ function rows(tx: Tx, workspaceId: string, where: Fragment, limit: number) {
     select j.id,j.plan_id,v.name as agent_name,j.input->>'goal' as goal,
       j.input->>'instructions' as instructions,j.focus_record_id,r.label as about_label,j.state,
       j.state_reason,j.outcome,j.started_by,j.started_at,j.ended_at,j.expires_at,
-      j.notes,j.call_brief,j.send_count,j.version_id,own.number as version_number,j.stamp,j.test,
+      j.notes,j.conversation_summary,j.call_brief,j.send_count,j.version_id,own.number as version_number,j.stamp,j.test,
       j.failing_since is not null as failing,${isRoutine(tx)} as routine,
       ${hasUnknown(tx)} as unknown,question.row as question,last.row as last,
       wake.at as wake_at,wake.reason as wake_reason,line.row as on_call

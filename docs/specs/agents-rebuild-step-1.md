@@ -23,7 +23,7 @@ contracts after this one lands.
 | Events, the inbox, routing an email reply by address             | WhatsApp, the chat pause, voice (step 3)        |
 | The run: claim, context, model loop, ending, settlement          | Screens (step 4)                                |
 | The saved decision and recovery after a crash                    | Moving the clinic, deleting Jobs (step 5)       |
-| The assignment tools: notes, wake-ups, watches, history, messages | Summaries of long conversations, reports, the fence |
+| The assignment tools: notes, wake-ups, watches, history, messages | Reports, the fence |
 | Starting an assignment by hand, messaging it, pausing, stopping  | A test run that holds sends back (step 4)       |
 | REST, SDK, MCP and CLI operations for all of the above, and the `agents` guide |                                   |
 
@@ -491,7 +491,17 @@ action log. Messages are de-duplicated by mailbox and provider message ID.
 `history_read` reads the same conversation.
 
 Starting sizes, to tune later: 60,000 tokens for parts 2 to 7, of which the
-conversation may take 30,000. Over the limit, drop the oldest messages of part 6
+conversation may take 30,000. At the start of a run over that share, ask
+the pinned model without tools to combine the saved summary with the oldest
+messages, aiming to leave 15,000 tokens verbatim. Save the summary on the
+assignment with its timestamp, message count and a digest of that prefix.
+Only reuse it on a matching prefix so late imports are included. This first
+answer and its charge commit with the summary under the run lease. On failure
+keep the last valid summary and continue. A request interrupted before
+usage arrives counts its estimated input (four characters per token).
+Limit the summary input to 60,000 estimated tokens per run. Mark a single
+oversized message as partial and keep the original in history. If still over budget or part 6
+exceeds the space remaining in the whole prompt, drop the oldest raw messages
 first, then linked records in part 4. Say what was dropped and point to
 `history_read` for messages and `get_context` for records when enabled.
 Parts 2, 3 and 7 are never cut.
@@ -526,7 +536,7 @@ the credential and return names beside IDs.
 | Resolve or drop an unknown action | `POST /assignments/:id/actions/:aid/resolve` |
 | Stop an assignment      | `POST /assignments/:id/stop`                      |
 
-The assignment detail includes its notes, open items (§8), question IDs,
+The assignment detail includes its conversationSummary, notes, open items (§8), question IDs,
 options and recipients, so a caller can answer without reading the database.
 
 `key: 'record'` needs `about` and keeps one live assignment per agent and

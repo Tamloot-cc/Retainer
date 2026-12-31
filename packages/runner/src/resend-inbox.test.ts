@@ -712,6 +712,32 @@ describe('polling', () => {
     h.reset();
     expect(await h.pollUntilDone()).toBe(1);
     expect(h.children).toHaveLength(5);
+    h.reset();
+    await h.pollUntilDone(NOW + 60_000);
+    expect(h.resendCalls.filter((call) => call.path.endsWith('/emails'))).toHaveLength(0);
+  });
+
+  it('reads a reply that arrives after the thread was listed during a multi-run poll', async () => {
+    const h = await installed();
+    const thread = h.addThread(h.own().id, '2026-12-11T11:59:00.000Z', 19);
+    await h.run(RESEND_INBOX.poll, { scheduledAt: '' });
+    expect(h.children).toHaveLength(18);
+    const listed = h.threads.get(thread);
+    if (!listed) throw new Error('Missing thread');
+    listed.receivedAt = '2026-12-11T12:00:30.000Z';
+    const reply = h.addEmail(thread, { received_at: listed.receivedAt });
+    // Newest first: the cursor has already passed where this reply belongs.
+    listed.emails.pop();
+    listed.emails.unshift(reply);
+    await h.pollUntilDone();
+    await h.importAll();
+    expect(h.events).toHaveLength(19);
+    h.reset();
+    await h.pollUntilDone(NOW + 60_000);
+    expect(h.children).toHaveLength(1);
+    expect(h.resendCalls.some((call) => call.path.includes(thread))).toBe(true);
+    await h.importAll();
+    expect(h.events).toHaveLength(20);
   });
 
   it('picks up a new reply in a months-old thread and skips what is already imported', async () => {
@@ -733,6 +759,28 @@ describe('polling', () => {
     expect(h.resendCalls.filter((c) => c.path.includes(july))).toEqual([]);
     await h.importAll();
     expect(h.events).toHaveLength(4);
+  });
+
+  it('retries an interrupted page on a thread previously read during the overlap', async () => {
+    const h = await installed();
+    const inbox = h.own().id;
+    const id = h.addThread(inbox, '2026-12-11T11:59:00.000Z', 2);
+    await h.pollUntilDone();
+    await h.importAll();
+    h.reset();
+    const thread = h.threads.get(id);
+    if (!thread) throw new Error('Missing thread');
+    thread.receivedAt = '2026-12-11T12:00:20.000Z';
+    h.addEmail(id);
+    h.failResend(`GET /inboxes/${inbox}/threads/${id}/emails`, 503);
+    expect(await h.run(RESEND_INBOX.poll, { scheduledAt: '' })).toMatchObject({
+      status: 'retry',
+      code: 'provider_unavailable',
+    });
+    await h.pollUntilDone(NOW + 60_000);
+    expect(h.children).toHaveLength(1);
+    await h.importAll();
+    expect(h.events).toHaveLength(3);
   });
 
   it('keeps the same child keys when a checkpoint is lost after reservation', async () => {

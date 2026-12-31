@@ -1,6 +1,12 @@
 import { assignmentToolInputs } from '@retainer/shared';
 import { describe, expect, it } from 'vitest';
-import { type ContextParts, renderContext, renderEvent, tokens } from './context.js';
+import {
+  type ContextParts,
+  conversationWindow,
+  renderContext,
+  renderEvent,
+  tokens,
+} from './context.js';
 import { modelUsd } from './prices.js';
 
 const at = (day: number) => new Date(Date.UTC(2026, 11, day, 9, 0));
@@ -98,6 +104,47 @@ describe('the context of a run', () => {
     for (const kept of [8, 9, 10]) expect(text).toContain(`message ${kept} `);
     // Nothing else was cut for it.
     expect(text).toContain('### Acme (r-linked)');
+  });
+
+  it('can advance beyond an oversized first email without silently claiming the whole body', () => {
+    const compact = conversationWindow(
+      [{ at: at(1), from: 'thread', title: null, text: 'A'.repeat(256000) }],
+      null,
+      'UTC',
+    ).compact;
+    expect(compact?.cursor.count).toBe(1);
+    expect(compact?.input).toContain('cut for size');
+    expect(compact?.input.length).toBeLessThan(240000);
+  });
+
+  it('extends a saved summary only on overflow, and notices a late import at a tied timestamp', () => {
+    const thread = Array.from({ length: 310 }, (_, i) => ({
+      at: at(1),
+      from: 'thread' as const,
+      title: null,
+      text: `Report ${i}: ${'x'.repeat(430)}`,
+    }));
+    const first = conversationWindow(thread, null, 'UTC').compact;
+    if (!first) throw new Error('Expected a long conversation');
+    const summary = { ...first.cursor, text: 'Keep the first instruction.' };
+    const reused = conversationWindow(thread, summary, 'UTC');
+    expect(reused.compact).toBeUndefined();
+    expect(reused.recent[0]).toContain(`Report ${summary.count}:`);
+    expect(reused.previous).toContain(summary.text);
+    expect(
+      conversationWindow([...thread, ...thread.slice(0, 1)], summary, 'UTC').previous,
+    ).toContain(summary.text);
+    const next = conversationWindow([...thread, ...thread], summary, 'UTC').compact;
+    expect(next?.input).toContain(summary.text);
+    expect(next?.input).toContain(`Report ${summary.count}:`);
+    expect(next?.cursor.count).toBeGreaterThan(summary.count);
+    const late = conversationWindow(
+      [{ at: at(1), from: 'thread', title: null, text: 'Late arrival.' }, ...thread],
+      summary,
+      'UTC',
+    );
+    expect(late.previous).toBe('');
+    expect(late.compact?.input).toContain('Late arrival.');
   });
 
   it('cuts linked records after the messages, the about record last, and never the rest', () => {

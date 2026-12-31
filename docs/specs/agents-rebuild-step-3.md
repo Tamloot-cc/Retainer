@@ -307,7 +307,7 @@ Fixed voice rules, `phone.instructions`, and:
   answer that no run has read yet, and win over the brief. The agent's `context`
   function does not run here.
 - Give `fitOutboundBrief` an ordered list of entries: brief, open items,
-  values. It skips entries that do not fit (`voice-agents/scope.ts`).
+  saved conversation summary, values. It skips entries that do not fit (`voice-agents/scope.ts`).
 - A missing brief or a failed read never delays the answer.
 
 ### 6.2 Placing a call

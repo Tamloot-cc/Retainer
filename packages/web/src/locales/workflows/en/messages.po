@@ -1851,6 +1851,10 @@ msgid "Conversation"
 msgstr "Conversation"
 
 #: src/routes/agents/assignment.tsx
+msgid "Conversation summary"
+msgstr "Conversation summary"
+
+#: src/routes/agents/assignment.tsx
 #: src/routes/agents/conversations.tsx
 #: src/routes/agents/page.tsx
 #: src/routes/automations/conversations.tsx

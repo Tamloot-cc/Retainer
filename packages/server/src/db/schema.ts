@@ -5891,6 +5891,7 @@ export const jobs = pgTable(
     finalRunId: uuid('final_run_id'),
     notes: jsonb('notes').notNull().default({}),
     /** What an agent's assignment tells whoever answers if the person calls. */
+    conversationSummary: jsonb('conversation_summary'),
     callBrief: text('call_brief'),
     timerGeneration: bigint('timer_generation', { mode: 'bigint' }).notNull().default(sql`0`),
     timerAt: timestamptz('timer_at'),

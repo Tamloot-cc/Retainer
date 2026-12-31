@@ -283,6 +283,7 @@ export type JobView = {
   final_run_id: string | null;
   notes: JobInput;
   /** What an agent's voice is told when the assignment's person calls. */
+  conversation_summary?: import('@retainer/shared').ConversationSummary | null;
   call_brief: string | null;
   timer_generation: string;
   timer_at: Date | null;
