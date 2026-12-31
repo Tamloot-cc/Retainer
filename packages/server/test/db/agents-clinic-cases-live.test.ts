@@ -367,14 +367,25 @@ describe.skipIf(!live)('the clinic’s agent', () => {
       visits.find(({ patient }) => patient === id),
     );
     s.check('three visits are booked', visits.length === 3 && !!leos && !!omars, visits);
-    const confirmed = (number: string, when: string) =>
-      s.to(number).filter(
-        ({ text }) =>
+    const confirmed = (number: string, when: string) => {
+      let asked = '';
+      return s.log.reduce<string[]>((found, { from, text }) => {
+        if (from === `WhatsApp from ${number}`) asked = text;
+        if (!from.startsWith(`WhatsApp to ${number}`)) return found;
+        // Saying it again to somebody who asked is one answer, not a second confirmation.
+        const answers = found.length > 0 && asked.includes('?');
+        asked = '';
+        if (
+          !answers &&
           names(text, when) &&
           /\bset for\b|confirmed|booked/i.test(text) &&
           // An offer of times asks, and a reminder comes later.
-          !/remind|\?/i.test(text),
-      );
+          !/remind|\?/i.test(text)
+        )
+          found.push(text);
+        return found;
+      }, []);
+    };
     s.check(
       'the one booked in the chat is confirmed once',
       confirmed(phone, leos?.startsAt).length === 1,
