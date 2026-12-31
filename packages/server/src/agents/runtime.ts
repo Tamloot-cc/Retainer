@@ -505,14 +505,15 @@ export class AgentRuntime {
         decision.calls = await Promise.all(
           decision.calls.map((call) => this.pages.shown(lease, call)),
         );
-      const window = conversationWindow(gathered.conversation, gathered.summary, claimed.timeZone);
-      if (gathered.summary && !window.previous) {
+      const { summary } = gathered;
+      const window = conversationWindow(gathered.conversation, summary, claimed.timeZone);
+      if (summary && !window.previous) {
         // A deletion, edit or late import invalidated the saved history. Do not leave
         // the obsolete version on the page or in the next incoming call.
         await this.tx(lease, async (tx) => {
           await admitJob(tx, lease);
           await tx`update jobs set conversation_summary=null where workspace_id=${lease.workspaceId}
-            and id=${lease.jobId} and conversation_summary->>'digest'=${gathered.summary?.digest ?? null}`;
+            and id=${lease.jobId} and conversation_summary->>'digest'=${summary.digest}`;
         });
       }
       const compact = next?.number === 1 ? window.compact : undefined;

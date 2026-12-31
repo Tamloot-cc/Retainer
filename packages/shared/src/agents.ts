@@ -1123,13 +1123,13 @@ const summaryCursor = z.strictObject({
   digest: z.string().regex(/^[a-f0-9]{64}$/),
   through: z.iso.datetime(),
 });
-export type ConversationSummary = z.infer<typeof summaryCursor> & { text: string };
+const conversationSummarySchema = summaryCursor.extend({
+  text: z.string().trim().min(1).max(6000),
+});
+export type ConversationSummary = z.infer<typeof conversationSummarySchema>;
 
 export const agentRunStepSchema = z.strictObject({
-  summary: summaryCursor
-    .extend({ text: z.string().trim().min(1).max(6000) })
-    .nullable()
-    .optional(),
+  summary: conversationSummarySchema.nullable().optional(),
   /** The answer's number within the run, from 1. */
   number: z.int().positive().max(1000),
   message: z.string().max(100_000).optional(),
@@ -1176,7 +1176,7 @@ export type AgentRunLoad =
       system: string;
       /** Parts 2 to 7. */
       context: string;
-      compact?: { input: string; cursor: Omit<ConversationSummary, 'text'> };
+      compact?: { input: string; cursor: z.infer<typeof summaryCursor> };
       tools: AgentRunTool[];
       /** The last event in the context. */
       seq: string;

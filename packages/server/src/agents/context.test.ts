@@ -24,10 +24,14 @@ const parts = (changes: Partial<ContextParts> = {}): ContextParts => ({
     { id: 'r-about', title: 'Dana Levi', text: '{"jobTitle":"Patient"}' },
     { id: 'r-linked', title: 'Acme', text: '{"domain":"acme.com"}' },
   ],
-  conversation: [
-    { at: at(1), from: 'agent', title: 'Your visit', text: 'How did it go?' },
-    { at: at(2), from: 'thread', title: 'Re: your visit', text: 'It went well.' },
-  ],
+  conversation: conversationWindow(
+    [
+      { at: at(1), from: 'agent', title: 'Your visit', text: 'How did it go?' },
+      { at: at(2), from: 'thread', title: 'Re: your visit', text: 'It went well.' },
+    ],
+    null,
+    'UTC',
+  ),
   steps: [],
   events: ['Dana replied on the thread.'],
   now: at(3),
@@ -80,7 +84,7 @@ describe('the context of a run', () => {
         assignment: { ...base.assignment, lastEnding: null, instructions: null, notes: '' },
         openItems: [],
         records: [],
-        conversation: [],
+        conversation: conversationWindow([], null, 'UTC'),
       }),
     );
     expect(text).toContain('This is the first run.');
@@ -98,7 +102,10 @@ describe('the context of a run', () => {
       text: `message ${index + 1} ${'x'.repeat(400)}`,
     }));
     // Each message is about 110 tokens: the conversation's share holds three.
-    const text = renderContext(parts({ conversation }), { total: 100_000, conversation: 350 });
+    const text = renderContext(
+      parts({ conversation: conversationWindow(conversation, null, 'UTC') }),
+      { total: 100_000, conversation: 350 },
+    );
     expect(text).toContain('7 older message(s) left out for size. Read them with history_read.');
     expect(text).not.toContain('message 7 ');
     for (const kept of [8, 9, 10]) expect(text).toContain(`message ${kept} `);
@@ -156,7 +163,9 @@ describe('the context of a run', () => {
         { id: 'r-other', title: 'Globex', text: big },
       ],
     });
-    const fixed = tokens(renderContext(parts({ records: [], conversation: [] })));
+    const fixed = tokens(
+      renderContext(parts({ records: [], conversation: conversationWindow([], null, 'UTC') })),
+    );
     // Room for the fixed parts and one record.
     const text = renderContext(full, { total: fixed + 1100, conversation: 30_000 });
     expect(text).toContain('### Dana Levi (r-about)');

@@ -1,9 +1,9 @@
 import { createHash } from 'node:crypto';
-import type { ConversationSummary } from '@retainer/shared';
 import {
   AGENT_TEXT_MAX,
   type AgentDefinition,
   type AgentRunTool,
+  type ConversationSummary,
   type CustomerFinish,
   cutText,
 } from '@retainer/shared';
@@ -90,7 +90,7 @@ export type ContextParts = {
   openItems: string[];
   /** The `about` record first, then the record that owns each address. */
   records: { id: string; title: string; text: string }[];
-  conversation: ContextMessage[] | ReturnType<typeof conversationWindow>;
+  conversation: { previous: string; recent: string[] };
   /** What the agent's own `context` function added, or why it is missing (step 2 §6.4). */
   said?: { text: string } | { missing: string };
   /** What this run, and failed runs since the last settled one, already decided and did. */
@@ -111,13 +111,21 @@ export const CONVERSATION_TOKENS = 30_000;
 export const tokens = (text: string) => Math.ceil(text.length / 4);
 
 const section = (title: string, body: string) => `## ${title}\n${body.trim() || '(none)'}`;
+// Formatting a long thread should construct one formatter, not one per message.
+let lastZone: { timeZone: string; formatter: Intl.DateTimeFormat } | undefined;
 const stamp = (at: Date, timeZone: string) => {
   try {
-    return new Intl.DateTimeFormat('en-GB', {
-      timeZone,
-      dateStyle: 'medium',
-      timeStyle: 'short',
-    }).format(at);
+    if (lastZone?.timeZone !== timeZone) {
+      lastZone = {
+        timeZone,
+        formatter: new Intl.DateTimeFormat('en-GB', {
+          timeZone,
+          dateStyle: 'medium',
+          timeStyle: 'short',
+        }),
+      };
+    }
+    return lastZone.formatter.format(at);
   } catch {
     return at.toISOString();
   }
@@ -132,7 +140,7 @@ function digest(messages: ContextMessage[], count: number) {
 
 export function conversationWindow(
   conversation: ContextMessage[],
-  saved: ConversationSummary | null | undefined,
+  saved: ConversationSummary | null,
   timeZone: string,
 ) {
   const summary =
@@ -170,7 +178,7 @@ export function conversationWindow(
     if (used - size <= CONVERSATION_TOKENS / 2) break;
   }
   const through = conversation[start + count - 1];
-  if (!count || !through) return { previous, recent };
+  if (!through) return { previous, recent };
   return {
     previous,
     recent,
@@ -244,17 +252,11 @@ export function renderContext(
   ];
   const size = (texts: string[]) => texts.reduce((sum, text) => sum + tokens(text), 0);
 
-  const { previous, recent: messages } = Array.isArray(parts.conversation)
-    ? conversationWindow(parts.conversation, null, timeZone)
-    : parts.conversation;
+  const { previous, recent: messages } = parts.conversation;
   const records = parts.records.map((r) => `### ${r.title} (${r.id})\n${r.text.trim()}`);
   let droppedMessages = 0;
   let droppedRecords = 0;
   let messageSize = tokens(previous) + size(messages);
-  const dropOldest = () => {
-    messageSize -= tokens(messages[droppedMessages] ?? '');
-    droppedMessages++;
-  };
   const over = () =>
     size(fixed) +
       size(added) +
@@ -262,8 +264,10 @@ export function renderContext(
       size(records.slice(0, records.length - droppedRecords)) +
       messageSize >
     limits.total;
-  while (droppedMessages < messages.length && messageSize > limits.conversation) dropOldest();
-  while (droppedMessages < messages.length && over()) dropOldest();
+  while (droppedMessages < messages.length && (messageSize > limits.conversation || over())) {
+    messageSize -= tokens(messages[droppedMessages] ?? '');
+    droppedMessages++;
+  }
   // Linked records go from the end, so the `about` record is the last to be left out.
   while (droppedRecords < records.length && over()) droppedRecords++;
 

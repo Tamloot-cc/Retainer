@@ -75,8 +75,9 @@ const domainList = z.object({
 /** What creating an inbox or draft, sending and replying all answer. */
 const createdId = z.object({ id: resendId });
 const inboxView = z.object({ id: resendId, name: z.string().max(200).nullable().optional() });
+const listedThread = z.object({ id: resendId, received_at: time });
 const threadPage = z.object({
-  data: z.array(z.object({ id: resendId, received_at: time })).max(100),
+  data: z.array(listedThread).max(100),
   has_more: z.boolean(),
 });
 const emailPage = z.object({
@@ -387,7 +388,15 @@ const scanState = z.object({
       listAfter: resendId.nullable(),
       listDone: z.boolean(),
       /** Threads from the current list page still to page through, oldest last. */
-      queue: z.array(z.union([resendId, z.object({ id: resendId, received_at: time })])).max(100),
+      queue: z
+        .array(
+          z.union([
+            // Checkpoints saved before activity times were kept hold bare IDs.
+            resendId.transform((id) => ({ id, received_at: null })),
+            listedThread.extend({ received_at: time.nullable() }),
+          ]),
+        )
+        .max(100),
       emailAfter: resendId.nullable(),
     })
     .nullable(),
@@ -622,9 +631,8 @@ async function poll(sdk: RetainerClient, id: string, resend: Resend, now: () => 
       return;
     }
     pages++;
-    const listed = active.queue[0];
-    const thread = typeof listed === 'string' ? listed : listed?.id;
-    if (thread === undefined) {
+    const thread = active.queue[0];
+    if (!thread) {
       let page: z.infer<typeof threadPage>;
       try {
         page = await client.threads(active.listAfter);
@@ -653,7 +661,7 @@ async function poll(sdk: RetainerClient, id: string, resend: Resend, now: () => 
     const nextThread = { ...active, queue: active.queue.slice(1), emailAfter: null };
     let page: z.infer<typeof emailPage>;
     try {
-      page = await client.threadEmails(thread, active.emailAfter);
+      page = await client.threadEmails(thread.id, active.emailAfter);
     } catch (error) {
       if (error instanceof ResendError && error.status === 404) {
         // An invalid email cursor restarts the thread; a vanished thread is skipped.
@@ -667,20 +675,20 @@ async function poll(sdk: RetainerClient, id: string, resend: Resend, now: () => 
       sdk,
       id,
       sourceAccountId,
-      page.data.map((email) => `${thread}:${email.id}`),
+      page.data.map((email) => `${thread.id}:${email.id}`),
       active.scanId,
     );
     const last = page.data.at(-1)?.id;
     // Commit only the activity observed before paging, with the final children.
-    if (!page.has_more && listed && typeof listed !== 'string') {
+    if (!page.has_more && thread.received_at !== null) {
       // Forgetting a read only causes another scan. Never let the cache block a checkpoint.
-      if (Object.keys(state.read).length >= 500 && !(thread in state.read)) {
-        const oldest = Object.keys(state.read).sort(
-          (a, b) => Date.parse(state.read[a] ?? '') - Date.parse(state.read[b] ?? ''),
-        )[0];
-        if (oldest) delete state.read[oldest];
+      if (Object.keys(state.read).length >= 500 && !(thread.id in state.read)) {
+        const [oldest] = Object.entries(state.read).sort(
+          ([, a], [, b]) => Date.parse(a) - Date.parse(b),
+        );
+        if (oldest) delete state.read[oldest[0]];
       }
-      state.read[thread] = listed.received_at;
+      state.read[thread.id] = thread.received_at;
     }
     await save(children, page.has_more && last ? { ...active, emailAfter: last } : nextThread);
     if (!state.active) return;
