@@ -4,35 +4,29 @@ import { setTimeout as delay } from 'node:timers/promises';
 import Anthropic from '@anthropic-ai/sdk';
 import { createAgentApp } from '@retainer/agent/runtime';
 import { type AgentDefinition, liveInstructions } from '@retainer/shared';
+import { afterAll, beforeAll, it, vi } from 'vitest';
 import { logQuietChats } from '../../../src/agents/chat-log.js';
-import { type ModelUsage, modelUsd } from '../../../src/agents/prices.js';
+import { modelUsd } from '../../../src/agents/prices.js';
 import { inWorkspace } from '../../../src/db/tx.js';
 import { queryInputSchema, queryRecords } from '../../../src/records/query.js';
 import { createRecord, patchRecord } from '../../../src/records/service.js';
 import { getSchema } from '../../../src/schema/compiled.js';
 import { AgentWorker, HttpAgentRunDriver } from '../../../src/worker/agents.js';
+import { usageOf } from '../agent-builder.js';
 import { phoneWorld, type Speaker } from '../agent-calls.js';
 import { type CodeWorld, codeWorld } from '../agent-code.js';
 import { ROLE_SECRET } from '../agent-role.js';
-import type { FakeText } from '../agent-whatsapp.js';
+import { type FakeText, newPhone } from '../agent-whatsapp.js';
 import { required } from '../agents.js';
-import type { TestDatabase } from '../db.js';
+import { createTestDatabase, type TestDatabase } from '../db.js';
 import { coordinator, furnish } from './clinic.js';
-import { type Clock, realNow } from './clock.js';
+import { type Clock, realNow, startClock } from './clock.js';
 
 const MINUTE = 60_000;
 const MODEL = 'claude-sonnet-5-6';
 const JUDGE = 'claude-opus-5-6';
 /** What runs a real call's actions. Here it also speaks, as text. */
 const VOICE = 'gpt-6-luna';
-
-const usageOf = (model: string, usage: Anthropic.Usage): ModelUsage => ({
-  model,
-  inputTokens: usage.input_tokens,
-  outputTokens: usage.output_tokens,
-  cacheReadTokens: usage.cache_read_input_tokens ?? 0,
-  cacheWriteTokens: usage.cache_creation_input_tokens ?? 0,
-});
 
 export type Persona = { who: string; wants: string };
 type Line = { at: string; from: string; text: string };
@@ -152,9 +146,9 @@ export async function openStage(db: TestDatabase, clock: Clock, name: string) {
     return required(row);
   }
   /** Waits until nobody works. A pause of up to two minutes is skipped by the clock. */
-  async function quiet() {
+  async function quiet(looks = 5) {
     const until = realNow() + 8 * MINUTE;
-    for (let still = 0; still < 5; ) {
+    for (let still = 0; still < looks; ) {
       if (realNow() > until)
         throw new Error(`the clinic did not come to rest: ${errors.join('; ')}`);
       await delay(400);
@@ -174,7 +168,8 @@ export async function openStage(db: TestDatabase, clock: Clock, name: string) {
       const { next } = await state();
       if (!next || next.getTime() >= end) break;
       await clock.set(Math.max(Date.now(), next.getTime() + 500));
-      await quiet();
+      // A schedule may come round every few minutes and find nothing to do.
+      await quiet(2);
     }
     if (Date.now() < end) await clock.set(end);
     await quiet();
@@ -220,15 +215,13 @@ export async function openStage(db: TestDatabase, clock: Clock, name: string) {
     return created.id;
   }
 
-  let numbers = 0;
   /** A person of the clinic's records. */
   async function person(full: string, values: Record<string, unknown> = {}, as = w.caller) {
     const [first = '', last = ''] = full.split(' ');
     const { id } = await createRecord(w.sql, as, 'person', { name: { first, last }, ...values });
     return id;
   }
-  const phone = () =>
-    `+1212555${String(2000 + ++numbers + Math.floor(realNow() % 7000)).slice(-4)}`;
+  const phone = newPhone;
   const change = (id: string, values: Record<string, unknown>) =>
     patchRecord(w.sql, w.caller, id, { values });
   /** The current fields of the records of one type, by name. */
@@ -480,7 +473,6 @@ export async function openStage(db: TestDatabase, clock: Clock, name: string) {
 
   return {
     w,
-    clinic,
     clock,
     portable,
     employ,
@@ -497,7 +489,6 @@ export async function openStage(db: TestDatabase, clock: Clock, name: string) {
     texts,
     to,
     delivery,
-    writes,
     chat,
     calls,
     talk,
@@ -511,3 +502,43 @@ export async function openStage(db: TestDatabase, clock: Clock, name: string) {
   };
 }
 export type Stage = Awaited<ReturnType<typeof openStage>>;
+
+export const MONDAY = '2027-01-11T15:05:00Z';
+
+/** A database with a clock of its own, and a way to play one scene of the clinic in it. */
+export function clinicSuite() {
+  let db: TestDatabase;
+  let clock: Clock;
+  beforeAll(async () => {
+    delete process.env.ANTHROPIC_BASE_URL;
+    vi.stubEnv('RETAINER_AGENTS', 'true');
+    db = await createTestDatabase();
+    clock = await startClock(db);
+  });
+  afterAll(async () => {
+    clock?.stop();
+    await db?.drop();
+    vi.unstubAllEnvs();
+  });
+  /** One scene in a clinic of its own, starting on a Monday morning. */
+  return (
+    title: string,
+    play: (s: Stage, db: TestDatabase) => Promise<unknown>,
+    options: { from?: string; timeout: number },
+  ) =>
+    it(
+      title,
+      async () => {
+        await clock.set(options.from ?? MONDAY);
+        const s = await openStage(db, clock, title.replace(/[^a-z0-9]+/gi, '-').toLowerCase());
+        let error: unknown;
+        try {
+          await play(s, db);
+        } catch (thrown) {
+          error = thrown;
+        }
+        await s.close(error);
+      },
+      options.timeout,
+    );
+}

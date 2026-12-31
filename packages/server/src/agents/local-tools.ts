@@ -91,16 +91,13 @@ function capped(output: unknown, whole = false): Json {
  */
 const checkBooking: NonNullable<NonNullable<Caller['assignment']>['written']> = async (
   tx,
-  { schema, caller, record, writes, created },
+  { schema, caller, record, fields },
 ) => {
-  if (
-    touchesTime(record.object, writes, created) &&
-    !(await bookingFits(tx, schema, caller, record, caller.recordsOnlyMembers))
-  )
+  if (touchesTime(record.object, fields) && !(await bookingFits(tx, schema, caller, record)))
     throw new AppError(
       422,
       'slot_unavailable',
-      'That time is taken, or cannot be confirmed as free. Read the calendar again and offer another time.',
+      'That time is taken, or cannot be confirmed as free.',
     );
 };
 

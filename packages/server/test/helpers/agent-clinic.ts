@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { inWorkspace } from '../../src/db/tx.js';
 import { createPage, type PagesHost, publishPage } from '../../src/pages/service.js';
-import { createRecord, patchRecord } from '../../src/records/service.js';
+import { createRecord } from '../../src/records/service.js';
 import { runSchemaChange } from '../../src/schema-engine/engine.js';
 import { type AgentWorld, PAGES_ORIGIN, required } from './agents.js';
 
@@ -83,11 +83,12 @@ export async function clinicOf(w: Omit<AgentWorld, 'agent' | 'start' | 'definiti
       and o.name_singular='visit' and r.deleted_at is null order by r.label`;
 
   const host: PagesHost = { sql, origin: PAGES_ORIGIN };
-  const page = async (options: { record?: boolean; publish?: boolean } = {}) => {
+  const page = async (options: { publish?: boolean } = {}) => {
     const { id, revision } = await createPage(host, caller, {
       title: 'Card',
       html: '<p id="name"></p>',
-      ...((options.record ?? true) && { object: 'person', fields: ['name', 'jobTitle'] }),
+      object: 'person',
+      fields: ['name', 'jobTitle'],
     });
     if (options.publish ?? true) await publishPage(host, caller, id, revision);
     return id;
@@ -129,7 +130,5 @@ export async function clinicOf(w: Omit<AgentWorld, 'agent' | 'start' | 'definiti
           values(${workspaceId},${calendar},${randomUUID()},${start},${end})`,
     };
   }
-  const edit = (id: string, values: Record<string, unknown>) =>
-    patchRecord(sql, caller, id, { values });
-  return { visit, visits, patient, page, host, memberCalendar, edit };
+  return { visit, visits, patient, page, host, memberCalendar };
 }

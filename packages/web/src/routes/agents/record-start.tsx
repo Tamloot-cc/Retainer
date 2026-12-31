@@ -2,7 +2,6 @@ import { Trans, useLingui } from '@lingui/react/macro';
 import {
   AGENT_TEXT_MAX,
   type AgentRecordAction,
-  type AgentSummary,
   type AssignmentSummary,
   type PresentedRecord,
 } from '@retainer/shared';
@@ -15,7 +14,7 @@ import { submitOnShortcut } from '../../ui/keyboard.js';
 import { OperationFailure } from '../automations/failure.js';
 import { JobDialog } from '../jobs/dialog.js';
 import { recordTitle } from '../state.js';
-import { agentsKey, useRefreshAgents } from './state.js';
+import { agentsKey, everyPage, useRefreshAgents } from './state.js';
 
 /** An active agent that puts a button on the records of one type. */
 export type AgentStart = { agentId: string; action: AgentRecordAction };
@@ -25,33 +24,12 @@ export function useAgentStarts(objectName: string, enabled: boolean): AgentStart
   const { session } = useWorkspace();
   const key = agentsKey(session.workspace.id);
   const supported = enabled && !!objectName && !!session.agentsAvailable && canMutate(session);
-  const capabilities = useQuery({
-    queryKey: [...key, 'capabilities'],
-    queryFn: ({ signal }) => api.agentCapabilities(signal),
-    enabled: supported,
-    staleTime: 60_000,
-  });
-  const objectType = capabilities.data?.recordTypes.find(({ name }) => name === objectName)?.id;
   return useQuery({
-    queryKey: [...key, 'record-starts', objectType],
-    queryFn:
-      supported && objectType
-        ? async ({ signal }) => {
-            const items: AgentSummary[] = [];
-            let cursor: string | undefined;
-            do {
-              const page = await api.agents({
-                objectType,
-                limit: 100,
-                ...(cursor && { cursor }),
-                signal,
-              });
-              items.push(...page.items);
-              cursor = page.nextCursor ?? undefined;
-            } while (cursor);
-            return items;
-          }
-        : skipToken,
+    queryKey: [...key, 'record-starts', objectName],
+    queryFn: supported
+      ? ({ signal }) => everyPage((page) => api.agents({ ...page, objectType: objectName, signal }))
+      : skipToken,
+    staleTime: 60_000,
     select: (items) =>
       items.flatMap(({ id, recordAction }): AgentStart[] =>
         recordAction ? [{ agentId: id, action: recordAction }] : [],

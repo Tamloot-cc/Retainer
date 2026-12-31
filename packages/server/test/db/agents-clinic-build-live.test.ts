@@ -3,12 +3,13 @@ import { join } from 'node:path';
 import { createAgentApp } from '@retainer/agent/runtime';
 import { afterAll, beforeAll, describe, it, vi } from 'vitest';
 import { ORIGIN } from '../helpers/accounts.js';
+import { RUNTIME_SECRET } from '../helpers/agent.js';
 import { outsideBuilder } from '../helpers/agent-builder.js';
 import { agentClients } from '../helpers/agent-clients.js';
 import { PAGES_ORIGIN, required } from '../helpers/agents.js';
 import { REQUEST } from '../helpers/clinic-evals/clinic.js';
 import { type Clock, startClock } from '../helpers/clinic-evals/clock.js';
-import { openStage, type Stage } from '../helpers/clinic-evals/stage.js';
+import { clinicSuite, type Stage } from '../helpers/clinic-evals/stage.js';
 import { createTestDatabase, type TestDatabase } from '../helpers/db.js';
 
 /**
@@ -21,22 +22,9 @@ import { createTestDatabase, type TestDatabase } from '../helpers/db.js';
  */
 const live = process.env.RETAINER_AGENTS_LIVE === '1';
 const out = process.env.RETAINER_CLINIC_OUT;
-const RUNTIME_SECRET = 'agent-runtime-secret-0123456789abcdef0123456789';
 
 describe.skipIf(!live)('the clinic’s agent, built from its request', () => {
-  let db: TestDatabase;
-  let clock: Clock;
-  beforeAll(async () => {
-    delete process.env.ANTHROPIC_BASE_URL;
-    vi.stubEnv('RETAINER_AGENTS', 'true');
-    db = await createTestDatabase();
-    clock = await startClock(db);
-  });
-  afterAll(async () => {
-    clock?.stop();
-    await db?.drop();
-    vi.unstubAllEnvs();
-  });
+  const scene = clinicSuite();
 
   /** What was built, saved for the cases, and whether it was tried and nothing left. */
   async function built(s: Stage, name: string, story: unknown) {
@@ -64,26 +52,22 @@ describe.skipIf(!live)('the clinic’s agent, built from its request', () => {
     await s.person('Leo Ruiz', { guardian: parent, stage: 'patient', concern: 'Back pain' });
     await s.person('Dana Cole', { phones: s.phone(), emails: 'dana@example.com', stage: 'new' });
   }
-  const run = (name: string, build: (s: Stage) => Promise<unknown>) =>
-    it(`${name} builds it`, async () => {
-      await clock.set('2027-01-11T15:05:00Z');
-      const s = await openStage(db, clock, `build-${name}`);
-      let error: unknown;
-      try {
+  const run = (name: string, build: (s: Stage, db: TestDatabase) => Promise<unknown>) =>
+    scene(
+      `${name} builds it`,
+      async (s, db) => {
         await people(s);
-        await built(s, name, await build(s));
-      } catch (thrown) {
-        error = thrown;
-      }
-      await s.close(error);
-    }, 2_400_000);
+        await built(s, name, await build(s, db));
+      },
+      { timeout: 2_400_000 },
+    );
 
-  run('outside', async (s) => {
+  run('outside', async (s, db) => {
     const clients = await agentClients(db, { world: s.w, deps: { pagesOrigin: PAGES_ORIGIN } });
     return outsideBuilder(await clients.mcp(s.w.ada, true), 120)(REQUEST);
   });
 
-  run('assistant', async (s) => {
+  run('assistant', async (s, db) => {
     let api: Awaited<ReturnType<typeof agentClients>>['app']['api'];
     const role = createAgentApp({
       apiOrigin: ORIGIN,

@@ -95,9 +95,6 @@ function Buttons() {
 }
 
 it('finds a button on any page of the list of agents', async () => {
-  vi.spyOn(api, 'agentCapabilities').mockResolvedValue({
-    recordTypes: [{ id: 'type', name: 'person' }],
-  } as never);
   const action = { objectTypeId: 'type', label: 'Start follow-up', goal: 'Follow up.' };
   const list = vi
     .spyOn(api, 'agents')
@@ -124,5 +121,7 @@ it('finds a button on any page of the list of agents', async () => {
     </QueryClientProvider>,
   );
   expect(await screen.findByText('b')).toBeTruthy();
-  expect(list).toHaveBeenLastCalledWith(expect.objectContaining({ cursor: 'two' }));
+  expect(list).toHaveBeenLastCalledWith(
+    expect.objectContaining({ objectType: 'person', cursor: 'two' }),
+  );
 });

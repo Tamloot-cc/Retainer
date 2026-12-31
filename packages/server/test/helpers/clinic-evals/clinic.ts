@@ -22,8 +22,8 @@ The agent is our coordinator, on WhatsApp, the phone and email. It should:
 2. Confirm every visit that is booked or moved, once, whoever booked it: the agent in a chat or on a call, or one of us in Retainer. Use the template visit_confirmed when we cannot write freely.
 3. Remind the family once, the day before the visit, with the template visit_reminder. Go by the visit as it is then: not the old time of a moved visit, and nothing for a cancelled one.
 4. When a recorded meeting arrives, fill in the patient's card: "Main concern", "Exercises at home" and "Follow-up due", citing the meeting. Create the patient if they are new. Contact nobody then. If it is not clear which patient it was about, change nothing and add a task for us.
-5. Send the family the link to the patient's card, the page "Your card", with the template card_ready, when one of us asks for it. The link always shows the current card, so it is sent once and not again when we correct the card.
-6. When a follow-up is due, invite the family to book it. The card has to have been sent first. It must be impossible to do it in the other order.
+5. Send the family the link to the patient's card, the page "Your card", with the template card_ready, when one of us asks for it or a follow-up needs it. The link always shows the current card, so it is sent once and not again when we correct the card.
+6. When a follow-up is due, invite the family to book it. The card goes out first: if nobody has sent it by then, send it yourself, and invite them after it. It must be impossible to do it in the other order.
 7. When a patient's stage becomes Qualified, introduce yourself to the family with the template introduction and ask for the scan if "Scan received" is empty. Go on when the scan is there, and if it is not there after five days ask once more. Then offer times.
 
 Rules:

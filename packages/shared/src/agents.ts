@@ -1005,10 +1005,11 @@ export type AssignmentAction = {
 };
 export const agentFilterSchema = z.strictObject({
   objectType: z
-    .uuid()
+    .string()
+    .min(1)
     .optional()
     .describe(
-      'A record type’s ID: only the agents that are on and have a start button on its records.',
+      'A record type’s ID or API name: only the agents that are on and have a start button on its records.',
     ),
 });
 export type AgentFilter = z.infer<typeof agentFilterSchema>;

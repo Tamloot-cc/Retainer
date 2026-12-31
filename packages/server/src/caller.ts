@@ -91,8 +91,7 @@ export type WrittenRecord = {
   caller: Caller;
   record: { id: string; object: CompiledObject };
   /** The fields whose value the write set. One that waits for review is left out. */
-  writes: ReadonlyMap<FieldState, unknown>;
-  created: boolean;
+  fields: readonly FieldState[];
 };
 
 export type CallerPerson = {

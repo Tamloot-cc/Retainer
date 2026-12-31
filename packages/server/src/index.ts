@@ -39,11 +39,10 @@ import { log, setLogLevel } from './log.js';
 import { bootstrap, firstBootBanner } from './operator/bootstrap.js';
 import { rebuildLinkedInIdentifiers } from './records/rebuild-linkedin.js';
 import { rebuildSearchText } from './records/rebuild-search.js';
-import { sweepAgentCalls } from './worker/agent-calls.js';
-import { startWorker } from './worker/index.js';
+import { startWorker, sweepCalls } from './worker/index.js';
 import { startMailer } from './worker/mail.js';
 import { startPurger } from './worker/purge.js';
-import { customerWorkerLines, sweepVoiceAgents } from './worker/voice-agents.js';
+import { customerWorkerLines } from './worker/voice-agents.js';
 import { upgradeWorkspaces } from './workspaces/upgrade.js';
 
 // The agent runtime (docs/specs/agent.md §4.3, §13) runs alone: it opens no
@@ -227,12 +226,7 @@ if (config.RETAINER_ROLE === 'api') {
     let stopped = false;
     let running = Promise.resolve();
     const timer = setInterval(() => {
-      running = running
-        .then(() => sweepVoiceAgents(linesSql, () => stopped, lines))
-        .then(() => sweepAgentCalls(linesSql, () => stopped))
-        .catch((error: unknown) =>
-          log.error(`Customer conversation maintenance failed: ${(error as Error).message}`),
-        );
+      running = running.then(() => sweepCalls(linesSql, () => stopped, lines));
     }, 30_000);
     stops.push(async () => {
       stopped = true;

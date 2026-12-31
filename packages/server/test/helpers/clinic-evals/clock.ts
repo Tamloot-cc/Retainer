@@ -66,7 +66,6 @@ export async function startClock(db: TestDatabase) {
     await admin`update clock.shift set ms=${offset}`;
   };
   return {
-    now: () => new Date(),
     /** Sets the time. */
     set: (at: string | number) => shift(new RealDate(at).getTime() - RealDate.now()),
     stop() {

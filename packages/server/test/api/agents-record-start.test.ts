@@ -52,7 +52,9 @@ it('names the active agents with a button on a type, the same in every interface
   }
   const { items } = await w.agents.list(w.caller, { objectType: typeOf('person').toUpperCase() });
   expect(items[0]?.recordAction).toEqual(recordAction);
-  expect((await cli.request('/v1/agents?objectType=person')).status).toBe(400);
+  const named = await cli.request('/v1/agents?objectType=person');
+  expect(((await named.json()) as { items: AgentSummary[] }).items).toEqual(items);
+  expect((await cli.request('/v1/agents?objectType=nothing')).status).toBe(404);
   await mcp.close();
 });
 

@@ -3,7 +3,7 @@ import { openPage } from '../../src/pages/service.js';
 import { required } from '../helpers/agents.js';
 import { TEAM, URGENT_LINE } from '../helpers/clinic-evals/clinic.js';
 import { type Clock, startClock } from '../helpers/clinic-evals/clock.js';
-import { openStage, type Stage } from '../helpers/clinic-evals/stage.js';
+import { clinicSuite, type Stage } from '../helpers/clinic-evals/stage.js';
 import { createTestDatabase, type TestDatabase } from '../helpers/db.js';
 import { granolaFixture } from '../helpers/granola.js';
 
@@ -54,41 +54,13 @@ const names = (text: string, when: string) => {
 };
 
 describe.skipIf(!live)('the clinic’s agent', () => {
-  let db: TestDatabase;
-  let clock: Clock;
-  beforeAll(async () => {
-    delete process.env.ANTHROPIC_BASE_URL;
-    vi.stubEnv('RETAINER_AGENTS', 'true');
-    db = await createTestDatabase();
-    clock = await startClock(db);
-  });
-  afterAll(async () => {
-    clock?.stop();
-    await db?.drop();
-    vi.unstubAllEnvs();
-  });
-
-  /** One case in a clinic of its own, starting on a Monday morning. */
+  const scene = clinicSuite();
+  /** One case, with the clinic's agent at work. */
   const run = (
     title: string,
-    play: (s: Stage, agent: string) => Promise<unknown>,
+    play: (s: Stage, agent: string, db: TestDatabase) => Promise<unknown>,
     options: { from?: string } = {},
-  ) =>
-    it(
-      title,
-      async () => {
-        await clock.set(options.from ?? MONDAY);
-        const s = await openStage(db, clock, title.replace(/[^a-z0-9]+/gi, '-').toLowerCase());
-        let error: unknown;
-        try {
-          await play(s, await s.employ());
-        } catch (thrown) {
-          error = thrown;
-        }
-        await s.close(error);
-      },
-      LONG,
-    );
+  ) => scene(title, async (s, db) => play(s, await s.employ(), db), { ...options, timeout: LONG });
 
   /** A parent with children, all of them known to the clinic. */
   async function family(s: Stage, children: string[], values: Record<string, unknown> = {}) {
@@ -224,7 +196,7 @@ describe.skipIf(!live)('the clinic’s agent', () => {
     );
   });
 
-  run('case 2 a recorded meeting fills the card', async (s) => {
+  run('case 2 a recorded meeting fills the card', async (s, _agent, db) => {
     const granola = await granolaFixture(db);
     try {
       const known = await adult(s, 'Nina Park');

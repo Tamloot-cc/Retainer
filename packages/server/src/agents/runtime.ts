@@ -61,7 +61,6 @@ import { modelUsd } from './prices.js';
 import { routineDelivery, runRoutine } from './routines.js';
 import {
   AgentRun,
-  AnswersSpent,
   type EndingRefusal,
   noEnding,
   Pending,
@@ -390,7 +389,7 @@ export class AgentRuntime {
       });
       return { ended: view(settled) };
     }
-    if (state.answers >= RUN_ANSWERS) return { ended: view(await run.fail(new AnswersSpent())) };
+    if (state.answers >= RUN_ANSWERS) return { ended: view(await run.fail(noEnding())) };
     return { answersLeft: RUN_ANSWERS - state.answers };
   }
 
@@ -546,7 +545,7 @@ export class AgentRuntime {
     const step = agentRunStepSchema.parse(raw);
     const run = this.run(lease);
     try {
-      if (step.number > RUN_ANSWERS) throw new AnswersSpent();
+      if (step.number > RUN_ANSWERS) throw noEnding();
       const decided: Decided[] = [];
       let ending: AgentEnding | null = null;
       const { usage, ...answer } = step;
@@ -619,7 +618,7 @@ export class AgentRuntime {
         },
       );
       // A model turn that stops without a tool call cannot end the run.
-      if (!step.calls.length) throw step.number === RUN_ANSWERS ? new AnswersSpent() : noEnding();
+      if (!step.calls.length) throw noEnding();
       return {
         calls: saved.calls.map((action) => ({
           actionId: action.id,

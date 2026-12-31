@@ -1,9 +1,17 @@
 import { setTimeout as delay } from 'node:timers/promises';
 import Anthropic from '@anthropic-ai/sdk';
-import { modelUsd } from '../../src/agents/prices.js';
+import { type ModelUsage, modelUsd } from '../../src/agents/prices.js';
 import type { McpTestClient } from './app.js';
 
 const MODEL = 'claude-sonnet-5-6';
+export const usageOf = (model: string, usage: Anthropic.Usage): ModelUsage => ({
+  model,
+  inputTokens: usage.input_tokens,
+  outputTokens: usage.output_tokens,
+  cacheReadTokens: usage.cache_read_input_tokens ?? 0,
+  cacheWriteTokens: usage.cache_creation_input_tokens ?? 0,
+});
+
 export type Built = {
   tools: number;
   turns: number;
@@ -39,16 +47,7 @@ export function outsideBuilder(client: McpTestClient, maxTurns = 90) {
           messages,
         })
         .finalMessage();
-      const { usage } = answer;
-      built.usd += modelUsd(
-        {
-          inputTokens: usage.input_tokens,
-          outputTokens: usage.output_tokens,
-          cacheReadTokens: usage.cache_read_input_tokens ?? 0,
-          cacheWriteTokens: usage.cache_creation_input_tokens ?? 0,
-        },
-        MODEL,
-      );
+      built.usd += modelUsd(usageOf(MODEL, answer.usage), MODEL);
       messages.push({ role: 'assistant', content: answer.content });
       const results: Anthropic.ToolResultBlockParam[] = [];
       for (const block of answer.content) {

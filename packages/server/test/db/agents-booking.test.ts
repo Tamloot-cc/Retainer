@@ -1,7 +1,9 @@
 import type { AgentDefinition } from '@retainer/shared';
 import { describe, expect, it } from 'vitest';
 import { agentsGuide } from '../../src/agents/guide.js';
+import { inWorkspace } from '../../src/db/tx.js';
 import { createRecord } from '../../src/records/service.js';
+import { runSchemaChange } from '../../src/schema-engine/engine.js';
 import { phoneWorld } from '../helpers/agent-calls.js';
 import { clinicOf, inDays, later } from '../helpers/agent-clinic.js';
 import { codeWorld } from '../helpers/agent-code.js';
@@ -263,6 +265,58 @@ it('checks a visit linked to a meeting too, for a member of recordsOnlyMembers',
     }),
   );
   expect(answers.filter(Boolean)).toMatchObject([{ code: 'slot_unavailable' }]);
+});
+
+it('checks an event that takes time too, which is logged and not upserted', async () => {
+  const w = await agentWorld(db);
+  const clinic = await clinicOf(w);
+  const change = await inWorkspace(w.sql, w.workspaceId, (tx) =>
+    runSchemaChange(tx, {
+      workspaceId: w.workspaceId,
+      actor: w.caller.actor,
+      scopes: ['schema:write', 'admin'],
+      operations: [
+        {
+          op: 'create_object',
+          object: {
+            class: 'event',
+            nameSingular: 'consultation',
+            namePlural: 'consultations',
+            labelSingular: 'Consultation',
+            labelPlural: 'Consultations',
+            fields: [
+              { name: 'from', label: 'From', type: 'date_time' },
+              { name: 'until', label: 'Until', type: 'date_time' },
+              { name: 'host', label: 'Host', type: 'member' },
+            ],
+            calendar: { start: 'from', end: 'until', blocks: { field: 'host' } },
+          },
+        },
+      ],
+    }),
+  );
+  expect(change.status, JSON.stringify(change)).toBe('applied');
+  await clinic.visit(NINE, w.eve.id);
+  const agent = await w.agent({ tools: ['log_event'] });
+  const log = (from: string) =>
+    call('log_event', {
+      type: 'consultation',
+      channel: 'phone',
+      title: 'Consultation',
+      occurredAt: new Date(Date.now() - 60_000).toISOString(),
+      fields: { from, until: later(from, 1), host: w.eve.id },
+    });
+  await w.run(await w.start(agent.id), [
+    log(NINE),
+    (turn) => {
+      expectError(turn, 'slot_unavailable');
+      return log(later(NINE, 3));
+    },
+    (turn) => {
+      expect(result(turn).error).toBeUndefined();
+      return finish();
+    },
+  ]);
 });
 
 it('the guide’s function offers three free times inside opening hours', async () => {

@@ -158,6 +158,10 @@ export async function withWrite<T>(
               workspace?.settings.confidenceThreshold ?? DEFAULT_CONFIDENCE_THRESHOLD,
             person,
             changes,
+            ...(assignment?.written && {
+              written: (record, fields) =>
+                assignment.written?.(tx, { schema, caller, record, fields }),
+            }),
           });
           // Merge and deletion lock records before fencing their Jobs. Take both
           // the parent and extension row fences after the record locks as well.
@@ -344,7 +348,7 @@ export async function createRecord(
     const cited = await citeSource(tx, context, source);
     const writes = prepareValues(object, values, 'create');
     const record = await insertRecord(tx, context, object);
-    const fields = await writeChecked(tx, caller, context, object, record, writes, true, cited);
+    const fields = await writeFields(tx, context, object, record, writes, cited);
     const response: WriteResponse = {
       id: record.id,
       created: true,
@@ -354,28 +358,6 @@ export async function createRecord(
     if (claimId) await storeIdempotentResult(tx, claimId, response);
     return response;
   });
-}
-
-/** Writes the fields, and lets a write of an agent's run be looked at while it can be undone. */
-async function writeChecked(
-  tx: Tx,
-  caller: Caller,
-  context: WriteContext,
-  object: CompiledObject,
-  record: Parameters<typeof writeFields>[3],
-  writes: Parameters<typeof writeFields>[4],
-  created: boolean,
-  options: WriteOptions,
-) {
-  const fields = await writeFields(tx, context, object, record, writes, options);
-  await caller.assignment?.written?.(tx, {
-    schema: context.schema,
-    caller,
-    record: { id: record.id, object },
-    writes: new Map([...writes].filter(([field]) => fields[field.name] === 'applied')),
-    created,
-  });
-  return fields;
 }
 
 export const upsertInputSchema = z.strictObject({
@@ -504,7 +486,7 @@ export async function upsertRecord(
             });
           }
           const writes = prepareValues(object, input.values, 'update');
-          const fields = await writeChecked(tx, caller, context, object, record, writes, false, {
+          const fields = await writeFields(tx, context, object, record, writes, {
             ...cited,
             ...(input.expectedUpdatedAt ? { expectedUpdatedAt: input.expectedUpdatedAt } : {}),
           });
@@ -530,7 +512,7 @@ export async function upsertRecord(
         const writes = prepareValues(object, values, 'create');
         creatingWith = match?.field;
         const record = await insertRecord(tx, context, object);
-        const fields = await writeChecked(tx, caller, context, object, record, writes, true, cited);
+        const fields = await writeFields(tx, context, object, record, writes, cited);
         return {
           id: record.id,
           created: true,
@@ -566,7 +548,7 @@ export async function patchRecord(
     const object = objectOf(context.schema, record);
     await checkWriteStamp(tx, context, object, Object.keys(input.values), input.bindings);
     const writes = prepareValues(object, input.values, 'update');
-    const fields = await writeChecked(tx, caller, context, object, record, writes, false, {
+    const fields = await writeFields(tx, context, object, record, writes, {
       ...cited,
       ...(input.expectedUpdatedAt ? { expectedUpdatedAt: input.expectedUpdatedAt } : {}),
     });

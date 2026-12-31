@@ -59,14 +59,8 @@ export class Pending extends Error {
   }
 }
 
-const NO_ENDING = 'The run did not end with wait, ask or finish.';
-export const noEnding = () => new AppError(409, 'run_no_ending', NO_ENDING);
-/** The run used all its answers and has no ending. */
-export class AnswersSpent extends AppError {
-  constructor() {
-    super(409, 'run_no_ending', NO_ENDING);
-  }
-}
+export const noEnding = () =>
+  new AppError(409, 'run_no_ending', 'The run did not end with wait, ask or finish.');
 
 export type RunPorts = {
   sql: Sql;
@@ -130,11 +124,20 @@ export class AgentRun {
     return this.test;
   }
 
+  /** The model answers saved in every attempt of this run. */
+  private async answers() {
+    const [run] = await this.tx(
+      (tx) => tx<{ model_answers: number }[]>`select model_answers from job_runs
+        where workspace_id=${this.lease.workspaceId} and id=${this.lease.runId}`,
+    );
+    return run?.model_answers ?? 0;
+  }
+
   /** Ends a run that cannot go on. A lost lease is not this worker's to end. */
   async fail(error: unknown): Promise<JobSettlement> {
     if (!(error instanceof AppError) || error.code === 'stale_lease') throw error;
-    // Another attempt would have no answers either: they are counted over all of them.
-    const again = !(error instanceof AnswersSpent);
+    // Out of answers, another attempt would have none either: they are counted over all of them.
+    const again = error.code !== 'run_no_ending' || (await this.answers()) < RUN_ANSWERS;
     return this.ports.engine.fail(this.lease, error.code, error.message, { again });
   }
 
