@@ -34,9 +34,9 @@ export async function receiveWhatsApp(
     select retainer_customer_message_workspace(${message.to},${message.sid}) as workspace`;
   const workspaceId = route?.workspace;
   if (!workspaceId) return;
-  const done = await untilStill(sql, workspaceId, async (tx) => {
-    return { prompt: await receive(tx, workspaceId, message) };
-  });
+  const done = await untilStill(sql, workspaceId, async (tx) => ({
+    prompt: await receive(tx, workspaceId, message),
+  }));
   // Twilio sends it again, and nothing of it was kept.
   if (!done) throw new Error('the owner of a WhatsApp conversation kept changing');
   return done.prompt;
@@ -78,17 +78,19 @@ async function receive(tx: Tx, workspaceId: string, message: ReceivedMessage) {
   const expected = hidden ? undefined : await addressOwner(tx, workspaceId, address);
   const answering =
     hidden || expected ? undefined : await answeringTrigger(tx, workspaceId, 'whatsapp', number.id);
-  // Without a trigger there is no agent, and only the locks of the configuration are taken.
+  // Only the signed webhook supplies WaId.
   const phone =
     message.verifiedPhone && message.from === `+${message.verifiedPhone}`
       ? message.verifiedPhone
       : undefined;
+  // The member is locked after the schema and before the configuration, as every start does.
   await lockSchemaShared(tx, workspaceId);
   const [candidate] = phone
     ? await tx<{ user_id: string }[]>`select user_id from agent_whatsapp_links
-    where workspace_id=${workspaceId} and phone=${phone} and phone_match`
+        where workspace_id=${workspaceId} and phone=${phone} and phone_match`
     : [];
   if (candidate) await lockJobMember(tx, workspaceId, candidate.user_id);
+  // Without a trigger there is no agent, and only the locks of the configuration are taken.
   const version = await beginStart(tx, workspaceId, answering?.plan_id ?? null, []);
   // The configuration is locked now, and an operator changes a number only under that lock.
   if ((await receiving())?.id !== number.id) throw new Moved();
@@ -102,23 +104,12 @@ async function receive(tx: Tx, workspaceId: string, message: ReceivedMessage) {
   const owner = await addressOwner(tx, workspaceId, address);
   if (owner?.jobId !== expected?.jobId) throw new Moved();
   const { records, targets } = await personTargets(tx, workspaceId, message.from);
-  // Only the signed webhook supplies WaId. A CRM match could be a shared customer line.
+  // A CRM match could be a shared customer line.
   const teammate =
     !records.length && phone && candidate
       ? await linkedTeammate(tx, workspaceId, phone, message.at)
       : undefined;
   if (teammate && teammate.id !== candidate?.user_id) throw new Moved();
-  const deliver = (planId: string, jobId: string, payload: JobInput) =>
-    routeJobDelivery(tx, workspaceId, {
-      planId,
-      sourceKind: 'whatsapp_message',
-      sourceScope: number.id,
-      sourceId: message.sid,
-      kind: 'message',
-      payload,
-      jobIds: [jobId],
-    });
-  const body = message.body.trim();
   if (teammate) {
     const plan = owner?.planId ?? answering?.plan_id;
     if (!plan && message.quotedSid !== undefined) return;
@@ -132,12 +123,20 @@ async function receive(tx: Tx, workspaceId: string, message: ReceivedMessage) {
     messageId: message.sid,
     from: message.from,
     ...(teammate ? { teammate } : message.profileName ? { name: message.profileName } : {}),
-    text: messageText({ text: body || null, attachment: message.attachment }),
+    text: messageText({ text: message.body.trim() || null, attachment: message.attachment }),
     records,
     targets,
   }) as JobInput;
   if (owner) {
-    const { disposition } = await deliver(owner.planId, owner.jobId, said);
+    const { disposition } = await routeJobDelivery(tx, workspaceId, {
+      planId: owner.planId,
+      sourceKind: 'whatsapp_message',
+      sourceScope: number.id,
+      sourceId: message.sid,
+      kind: 'message',
+      payload: said,
+      jobIds: [owner.jobId],
+    });
     // It ended since it was read.
     if (disposition !== 'delivered') throw new Moved();
     return;

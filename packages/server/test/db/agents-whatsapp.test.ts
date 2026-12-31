@@ -14,14 +14,17 @@ afterEach(() => setAgentWake(undefined));
 
 const text = (to: string, body: string) => call('whatsapp_send', { to, text: body });
 const waits = call('wait', { for: 'reply', note: 'Waiting for their answer.' });
+/** A phone the member linked three days ago and used yesterday. */
+const linkPhone = (w: Awaited<ReturnType<typeof whatsappWorld>>, userId: string, phone: string) =>
+  w.owner`insert into agent_whatsapp_links(workspace_id,user_id,phone,activated_at,last_used_at)
+    values(${w.workspaceId},${userId},${phone.slice(1)},now()-interval '3 days',now()-interval '1 day')`;
 
 describe('receiving', () => {
   it('binds a quote to the sending assignment and chat, then applies a numbered choice once', async () => {
     const w = await whatsappWorld(db);
     const phone = newPhone();
     const agent = await w.agent(w.answering);
-    await w.owner`insert into agent_whatsapp_links(workspace_id,user_id,phone,activated_at,last_used_at)
-      values(${w.workspaceId},${w.ada.id},${phone.slice(1)},now()-interval '3 days',now()-interval '1 day')`;
+    await linkPhone(w, w.ada.id, phone);
     const extra = { WaId: phone.slice(1), ProfileName: 'External' };
 
     await w.write(phone, 'Hello', { extra });
@@ -37,8 +40,7 @@ describe('receiving', () => {
     await w.write(phone, 'Unknown.', { extra: { ...extra, OriginalRepliedMessageSid: newSid() } });
     expect((await w.inbox(chat)).at(-1)?.payload).toMatchObject({ text: 'Look again.' });
     const foreign = newPhone();
-    await w.owner`insert into agent_whatsapp_links(workspace_id,user_id,phone,activated_at,last_used_at)
-      values(${w.workspaceId},${w.eve.id},${foreign.slice(1)},now()-interval '3 days',now()-interval '1 day')`;
+    await linkPhone(w, w.eve.id, foreign);
     await w.write(foreign, 'Wrong chat.', { extra: { ...quote, WaId: foreign.slice(1) } });
     expect((await w.inbox(chat)).at(-1)?.payload).toMatchObject({ text: 'Look again.' });
     const media = await w.write(phone, '', {
@@ -62,13 +64,11 @@ describe('receiving', () => {
     const w = await whatsappWorld(db);
     const phone = newPhone();
     const agent = await w.agent(w.answering);
-    await w.owner`insert into agent_whatsapp_links(workspace_id,user_id,phone,activated_at,last_used_at)
-      values(${w.workspaceId},${w.ada.id},${phone.slice(1)},now()-interval '3 days',now()-interval '1 day')`;
+    await linkPhone(w, w.ada.id, phone);
     const extra = { WaId: phone.slice(1), ProfileName: 'External' };
 
     const other = newPhone();
-    await w.owner`insert into agent_whatsapp_links(workspace_id,user_id,phone,activated_at,last_used_at)
-      values(${w.workspaceId},${w.eve.id},${other.slice(1)},now()-interval '3 days',now()-interval '1 day')`;
+    await linkPhone(w, w.eve.id, other);
     const id = await w.start(agent.id, { goal: 'Choose a day.' });
     await w.run(id, [call('ask', { question: 'Which day?' })]);
     const question = required((await w.agents.getAssignment(w.caller, id)).openItems.questions[0]);
@@ -89,8 +89,7 @@ describe('receiving', () => {
     const w = await whatsappWorld(db);
     const phone = newPhone();
     const agent = await w.agent(w.answering);
-    await w.owner`insert into agent_whatsapp_links(workspace_id,user_id,phone,activated_at,last_used_at)
-      values(${w.workspaceId},${w.ada.id},${phone.slice(1)},now()-interval '3 days',now()-interval '1 day')`;
+    await linkPhone(w, w.ada.id, phone);
     const extra = { WaId: phone.slice(1), ProfileName: 'External' };
     await w.write(phone, 'Move it to Monday.', { extra });
     const lastUsed = () =>

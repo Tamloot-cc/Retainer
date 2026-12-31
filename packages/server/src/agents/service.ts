@@ -1013,16 +1013,13 @@ export class Agents {
       const member = await this.member(tx, caller, 'answer a question');
       await lockJobConfiguration(tx, ws);
       const job = await this.assignment(tx, ws, id, true);
-      return answerLocked(
-        tx,
-        ws,
-        job,
-        uuid.parse(questionId),
+      return answerLocked(tx, ws, job, {
+        questionId: uuid.parse(questionId),
         answer,
-        member,
-        caller.actor,
-        who(caller, member),
-      );
+        userId: member.userId,
+        actor: caller.actor,
+        by: who(caller, member),
+      });
     });
   }
 

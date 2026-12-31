@@ -11,12 +11,24 @@ export async function answerLocked(
   tx: Tx,
   ws: string,
   job: JobView,
-  questionId: string,
-  answer: AnswerQuestionInput,
-  member: { userId: string },
-  actor: Actor,
-  by: Actor,
-  source?: { channel: 'whatsapp'; messageId: string },
+  {
+    questionId,
+    answer,
+    userId,
+    actor,
+    by,
+    source,
+  }: {
+    questionId: string;
+    answer: AnswerQuestionInput;
+    /** The member who answers. */
+    userId: string;
+    /** Who the answer is recorded under. */
+    actor: Actor;
+    /** Who the assignment is told answered. */
+    by: Actor;
+    source?: { channel: 'whatsapp'; messageId: string };
+  },
 ) {
   const [question] = await tx<
     {
@@ -29,7 +41,7 @@ export async function answerLocked(
         where workspace_id=${ws} and job_id=${job.id} and id=${questionId} for update`;
   if (!question) throw notFound('question');
   // A question is answered by the member it was put to, as in Jobs.
-  if (question.recipient_user_id && question.recipient_user_id !== member.userId)
+  if (question.recipient_user_id && question.recipient_user_id !== userId)
     throw forbidden('This question was put to another member.');
   const payload = {
     questionId,
