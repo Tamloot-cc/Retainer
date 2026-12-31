@@ -273,9 +273,17 @@ async function holdWork(tx: Tx, job: JobView, reason: 'invalid_stop_rule' | 'mod
   const [plan] =
     await tx`select active_version_id from job_plans where workspace_id=${job.workspace_id} and id=${job.plan_id}`;
 
+  const routineWaiting =
+    reason === 'model_budget' &&
+    (
+      await tx`select 1 from job_inbox
+    where workspace_id=${job.workspace_id} and job_id=${job.id} and handled_at is null
+    and run_id is null and payload ? 'routine' limit 1`
+    ).length > 0;
   return flagJob(tx, job, reason, {
     failures: job.failure_streak,
-    retryAt: plan?.active_version_id !== job.version_id ? await jobClock(tx) : null,
+    retryAt:
+      routineWaiting || plan?.active_version_id !== job.version_id ? await jobClock(tx) : null,
     newsAt: null,
   });
 }
@@ -558,7 +566,11 @@ export class JobEngine {
         where workspace_id=${workspaceId} and job_id=${jobId} and handled_at is null and run_id is null
         order by job_inbox.seq`;
       // The run past the limit is there to read a call, not for a routine that waited longer.
-      const pending = claimable(waiting, !!job.final_due_at || used >= job.limits.maxRuns);
+      const last = !!job.final_due_at || used >= job.limits.maxRuns;
+      // A held model delivery must not starve deterministic routines.
+      const routine =
+        !last && job.state_reason === 'model_budget' && waiting.find((item) => item.routine);
+      const pending = routine ? [routine] : claimable(waiting, last);
       if (!pending.length) {
         // Nothing to run, so nothing left to retry: access is back, or the work was withdrawn.
         await tx`update jobs set next_run_at=null,${noError(tx)} where id=${jobId}`;
