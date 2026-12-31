@@ -234,6 +234,19 @@ test('a member runs an agent from its page, Home and a record', async ({
   await page.getByRole('button', { name: 'Pause' }).click();
   await expect(page.getByRole('button', { name: 'Resume' })).toBeVisible();
 
+  // What code can do is not known before its check, and is not said to be nothing.
+  const coded = await w.agents.create(w.caller, {
+    name: 'With code',
+    description: 'Looks things up.',
+    definition: w.definition({ code: 'export const tools = {};', tools: [], channels: {} }),
+  });
+  expect(coded.versionId).toBeNull();
+  await page.goto(`${app}/agents/${coded.id}?tab=setup`);
+  await expect(
+    page.getByText('What its own code can do shows here once the check passes'),
+  ).toBeVisible();
+  await expect(page.getByText(/Only what every agent can/)).toHaveCount(0);
+
   await saveLanguage(accounts.owner, w.ada.email, 'he');
   for (const [name, path] of [
     ['list', '/agents'],

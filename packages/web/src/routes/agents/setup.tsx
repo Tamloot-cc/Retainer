@@ -190,6 +190,8 @@ function Can({ agent, definition }: { agent: AgentDetail; definition: AgentDefin
   const agentView = useAgentView();
   const { extensionTools } = useAgentWords();
   const version = useRunningVersion(agent);
+  // The check of a version reads what its code exports.
+  const unknown = !!definition.code && !agent.versionId;
   const rows = [
     ...definition.tools.map((name) => ({ name: name as string, label: i18n._(toolLabels[name]) })),
     ...(definition.channels.phone ? [{ name: 'phone_call', label: t`Make phone calls` }] : []),
@@ -222,11 +224,16 @@ function Can({ agent, definition }: { agent: AgentDetail; definition: AgentDefin
         <Loading>
           <Trans>Loading…</Trans>
         </Loading>
-      ) : version.error ? null : (
+      ) : version.error || unknown ? null : (
         <p className="text-muted-foreground">
           <Trans>Only what every agent can: keep notes, wait, ask and finish</Trans>
         </p>
       )}
+      {unknown ? (
+        <p className="text-muted-foreground">
+          <Trans>What its own code can do shows here once the check passes</Trans>
+        </p>
+      ) : null}
       {version.error ? (
         <QueryError
           error={version.error}

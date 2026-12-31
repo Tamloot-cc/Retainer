@@ -7660,6 +7660,10 @@ msgstr "What it tried"
 msgid "What it’s for, and how it works."
 msgstr "What it’s for, and how it works."
 
+#: src/routes/agents/setup.tsx
+msgid "What its own code can do shows here once the check passes"
+msgstr "What its own code can do shows here once the check passes"
+
 #. placeholder {0}: run.number
 #: src/routes/jobs/detail.tsx
 msgid "What run {0} did"

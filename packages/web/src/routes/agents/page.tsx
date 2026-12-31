@@ -73,7 +73,7 @@ export function AgentPage() {
 }
 
 function AgentView({ agent, failure }: { agent: AgentDetail; failure: ReactNode }) {
-  const { t } = useLingui();
+  const { t, i18n } = useLingui();
   const { session } = useWorkspace();
   const navigate = useNavigate();
   const search: AgentSearch = useSearch({ from: '/agents/$id' });
@@ -210,7 +210,7 @@ function AgentView({ agent, failure }: { agent: AgentDetail; failure: ReactNode 
         {blocked.length ? (
           <Strip
             title={t`One of the ways it starts is blocked`}
-            text={blockedTriggerText(blocked[0]?.blocked?.code)}
+            text={blockedTriggerText(blocked[0]?.blocked?.code, i18n)}
           >
             {fix}
           </Strip>
