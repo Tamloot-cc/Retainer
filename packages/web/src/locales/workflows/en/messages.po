@@ -2850,6 +2850,10 @@ msgstr "Finishing the connection."
 msgid "Fix draft"
 msgstr "Fix draft"
 
+#: src/routes/agents/words.ts
+msgid "Fix the agent’s stop rule to resume this work."
+msgstr "Fix the agent’s stop rule to resume this work."
+
 #: src/routes/automations/one-page.tsx
 msgid "Fix with agent"
 msgstr "Fix with agent"
@@ -6796,6 +6800,10 @@ msgstr "The meeting was imported. Its tasks need a destination."
 #: src/routes/extensions/run-details.ts
 msgid "The meeting was imported. Some of its tasks were not."
 msgstr "The meeting was imported. Some of its tasks were not."
+
+#: src/routes/agents/words.ts
+msgid "The model budget ran out. Check the conversation and take over."
+msgstr "The model budget ran out. Check the conversation and take over."
 
 #: src/routes/extensions/run-details.ts
 msgid "The model could not confirm a match."

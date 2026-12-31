@@ -864,6 +864,87 @@ describe('limits', () => {
     expect((await w.agents.getAssignment(w.caller, other)).state).toBe('expired');
   });
 
+  it('keeps an unreadable stop rule for repair and resumes on the corrected version', async () => {
+    const w = await agentWorld(db);
+    const schema = await inWorkspace(w.sql, w.workspaceId, (tx) => getSchema(tx, w.workspaceId));
+    const type = required(schema.objectsByName.get('person'));
+    const key = required(type.fieldsByName.get('jobTitle')).key;
+    const definition = w.definition({
+      stop: { objectTypeId: type.id, filter: { [key]: { eq: 'Stop' } } },
+    });
+    const agent = await w.agent(definition);
+    const id = await w.start(agent.id, { about: await dana(w) });
+    await w.owner`update job_plan_versions set rules=jsonb_set(rules,'{stopWhen,filter}','{"retired":{"eq":"x"}}') where plan_id=${agent.id}`;
+    expect(await w.claim(id)).toBeUndefined();
+    expect(await w.agents.getAssignment(w.caller, id)).toMatchObject({
+      state: 'waiting',
+      reason: 'invalid_stop_rule',
+    });
+    await w.agents.saveVersion(w.caller, agent.id, { definition });
+    await w.run(id, [finish('Recovered')]);
+    expect((await w.agents.getAssignment(w.caller, id)).state).toBe('done');
+  });
+
+  it('hands a question to the member and can resume after a budget increase', async () => {
+    const w = await agentWorld(db);
+    const agent = await w.agent({ limits: { days: 30, runs: 20, sends: 5, modelUsd: 0.005 } });
+    const id = await w.start(agent.id);
+    await w.run(id, [
+      call('notes_update', { notes: 'One' }),
+      call('notes_update', { notes: 'Two' }),
+      call('ask', { question: 'Please take over?' }),
+    ]);
+    const question = required((await w.agents.getAssignment(w.caller, id)).questionsForYou[0]);
+    await w.agents.saveVersion(w.caller, agent.id, { definition: w.definition() });
+    await w.agents.answer(w.caller, id, question.id, { text: 'Continue' });
+    expect((await w.run(id, [finish('Complete')])).ended.state).toBe('done');
+  });
+
+  it('settles a saved handover after losing the worker without buying a fourth answer', async () => {
+    const w = await agentWorld(db);
+    const agent = await w.agent({ limits: { days: 30, runs: 20, sends: 5, modelUsd: 0.005 } });
+    const id = await w.start(agent.id);
+    const session = required(await w.claim(id));
+    await session.open();
+    await session.answer(call('notes_update', { notes: 'One' }));
+    await session.answer(call('notes_update', { notes: 'Two' }));
+    await session.save(finish('Reached a conclusion'));
+    await w.owner`update job_runs set lease_until=clock_timestamp()-interval '1 minute',effects_until=clock_timestamp()-interval '2 minutes' where id=${session.lease.runId}`;
+    expect((await w.run(id, [])).ended.state).toBe('done');
+    expect((await w.agents.getAssignment(w.caller, id)).outcome).toBe('Reached a conclusion');
+  });
+
+  it('keeps a failed last answer visible without retrying the model', async () => {
+    const w = await agentWorld(db);
+    const agent = await w.agent({ limits: { days: 30, runs: 20, sends: 5, modelUsd: 0.005 } });
+    const id = await w.start(agent.id);
+    const session = required(await w.claim(id));
+    await session.open();
+    await session.answer(call('notes_update', { notes: 'One' }));
+    await session.answer(call('notes_update', { notes: 'Two' }));
+    expect(await w.engine.fail(session.lease, 'model_failed')).toMatchObject({
+      state: 'expired',
+      retrying: false,
+    });
+    expect((await w.agents.listAssignments(w.caller, { attention: 'mine' })).items).toMatchObject([
+      { id, reason: 'model_budget' },
+    ]);
+    expect(await w.claim(id)).toBeUndefined();
+  });
+
+  it('allows a final outcome at the model limit', async () => {
+    const w = await agentWorld(db);
+    const agent = await w.agent({ limits: { days: 30, runs: 20, sends: 5, modelUsd: 0.005 } });
+    const id = await w.start(agent.id);
+    const result = await w.run(id, [
+      call('notes_update', { notes: 'One' }),
+      call('notes_update', { notes: 'Two' }),
+      finish('Complete'),
+    ]);
+    expect(result.ended.state).toBe('done');
+    expect((await w.agents.getAssignment(w.caller, id)).outcome).toBe('Complete');
+  });
+
   it('ends the assignment when the model has cost its limit', async () => {
     const w = await agentWorld(db);
     // One answer of the scripted model costs $0.003.
@@ -872,12 +953,19 @@ describe('limits', () => {
     const session = required(await w.claim(id));
     await session.open();
     expect(await session.answer(call('notes_update', { notes: 'One.' }))).toBeUndefined();
-    // The second answer passes the limit. Its send is carried out, then the model is not asked again.
-    expect(await session.answer(send('Last one'))).toEqual({ state: 'expired', retrying: false });
+    // The second answer passes the limit. Its send is carried out, then one answer remains for handover.
+    expect(await session.answer(send('Last one'))).toBeUndefined();
+    expect(await session.answer(call('notes_update', { notes: 'Still here' }))).toEqual({
+      state: 'expired',
+      retrying: false,
+    });
     expect(w.mail.accepted.map((mail) => mail.body)).toEqual(['Last one']);
     const detail = await w.agents.getAssignment(w.caller, id);
-    expect(detail).toMatchObject({ state: 'expired', reason: 'limit_reached' });
-    expect(detail.limits.modelUsdUsed).toBeCloseTo(0.006, 6);
+    expect(detail).toMatchObject({ state: 'expired', reason: 'model_budget' });
+    expect((await w.agents.listAssignments(w.caller, { attention: 'mine' })).items).toContainEqual(
+      expect.objectContaining({ id, reason: 'model_budget' }),
+    );
+    expect(detail.limits.modelUsdUsed).toBeCloseTo(0.009, 6);
     expect(await w.claim(id)).toBeUndefined();
   });
 });

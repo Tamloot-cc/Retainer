@@ -72,6 +72,8 @@ export function nextText(
 }
 
 const reasonWords: Record<string, MessageDescriptor> = {
+  invalid_stop_rule: msg`Fix the agent’s stop rule to resume this work.`,
+  model_budget: msg`The model budget ran out. Check the conversation and take over.`,
   stop_rule: msg`Its record matches the stop rule.`,
   person_stopped: msg`Stopped on request.`,
   agent_archived: msg`Its agent was archived.`,

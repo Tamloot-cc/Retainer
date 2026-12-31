@@ -340,6 +340,8 @@ export const agentsGuide = [
   '- message_assignment gives it news or a correction. It reads it in its next run, at once.',
   '- stop_assignment ends one for good.',
   '## 5. Fix it',
+  '- Attention "mine" also lists work that needs you to take over. With model_budget, check the conversation and finish the work yourself. At the budget the model gets one final answer to hand over or finish. With invalid_stop_rule, sending is held. Correct stop in save_agent_version to resume.',
+  '- Before removing fields, options or record types used by an agent, update its triggers, stop and recordAction. Schema changes list the agents affected. Pausing gives a warning and the agent must be fixed before it can run again.',
   '- When a result is wrong or a run failed, read list_assignment_actions: each tool call with its input, and what the agent was shown. list_assignment_runs has the failure codes. Find what it misread before you change anything.',
   '- To change an agent that is on without trying it on real people: create_agent with a copy of its definition and your change, test the copy, then save_agent_version with the same definition on the live agent and archive the copy. Do not pause it for this: a paused agent misses calls.',
   '- A small change goes straight in: get_agent, then save_agent_version with the whole definition. Live assignments follow the new version from their next run. Keep undo.versionId and tell your person they can go back, with restore_agent_version or on its page. list_agent_versions has them all.',

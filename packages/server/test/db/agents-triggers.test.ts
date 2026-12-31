@@ -7,6 +7,7 @@ import { captureJobTransitions } from '../../src/job-runtime/delivery.js';
 import { JobSources } from '../../src/jobs/sources.js';
 import { createRecord, patchRecord } from '../../src/records/service.js';
 import { getSchema } from '../../src/schema/compiled.js';
+import { decideSchemaChange, runSchemaChange } from '../../src/schema-engine/engine.js';
 import { type AgentWorld, agentWorld, call, finish, required, result } from '../helpers/agents.js';
 import { useTestDatabase } from '../helpers/db.js';
 
@@ -184,6 +185,86 @@ describe.concurrent('a record change', () => {
     });
     await w.process();
     expect(await w.jobs(agent.id)).toHaveLength(1);
+  });
+
+  it('checks a proposal again when a new agent uses its field before approval', async () => {
+    const w = await world();
+    const propose = () =>
+      inWorkspace(w.sql, w.workspaceId, (tx) =>
+        runSchemaChange(tx, {
+          workspaceId: w.workspaceId,
+          actor: { type: 'agent', id: 'schema-editor' },
+          scopes: ['schema:write'],
+          operations: [{ op: 'delete_field', object: 'person', field: 'jobTitle' }],
+        }),
+      );
+    const proposal = await propose();
+    expect(proposal.status).toBe('proposed');
+    await w.agent({ triggers: [w.visited()] }, 'Check on visit');
+    const decided = await inWorkspace(w.sql, w.workspaceId, (tx) =>
+      decideSchemaChange(tx, {
+        workspaceId: w.workspaceId,
+        changeId: required(proposal.change).id,
+        actor: w.caller.actor,
+        scopes: ['admin', 'schema:write', 'read', 'write'],
+        decision: 'approve',
+      }),
+    );
+    expect(decided).toMatchObject({
+      status: 'failed',
+      change: { issues: [{ message: expect.stringContaining('Check on visit') }] },
+    });
+  });
+
+  it('names each live rule and warns about a paused agent', async () => {
+    const w = await world();
+    const stop = { objectTypeId: w.type.id, filter: { [w.title]: { eq: 'Visited' } } };
+    const first = await w.agent({ stop }, 'Stop on visit');
+    const second = await w.agent({ triggers: [w.visited()] }, 'Check on visit');
+    const remove = () =>
+      inWorkspace(w.sql, w.workspaceId, (tx) =>
+        runSchemaChange(tx, {
+          workspaceId: w.workspaceId,
+          actor: w.caller.actor,
+          scopes: ['admin', 'schema:write', 'read', 'write'],
+          operations: [{ op: 'delete_field', object: 'person', field: 'jobTitle' }],
+        }),
+      );
+    await expect(remove()).rejects.toMatchObject({
+      issues: expect.arrayContaining([
+        expect.objectContaining({ message: expect.stringContaining('Stop on visit') }),
+        expect.objectContaining({ message: expect.stringContaining('Check on visit') }),
+      ]),
+    });
+    for (const agent of [first, second])
+      await w.agents.setState(w.caller, agent.id, { state: 'paused' });
+    expect((await remove()).change?.issues).toHaveLength(2);
+  });
+
+  it('serializes activation with deleting a watched field and warns while paused', async () => {
+    const w = await world();
+    const draft = await w.agents.create(w.caller, {
+      name: 'Visit follow up',
+      definition: w.definition({ triggers: [w.visited()] }),
+    });
+    const remove = () =>
+      inWorkspace(w.sql, w.workspaceId, (tx) =>
+        runSchemaChange(tx, {
+          workspaceId: w.workspaceId,
+          actor: w.caller.actor,
+          scopes: ['admin', 'schema:write', 'read', 'write'],
+          operations: [{ op: 'delete_field', object: 'person', field: 'jobTitle' }],
+        }),
+      );
+    const activate = () => w.agents.setState(w.caller, draft.id, { state: 'on' });
+    const race = await Promise.allSettled([activate(), remove()]);
+    expect(race.filter((r) => r.status === 'fulfilled')).toHaveLength(1);
+    if (race[0]?.status === 'fulfilled') {
+      await expect(remove()).rejects.toThrow(/Visit follow up.*visited/);
+      await w.agents.setState(w.caller, draft.id, { state: 'paused' });
+      expect((await remove()).change?.issues).toMatchObject([{ requirement: 'paused_agent' }]);
+    }
+    await expect(activate()).rejects.toThrow(/visited/);
   });
 
   it('starts nothing for what happened before the agent was on, or while it was off', async () => {

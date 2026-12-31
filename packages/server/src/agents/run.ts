@@ -255,6 +255,12 @@ export class AgentRun {
   async end(finished?: SavedDecision[]): Promise<JobSettlement | undefined> {
     const decisions = finished ?? (await this.finishDecided());
     const answer = decisions.at(-1);
+    // A refused send still needs an answer on the repaired version.
+    if (
+      decisions.some((d) => d.calls.some((c) => c.error_code === 'invalid_stop_rule')) &&
+      answer?.run_id !== this.lease.runId
+    )
+      return;
     const dial = await this.savedDial(answer);
     if (!answer || (answer.ending === null && !dial)) return;
     // A function that calls somebody ends its run as `phone_call` does.

@@ -86,7 +86,13 @@ import { callsOf, liveCall } from './call-view.js';
 import type { AgentCalls } from './calls.js';
 import { builtInCodeTools, checkState, codeTypes, manifestOf } from './code.js';
 import { listConversations, readConversation } from './conversations.js';
-import { checkPhone, checkWhatsApp, conversationType, definitionMailbox } from './definition.js';
+import {
+  checkPhone,
+  checkReferences,
+  checkWhatsApp,
+  conversationType,
+  definitionMailbox,
+} from './definition.js';
 import type { ExtensionTools } from './extension-tools.js';
 import type { Mailboxes } from './mail.js';
 import { createAssignment, lockAbout, versionById } from './start.js';
@@ -712,13 +718,13 @@ export class Agents {
       } else if (!row.active_version_id || checkingFirst(row)) {
         throw unchecked(row);
       } else if (row.status === 'draft') {
-        if (row.definition) await this.checkChannels(tx, ws, row.definition);
+        if (row.definition) await this.checkFits(tx, ws, row.definition);
         await tx`update job_plans set status='active',updated_at=clock_timestamp()
           where workspace_id=${ws} and id=${row.id}`;
         // Its triggers start from now: nothing from before starts work.
         if (row.definition) await syncTriggers(tx, ws, row.id, row.definition, caller.actor);
       } else {
-        if (row.definition) await this.checkChannels(tx, ws, row.definition);
+        if (row.definition) await this.checkFits(tx, ws, row.definition);
         await setPlanPause(tx, ws, row, 'active');
         // What arrived while it was paused is due now.
         wakeAgents(ws);
@@ -729,7 +735,8 @@ export class Agents {
     return agent;
   }
 
-  private async checkChannels(tx: Tx, workspaceId: string, definition: AgentDefinition) {
+  private async checkFits(tx: Tx, workspaceId: string, definition: AgentDefinition) {
+    checkReferences(tx, workspaceId, await getSchema(tx, workspaceId), definition);
     await checkWhatsApp(tx, workspaceId, definition);
     await checkPhone(tx, workspaceId, definition, this.ports);
   }

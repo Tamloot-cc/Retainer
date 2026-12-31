@@ -27,7 +27,7 @@ import { claimJobThread, readAction, reserveJobAction } from '../job-runtime/act
 import { admitJob, liveJobMember } from '../job-runtime/authority.js';
 import { modelSpend, type SavedDecision } from '../job-runtime/decisions.js';
 import type { JobEngine } from '../job-runtime/engine.js';
-import { closeJob, isOnCall, lockJob, testOf } from '../job-runtime/state.js';
+import { isOnCall, lockJob, testOf } from '../job-runtime/state.js';
 import type {
   ClaimedJobRun,
   JobAccountBinding,
@@ -117,6 +117,12 @@ const view = (settlement: JobSettlement): AgentRunSettlement => ({
   state: settlement.state,
   retrying: settlement.retrying,
 });
+
+/** Said before the one answer left once the budget is spent. A last run can't ask: it ends for good. */
+const handoverNotice = (lastRun: boolean) =>
+  lastRun
+    ? ' The model budget is spent. Use your last answer to finish and tell the member what remains.'
+    : ' The model budget is spent. This is your only remaining answer. If work remains, use ask to hand it over to the member. Explain what is left and that you need a higher model budget to continue. Otherwise finish with the outcome. Do not wait or set timers.';
 
 /** Said near the end of a run, so the model ends it instead of having it cut off. */
 const answersWarning = (left: number) =>
@@ -358,36 +364,47 @@ export class AgentRuntime {
   /**
    * Whether the model may be asked again, and how many answers the run has
    * left. A run takes `RUN_ANSWERS`, and an assignment whose model spend
-   * passed its limit expires once its saved calls are finished (§4).
+   * passed its limit gets one last answer after its saved calls.
    */
   private async beforeModel(
     run: AgentRun,
     definition: AgentDefinition,
-  ): Promise<{ ended: AgentRunSettlement } | { ended?: undefined; answersLeft: number }> {
+  ): Promise<
+    { ended: AgentRunSettlement } | { ended?: undefined; answersLeft: number; handover?: boolean }
+  > {
     const lease = run.lease;
     const state = await this.tx(lease, async (tx) => {
+      await admitJob(tx, lease);
       const [row] = await tx<{ answers: number }[]>`select model_answers as answers from job_runs
         where workspace_id=${lease.workspaceId} and id=${lease.runId}`;
-      return {
-        answers: row?.answers ?? 0,
-        spent: await modelSpend(tx, lease.workspaceId, lease.jobId),
-      };
+      const spent = await modelSpend(tx, lease.workspaceId, lease.jobId);
+      // A raised limit gives the model its answers back.
+      if (spent < definition.limits.modelUsd)
+        await tx`update jobs set handover=null where id=${lease.jobId} and handover is not null`;
+      return { answers: row?.answers ?? 0, spent };
     });
     if (state.spent >= definition.limits.modelUsd) {
-      const closed = await this.tx(lease, async (tx) => {
+      const last = await this.tx(lease, async (tx) => {
         await admitJob(tx, lease);
         const job = await lockJob(tx, lease.workspaceId, lease.jobId);
-        // It ends after the call it is on. Money has no extra run to read that call (step 3 §6.3).
         if (!job || (await isOnCall(tx, lease.jobId))) return false;
-        return closeJob(tx, job, 'expired', 'limit_reached');
+        if (!job.handover && state.answers < RUN_ANSWERS) {
+          await tx`update jobs set handover=${tx.json({ runId: lease.runId, number: state.answers + 1 })} where id=${lease.jobId}`;
+          return true;
+        }
+        return job.handover?.runId === lease.runId && job.handover.number === state.answers + 1;
       });
-      if (closed) return { ended: { state: closed, retrying: false } };
-      const settled = await this.options.engine.settle(lease, {
-        ending: { kind: 'wait' },
-        notes: await this.notes(lease),
-        log: 'The model budget is used up. Waiting for the call to end.',
-        changed: false,
-      });
+      if (last) return { answersLeft: 1, handover: true };
+      const settled = await this.options.engine.settle(
+        lease,
+        {
+          ending: { kind: 'wait' },
+          notes: await this.notes(lease),
+          log: 'The model budget is used up. Check the conversation for unfinished work.',
+          changed: false,
+        },
+        { budgetSpent: true },
+      );
       return { ended: view(settled) };
     }
     if (state.answers >= RUN_ANSWERS) return { ended: view(await run.fail(noEnding())) };
@@ -499,7 +516,8 @@ export class AgentRuntime {
           from job_decisions where workspace_id=${lease.workspaceId} and run_id=${lease.runId}`;
       });
       // The core gives a last run when the runs or the days are used up (§4).
-      if (claimed.run.final_reason)
+      if (budget.handover) gathered.assignment.limits += handoverNotice(!!claimed.run.final_reason);
+      else if (claimed.run.final_reason)
         gathered.assignment.limits += ` This is the assignment's last run (${claimed.run.final_reason === 'run_limit' ? 'its runs are used up' : 'its last day has come'}): wrap up and end with finish. Anything else ends it as expired.`;
       for (const decision of decisions)
         decision.calls = await Promise.all(
@@ -709,6 +727,7 @@ export class AgentRuntime {
       if (budget.ended) return { ended: budget.ended };
       const deliveries = await run.events(after);
       const events = await this.events(lease, deliveries, claimed.timeZone, budget.answersLeft);
+      if (budget.handover) events.push(handoverNotice(!!claimed.run.final_reason));
       return {
         events: events.length ? events.join('\n\n') : null,
         seq: deliveries.at(-1)?.seq ?? after,

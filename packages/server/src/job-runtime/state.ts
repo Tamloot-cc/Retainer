@@ -166,6 +166,8 @@ export async function closeJob(
   await tx`update job_actions set status='failed',error_code='job_closed_before_dispatch',finished_at=clock_timestamp()
     where job_id=${job.id} and status='pending' and dispatch_state='reserved'`;
   // A test ends done, or stopped with what kept it from an ending.
+  if (job.handover && state === 'expired' && reason !== 'invalid_stop_rule')
+    reason = 'model_budget';
   const ended = job.test && state === 'expired' ? 'stopped' : state;
   await tx`update jobs set state=${ended},state_reason=${reason},outcome=${outcome},ended_at=clock_timestamp(),
     timer_at=null,timer_reason=null,timer_generation=timer_generation+1,next_run_at=null,retry_after=null,

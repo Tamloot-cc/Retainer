@@ -367,9 +367,7 @@ effects. Stopping the assignment hangs up.
 Someone always reads what was said. When the run that placed the call, or was
 going on as it came in, was the last one the limits allow, one more run reads
 the call, once per assignment for each limit. A last-day run that could not be retried during
-the call gets its time again when the call ends. The model budget is the
-exception: it caps money, so once it is spent no run asks the model again. The
-call is still on the timeline.
+the call gets its time again when the call ends. The model's one budget handover answer waits for the call to end.
 
 ### 6.4 Tools on the line
 

@@ -552,7 +552,10 @@ export async function startOrWake(
 ): Promise<JobView | 'stop_rule' | 'plan_capacity'> {
   const { goal, instructions } = triggerWork(trigger.action);
   if (!existing) {
-    if (await jobRules.stopMatches(tx, workspaceId, version.rules, record ?? null))
+    if (
+      !(await jobRules.invalidStop(tx, workspaceId, version.rules, record ?? null)) &&
+      (await jobRules.stopMatches(tx, workspaceId, version.rules, record ?? null))
+    )
       return 'stop_rule';
     if ((await liveJobCount(tx, workspaceId, trigger.plan_id)) >= JOB_PLAN_LIVE_JOBS_MAX)
       return 'plan_capacity';

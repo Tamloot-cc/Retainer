@@ -831,7 +831,7 @@ export const assignmentFilterSchema = z.strictObject({
     .enum(ASSIGNMENT_ATTENTION)
     .optional()
     .describe(
-      'mine: with an open question to you. unknown: with an action whose result nobody knows. failed: live, and the last run failed.',
+      'mine: your open questions, unreadable stop rules and failed budget handovers. unknown: with an action whose result nobody knows. failed: live failures or failed budget handovers.',
     ),
   kind: z
     .enum(ASSIGNMENT_KINDS)

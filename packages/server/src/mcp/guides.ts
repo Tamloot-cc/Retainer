@@ -153,6 +153,9 @@ Ask where something stands now, or what happened:
   its target, such as an appointment's patient. Leave it off where the
   relation is reassigned, such as a person's company: the events would move
   to the new company. Nothing in the schema proves a relation never changes.
+- A schema change that breaks a live agent names each agent and the rule,
+  trigger or record action to fix. Update its definition with save_agent_version
+  and propose again. Check issues for paused agents before turning them on.
 - Read isProtected and protectedOptions before proposing schema changes.
   Protected objects cannot be deleted; protected fields cannot be deleted
   or reshaped, and protected option values cannot be removed. Renames,

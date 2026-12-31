@@ -21,6 +21,7 @@ import type {
 import { jsonValue, lockSchemaExclusive, type Tx } from '../db/tx.js';
 import { AppError, forbidden, notFound } from '../errors.js';
 import { type StoredBindingPlan, validateBindingPlan } from '../extension-runtime/bindings.js';
+import { checkAgents } from '../records/agent-schema.js';
 import { currentMembers, hasMembers } from '../records/members.js';
 import { sameValue } from '../records/winner.js';
 import { getSchema } from '../schema/compiled.js';
@@ -244,6 +245,13 @@ async function validateInstalledBindings(
   if (issues.length) throw new SchemaValidationError(issues);
 }
 
+/** Refuses a change that breaks an agent that is on. Gives the warnings for paused ones. */
+async function checkFeatures(tx: Tx, ws: string, current: SchemaState, desired: SchemaState) {
+  const { errors, warnings } = await checkAgents(tx, ws, current, desired);
+  if (errors.length) throw new SchemaValidationError([...errors, ...warnings]);
+  return warnings;
+}
+
 function dedupe(issues: SchemaIssue[]): SchemaIssue[] {
   const seen = new Set<string>();
   return issues.filter((i) => {
@@ -326,6 +334,7 @@ export async function runSchemaChange(
 
   await requireMembers(tx, ops);
   await validateInstalledBindings(tx, workspaceId, desired, request.replacingBindingPlan);
+  const warnings = await checkFeatures(tx, workspaceId, current, desired);
   await refuseContributedDeletes(tx, current, desired);
   const { saved, resolved, readOnly, legacy } = await planWorkspaceBindings(
     tx,
@@ -358,6 +367,7 @@ export async function runSchemaChange(
     );
   const row = {
     workspaceId,
+    ...(warnings.length && { issues: warnings }),
     request: operations,
     workspaceBindings: request.workspaceBindings,
     bindingReview,
@@ -458,6 +468,7 @@ export async function decideSchemaChange(
   const operations = row.request as SchemaOperation[];
   if (row.template) await requireTemplateDestination(tx, current, workspaceId, operations);
   let bindings: Awaited<ReturnType<typeof planWorkspaceBindings>>;
+  let warnings: SchemaIssue[];
   let planned: ReturnType<typeof planSchemaChange>;
   try {
     await resolveCalendarMembers(tx, operations);
@@ -490,6 +501,7 @@ export async function decideSchemaChange(
       ]);
     }
     await validateInstalledBindings(tx, workspaceId, planned.desired);
+    warnings = await checkFeatures(tx, workspaceId, current, planned.desired);
     await refuseContributedDeletes(tx, current, planned.desired);
     await checkExistingRecords(tx, workspaceId, current, planned.desired, planned.ops);
   } catch (error) {
@@ -525,7 +537,13 @@ export async function decideSchemaChange(
   const change = await updateChange(
     tx,
     changeId,
-    { status: 'applied', decidedBy: actor, appliedVersion: version, operations: planned.ops },
+    {
+      status: 'applied',
+      issues: warnings,
+      decidedBy: actor,
+      appliedVersion: version,
+      operations: planned.ops,
+    },
     current,
     input.cli,
   );

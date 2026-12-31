@@ -201,6 +201,11 @@ function SchemaChangeCard({
         }
       />
       <ReviewCardBody>
+        {change.issues?.map((issue) => (
+          <Notice key={issue.path} warning>
+            {issue.message}
+          </Notice>
+        ))}
         {change.reason ? <ReviewReason>{change.reason}</ReviewReason> : null}
         {done ? (
           <Notice>

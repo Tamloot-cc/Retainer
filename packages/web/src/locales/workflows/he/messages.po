@@ -2850,6 +2850,10 @@ msgstr "משלים את החיבור."
 msgid "Fix draft"
 msgstr "תיקון הטיוטה"
 
+#: src/routes/agents/words.ts
+msgid "Fix the agent’s stop rule to resume this work."
+msgstr "כדי לחדש את העבודה יש לתקן את כלל העצירה של הסוכן."
+
 #: src/routes/automations/one-page.tsx
 msgid "Fix with agent"
 msgstr "תיקון בעזרת הסוכן"
@@ -6796,6 +6800,10 @@ msgstr "הפגישה יובאה. למשימות שלה עדיין צריך לב�
 #: src/routes/extensions/run-details.ts
 msgid "The meeting was imported. Some of its tasks were not."
 msgstr "הפגישה יובאה, אבל חלק מהמשימות שלה לא."
+
+#: src/routes/agents/words.ts
+msgid "The model budget ran out. Check the conversation and take over."
+msgstr "תקציב המודל נגמר. כדאי לבדוק את השיחה ולהמשיך את הטיפול בעצמך."
 
 #: src/routes/extensions/run-details.ts
 msgid "The model could not confirm a match."

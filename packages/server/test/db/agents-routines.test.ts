@@ -621,6 +621,9 @@ describe.concurrent('a routine', () => {
     await w.book(agent.id);
     await first.answer(finish());
     expect(await w.runs(id)).toMatchObject({ state: 'waiting' });
+    expect(
+      (await w.owner`select model_finish from jobs where id=${id}`)[0]?.model_finish,
+    ).toMatchObject({ outcome: expect.any(String) });
     // The routine is called again in an hour. Until then a member takes it up once more.
     await say(w, id);
     const session = required(await w.claim(id));
@@ -633,6 +636,9 @@ describe.concurrent('a routine', () => {
       where job_id=${id} and effect_class='send'`;
     await w.owner`update job_threads set created_at=created_at-interval '1 day' where job_id=${id}`;
     await (await endsLater(w, session, id, call('wait', { for: 'reply', note: 'For Dana.' })))();
+    expect(
+      (await w.owner`select model_finish from jobs where id=${id}`)[0]?.model_finish,
+    ).toBeNull();
     await wake(w, id);
     expect(await w.runs(id)).toMatchObject({ state: 'waiting' });
   }, 60_000);

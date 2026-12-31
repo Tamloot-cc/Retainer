@@ -13,8 +13,9 @@ import {
 import type { Tx } from '../db/tx.js';
 import { AppError } from '../errors.js';
 import type { JobGrantCeiling, JobLimits, JobVersion } from '../job-runtime/types.js';
+import { agentIssues, invalidJobFilter } from '../records/agent-schema.js';
 import { memberReferences } from '../records/members.js';
-import { getSchema } from '../schema/compiled.js';
+import { type CompiledSchema, getSchema } from '../schema/compiled.js';
 import { readWorkspaceBindings } from '../schema/workspace-bindings.js';
 import type { ExtensionTools } from './extension-tools.js';
 import type { MailAdapter, Mailbox, Mailboxes } from './mail.js';
@@ -203,6 +204,18 @@ async function checkNamed(tx: Tx, workspaceId: string, definition: AgentDefiniti
     );
 }
 
+/** Refuses a definition whose stop rule, triggers or record action no longer fit the schema. */
+export function checkReferences(
+  tx: Tx,
+  workspaceId: string,
+  schema: CompiledSchema,
+  definition: AgentDefinition,
+) {
+  const issues = agentIssues(tx, workspaceId, schema, definition);
+  if (issues.length)
+    throw invalidJobFilter(issues.map(({ path, message }) => `${path} ${message}`).join('. '));
+}
+
 /**
  * What the core reads from an agent's version (§4.2), built from its
  * definition. The grant is the server's: a caller never sends one.
@@ -243,9 +256,10 @@ export async function versionColumns(
   await checkWhatsApp(tx, workspaceId, definition);
   await checkPhone(tx, workspaceId, definition, ports);
   await checkNamed(tx, workspaceId, definition);
-  if (definition.stop) {
-    // Fails with `invalid_filter` when the filter does not fit the schema.
-    const schema = await getSchema(tx, workspaceId);
+  const schema = await getSchema(tx, workspaceId);
+  checkReferences(tx, workspaceId, schema, definition);
+  if (definition.stop)
+    // The filter compiles by now. This has Postgres read it once too.
     await recordMatches(
       tx,
       workspaceId,
@@ -254,7 +268,6 @@ export async function versionColumns(
       definition.stop.filter,
       NOWHERE,
     );
-  }
   const rules: JobPlanRules = {
     ...(definition.stop && { stopWhen: definition.stop }),
     ...(definition.sendGapHours !== undefined && { sendGapHours: definition.sendGapHours }),
