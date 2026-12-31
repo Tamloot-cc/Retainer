@@ -5882,6 +5882,7 @@ export const jobs = pgTable(
     missedStartAcknowledgedAt: timestamptz('missed_start_acknowledged_at'),
     limits: jsonb('limits').notNull(),
     modelFinish: jsonb('model_finish').$type<{ at: string; outcome: string }>(),
+    takeoverNeededAt: timestamptz('takeover_needed_at'),
     handover: jsonb('handover').$type<{ runId: string; number: number }>(),
     runsStarted: integer('runs_started').notNull().default(0),
     sendCount: integer('send_count').notNull().default(0),

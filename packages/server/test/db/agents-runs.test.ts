@@ -887,7 +887,7 @@ describe('limits', () => {
 
   it('hands a question to the member and can resume after a budget increase', async () => {
     const w = await agentWorld(db);
-    const agent = await w.agent({ limits: { days: 30, runs: 20, sends: 5, modelUsd: 0.005 } });
+    const agent = await w.agent({ limits: { days: 30, runs: 2, sends: 5, modelUsd: 0.005 } });
     const id = await w.start(agent.id);
     await w.run(id, [
       call('notes_update', { notes: 'One' }),
@@ -946,6 +946,27 @@ describe('limits', () => {
     });
     expect((await w.agents.listAssignments(w.caller, { attention: 'mine' })).items).toHaveLength(0);
     expect(await w.claim(id)).toBeUndefined();
+  });
+
+  it('shows the member a budget failure when the last allowed answer spent the budget', async () => {
+    const w = await agentWorld(db);
+    const agent = await w.agent({ limits: { days: 30, runs: 20, sends: 5, modelUsd: 0.005 } });
+    const id = await w.start(agent.id);
+    const session = required(await w.claim(id));
+    await session.open();
+    await w.owner`update job_runs set model_answers=${RUN_ANSWERS - 1},model_usd=0.003 where id=${session.lease.runId}`;
+    expect(await session.answer(call('notes_update', { notes: 'Last answer' }))).toMatchObject({
+      state: 'expired',
+    });
+    const detail = await w.agents.getAssignment(w.caller, id);
+    expect(detail).toMatchObject({
+      reason: 'model_budget',
+      flags: { failing: true },
+      actions: expect.arrayContaining(['stop']),
+    });
+    expect((await w.agents.listAssignments(w.caller, { attention: 'mine' })).items).toMatchObject([
+      { id },
+    ]);
   });
 
   it('allows a final outcome at the model limit', async () => {

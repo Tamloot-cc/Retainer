@@ -1,0 +1,1 @@
+ALTER TABLE "jobs" ADD COLUMN "takeover_needed_at" timestamp with time zone;

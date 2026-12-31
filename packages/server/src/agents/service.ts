@@ -1111,8 +1111,11 @@ export class Agents {
       await lockJobConfiguration(tx, ws);
       const job = await this.assignment(tx, ws, id, true);
       // A member has taken over. Keep the ending and its reason in history.
-      if (job.state === 'expired' && job.state_reason === 'model_budget') {
-        await tx`update jobs set handover=null where workspace_id=${ws} and id=${job.id}`;
+      if (
+        job.state === 'expired' &&
+        ['model_budget', 'invalid_stop_rule'].includes(job.state_reason ?? '')
+      ) {
+        await tx`update jobs set takeover_needed_at=null where workspace_id=${ws} and id=${job.id}`;
       } else if (job.state !== 'stopped') {
         if (!isLiveJob(job.state)) throw ended();
         await closeJob(tx, job, 'stopped', 'person_stopped');
@@ -1203,9 +1206,7 @@ export class Agents {
         actions: acts
           ? [
               ...(live && !row.test ? (['message'] as const) : []),
-              ...(live || (row.state_reason === 'model_budget' && row.failing)
-                ? (['stop'] as const)
-                : []),
+              ...(live || row.takeover_needed_at ? (['stop'] as const) : []),
               ...(live && questions.some(({ yours }) => yours) ? (['answer'] as const) : []),
               ...(unknown.length ? (['resolve_action'] as const) : []),
             ]

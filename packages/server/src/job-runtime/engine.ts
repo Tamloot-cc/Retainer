@@ -942,7 +942,7 @@ export class JobEngine {
         job.handover &&
         !isHandover(job, run) &&
         !job.test &&
-        !run.final_reason
+        run.final_reason !== 'time_limit'
       ) {
         const held = await fenceJobRun(tx, job, 'model_budget');
         if (held) await returnDeliveries(tx, held);

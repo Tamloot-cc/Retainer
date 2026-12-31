@@ -46,12 +46,11 @@ const needsAttention = (
   tx: Tx,
   member: string | null,
 ) => tx`((${isLive(tx)} and ${asks(tx, member)})
-  or ((j.state_reason='invalid_stop_rule' and j.ended_at is null or j.state_reason='model_budget' and j.handover is not null)
+  or (((j.state_reason in ('invalid_stop_rule','model_budget') and j.ended_at is null) or j.takeover_needed_at is not null)
     and j.authority->>'questionRecipientUserId'=${member}))`;
 
 /** Whether its last run failed, or its budget ran out before it handed over. */
-const isFailing = (tx: Tx) =>
-  tx`(j.failing_since is not null or (j.state_reason is not distinct from 'model_budget' and j.handover is not null))`;
+const isFailing = (tx: Tx) => tx`(j.failing_since is not null or j.takeover_needed_at is not null)`;
 
 export type AgentCounts = {
   work: number;
@@ -91,6 +90,7 @@ export type AssignmentRow = {
   about_label: string | null;
   state: AssignmentSummary['state'];
   state_reason: string | null;
+  takeover_needed_at: Date | null;
   outcome: string | null;
   started_by: AssignmentSummary['startedBy'];
   started_at: Date;
@@ -139,7 +139,7 @@ function rows(tx: Tx, workspaceId: string, where: Fragment, limit: number) {
       order by j.started_at desc,j.id desc limit ${limit})
     select j.id,j.plan_id,v.name as agent_name,j.input->>'goal' as goal,
       j.input->>'instructions' as instructions,j.focus_record_id,r.label as about_label,j.state,
-      j.state_reason,j.outcome,j.started_by,j.started_at,j.ended_at,j.expires_at,
+      j.state_reason,j.takeover_needed_at,j.outcome,j.started_by,j.started_at,j.ended_at,j.expires_at,
       j.notes,j.conversation_summary,j.call_brief,j.send_count,j.version_id,own.number as version_number,j.stamp,j.test,
       ${isFailing(tx)} as failing,${isRoutine(tx)} as routine,
       ${hasUnknown(tx)} as unknown,question.row as question,last.row as last,
