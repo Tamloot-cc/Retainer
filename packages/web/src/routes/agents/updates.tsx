@@ -24,26 +24,28 @@ export function AgentUpdates({ agent }: { agent?: string }) {
         <Trans>Agent updates</Trans>
       </h2>
       <PagesError query={query} loaded={loaded} title={t`Couldn’t load updates`} />
-      {items.length > 0 && <ul className="divide-y divide-border rounded-lg border border-border">
-        {items.map((item) => (
-          <li key={item.id} className="px-4 py-3 text-sm">
-            <div className="flex flex-wrap items-baseline justify-between gap-2">
-              <Link
-                className="font-medium wrap-anywhere hover:underline"
-                to="/agents/$id"
-                params={{ id: item.agentId }}
-                search={{ assignment: item.assignmentId }}
-              >
-                {agent ? <Trans>View assignment</Trans> : <bdi>{item.agentName}</bdi>}
-              </Link>
-              <RelativeTime at={item.postedAt} />
-            </div>
-            <p dir="auto" className="mt-1 whitespace-pre-wrap wrap-anywhere">
-              {item.text}
-            </p>
-          </li>
-        ))}
-      </ul>}
+      {items.length > 0 && (
+        <ul className="divide-y divide-border rounded-lg border border-border">
+          {items.map((item) => (
+            <li key={item.id} className="px-4 py-3 text-sm">
+              <div className="flex flex-wrap items-baseline justify-between gap-2">
+                <Link
+                  className="font-medium wrap-anywhere hover:underline"
+                  to="/agents/$id"
+                  params={{ id: item.agentId }}
+                  search={{ assignment: item.assignmentId }}
+                >
+                  {agent ? <Trans>View assignment</Trans> : <bdi>{item.agentName}</bdi>}
+                </Link>
+                <RelativeTime at={item.postedAt} />
+              </div>
+              <p dir="auto" className="mt-1 whitespace-pre-wrap wrap-anywhere">
+                {item.text}
+              </p>
+            </li>
+          ))}
+        </ul>
+      )}
       {agent && <ReadMore query={query} label={t`Show more`} failure={t`Couldn’t load more`} />}
     </section>
   );

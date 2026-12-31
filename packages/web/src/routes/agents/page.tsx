@@ -17,7 +17,6 @@ import {
   Tabs,
 } from '../../ui/index.js';
 import { EditChatPanel, EditChatToggle, useEditChat } from '../agent/edit-chat.js';
-import { AgentUpdates } from '../agents/updates.js';
 import { OperationFailure } from '../automations/failure.js';
 import { Strip } from '../jobs/decision.js';
 import { QueryError } from '../state.js';
@@ -36,6 +35,7 @@ import {
   LIVE_POLL_MS,
   useRefreshAgents,
 } from './state.js';
+import { AgentUpdates } from './updates.js';
 import { blockedTriggerText } from './words.js';
 
 /** One agent on one page: its work, what was said, and how it is set up (agents-rebuild-step-4 §7.3). */

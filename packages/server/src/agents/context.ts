@@ -422,10 +422,8 @@ export function renderEvent(
       return `${head} ${who(payload.by)} started this assignment.\nGoal: ${text(payload.goal, AGENT_TEXT_MAX)}${payload.instructions ? `\nInstructions: ${text(payload.instructions, AGENT_TEXT_MAX)}` : ''}`;
     }
     case 'message': {
-      if (payload.channel === 'whatsapp' && payload.teammate)
-        return `${head} ${chatEvent(payload)}`;
       if (payload.channel === 'whatsapp')
-        return `${head} A WhatsApp message in a conversation you own. For external replies use whatsapp_send.\n${chatEvent(payload)}`;
+        return `${head} ${payload.teammate ? '' : 'A WhatsApp message in a conversation you own. For external replies use whatsapp_send.\n'}${chatEvent(payload)}`;
       const body = bodies.get(String(payload.eventId));
       return `${head} An email arrived on a thread you own. To answer it, call email_reply with replyTo ${String(payload.eventId)}.${body ? `\n${body.title ? `${body.title}\n` : ''}${text(body.text, 20_000)}` : '\nRead it with get_context or history_read.'}`;
     }

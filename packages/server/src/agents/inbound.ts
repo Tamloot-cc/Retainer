@@ -1,10 +1,10 @@
-import { WHATSAPP_IDLE } from '../agent-runtime/whatsapp.js';
+import { linkedTeammate } from '../agent-runtime/whatsapp.js';
 import type { Sql } from '../db/client.js';
+import { isUuid } from '../db/ids.js';
 import { jsonValue, type Tx } from '../db/tx.js';
 import { requestHash } from '../idempotency.js';
 import { lockPlanRouting, routeJobDelivery, saveReceipt } from '../job-runtime/delivery.js';
-import type { JobInput, JobView } from '../job-runtime/types.js';
-import { liveJobStates } from '../job-runtime/types.js';
+import { type JobInput, type JobView, liveJobStates } from '../job-runtime/types.js';
 import { keepReceived, lockChat, type ReceivedMessage } from '../whatsapp-channel/messages.js';
 import { type Address, addressOwner, lockAddress, takeAddress } from './addresses.js';
 import { lockJobFocus } from './sources.js';
@@ -89,24 +89,26 @@ async function receive(tx: Tx, workspaceId: string, message: ReceivedMessage) {
   if (owner?.jobId !== expected?.jobId) throw new Moved();
   const { records, targets } = await personTargets(tx, workspaceId, message.from);
   // Only the signed webhook supplies WaId. A CRM match could be a shared customer line.
-  const [teammate] =
+  const teammate =
     !records.length && message.verifiedPhone && message.from === `+${message.verifiedPhone}`
-      ? await tx<{ id: string; name: string }[]>`
-        select l.user_id as id,m.name from agent_whatsapp_links l
-        join retainer_workspace_members() m on m.user_id=l.user_id
-        where l.workspace_id=${workspaceId} and l.phone=${message.verifiedPhone} and l.phone_match
-          and l.activated_at < ${message.at} and l.last_used_at > clock_timestamp() - ${WHATSAPP_IDLE}::interval
-          and not m.disabled and m.role in ('admin','editor') and not exists (select 1 from agent_whatsapp_blocks b
-            where b.workspace_id=l.workspace_id and b.user_id=l.user_id)`
-      : [];
+      ? await linkedTeammate(tx, workspaceId, message.verifiedPhone, message.at)
+      : undefined;
+  const deliver = (planId: string, jobId: string, payload: JobInput) =>
+    routeJobDelivery(tx, workspaceId, {
+      planId,
+      sourceKind: 'whatsapp_message',
+      sourceScope: number.id,
+      sourceId: message.sid,
+      kind: 'message',
+      payload,
+      jobIds: [jobId],
+    });
   // A reference addresses the work without transferring its customer's conversation
   // or turning this phone into a credential for the question API.
   const body = message.body.trim();
   if (teammate && body.startsWith('#')) {
-    const [, assignment, guidance] =
-      /^#([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\s+([\s\S]+)$/i.exec(body) ??
-      [];
-    if (!assignment || !guidance) return;
+    const [, assignment, guidance] = /^#(\S+)\s+([\s\S]+)$/.exec(body) ?? [];
+    if (!assignment || !guidance || !isUuid(assignment)) return;
     const planId = owner?.planId ?? answering?.plan_id;
     if (!planId) return;
     await lockPlanRouting(tx, workspaceId, planId);
@@ -118,20 +120,13 @@ async function receive(tx: Tx, workspaceId: string, message: ReceivedMessage) {
     const [other] = await tx`select 1 from job_questions where workspace_id=${workspaceId}
       and job_id=${assignment} and closed_at is null and recipient_user_id<>${teammate.id}`;
     if (other) return;
-    await routeJobDelivery(tx, workspaceId, {
-      planId,
-      sourceKind: 'whatsapp_message',
-      sourceScope: number.id,
-      sourceId: message.sid,
-      kind: 'message',
-      payload: jsonValue({
-        channel: 'whatsapp',
-        teammate,
-        text: messageText({ text: guidance, attachment: message.attachment }),
-        messageId: message.sid,
-      }) as JobInput,
-      jobIds: [assignment],
-    });
+    const steering = jsonValue({
+      channel: 'whatsapp',
+      teammate,
+      text: messageText({ text: guidance, attachment: message.attachment }),
+      messageId: message.sid,
+    }) as JobInput;
+    await deliver(planId, assignment, steering);
     return;
   }
   const said = jsonValue({
@@ -144,15 +139,7 @@ async function receive(tx: Tx, workspaceId: string, message: ReceivedMessage) {
     targets,
   }) as JobInput;
   if (owner) {
-    const { disposition } = await routeJobDelivery(tx, workspaceId, {
-      planId: owner.planId,
-      sourceKind: 'whatsapp_message',
-      sourceScope: number.id,
-      sourceId: message.sid,
-      kind: 'message',
-      payload: said,
-      jobIds: [owner.jobId],
-    });
+    const { disposition } = await deliver(owner.planId, owner.jobId, said);
     // It ended since it was read.
     if (disposition !== 'delivered') throw new Moved();
     return;

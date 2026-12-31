@@ -1181,7 +1181,8 @@ export class Agents {
           and a.kind='agent_tool' and a.operation='post_update' and a.status='done' and not a.held and a.finished_at is not null
           ${agent ? tx`and j.plan_id=${agent}` : tx``}
           and ${after(tx, tx`a.finished_at`, tx`a.id`, cursor, true)}
-        order by a.finished_at desc,a.id desc limit ${limit + 1}`;
+        -- The order of job_actions_updates_idx, or the index cannot serve it.
+        order by a.finished_at desc nulls last,a.id desc nulls last limit ${limit + 1}`;
       const { items, nextCursor } = page(rows, limit);
       return {
         items: items.map(({ stamp, ...item }) => ({

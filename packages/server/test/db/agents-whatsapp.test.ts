@@ -36,10 +36,9 @@ describe('receiving', () => {
     const replies = (await w.inbox(peer)).filter(({ kind }) => kind === 'message');
     expect(replies).toHaveLength(1);
     expect(replies[0]?.payload).toMatchObject({ teammate: { id: w.ada.id }, text: 'Next week.' });
-    expect((await w.agents.getAssignment(w.caller, peer)).openItems.questions).toHaveLength(1);
-    const question = required(
-      (await w.agents.getAssignment(w.caller, peer)).openItems.questions[0],
-    );
+    const { questions } = (await w.agents.getAssignment(w.caller, peer)).openItems;
+    expect(questions).toHaveLength(1);
+    const question = required(questions[0]);
     await Promise.all([
       w.write(phone, `#${peer} Please double check.`, { extra }),
       w.agents.answer(w.caller, peer, question.id, { text: 'Confirmed.' }),

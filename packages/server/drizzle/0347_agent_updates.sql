@@ -1,0 +1,1 @@
+CREATE INDEX "job_actions_updates_idx" ON "job_actions" USING btree ("workspace_id","finished_at" DESC NULLS LAST,"id" DESC NULLS LAST) WHERE "job_actions"."kind"='agent_tool' and "job_actions"."operation"='post_update' and "job_actions"."status"='done' and not "job_actions"."held" and "job_actions"."finished_at" is not null;

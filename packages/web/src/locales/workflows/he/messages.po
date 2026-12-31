@@ -5110,6 +5110,10 @@ msgstr "קוד התוכנית"
 msgid "Plural API name"
 msgstr "שם API ברבים"
 
+#: src/routes/agents/words.ts
+msgid "Posted update"
+msgstr "פורסם עדכון"
+
 #. placeholder {0}: dayText(version.createdAt, now, timeZone, i18n)
 #: src/routes/jobs/plain.ts
 msgid "prepared{by} {0}"

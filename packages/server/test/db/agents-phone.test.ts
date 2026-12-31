@@ -376,9 +376,8 @@ describe('a call that comes in', () => {
       call('wakeup_set', { inMinutes: 60, reason: 'Look again.' }),
       call('ask', { question: 'Is Tuesday at ten free?', options: ['Yes', 'No'] }),
     ]);
-    const [question] = (await w.agents.getAssignment(w.caller, id)).openItems.questions;
-    await w.agents.answer(w.caller, id, required(question).id, { option: 'Yes' });
-    const planId = (await w.agents.getAssignment(w.caller, id)).agentId;
+    const { agentId: planId, openItems } = await w.agents.getAssignment(w.caller, id);
+    await w.agents.answer(w.caller, id, required(openItems.questions[0]).id, { option: 'Yes' });
     for (const [body, isMember] of [
       ['Offer Thursday.', true],
       ['Offer Saturday.', false],
