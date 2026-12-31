@@ -702,6 +702,7 @@ export class JobEngine {
     return 1;
   }
 
+  /** The run a lease is for. A call's own lease is not a run: whoever ends the call ends it. */
   private async leaseRows(tx: Tx, lease: JobLease, lockFocus = false) {
     await lockJobAdmission(tx, lease);
     await lockPlanRow(
@@ -719,7 +720,7 @@ export class JobEngine {
     const [run] = await tx<
       JobRun[]
     >`select * from job_runs where workspace_id=${lease.workspaceId} and id=${lease.runId}
-      and job_id=${lease.jobId} and fence=${lease.fence}::bigint for update`;
+      and job_id=${lease.jobId} and fence=${lease.fence}::bigint and kind='run' for update`;
     if (!job || !run) throw staleLease();
     const held = await assertJobPlanNotStopping(tx, lease.workspaceId, job.plan_id);
     return { job, run, held, now: await jobClock(tx) };

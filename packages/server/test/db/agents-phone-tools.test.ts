@@ -27,7 +27,7 @@ const task = (step: string) =>
 async function onTheLine(
   tools: string,
   phone: string[],
-  options: { lineWait?: number; more?: Partial<AgentDefinition> } = {},
+  options: { lineWait?: number; more?: Partial<AgentDefinition>; broken?: boolean } = {},
 ) {
   const w = await phoneWorld(db, (world) =>
     codeWorld(db, { ...world, lineWait: options.lineWait ?? 8000 }),
@@ -37,7 +37,18 @@ async function onTheLine(
     ...options.more,
   });
   w.hooks.before = held(1500);
-  w.work();
+  // A broken sandbox runs nothing until the test starts a worker of its own.
+  const stop = w.work(
+    options.broken
+      ? w.make({
+          runner: {
+            executable: {} as never,
+            apiOrigin: w.origin,
+            invoke: async () => ({ status: 'failed', code: 'sandbox_unavailable' }),
+          },
+        })
+      : undefined,
+  );
   const from = newPhone();
   const speaker = await required(await w.ring(from)).claim();
   const id = required((await w.jobs(agent.id))[0]).id;
@@ -47,7 +58,7 @@ async function onTheLine(
         on o.id=r.object_type_id where r.workspace_id=${w.workspaceId} and o.name_singular='task'
         order by r.label`
     ).map(({ label }) => label);
-  return { w, agent, from, speaker, id, titles };
+  return { w, agent, from, speaker, id, titles, stop };
 }
 
 describe('the built-in tools', () => {
@@ -194,6 +205,28 @@ describe('a function', () => {
     const actions = await w.actions(id);
     expect(actions.filter(({ kind }) => kind === 'function')).toMatchObject([{ status: 'done' }]);
     expect(actions.filter(({ step }) => step === 'One')).toHaveLength(1);
+  }, 60_000);
+
+  it('leaves the call as it is when the sandbox fails', async () => {
+    const { w, id, speaker, titles, stop } = await onTheLine(
+      tool('book', `${task('One')} return { booked: true };`),
+      ['book', 'upsert_record'],
+      { lineWait: 1500, broken: true },
+    );
+    expect(await speaker.act('book', {})).toMatchObject({ outcome: 'unknown' });
+    // The person still talks: no run starts, and the voice's other tools work.
+    expect(await w.onCall(id)).toBe(true);
+    expect(await w.claim(id)).toBeUndefined();
+    expect(
+      await speaker.act('upsert_record', { object: 'task', values: { title: 'Zero' } }),
+    ).toMatchObject({ outcome: 'done' });
+    await stop();
+    w.work();
+    await speaker.finish();
+    const next = await w.run(id, [finish()]);
+    expect(next.turns[0]?.context).toContain('Tuesday works');
+    expect(next.ended.state).toBe('done');
+    expect(await titles()).toEqual(['One', 'Zero']);
   }, 60_000);
 
   it('cannot send while the person is on the line', async () => {
