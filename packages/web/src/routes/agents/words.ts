@@ -228,8 +228,7 @@ export function actionWords(
     const parts = leaves(value).map(
       (part) =>
         field?.settings.options?.find((option) => option.value === part)?.label ??
-        names[part] ??
-        part,
+        (Object.hasOwn(names, part) ? names[part] : part),
     );
     return `${field?.label ?? name}: ${parts.join(' ') || '–'}`;
   });

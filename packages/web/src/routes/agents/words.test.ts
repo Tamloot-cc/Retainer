@@ -87,6 +87,7 @@ it('says a saved field by its label and its option', () => {
   // A linked record or a member goes by name.
   const linked = { object: 'task', values: { person: ['p'], owner: 'gone' } };
   expect(actionWords(linked, schema, { p: 'Dana Levi' })).toBe('person: Dana Levi\nowner: gone');
+  expect(actionWords({ values: { note: 'constructor' } }, schema)).toBe('note: constructor');
   expect(actionWords({ subject: 'Hi', text: 'See you.' }, schema)).toBe('Hi\nSee you.');
   // A sent email is kept as the mailbox takes it.
   expect(actionWords({ subject: 'Hi', body: 'See you.' }, schema)).toBe('Hi\nSee you.');
