@@ -274,6 +274,7 @@ async function holdWork(tx: Tx, job: JobView, reason: 'invalid_stop_rule' | 'mod
     await tx`select active_version_id from job_plans where workspace_id=${job.workspace_id} and id=${job.plan_id}`;
 
   const routineWaiting =
+    !held?.final_reason &&
     reason === 'model_budget' &&
     (
       await tx`select 1 from job_inbox
@@ -569,7 +570,10 @@ export class JobEngine {
       const last = !!job.final_due_at || used >= job.limits.maxRuns;
       // A held model delivery must not starve deterministic routines.
       const routine =
-        !last && job.state_reason === 'model_budget' && waiting.find((item) => item.routine);
+        !last &&
+        !finalReason &&
+        job.state_reason === 'model_budget' &&
+        waiting.find((item) => item.routine);
       const pending = routine ? [routine] : claimable(waiting, last);
       if (!pending.length) {
         // Nothing to run, so nothing left to retry: access is back, or the work was withdrawn.
