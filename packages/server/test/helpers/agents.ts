@@ -7,6 +7,7 @@ import type {
   AgentRunSettlement,
 } from '@retainer/shared';
 import { expect } from 'vitest';
+import type { AgentCalls } from '../../src/agents/calls.js';
 import { bindAgentAccounts } from '../../src/agents/definition.js';
 import type { ExtensionTools } from '../../src/agents/extension-tools.js';
 import type {
@@ -269,6 +270,9 @@ export async function agentWorld(
   options: {
     extensions?: (sql: Sql) => ExtensionTools;
     whatsapp?: (sql: Sql) => AgentWhatsApp;
+    calls?: (sql: Sql, bind: ReturnType<typeof bindAgentAccounts>) => AgentCalls;
+    /** How long an agent's voice waits for a tool, in milliseconds. */
+    lineWait?: number;
   } = {},
 ) {
   const owner = db.owner;
@@ -315,12 +319,21 @@ export async function agentWorld(
   };
 
   const extensions = options.extensions?.(sql);
+  const bind = bindAgentAccounts(mailboxes, extensions);
+  const calls = options.calls?.(sql, bind);
   const engine = new JobEngine(sql, 'agents-test-ending-secret-0123456789', {
-    bindMailbox: bindAgentAccounts(mailboxes, extensions),
+    bindMailbox: bind,
     rules: jobRules,
   });
   const host = agentToolHost(sql, {});
-  const agents = new Agents(sql, mailboxes, { host, ...(extensions && { extensions }) });
+  const agents = new Agents(sql, mailboxes, {
+    host,
+    ...(extensions && { extensions }),
+    ...(calls && {
+      voices: ['marin', 'cedar'],
+      hangUp: (workspaceId, stopped) => calls.hangUp(workspaceId, stopped),
+    }),
+  });
   const runtime = new AgentRuntime({
     sql,
     engine,
@@ -328,6 +341,8 @@ export async function agentWorld(
     host,
     extensions,
     whatsapp: options.whatsapp?.(sql),
+    calls,
+    lineWait: options.lineWait,
   });
   const triggers = new AgentTriggers(sql, mailboxes);
   const accountId = jobThreadAccount(mail.account);
@@ -549,6 +564,7 @@ export async function agentWorld(
     host,
     mailboxes,
     extensions,
+    calls,
     definition,
     agent,
     start,

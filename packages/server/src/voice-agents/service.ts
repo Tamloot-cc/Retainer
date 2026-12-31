@@ -54,6 +54,12 @@ import { type CompiledSchema, getSchema } from '../schema/compiled.js';
 import { readWorkspaceBindings } from '../schema/workspace-bindings.js';
 import { actForPerson, trustConnection, trustRequired } from '../trust.js';
 import { lockPhoneBudget } from '../voice-agent-runtime/phone-lock.js';
+import type {
+  CustomerDialer,
+  CustomerMediaLink,
+  CustomerMessageSender,
+  CustomerTypingSender,
+} from '../voice-agent-runtime/provider.js';
 import {
   requireVoiceImpact,
   type VoiceEditTarget,
@@ -72,34 +78,6 @@ import {
 import { attachNumber, detachLine, numberLine, workspaceNumbers } from './numbers.js';
 import { addsVoicePower } from './power.js';
 import { sameVoiceAccountUse, voiceAccessScope } from './publication-scope.js';
-
-/** A provider refusal: `retry` when it was only a rate limit, so the stored reply may be sent again. */
-export class CustomerSendRefused extends Error {
-  constructor(
-    message: string,
-    readonly retry: boolean,
-    /** The provider's numeric code, when it gave one. */
-    readonly code?: number,
-  ) {
-    super(message);
-  }
-}
-
-/** Sends one WhatsApp text. Throws CustomerSendRefused when the provider definitely refused it. */
-export type CustomerMessageSender = (message: {
-  from: string;
-  to: string;
-  body: string;
-}) => Promise<void>;
-
-/** A temporary address for a file a customer sent, which opens without credentials. */
-export type CustomerMediaLink = (media: { message: string; media: string }) => Promise<string>;
-
-/**
- * Shows typing in the chat of a message a customer sent, for up to 25 seconds. Also marks it read.
- * Nothing reaches the provider after `deadlineAt`, so typing never shows up behind the answer.
- */
-export type CustomerTypingSender = (message: string, deadlineAt: number) => Promise<void>;
 
 /** Hands one message or close job to the agent runtime, answered at once. */
 export type CustomerLineDriver = {
@@ -232,20 +210,6 @@ export async function customerOwnerConnection(
   );
 }
 
-/** Places and ends calls at the provider. `place` throws CustomerSendRefused on a definite refusal. */
-export type CustomerDialer = {
-  place(call: {
-    from: string;
-    to: string;
-    /** The voice runtime's stream, with the conversation and its one-use admission. */
-    stream: { url: string; id: string; admission: string };
-    callbacks: { status: string; detection?: string };
-    ringSeconds: number;
-    maxSeconds: number;
-  }): Promise<{ callSid: string }>;
-  end(callSid: string): Promise<void>;
-};
-
 export type VersionRow = {
   id: string;
   definition: VoiceAgentDefinition;
@@ -274,7 +238,7 @@ type AccountDecision = {
   revokedAt?: string;
 };
 export type VoiceAgentOptions = {
-  templateSender?: import('./whatsapp-transport.js').WhatsAppProvider;
+  templateSender?: import('../voice-agent-runtime/whatsapp-transport.js').WhatsAppProvider;
   catalog: RuntimeCatalog;
   accounts: boolean;
   twilio?: { accountSid: string; authToken: string };

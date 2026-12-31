@@ -12,11 +12,15 @@ import { jobPageLinks } from '../jobs/page-links.js';
 import { jobRecordActions } from '../jobs/record-actions.js';
 import { jobRules } from '../jobs/rules.js';
 import { jobToolBinding, jobToolGrant, jobToolReady } from '../jobs/tool-contracts.js';
+import type { CustomerDialer } from '../voice-agent-runtime/provider.js';
+import {
+  twilioTemplates,
+  type WhatsAppProvider,
+} from '../voice-agent-runtime/whatsapp-provider.js';
 import { AssignmentCapabilities } from '../voice-agents/assignment.js';
 import { outboundCalls } from '../voice-agents/calls.js';
-import { type CustomerDialer, VoiceAgents } from '../voice-agents/service.js';
+import { VoiceAgents } from '../voice-agents/service.js';
 import { OutboundWhatsApp } from '../voice-agents/whatsapp-outbound.js';
-import { twilioTemplates, type WhatsAppProvider } from '../voice-agents/whatsapp-provider.js';
 
 export function jobRuntimeFrom(
   config: Config,

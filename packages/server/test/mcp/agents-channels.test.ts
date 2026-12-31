@@ -5,16 +5,18 @@ import type {
   AgentTriggerActivity,
   AssignmentAction,
   AssignmentDetail,
+  AssignmentRun,
   AssignmentSummary,
 } from '@retainer/shared';
 import { describe, expect, it } from 'vitest';
+import { callTo, phoneWorld } from '../helpers/agent-calls.js';
 import { agentClients } from '../helpers/agent-clients.js';
 import { type FakeText, newPhone, whatsappWorld } from '../helpers/agent-whatsapp.js';
 import { call, required } from '../helpers/agents.js';
 import { callTool } from '../helpers/app.js';
 import { useTestDatabase } from '../helpers/db.js';
 
-/** A WhatsApp agent built and followed from outside with only the guide (agents-rebuild-step-3 §11). */
+/** Agents built and followed from outside with only the guide (agents-rebuild-step-3 §11). */
 const db = useTestDatabase();
 
 /** What an outside agent does, whichever way it is connected. */
@@ -27,6 +29,7 @@ type Outside = {
   assignments(agentId: string): Promise<AgentPage<AssignmentSummary>>;
   assignment(id: string): Promise<AssignmentDetail>;
   actions(id: string): Promise<AgentPage<AssignmentAction>>;
+  runs(id: string): Promise<AgentPage<AssignmentRun>>;
 };
 
 async function scenario(
@@ -90,7 +93,82 @@ async function scenario(
   expect((await outside.assignments(agent.id)).items).toHaveLength(1);
 }
 
-describe('a WhatsApp agent from outside', () => {
+/** The guide's phone example: it writes, calls, answers a call and follows up. */
+async function phoneScenario(
+  connect: (f: Awaited<ReturnType<typeof agentClients>>) => Promise<Outside>,
+) {
+  const w = await phoneWorld(db);
+  await w.template();
+  const f = await agentClients(db, { world: w });
+  const outside = await connect(f);
+  const example = JSON.parse(
+    required(
+      [...(await outside.guide()).matchAll(/```json\n([\s\S]+?)\n```/g)].find(([, json]) =>
+        json?.includes('greeting'),
+      )?.[1],
+    ),
+  );
+  const capabilities = await outside.capabilities();
+  expect(capabilities).toMatchObject({ voices: ['marin', 'cedar'], missing: [] });
+  const numberId = required(capabilities.numbers[0]).id;
+  example.channels.whatsapp.numberId = numberId;
+  example.channels.phone.numberId = numberId;
+  const agent = await outside.create({ name: 'Reminders', definition: example });
+  await outside.turnOn(agent.id);
+
+  const from = newPhone();
+  const dana = await w.person(from);
+  const caller = await required(await w.ring(from)).claim();
+  expect(caller.session.tools.map(({ name }) => name).sort()).toEqual([
+    'query_records',
+    'upsert_record',
+  ]);
+  const activity = await outside.activity(agent.id);
+  expect(activity.items).toMatchObject([
+    { from, record: { id: dana }, trigger: { name: 'calls' } },
+  ]);
+  const id = required(activity.items[0]?.assignmentId);
+  expect(await outside.assignment(id)).toMatchObject({
+    liveCall: { id: caller.id, direction: 'inbound', person: from, state: 'open' },
+  });
+  await caller.act('query_records', { object: 'person' });
+  await caller.finish();
+  const placed = await w.run(id, [
+    call('call_brief_update', { text: 'They want Tuesday. We are checking.' }),
+    callTo(from),
+  ]);
+  expect(placed.ended.state).toBe('waiting');
+  const speaker = await w.pickUp().claim();
+  const { eventId } = await speaker.finish();
+  await w.run(id, [call('wait', { for: 'reply', note: 'They know.' })]);
+  expect(await outside.assignment(id)).toMatchObject({
+    state: 'waiting',
+    about: { id: dana },
+    callBrief: 'They want Tuesday. We are checking.',
+    liveCall: null,
+    // Whoever calls or is called also has the chat on that number.
+    addresses: [
+      { channel: 'phone', number: w.line.number, person: from },
+      { channel: 'whatsapp', number: w.line.number, person: from },
+    ],
+  });
+  const { items } = await outside.actions(id);
+  expect(items.find(({ tool }) => tool === 'phone_call')).toMatchObject({
+    status: 'done',
+    call: { id: speaker.id, outcome: 'answered', eventId },
+  });
+  expect((await outside.runs(id)).items.map(({ kind }) => kind)).toEqual([
+    'run',
+    'call',
+    'run',
+    'call',
+  ]);
+}
+
+describe.each([
+  ['a WhatsApp agent from outside', scenario],
+  ['an agent on the phone and WhatsApp from outside', phoneScenario],
+])('%s', (_name, scenario) => {
   it('is built and followed over MCP', () =>
     scenario(async (f) => {
       const client = await f.mcp(f.w.ada, true);
@@ -108,6 +186,7 @@ describe('a WhatsApp agent from outside', () => {
         assignments: (agentId) => ask('list_assignments', { agentId }),
         assignment: (assignmentId) => ask('get_assignment', { assignmentId }),
         actions: (assignmentId) => ask('list_assignment_actions', { assignmentId }),
+        runs: (assignmentId) => ask('list_assignment_runs', { assignmentId }),
       };
     }));
 
@@ -133,6 +212,7 @@ describe('a WhatsApp agent from outside', () => {
         assignments: (id) => ask(`/v1/agents/${id}/assignments`),
         assignment: (id) => ask(`/v1/assignments/${id}`),
         actions: (id) => ask(`/v1/assignments/${id}/actions`),
+        runs: (id) => ask(`/v1/assignments/${id}/runs`),
       };
     }));
 });

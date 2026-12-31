@@ -324,7 +324,9 @@ export async function eventDetails(
               order by a.created_at,a.key)
             from customer_action_calls a left join extension_jobs j on j.workspace_id=a.workspace_id and j.id=a.job_id
             where a.workspace_id=c.workspace_id and a.conversation_id=c.id),'[]'::json))
-          from customer_conversations c where c.workspace_id=e.workspace_id and c.event_id=e.record_id) as conversation,
+          from customer_conversations c where c.workspace_id=e.workspace_id and c.event_id=e.record_id
+            -- A voice agent's. An agent's call is an event with its transcript, like its chats.
+            and (c.agent_id is not null or c.preview_by is not null)) as conversation,
         (select jsonb_build_object('status',a.result->>'status','reason',a.result->>'reason')
           from job_actions a where e.channel=${WHATSAPP_TEMPLATE_CHANNEL} and a.workspace_id=e.workspace_id
             and a.id=case when e.channel=${WHATSAPP_TEMPLATE_CHANNEL} and e.external_id ~* '^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$' then e.external_id::uuid end

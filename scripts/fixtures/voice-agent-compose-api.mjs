@@ -3,6 +3,7 @@ import { createApiKey } from './dist/auth/keys.js';
 import { loadConfig, ownerDatabaseUrl } from './dist/config.js';
 import { createRuntimeSql, createSql } from './dist/db/client.js';
 import { inWorkspace } from './dist/db/tx.js';
+import { agentsFrom } from './dist/extension-control/agents.js';
 import { ExtensionCatalog } from './dist/extensions/catalog.js';
 import { assignCustomerNumber } from './dist/operator/customer-numbers.js';
 import { CustomerConversations } from './dist/voice-agents/conversation.js';
@@ -22,7 +23,7 @@ try {
     workspace: workspace.id,
     name: 'Compose owner',
     actor,
-    scopes: ['admin'],
+    scopes: ['read', 'write', 'admin'],
   });
   const caller = { workspaceId: workspace.id, actor, scopes: ['admin'] };
   const agents = new VoiceAgents(sql, {
@@ -64,7 +65,50 @@ try {
     providerId: `PN${'b'.repeat(32)}`,
     confirmWorkspace: workspace.id,
   });
-  console.log(JSON.stringify({ key, voice, text, number }));
+  // A number for an agent of the rebuild, with no voice agent on it.
+  const agentNumber = '+12025550138';
+  await assignCustomerNumber(owner, {
+    number: agentNumber,
+    workspace: workspace.id,
+    providerId: `PN${'c'.repeat(32)}`,
+    confirmWorkspace: workspace.id,
+  });
+  const [member] = await owner`insert into users (name, email, email_verified)
+    values ('Compose member', 'compose@example.test', true) returning id`;
+  const [{ organization }] = await owner`select organization_id as organization from workspaces
+    where id = ${workspace.id}`;
+  await owner`insert into organization_members (organization_id, user_id, role)
+    values (${organization}, ${member.id}, 'member')`;
+  await owner`insert into workspace_members (organization_id, workspace_id, user_id, role)
+    values (${organization}, ${workspace.id}, ${member.id}, 'admin')`;
+  const as = {
+    workspaceId: workspace.id,
+    actor: { type: 'user', id: member.id, name: 'Compose member' },
+    userId: member.id,
+    scopes: ['read', 'write', 'admin'],
+  };
+  const { service } = agentsFrom(config, sql, new ExtensionCatalog().runtime);
+  const line = (await service.capabilities(as)).numbers.find((n) => n.number === agentNumber);
+  const agent = await service.create(as, {
+    name: 'Front desk',
+    definition: {
+      instructions: 'Finish what callers asked for.',
+      tools: ['upsert_record'],
+      channels: {
+        phone: {
+          numberId: line.id,
+          instructions: 'Take messages.',
+          greeting: 'Welcome to the front desk.',
+          language: 'en',
+          tools: ['upsert_record'],
+        },
+      },
+      triggers: [{ name: 'calls', on: { kind: 'phone' }, do: { start: { goal: 'Help them.' } } }],
+      limits: { days: 1, runs: 5, sends: 5, modelUsd: 1 },
+    },
+  });
+  await service.setState(as, agent.id, { state: 'on' });
+  console.log(JSON.stringify({ key, voice, text, number, agentNumber, agentId: agent.id }));
 } finally {
   await sql.end();
   await owner.end();

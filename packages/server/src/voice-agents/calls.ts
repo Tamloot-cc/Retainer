@@ -1,8 +1,8 @@
 import type { Sql } from '../db/client.js';
 import type { JobRules } from '../job-runtime/types.js';
+import { twilioDialer } from '../voice-agent-runtime/twilio.js';
 import { OutboundCalls } from './outbound.js';
 import type { VoiceAgents } from './service.js';
-import { twilioDialer } from './twilio.js';
 
 /** Calls for this deployment, or undefined until it has a voice runtime, a dialer and public origins. */
 export function outboundCalls(

@@ -172,6 +172,8 @@ export async function deliverJobCall(
         join voice_agent_lines l on l.workspace_id=c.workspace_id and l.id=${call.line_id}
           and l.number_id=c.from_number_id
         where c.workspace_id=${call.workspace_id} and c.direction='outbound'
+          -- A voice agent's. An agent hears of a call back only when it answers it.
+          and c.agent_id is not null
           and c.caller_number=${call.caller_number} and c.id<>${call.id}
           and (c.provider_call_sid is not null or c.started_at is not null)
           and c.created_at<${call.created_at} and j.state=any(${[...liveJobStates]}::text[])

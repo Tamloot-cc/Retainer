@@ -3,6 +3,7 @@ import { AppError } from '../errors.js';
 import { failedRuns, reserveJobAction, saveRefusedCall } from './actions.js';
 import { admitJob } from './authority.js';
 import { dispatchState } from './dispatch.js';
+import { heldByCall } from './state.js';
 import {
   functionGrant,
   type JobAction,
@@ -177,21 +178,27 @@ export async function openDecisions(tx: Tx, lease: JobLease): Promise<SavedDecis
 export async function hasDecisionsToRecover(tx: Tx, workspaceId: string, jobId: string) {
   const [row] = await tx`select 1 from job_decisions d join job_runs r
     on r.workspace_id=d.workspace_id and r.id=d.run_id
-    where d.workspace_id=${workspaceId} and d.job_id=${jobId} and r.state in ('failed','fenced')
+    where d.workspace_id=${workspaceId} and d.job_id=${jobId} and r.kind='run' and r.state in ('failed','fenced')
       and exists(select 1 from job_actions a where a.workspace_id=d.workspace_id
         and a.decision_id=d.id and a.status='pending')
       and r.number>(select coalesce(max(number),0) from job_runs
-        where job_id=${jobId} and state='settled') limit 1`;
+        where job_id=${jobId} and kind='run' and state='settled') limit 1`;
   return !!row;
 }
 
 /**
  * What an agent did, in any run, whose result is not known. A function waits
  * here while one of its steps does. Steps come before the call they belong to.
+ * What a phone call that is still on asked for is that call's to settle.
  */
 export async function unresolvedActions(tx: Tx, lease: JobLease): Promise<JobAction[]> {
   await admitJob(tx, lease);
-  return unknownActions(tx, lease.workspaceId, lease.jobId);
+  const actions = await unknownActions(tx, lease.workspaceId, lease.jobId);
+  if (!actions.length) return actions;
+  const held = await tx<{ id: string }[]>`select a.id from job_actions a
+    where a.workspace_id=${lease.workspaceId} and a.id=any(${actions.map(({ id }) => id)}::uuid[])
+      and ${heldByCall(tx, tx`a`)}`;
+  return actions.filter(({ id }) => !held.some((other) => other.id === id));
 }
 
 /** The same list without a lease, for the open items a person or the prompt is shown. */

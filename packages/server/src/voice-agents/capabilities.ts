@@ -7,11 +7,11 @@ import { z } from 'zod';
 import type { Tx } from '../db/tx.js';
 import { withoutPageAddresses } from '../page-address.js';
 import { textOf } from '../records/derive.js';
+import { memberNamesForCustomers } from '../records/members.js';
 import type { CompiledObject, CompiledSchema } from '../schema/compiled.js';
 import { relationTargetIds } from '../schema/types.js';
+import { localTime } from '../voice-agent-runtime/times.js';
 import { activeField, definitionObject } from './definition.js';
-import { memberNames } from './scope.js';
-import { localTime } from './times.js';
 
 /**
  * What a capability returns and sends, worked out once for live conversations
@@ -34,7 +34,7 @@ export async function presentFields(
   timeZone: string,
 ) {
   const fields = ids.flatMap((id) => activeField(schema, id)?.field ?? []);
-  const nameOf = await memberNames(tx, fields, rows);
+  const nameOf = await memberNamesForCustomers(tx, fields, rows);
   return rows.map((data) =>
     Object.fromEntries(
       fields.flatMap((field) => {

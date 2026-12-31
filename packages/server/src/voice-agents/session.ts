@@ -9,13 +9,13 @@ import {
 } from '@retainer/shared';
 import type { AgentGoal } from '../db/agent-work.js';
 import { agentPrompt, joined } from '../voice-agent-runtime/prompt.js';
+import { timeContext } from '../voice-agent-runtime/times.js';
 import {
   type CustomerContracts,
   customerTool,
   type MemberChoices,
   takesMessage,
 } from './definition.js';
-import { timeContext } from './times.js';
 
 /** What only a live conversation needs, on top of the agent's own prompt. */
 const liveRules = [

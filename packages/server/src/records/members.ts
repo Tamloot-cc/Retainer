@@ -411,3 +411,23 @@ export async function memberAssignments(
   }
   return counts;
 }
+
+/**
+ * How member fields read to a customer: names only, never an ID or an email
+ * (member-field spec §11.1). Several are listed, and nobody reads as null.
+ */
+export async function memberNamesForCustomers(
+  tx: Tx,
+  fields: readonly FieldState[],
+  rows: readonly Record<string, unknown>[],
+) {
+  const keys = fields.filter(({ type }) => type === 'member').map(({ key }) => key);
+  const names = await memberReferences(
+    tx,
+    rows.flatMap((data) => keys.flatMap((key) => memberIdsIn(data[key]))),
+  );
+  return (field: FieldState, value: unknown) => {
+    const held = memberIdsIn(value).flatMap((id) => names[id]?.name ?? []);
+    return isMemberSet(field) ? held : (held[0] ?? null);
+  };
+}

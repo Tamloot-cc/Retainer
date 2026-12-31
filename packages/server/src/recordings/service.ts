@@ -1266,3 +1266,10 @@ export async function nameEventSpeakers(
     { asPerson: false },
   );
 }
+
+/** Audio of a mailbox is not kept: its recording is discarded and its stored parts are erased. */
+export async function discardCallAudio(tx: Tx, id: string) {
+  const [recording] = await tx<RecordingRow[]>`select * from recordings
+    where id=${id} and source='call' and status in ('open','sealed') for update`;
+  if (recording) await discardRow(tx, recording);
+}

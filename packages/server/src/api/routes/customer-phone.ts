@@ -4,17 +4,17 @@ import twilio from 'twilio';
 import { z } from 'zod';
 import { AppError } from '../../errors.js';
 import type { AppEnv } from '../../http/response.js';
+import { CALL_STATUSES } from '../../voice-agent-runtime/provider.js';
+import { streamTwiml } from '../../voice-agent-runtime/twilio.js';
+import { twilioDelivery } from '../../voice-agent-runtime/whatsapp-transport.js';
 import type { CustomerConversations } from '../../voice-agents/conversation.js';
 import type { CustomerLines } from '../../voice-agents/lines.js';
 import {
-  CALL_STATUSES,
   callDetectionPath,
   callStatusPath,
   type OutboundCalls,
 } from '../../voice-agents/outbound.js';
-import { streamTwiml } from '../../voice-agents/twilio.js';
 import { type OutboundWhatsApp, whatsappStatusPath } from '../../voice-agents/whatsapp-outbound.js';
-import { twilioDelivery } from '../../voice-agents/whatsapp-transport.js';
 import { saveReceived } from '../../whatsapp-channel/messages.js';
 
 const callPath = '/voice-agents/hooks/twilio/call';
@@ -161,26 +161,28 @@ export function whatsappStatusWebhook(
   });
 }
 
-export function customerPhoneWebhook(
-  app: Hono<AppEnv>,
-  conversations: CustomerConversations,
-  lines: CustomerLines,
-  publicOrigin: string,
-  calls?: OutboundCalls,
-) {
-  const credentials = conversations.agents.options.twilio;
-  if (!credentials) return;
+type IncomingCall = { to: string; from: string | undefined; callSid: string; whatsapp: boolean };
 
-  app.post(callPath, async (c) => {
-    const parsed = inbound.safeParse(await signedForm(c, callPath, publicOrigin, credentials));
+/** The webhooks of a phone call: one that comes in, and what Twilio reports of one placed here. */
+export function callWebhooks(
+  app: Hono<AppEnv>,
+  publicOrigin: string,
+  credentials: Credentials,
+  paths: { call: string; status: string; detection: string },
+  admit: (
+    call: IncomingCall,
+  ) => Promise<{ id: string; admission: string; origin?: string | undefined } | null | undefined>,
+  calls?: Pick<OutboundCalls, 'status' | 'machine'>,
+) {
+  app.post(paths.call, async (c) => {
+    const parsed = inbound.safeParse(await signedForm(c, paths.call, publicOrigin, credentials));
     if (!parsed.success || parsed.data.AccountSid !== credentials.accountSid)
       throw new AppError(400, 'invalid_request', 'Invalid inbound Twilio call');
     const { To, From, CallSid } = parsed.data;
-    const admission = await conversations.admitPhone({
+    const admission = await admit({
       to: plain(To),
       from: From && plain(From),
       callSid: CallSid,
-      key: credentials.authToken,
       whatsapp: To.startsWith('whatsapp:'),
     });
     let twiml: string;
@@ -198,30 +200,49 @@ export function customerPhoneWebhook(
     return c.body(twiml, 200, { 'Content-Type': 'text/xml; charset=utf-8' });
   });
 
-  if (calls) {
-    const callback = async <T extends { AccountSid: string }>(
-      c: Context<AppEnv>,
-      path: string,
-      schema: z.ZodType<T>,
-    ) => {
-      const form = schema.safeParse(await signedForm(c, path, publicOrigin, credentials));
-      const query = callQuery.safeParse(c.req.query());
-      if (!form.success || !query.success || form.data.AccountSid !== credentials.accountSid)
-        throw new AppError(400, 'invalid_request', 'Invalid Twilio call callback');
-      return { ...form.data, ...query.data };
-    };
-    app.post(callStatusPath, async (c) => {
-      const event = await callback(c, callStatusPath, callStatus);
-      await calls.status(event.workspace, event.conversation, event.CallSid, event.CallStatus);
-      return c.body(null, 204);
-    });
-    app.post(callDetectionPath, async (c) => {
-      const event = await callback(c, callDetectionPath, callDetection);
-      if (event.AnsweredBy.startsWith('machine') || event.AnsweredBy === 'fax')
-        await calls.machine(event.workspace, event.conversation, event.CallSid);
-      return c.body(null, 204);
-    });
-  }
+  if (!calls) return;
+  const callback = async <T extends { AccountSid: string }>(
+    c: Context<AppEnv>,
+    path: string,
+    schema: z.ZodType<T>,
+  ) => {
+    const form = schema.safeParse(await signedForm(c, path, publicOrigin, credentials));
+    const query = callQuery.safeParse(c.req.query());
+    if (!form.success || !query.success || form.data.AccountSid !== credentials.accountSid)
+      throw new AppError(400, 'invalid_request', 'Invalid Twilio call callback');
+    return { ...form.data, ...query.data };
+  };
+  app.post(paths.status, async (c) => {
+    const event = await callback(c, paths.status, callStatus);
+    await calls.status(event.workspace, event.conversation, event.CallSid, event.CallStatus);
+    return c.body(null, 204);
+  });
+  app.post(paths.detection, async (c) => {
+    const event = await callback(c, paths.detection, callDetection);
+    if (event.AnsweredBy.startsWith('machine') || event.AnsweredBy === 'fax')
+      await calls.machine(event.workspace, event.conversation, event.CallSid);
+    return c.body(null, 204);
+  });
+}
+
+export function customerPhoneWebhook(
+  app: Hono<AppEnv>,
+  conversations: CustomerConversations,
+  lines: CustomerLines,
+  publicOrigin: string,
+  calls?: OutboundCalls,
+) {
+  const credentials = conversations.agents.options.twilio;
+  if (!credentials) return;
+
+  callWebhooks(
+    app,
+    publicOrigin,
+    credentials,
+    { call: callPath, status: callStatusPath, detection: callDetectionPath },
+    (call) => conversations.admitPhone({ ...call, key: credentials.authToken }),
+    calls,
+  );
 
   app.post(messagePath, async (c) => {
     const { profileName, at, ...received } = receivedMessage(

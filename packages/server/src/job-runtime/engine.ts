@@ -30,13 +30,19 @@ import {
   failureBackoff,
   fenceJobRun,
   flagJob,
+  hasRunLeft,
   hasUnclaimedDelivery,
   isLiveJob,
+  isOnCall,
   jobClock,
+  keptByCall,
   lockJob,
   loseAccess,
+  MAX_ATTEMPTS,
   noError,
+  onCall,
   openRun,
+  REPORT_GRACE_MS,
   returnDeliveries,
   runsUsed,
   scheduleUnread,
@@ -64,8 +70,6 @@ import {
 import { wakeAgents, wakesAgents } from './wake.js';
 import { fireDueWakeups, syncTimer } from './wakeups.js';
 
-const REPORT_GRACE_MS = 15_000;
-const MAX_ATTEMPTS = 3;
 /** When a question with no time is looked at again. */
 const QUESTION_CHECK_MS = 300_000;
 /** Live runs at a time in one workspace, by default (`RETAINER_JOBS_CONCURRENCY`). */
@@ -124,8 +128,8 @@ async function planHoldsExecution(tx: Tx, workspaceId: string, planId: string) {
 const dueJobs = (tx: Tx, workspaceId: string, jobId?: string, kind?: 'plan' | 'agent') =>
   tx<{ id: string }[]>`
   select j.id from jobs j join job_plans p on p.workspace_id=j.workspace_id and p.id=j.plan_id
-  left join job_runs r on r.job_id=j.id and r.state in ('leased','retry_due')
-  where j.workspace_id=${workspaceId} and (${jobId ?? null}::uuid is null or j.id=${jobId ?? null})
+  left join job_runs r on r.job_id=j.id and r.kind='run' and r.state in ('leased','retry_due')
+  where j.workspace_id=${workspaceId} and not ${onCall(tx, tx`j.id`)} and (${jobId ?? null}::uuid is null or j.id=${jobId ?? null})
   and (${kind ?? null}::text is null or (p.kind='agent')=(${kind ?? null}::text='agent'))
   and not p.stop_on_retirement and not ${planWaits(tx, tx`p`)} and j.state in ('running','waiting','needs_you')
   and (j.start_at is null or j.runs_started>0 or
@@ -154,7 +158,7 @@ async function wakeWaiting(tx: Tx, job: JobView) {
   if (due.some((other) => other.id !== id)) wakeAgents(workspaceId);
 }
 
-type EngineOptions = {
+export type EngineOptions = {
   bindMailbox?: (
     tx: Tx,
     workspaceId: string,
@@ -182,7 +186,7 @@ const startedByTrigger = (job: JobView) =>
   job.plan_kind === 'agent' && job.started_by.type === 'system' && !!job.input.triggerId;
 
 /** Whom an assignment acts for on a version: its starter, or for a trigger's the version's member. */
-const assignmentAuthority = (job: JobView, version: JobVersion) =>
+export const assignmentAuthority = (job: JobView, version: JobVersion) =>
   agentAuthority(
     startedByTrigger(job) && version.member_user_id
       ? {
@@ -282,7 +286,8 @@ export class JobEngine {
     const [pinned] = agent
       ? await tx<JobVersion[]>`select v.* from job_plan_versions v
       where v.workspace_id=${workspaceId} and v.id=${candidate.version_id}
-        and (${!planned} or exists(select 1 from job_runs where job_id=${jobId} and state in ('leased','retry_due')))`
+        and (${!planned} or exists(select 1 from job_runs where job_id=${jobId} and kind='run'
+          and state in ('leased','retry_due')))`
       : [];
     const bindingVersion = pinned ?? planned;
     const binding =
@@ -307,7 +312,7 @@ export class JobEngine {
     const [count] = await tx<
       { n: number }[]
     >`select count(*)::integer as n from job_runs where workspace_id=${workspaceId}
-      and state='leased' and lease_until>clock_timestamp()`;
+      and kind='run' and state='leased' and lease_until>clock_timestamp()`;
     if (!count || count.n >= this.concurrency) return null;
     await lockPlanRow(tx, workspaceId, candidate.plan_id);
     // A failure that paused the plan may have committed while this claim waited for the row.
@@ -316,6 +321,8 @@ export class JobEngine {
       JobView[]
     >`select * from jobs where workspace_id=${workspaceId} and id=${jobId} for update skip locked`;
     if (!job || !isLiveJob(job.state)) return null;
+    // It is on the phone. The end of the call wakes it.
+    if (agent && (await isOnCall(tx, jobId))) return null;
     let run = await openRun(tx, job);
     const now = await jobClock(tx);
     // Another worker may have dealt with it since it was picked. Look before anything can flag it.
@@ -444,8 +451,8 @@ export class JobEngine {
     } else {
       const [spent] = await tx<{ runs: number }[]>`select ${runsUsed(tx, jobId)} as runs`;
       const used = spent?.runs ?? 0;
-      if (used >= job.limits.maxRuns) {
-        await closeJob(tx, job, 'expired', 'run_limit');
+      if (!(await hasRunLeft(tx, job))) {
+        await closeJob(tx, job, 'expired', job.final_due_at ? 'time_limit' : 'run_limit');
         return null;
       }
       const number = job.runs_started + 1;
@@ -459,7 +466,8 @@ export class JobEngine {
       >`select id,cause,cause_depth,${agent}::boolean and payload ? 'routine' as routine from job_inbox
         where workspace_id=${workspaceId} and job_id=${jobId} and handled_at is null and run_id is null
         order by job_inbox.seq`;
-      const pending = claimable(waiting, !!job.final_due_at);
+      // The run past the limit is there to read a call, not for a routine that waited longer.
+      const pending = claimable(waiting, !!job.final_due_at || used >= job.limits.maxRuns);
       if (!pending.length) {
         // Nothing to run, so nothing left to retry: access is back, or the work was withdrawn.
         await tx`update jobs set next_run_at=null,${noError(tx)} where id=${jobId}`;
@@ -520,11 +528,17 @@ export class JobEngine {
    * Between the steps of an agent's run: claims the deliveries that arrived
    * since, under the job's lock, and returns every delivery of the run after
    * `after`, in order. A retried read returns the same rows again. What belongs
-   * to a routine waits for a run of its own.
+   * to a routine waits for a run of its own. While the assignment is on the
+   * phone, what arrives is left for the run after the call.
    */
   async claimDeliveries(lease: JobLease, after: string): Promise<JobDelivery[]> {
     return inWorkspace(this.sql, lease.workspaceId, async (tx) => {
       await admitJob(tx, lease);
+      const run = () => tx<JobDelivery[]>`
+        select id,seq::text,kind,payload,received_at,cause,cause_depth
+        from job_inbox where workspace_id=${lease.workspaceId} and job_id=${lease.jobId}
+          and run_id=${lease.runId} and seq>${after}::bigint order by job_inbox.seq`;
+      if (await isOnCall(tx, lease.jobId)) return run();
       const claimed = await tx<{ cause: string[]; cause_depth: number }[]>`
         update job_inbox set run_id=${lease.runId} where workspace_id=${lease.workspaceId}
           and job_id=${lease.jobId} and handled_at is null and run_id is null
@@ -534,9 +548,7 @@ export class JobEngine {
       // Claimed, so nothing is left to bring the job forward for. Settling looks for the rest.
       await tx`update jobs set urgent_at=null,next_run_at=null where workspace_id=${lease.workspaceId}
         and id=${lease.jobId}`;
-      return tx<JobDelivery[]>`select id,seq::text,kind,payload,received_at,cause,cause_depth
-        from job_inbox where workspace_id=${lease.workspaceId} and job_id=${lease.jobId}
-          and run_id=${lease.runId} and seq>${after}::bigint order by job_inbox.seq`;
+      return run();
     });
   }
 
@@ -594,6 +606,7 @@ export class JobEngine {
       left join job_runs r on r.workspace_id=j.workspace_id and r.id=j.final_run_id
       where j.workspace_id=${workspaceId} and not p.stop_on_retirement
       ${kind ? tx`and (j.plan_kind='agent')=${kind === 'agent'}` : tx``}
+      and not ${onCall(tx, tx`j.id`)}
       and j.state in ('running','waiting','needs_you')
       and ((j.final_due_at is null and j.expires_at<=clock_timestamp())
         or (j.runs_started=0 and j.start_at<=statement_timestamp()-${startWindow(tx)})
@@ -629,6 +642,8 @@ export class JobEngine {
     const { paused } = plan;
     const job = await lockJob(tx, workspaceId, candidate.id);
     if (!job || !isLiveJob(job.state)) return 0;
+    // Its wake-ups and its last day wait for the call to end.
+    if (await isOnCall(tx, job.id)) return 0;
     const now = await jobClock(tx);
     if (missedStart(job, now)) {
       await closeMissedStart(tx, job);
@@ -646,8 +661,7 @@ export class JobEngine {
       return 1;
     }
     if (job.expires_at <= now) {
-      const [spent] = await tx<{ runs: number }[]>`select ${runsUsed(tx, job.id)} as runs`;
-      if (paused || (spent?.runs ?? 0) >= job.limits.maxRuns) {
+      if (paused || !(await hasRunLeft(tx, job))) {
         await closeJob(tx, job, 'expired', 'time_limit');
         return 1;
       }
@@ -659,7 +673,8 @@ export class JobEngine {
         planId: job.plan_id,
         sourceKind: 'expiry',
         sourceScope: job.id,
-        sourceId: 'expiry',
+        // A last run that came and went during a call is given again after it.
+        sourceId: job.plan_kind === 'agent' ? `expiry:${job.runs_started}` : 'expiry',
         kind: 'expiry',
         payload: { at: job.expires_at.toISOString() },
         jobIds: [job.id],
@@ -688,6 +703,7 @@ export class JobEngine {
     return 1;
   }
 
+  /** The run a lease is for. A call's own lease is not a run: whoever ends the call ends it. */
   private async leaseRows(tx: Tx, lease: JobLease, lockFocus = false) {
     await lockJobAdmission(tx, lease);
     await lockPlanRow(
@@ -705,7 +721,7 @@ export class JobEngine {
     const [run] = await tx<
       JobRun[]
     >`select * from job_runs where workspace_id=${lease.workspaceId} and id=${lease.runId}
-      and job_id=${lease.jobId} and fence=${lease.fence}::bigint for update`;
+      and job_id=${lease.jobId} and fence=${lease.fence}::bigint and kind='run' for update`;
     if (!job || !run) throw staleLease();
     const held = await assertJobPlanNotStopping(tx, lease.workspaceId, job.plan_id);
     return { job, run, held, now: await jobClock(tx) };
@@ -834,9 +850,15 @@ export class JobEngine {
         return this.failAttempt(tx, job, run, now, error.code);
       }
       const late = await unclaimedDelivery(tx, job);
+      // A call can come in between the last look at the ending and here. What is said on it
+      // is the assignment's, so it neither closes nor asks anybody before the call is over.
+      const live = await isOnCall(tx, job.id);
+      if (live && ending.kind !== 'wait')
+        throw new AppError(409, 'call_in_progress', 'the assignment is on a call');
       let state: JobState = 'waiting';
-      if (ending.kind === 'finish' && !late) state = 'done';
-      else if (run.final_reason) state = 'expired';
+      if (live) state = 'waiting';
+      else if (ending.kind === 'finish' && !late) state = 'done';
+      else if (run.final_reason && !(await keptByCall(tx, job))) state = 'expired';
       // A send this run was refused by the stop rule ends the job when the run ends (§10.1).
       else if (
         await this.stopMatches(tx, lease.workspaceId, job, await runRules(tx, lease, run, job))
@@ -933,7 +955,7 @@ export class JobEngine {
       await tx`update job_inbox set handled_at=${now} where run_id=${run.id} and handled_at is null`;
       if (job.failure_streak === 0) await this.countPlanFailure(tx, job);
       const result = { jobId: job.id, runId: run.id, retrying: false };
-      if (run.final_reason === 'time_limit') {
+      if (run.final_reason === 'time_limit' && !(await keptByCall(tx, job))) {
         await closeJob(tx, job, 'expired', code);
         return { ...result, state: 'expired' };
       }
@@ -987,7 +1009,7 @@ export class JobEngine {
     await tx`update job_runs set state='failed',lease_until=null,effects_until=null,failure_code=${code},finished_at=clock_timestamp() where id=${run.id}`;
     if (job.failure_streak === 0) await this.countPlanFailure(tx, job);
     const result = { jobId: job.id, runId: run.id, retrying: false };
-    if (run.final_reason === 'time_limit') {
+    if (run.final_reason === 'time_limit' && !(await keptByCall(tx, job))) {
       await closeJob(tx, job, 'expired', code);
       return { ...result, state: 'expired' };
     }

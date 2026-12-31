@@ -1,0 +1,19 @@
+ALTER TABLE "job_runs" DROP CONSTRAINT "job_runs_workspace_id_job_id_number_unique";--> statement-breakpoint
+ALTER TABLE "customer_conversations" DROP CONSTRAINT "customer_conversations_outbound";--> statement-breakpoint
+ALTER TABLE "customer_conversations" DROP CONSTRAINT "customer_conversations_version";--> statement-breakpoint
+DROP INDEX "job_runs_open_uq";--> statement-breakpoint
+ALTER TABLE "customer_conversations" ADD COLUMN "plan_id" uuid;--> statement-breakpoint
+ALTER TABLE "customer_conversations" ADD COLUMN "plan_version_id" uuid;--> statement-breakpoint
+ALTER TABLE "customer_conversations" ADD COLUMN "run_id" uuid;--> statement-breakpoint
+ALTER TABLE "job_runs" ADD COLUMN "kind" text DEFAULT 'run' NOT NULL;--> statement-breakpoint
+ALTER TABLE "job_runs" ADD COLUMN "authority" jsonb;--> statement-breakpoint
+ALTER TABLE "job_runs" ADD COLUMN "targets" text[];--> statement-breakpoint
+ALTER TABLE "jobs" ADD COLUMN "call_brief" text;--> statement-breakpoint
+CREATE UNIQUE INDEX "customer_conversations_run_uq" ON "customer_conversations" USING btree ("run_id") WHERE "customer_conversations"."run_id" is not null;--> statement-breakpoint
+CREATE UNIQUE INDEX "job_runs_live_call_uq" ON "job_runs" USING btree ("workspace_id","job_id") WHERE "job_runs"."kind"='call' and "job_runs"."state"='leased';--> statement-breakpoint
+CREATE UNIQUE INDEX "job_runs_open_uq" ON "job_runs" USING btree ("workspace_id","job_id") WHERE "job_runs"."kind"='run' and "job_runs"."state" in ('leased','retry_due');--> statement-breakpoint
+ALTER TABLE "job_runs" ADD CONSTRAINT "job_runs_workspace_id_job_id_kind_number_unique" UNIQUE("workspace_id","job_id","kind","number");--> statement-breakpoint
+ALTER TABLE "customer_conversations" ADD CONSTRAINT "customer_conversations_lease" CHECK ("customer_conversations"."run_id" is null or num_nonnulls("customer_conversations"."job_id", "customer_conversations"."plan_id", "customer_conversations"."plan_version_id") = 3);--> statement-breakpoint
+ALTER TABLE "customer_conversations" ADD CONSTRAINT "customer_conversations_outbound" CHECK (("customer_conversations"."direction" = 'outbound') = ("customer_conversations"."job_action_id" is not null) and ("customer_conversations"."direction" = 'inbound' or (num_nonnulls("customer_conversations"."from_number_id", "customer_conversations"."job_id", "customer_conversations"."caller_number") = 3 and ("customer_conversations"."plan_id" is not null or num_nonnulls("customer_conversations"."called_record_id", "customer_conversations"."goal") = 2))));--> statement-breakpoint
+ALTER TABLE "customer_conversations" ADD CONSTRAINT "customer_conversations_version" CHECK (("customer_conversations"."preview_by" is null and "customer_conversations"."agent_id" is not null and "customer_conversations"."version_id" is not null and "customer_conversations"."preview_definition" is null) or ("customer_conversations"."preview_by" is not null and "customer_conversations"."version_id" is null and "customer_conversations"."preview_definition" is not null) or (num_nonnulls("customer_conversations"."preview_by", "customer_conversations"."agent_id", "customer_conversations"."version_id", "customer_conversations"."preview_definition", "customer_conversations"."line_id") = 0 and "customer_conversations"."from_number_id" is not null and "customer_conversations"."channel" = 'voice'));--> statement-breakpoint
+ALTER TABLE "job_runs" ADD CONSTRAINT "job_run_kind" CHECK ("job_runs"."kind" in ('run','call') and num_nonnulls("job_runs"."authority", "job_runs"."targets")=case when "job_runs"."kind"='call' then 2 else 0 end);

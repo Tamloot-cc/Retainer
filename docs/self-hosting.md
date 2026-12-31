@@ -244,6 +244,24 @@ Set `RETAINER_PUBLIC_ORIGIN` to the HTTPS API origin and proxy that path and
 `X-Twilio-Signature`. Agents can send any template registered with
 `retainer-ops whatsapp template add`.
 
+### Phone calls for agents
+
+With `RETAINER_AGENTS=true` and the voice service above running, agents answer
+and place calls on an assigned number without a voice agent. In Twilio Console,
+set **A call comes in** for the number to **Webhook**, **HTTP POST** and
+`https://retainer.example/agents/hooks/twilio/call`. As with messages, either
+agents or a voice agent answer a number. Assign it without `--agent`.
+
+Proxy these paths to the API as well, with their query string and
+`X-Twilio-Signature`:
+
+- `/agents/hooks/twilio/call`
+- `/agents/hooks/twilio/call-status`
+- `/agents/hooks/twilio/call-detection`
+
+The ring time, the daily limits on minutes and the places calls may go to are
+the ones set above for voice agents.
+
 ### WhatsApp templates from Jobs
 
 Create the template in Twilio and wait for WhatsApp to approve it as Utility.

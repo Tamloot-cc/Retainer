@@ -197,6 +197,13 @@ export function exportProblems(
       });
     }
   }
+  const known = new Set<string>([...taken, ...manifest.tools.map(({ name }) => name)]);
+  for (const name of definition.channels.phone?.tools ?? [])
+    if (!known.has(name))
+      problems.push({
+        code: 'tool_missing',
+        message: `channels.phone.tools names ${name}, which the code does not export.`,
+      });
   for (const trigger of definition.triggers ?? [])
     if ('routine' in trigger.do && !manifest.routines.includes(trigger.do.routine))
       problems.push({

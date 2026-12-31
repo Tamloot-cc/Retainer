@@ -6,6 +6,8 @@ import { AgentSessions } from '../agent-sessions/service.js';
 import type { RetainerToolHost } from '../agent-sessions/tools.js';
 import type { WhatsAppChannelConfig } from '../agent-sessions/whatsapp-configuration.js';
 import { reactToMessage } from '../agent-sessions/whatsapp-reaction.js';
+import type { AgentCalls } from '../agents/calls.js';
+import { PhoneLine } from '../agents/phone-line.js';
 import type { AgentRuntime } from '../agents/runtime.js';
 import type { Agents } from '../agents/service.js';
 import type { AgentWhatsApp } from '../agents/whatsapp-send.js';
@@ -187,6 +189,7 @@ export type AppDeps = {
     | {
         service: Agents;
         whatsapp?: AgentWhatsApp | undefined;
+        calls?: AgentCalls | undefined;
         runtime(host?: RetainerToolHost): AgentRuntime;
       }
     | undefined;
@@ -455,8 +458,7 @@ export function createApp(deps: AppDeps) {
     const { twilio } = voiceAgents.options;
     if (twilio && deps.jobRuntime?.whatsapp)
       whatsappStatusWebhook(app, publicOrigin, twilio, deps.jobRuntime.whatsapp);
-    if (twilio && deps.agents)
-      agentPhoneWebhooks(app, deps.sql, publicOrigin, twilio, deps.agents.whatsapp);
+    if (twilio && deps.agents) agentPhoneWebhooks(app, deps.sql, publicOrigin, twilio, deps.agents);
     customerPhoneWebhook(app, customerConversations, customerLines, publicOrigin, calls);
     customerLinkRoutes(
       app,
@@ -464,12 +466,24 @@ export function createApp(deps: AppDeps) {
       deps.clientIp,
     );
   }
+  const agentRuntime =
+    deps.agents && !deps.restricted
+      ? deps.agents.runtime(agentToolHost(deps.sql, { ...toolOptions, buildSurface: 'mcp' }))
+      : undefined;
   customerRuntimeRoutes(
     app,
     customerConversations,
     new CustomerActions(customerConversations, deps.execution?.wake),
     new Recordings(deps.sql, deps.fileStorage, recordings),
     customerLines,
+    agentRuntime &&
+      deps.agents?.calls &&
+      new PhoneLine(
+        deps.sql,
+        deps.agents.calls,
+        agentRuntime,
+        voiceAgents.options.speechAvailable === true,
+      ),
   );
   if (!deps.agent?.origin) agentStreamForward(app, agent ? deps.agent?.upstream : undefined);
 
@@ -479,12 +493,7 @@ export function createApp(deps: AppDeps) {
   mountModelRoutes(app, deps);
   if (deps.jobRuntime && deps.runTokens && !deps.restricted)
     jobRuntimeRoutes(app, deps.runTokens, deps.jobRuntime);
-  if (deps.agents && deps.runTokens && !deps.restricted)
-    agentRunRoutes(
-      app,
-      deps.runTokens,
-      deps.agents.runtime(agentToolHost(deps.sql, { ...toolOptions, buildSurface: 'mcp' })),
-    );
+  if (agentRuntime && deps.runTokens) agentRunRoutes(app, deps.runTokens, agentRuntime);
   // Chat works only with its read store and somewhere to stream to: the agent's own
   // origin (hosted) or the container this server forwards to (self-hosted).
   const agentAvailable =

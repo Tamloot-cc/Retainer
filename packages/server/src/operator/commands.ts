@@ -9,7 +9,7 @@ import { connectionMeasures } from '../extensions/measures.js';
 import { describeContents, purgeJobPlan } from '../jobs/purge.js';
 import { dailyUsage } from '../model/usage.js';
 import { TEMPLATE_NAMES } from '../templates/index.js';
-import type { WhatsAppProvider } from '../voice-agents/whatsapp-provider.js';
+import type { WhatsAppProvider } from '../voice-agent-runtime/whatsapp-provider.js';
 import { purgeAfter, purgeDeletedWorkspaces, restoreWorkspace } from '../workspaces/deletion.js';
 import {
   createOrganization,

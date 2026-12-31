@@ -2,12 +2,14 @@ import type { Sql } from '../db/client.js';
 import { inWorkspace, type Tx } from '../db/tx.js';
 import { AppError } from '../errors.js';
 import {
+  markTold,
   readAction,
   refuseReserved,
   reopenAction,
   resolveJobAction,
   ruleRefusal,
   submitJobAction,
+  takeBackEnding,
 } from '../job-runtime/actions.js';
 import { admitJob, lockJobAdmission } from '../job-runtime/authority.js';
 import {
@@ -20,7 +22,7 @@ import {
 } from '../job-runtime/decisions.js';
 import { dispatchState } from '../job-runtime/dispatch.js';
 import type { JobEngine } from '../job-runtime/engine.js';
-import { addRunCause } from '../job-runtime/state.js';
+import { addRunCause, heldByCall } from '../job-runtime/state.js';
 import type {
   ClaimedJobRun,
   JobAction,
@@ -137,12 +139,11 @@ export class AgentRun {
           and a.kind='function' and a.decision_id is not null
           and not a.request->'operation' ? 'role'
           and (a.status='unknown' or (a.status='pending' and a.dispatch_state='submitted'))
+          and not ${heldByCall(tx, tx`a`)}
         order by a.id`;
       // The model reads that these are unknown, so it is told when they end.
       const stopped = open.filter((call) => call.stopped).map(({ id }) => id);
-      if (stopped.length)
-        await tx`update job_actions set request=request || '{"told":true}'::jsonb
-          where id=any(${stopped}::uuid[])`;
+      if (stopped.length) await markTold(tx, this.lease.workspaceId, stopped);
       return open.filter((call) => !call.stopped);
     });
     const ended: JobAction[] = [];
@@ -159,7 +160,7 @@ export class AgentRun {
       (tx) => tx`select 1 from job_actions a where a.workspace_id=${this.lease.workspaceId}
         and a.job_id=${this.lease.jobId} and a.kind='function' and a.decision_id is not null
         and not a.request->'operation' ? 'role' and a.status='unknown'
-        and not ${unknownStep(tx, tx`a.id`)} limit 1`,
+        and not ${unknownStep(tx, tx`a.id`)} and not ${heldByCall(tx, tx`a`)} limit 1`,
     );
     return !!row;
   }
@@ -228,6 +229,12 @@ export class AgentRun {
     const call = last.calls.find(({ tool }) => isEndingTool(tool));
     // Refused when it was first looked at. The model has been, or will be, asked again.
     if (call?.status === 'failed') return;
+    if (call?.kind === 'call' && call.dispatch_state !== 'reserved') {
+      // Asked again while Twilio is answering: only its answer says whether a phone rings.
+      const dialed =
+        dispatchState(call, this.lease) === 'in_flight' ? await this.awaited(call) : call;
+      return dialed.status === 'failed' ? undefined : this.called(last);
+    }
     const read = (await this.events()).at(-1)?.seq ?? '0';
     const refusal: EndingRefusal | null =
       BigInt(last.inbox_seq) < BigInt(read)
@@ -252,6 +259,9 @@ export class AgentRun {
         });
       return;
     }
+    // Placing the call is what this ending does.
+    if (call?.kind === 'call')
+      return (await this.carryOut(call.id)).status === 'failed' ? undefined : this.called(last);
     if (call?.status === 'pending')
       await this.tx(async (tx) => {
         const granted = await submitJobAction(tx, this.lease, call.id);
@@ -262,11 +272,34 @@ export class AgentRun {
           });
       });
     const { report, questionRecipient } = await this.ports.report(this.lease, last);
-    return this.ports.engine.settle(
-      this.lease,
-      report,
-      questionRecipient ? { questionRecipient } : {},
+    try {
+      return await this.ports.engine.settle(
+        this.lease,
+        report,
+        questionRecipient ? { questionRecipient } : {},
+      );
+    } catch (error) {
+      // The phone rang after the ending was looked at. The model is told, and waits for the call.
+      if (!call || !(error instanceof AppError) || error.code !== 'call_in_progress') throw error;
+      await this.tx((tx) => takeBackEnding(tx, this.lease, call.id, error.code));
+      return;
+    }
+  }
+
+  /**
+   * The run dialed, so it ends and the assignment waits for the call, whatever is known of
+   * it. What was said on it is the next run's to read, unless this run has it already: one
+   * that took over from a worker that died after dialing goes on to the model.
+   */
+  private async called(last: SavedDecision): Promise<JobSettlement | undefined> {
+    const [told] = await this.tx(
+      (tx) => tx`select 1 from job_inbox where workspace_id=${this.lease.workspaceId}
+        and job_id=${this.lease.jobId} and run_id=${this.lease.runId}
+        and seq>${last.inbox_seq}::bigint limit 1`,
     );
+    if (told) return;
+    const { report } = await this.ports.report(this.lease, last);
+    return this.ports.engine.settle(this.lease, report);
   }
 
   /**

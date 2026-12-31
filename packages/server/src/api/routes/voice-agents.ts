@@ -10,6 +10,7 @@ import {
 } from '@retainer/shared';
 import type { Hono } from 'hono';
 import { z } from 'zod';
+import type { PhoneLine } from '../../agents/phone-line.js';
 import { bearerToken, requireScope } from '../../auth/middleware.js';
 import type { FeatureBuilds } from '../../builds/service.js';
 import { isUuid } from '../../db/ids.js';
@@ -17,7 +18,11 @@ import { AppError, notFound } from '../../errors.js';
 import { idParam, readBody } from '../../http/request.js';
 import type { AppEnv } from '../../http/response.js';
 import type { Recordings } from '../../recordings/service.js';
-import { customerUnauthorized } from '../../voice-agent-runtime/credentials.js';
+import {
+  customerUnauthorized,
+  readAdmission,
+  readConversation,
+} from '../../voice-agent-runtime/credentials.js';
 import type { CustomerActions } from '../../voice-agents/actions.js';
 import {
   type CustomerConversations,
@@ -42,7 +47,13 @@ export function customerRuntimeRoutes(
   actions: CustomerActions,
   recordings: Recordings,
   lines: CustomerLines,
+  agentLine?: PhoneLine,
 ) {
+  /** The line of an agent's call. A voice agent's conversation has none. */
+  const lineOf = async (workspaceId: string, id: string) =>
+    (await agentLine?.owns(workspaceId, id)) ? agentLine : undefined;
+  const lineWith = (token: string, id: string) =>
+    lineOf(readConversation(token, id).workspaceId, id);
   app.post(`${runtime}/messages/:messageId/reply`, async (c) => {
     const token = auth(c.req.header('authorization'));
     const reply = await readBody(c, customerLineReply, bodyLimit);
@@ -77,18 +88,32 @@ export function customerRuntimeRoutes(
       }),
       1024,
     );
+    const id = idParam(c);
+    const line = await lineOf(readAdmission(admission, id).workspaceId, id);
     return c.json(
-      await conversations.claim(idParam(c), admission, credential, c.req.raw.signal, callSid),
+      await (line ?? conversations).claim(id, admission, credential, c.req.raw.signal, callSid),
     );
   });
   app.post(`${runtime}/actions/:name`, async (c) => {
     const token = auth(c.req.header('authorization'));
     const { key, input } = await readBody(c, customerActionRequest, bodyLimit);
-    return c.json(await actions.run(idParam(c), token, c.req.param('name'), key, input));
+    const id = idParam(c);
+    const line = await lineWith(token, id);
+    const name = c.req.param('name');
+    return c.json(
+      await (line
+        ? line.action(id, token, name, key, input)
+        : actions.run(id, token, name, key, input)),
+    );
   });
   app.post(`${runtime}/recording/parts`, async (c) => {
     const token = auth(c.req.header('authorization'));
     const part = await readBody(c, recordingPartSchema, 1024);
+    const line = await lineWith(token, idParam(c));
+    if (line)
+      return c.json(
+        await line.recording(idParam(c), token, (tx, call) => recordings.callPart(tx, call, part)),
+      );
     return c.json(
       await conversations.withToken(
         idParam(c),
@@ -126,6 +151,13 @@ export function customerRuntimeRoutes(
       sealRecordingSchema.pick({ parts: true, durationMs: true }),
       bodyLimit,
     );
+    const line = await lineWith(token, idParam(c));
+    if (line)
+      return c.json(
+        await line.recording(idParam(c), token, (tx, call) =>
+          recordings.sealCall(tx, call.id, seal),
+        ),
+      );
     return c.json(
       await conversations.withToken(
         idParam(c),
@@ -152,9 +184,9 @@ export function customerRuntimeRoutes(
   });
   app.post(`${runtime}/finish`, async (c) => {
     const token = auth(c.req.header('authorization'));
-    return c.json(
-      await conversations.finish(idParam(c), token, await readBody(c, customerFinish, bodyLimit)),
-    );
+    const finish = await readBody(c, customerFinish, bodyLimit);
+    const line = await lineWith(token, idParam(c));
+    return c.json(await (line ?? conversations).finish(idParam(c), token, finish));
   });
 }
 

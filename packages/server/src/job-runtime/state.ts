@@ -35,10 +35,31 @@ export async function lockJob(tx: Tx, workspaceId: string, jobId: string) {
   return job;
 }
 
+/** How long after its time a run may still report. */
+export const REPORT_GRACE_MS = 15_000;
+export const MAX_ATTEMPTS = 3;
+
 export async function openRun(tx: Tx, job: JobView) {
   const [run] = await tx<JobRun[]>`select * from job_runs where job_id=${job.id}
-    and state in ('leased','retry_due') for update`;
+    and kind='run' and state in ('leased','retry_due') for update`;
   return run;
+}
+
+/**
+ * Whether an assignment is on the phone (agents-rebuild-step-3 §6.3), ringing or
+ * open. Nothing starts a run of it meanwhile, and what arrives stays unread.
+ */
+export const onCall = (tx: Tx, jobId: string | Fragment) => tx`exists(select 1 from job_runs line
+  where line.job_id=${jobId} and line.kind='call' and line.state='leased')`;
+
+/** Whether a call that is still on carries an action out. No run takes it over (§6.4). */
+export const heldByCall = (tx: Tx, action: Fragment) => tx`exists(select 1 from job_runs line
+  where line.id=${action}.dispatch_run_id and line.kind='call' and line.state='leased')`;
+
+/** `onCall` for one job, which the caller holds. */
+export async function isOnCall(tx: Tx, jobId: string) {
+  const [row] = await tx<{ live: boolean }[]>`select ${onCall(tx, jobId)} as live`;
+  return !!row?.live;
 }
 
 /** A submitted operation can still receive evidence using its original nonce. */
@@ -328,11 +349,53 @@ export async function wakeFailingJobs(tx: Tx, workspaceId: string, planIds: stri
 export const holdsWork = (tx: Tx, job: Fragment) => tx`(${job}.failing_since is null and (
   ${job}.next_run_at is not null or ${job}.timer_at<=clock_timestamp() or exists (
     select 1 from job_runs held where held.workspace_id=${job}.workspace_id
-      and held.job_id=${job}.id and held.state='retry_due')))`;
+      and held.job_id=${job}.id and held.kind='run' and held.state='retry_due')))`;
 
 /**
  * How many runs count toward a job's run limit: settled ones and the open one.
  * A failed run, or one that lost its access, spends nothing.
  */
 export const runsUsed = (tx: Tx, jobId: string | Fragment) => tx`(select count(*)::int
-  from job_runs used where used.job_id=${jobId} and used.state in ('leased','retry_due','settled'))`;
+  from job_runs used where used.job_id=${jobId} and used.kind='run' and used.state in ('leased','retry_due','settled'))`;
+
+/** Whether its last day may still have a run: the first, or one more that reads a call. */
+const lastDayLeft = (tx: Tx, jobId: string) => tx`(select count(*) from job_runs last
+  where last.job_id=${jobId} and last.final_reason='time_limit')<2`;
+
+/**
+ * Starts an assignment's last day again after a call, for the run that reads it.
+ * Once only, or one that calls again on its last day would never end.
+ */
+export async function restartLastDay(tx: Tx, job: JobView) {
+  if (!job.final_due_at) return true;
+  const restarted = await tx`update jobs set final_due_at=null,final_run_id=null
+    where id=${job.id} and ${lastDayLeft(tx, job.id)} returning id`;
+  return restarted.length > 0;
+}
+
+/**
+ * Whether another run may start. The run that called somebody, or was going on
+ * as they called, may have been the last. One more then reads what was said.
+ */
+export async function hasRunLeft(tx: Tx, job: JobView) {
+  const [row] = await tx<{ left: boolean }[]>`select ${runsUsed(tx, job.id)}<${job.limits.maxRuns}
+    +(${job.plan_kind === 'agent'} and exists(select 1 from job_inbox where workspace_id=${job.workspace_id} and job_id=${job.id}
+      and kind='call' and handled_at is null and run_id is null))::int
+    and ${lastDayLeft(tx, job.id)} as left`;
+  return !!row?.left;
+}
+
+/**
+ * Whether a call keeps an assignment open though a limit was reached: one that
+ * goes on, or one that ended and that a run may still read. Asked, under the
+ * job's lock, wherever the end of a last run would close it. Its last day then
+ * starts again for the run that reads the call.
+ */
+export async function keptByCall(tx: Tx, job: JobView) {
+  // Only an agent's: a job closes at its limits whatever came.
+  if (job.plan_kind !== 'agent') return false;
+  if (await isOnCall(tx, job.id)) return true;
+  const [unread] = await tx`select 1 from job_inbox where workspace_id=${job.workspace_id}
+    and job_id=${job.id} and kind='call' and handled_at is null and run_id is null limit 1`;
+  return !!unread && (await hasRunLeft(tx, job)) && restartLastDay(tx, job);
+}

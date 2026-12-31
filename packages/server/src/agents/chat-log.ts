@@ -1,4 +1,4 @@
-import type { Actor } from '@retainer/shared';
+import { type Actor, cutText } from '@retainer/shared';
 import { ChangeCollector } from '../changes/collect.js';
 import type { Sql } from '../db/client.js';
 import { inWorkspace, lockSchemaShared, type Tx } from '../db/tx.js';
@@ -101,7 +101,7 @@ async function logChat(tx: Tx, workspaceId: string, chatId: string): Promise<boo
         type: type.name,
         channel: CHANNEL,
         externalId: first.id,
-        title: `WhatsApp with ${name}`.slice(0, 200),
+        title: cutText(`WhatsApp with ${name}`, 200),
         summary: `${rows.length === 1 ? '1 message' : `${rows.length} messages`} on ${chat.number}${answered ? '' : ', not answered'}.`,
         occurredAt: last.at.toISOString(),
         fields: mediumFields(type, 'message'),

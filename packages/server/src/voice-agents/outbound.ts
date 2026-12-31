@@ -24,37 +24,27 @@ import { familyScope, requireFamilyRecord } from '../job-runtime/family-fence.js
 import type { JobAction, JobLease, JobRules, SendRefusal } from '../job-runtime/types.js';
 import { log } from '../log.js';
 import { logCustomerEvent } from '../memory/customer-event.js';
-import { discardRow } from '../recordings/service.js';
-import type { RecordingRow } from '../recordings/types.js';
+import { discardCallAudio } from '../recordings/service.js';
+import { customerNumber } from '../records/phone-matches.js';
 import { findLiveRecord } from '../records/read.js';
 import { requireObject } from '../records/service.js';
 import { getSchema } from '../schema/compiled.js';
+import { cutoffs, phoneBudgetLeft } from '../voice-agent-runtime/budget.js';
 import { mintAdmission } from '../voice-agent-runtime/credentials.js';
 import { lockPhoneBudget } from '../voice-agent-runtime/phone-lock.js';
-import { memberChoices } from './definition.js';
-import { fitsOutboundPrompt } from './prompt-budget.js';
-import { sameVoiceAccountUse } from './publication-scope.js';
-import {
-  type ConversationRow,
-  conversationVersion,
-  customerActor,
-  cutoffs,
-  phoneBudgetLeft,
-  voiceModel,
-} from './row.js';
-import { callableNumbers, customerNumber, scopeOfCall } from './scope.js';
+import type { CallStatus } from '../voice-agent-runtime/provider.js';
 import {
   type CustomerDialer,
   CustomerSendRefused,
-  loadAgent,
-  loadCustomerVersion,
-  type VoiceAgents,
-} from './service.js';
+  voiceModel,
+} from '../voice-agent-runtime/provider.js';
+import { memberChoices } from './definition.js';
+import { fitsOutboundPrompt } from './prompt-budget.js';
+import { sameVoiceAccountUse } from './publication-scope.js';
+import { type ConversationRow, conversationVersion, customerActor } from './row.js';
+import { callableNumbers, scopeOfCall } from './scope.js';
+import { loadAgent, loadCustomerVersion, type VoiceAgents } from './service.js';
 import { compileCustomerSession } from './session.js';
-
-/** Twilio's terminal call statuses (spec §6). */
-export const CALL_STATUSES = ['completed', 'busy', 'no-answer', 'failed', 'canceled'] as const;
-export type CallStatus = (typeof CALL_STATUSES)[number];
 
 export const callStatusPath = '/voice-agents/hooks/twilio/status';
 export const callDetectionPath = '/voice-agents/hooks/twilio/detection';
@@ -80,13 +70,6 @@ export const unansweredSummary = (outcome: CustomerOutcome, goal: string) =>
 
 export const isUnanswered = (outcome: CustomerOutcome) =>
   CUSTOMER_UNANSWERED.some((value) => value === outcome);
-
-/** Audio of a mailbox is not kept: its recording is discarded and its stored parts are erased. */
-export async function discardCallAudio(tx: Tx, id: string) {
-  const [recording] = await tx<RecordingRow[]>`select * from recordings
-    where id=${id} and source='call' and status in ('open','sealed') for update`;
-  if (recording) await discardRow(tx, recording);
-}
 
 /**
  * A call that ended in a mailbox keeps nothing it heard: no audio, and no action
@@ -287,7 +270,7 @@ export class OutboundCalls {
       '[]',
       [],
       new Date(),
-      voiceModel(voice, definition),
+      voiceModel(voice, definition.voice.voice),
       false,
       false,
       'UTC',
@@ -336,7 +319,7 @@ export class OutboundCalls {
        admission_expires_at,deadline,model,scope,called_record_id,from_number_id,goal,job_id,job_action_id)
       values(${randomUUID()},${workspace},${grant.agentId},${version.id},'voice','outbound',${to},'ringing',
         now()+make_interval(secs=>${ring}),now()+make_interval(secs=>${seconds}),
-        ${tx.json(voiceModel(voice, definition))},${tx.json(jsonValue(scope))},${record.id},${grant.numberId},
+        ${tx.json(voiceModel(voice, definition.voice.voice))},${tx.json(jsonValue(scope))},${record.id},${grant.numberId},
         ${input.goal},${lease.jobId},${actionId})`;
   }
 

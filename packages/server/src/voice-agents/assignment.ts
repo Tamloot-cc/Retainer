@@ -40,6 +40,7 @@ import { whatsappLines } from '../job-runtime/whatsapp.js';
 import { publishedPages } from '../pages/service.js';
 import { memberReferences } from '../records/members.js';
 import { type CompiledSchema, getSchema } from '../schema/compiled.js';
+import { localTime, workspaceZone } from '../voice-agent-runtime/times.js';
 import {
   assignmentLimit,
   confirmedContacts,
@@ -62,7 +63,6 @@ import {
   type VoiceAgents,
 } from './service.js';
 import { findCustomerTimes, inHours, slotStillFree, timePreference } from './slots.js';
-import { localTime, workspaceZone } from './times.js';
 import { callerValue, chosenMembers, requireAssignable, storedValue, toolValue } from './values.js';
 
 type Args = Record<string, unknown>;

@@ -13,7 +13,7 @@ import type { Json } from '../job-runtime/types.js';
 import { workspaceTemplates } from '../job-runtime/whatsapp.js';
 import { matchPeople } from '../records/phone-matches.js';
 import { getSchema } from '../schema/compiled.js';
-import { renderWhatsAppTemplate } from '../voice-agents/whatsapp-provider.js';
+import { renderWhatsAppTemplate } from '../voice-agent-runtime/whatsapp-provider.js';
 import { type Address, addressOwner, refuseOwned, SendRefused } from './addresses.js';
 
 /**

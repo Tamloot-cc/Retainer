@@ -66,8 +66,10 @@ import { pendingWakeups } from '../job-runtime/wakeups.js';
 import { getSchema } from '../schema/compiled.js';
 import { actForPerson, trustRequired } from '../trust.js';
 import { ownedAddresses } from './addresses.js';
+import { callsOf, liveCall } from './call-view.js';
+import type { AgentCalls } from './calls.js';
 import { builtInCodeTools, checkState, codeTypes, manifestOf } from './code.js';
-import { checkWhatsApp, conversationType, definitionMailbox } from './definition.js';
+import { checkPhone, checkWhatsApp, conversationType, definitionMailbox } from './definition.js';
 import type { ExtensionTools } from './extension-tools.js';
 import type { Mailboxes } from './mail.js';
 import { lockAbout } from './start.js';
@@ -131,6 +133,9 @@ export type AgentsOptions = {
   extensions?: ExtensionTools;
   /** Retainer's own tools, whose schemas an agent's code is typed with. */
   host?: RetainerToolHost;
+  voices?: readonly string[] | undefined;
+  /** Hangs up on the calls of assignments that were just stopped. */
+  hangUp?: AgentCalls['hangUp'] | undefined;
 };
 
 /** An agent with the version it runs, or the one that is to be its first. */
@@ -155,7 +160,8 @@ export class Agents {
   ) {}
 
   private get ports() {
-    return { mailboxes: this.mailboxes, extensions: this.options.extensions };
+    const { extensions, voices = [] } = this.options;
+    return { mailboxes: this.mailboxes, extensions, voices };
   }
 
   private tx<T>(caller: Caller, fn: (tx: Tx) => Promise<T>) {
@@ -299,6 +305,7 @@ export class Agents {
       recordTypes,
       extensionTools,
       ...whatsapp,
+      voices: [...(this.options.voices ?? [])],
       types: codeTypes(
         await builtInCodeTools(this.options.host, ws),
         extensionTools
@@ -485,7 +492,7 @@ export class Agents {
   async setState(caller: Caller, id: string, raw: { state: string }): Promise<AgentDetail> {
     const { state } = agentStateSchema.parse(raw);
     const ws = caller.workspaceId;
-    return this.tx(caller, async (tx) => {
+    const agent = await this.tx(caller, async (tx) => {
       await this.member(tx, caller, 'turn an agent on or off');
       await lockJobConfiguration(tx, ws, true);
       await lockPlanRouting(tx, ws, uuid.parse(id));
@@ -528,19 +535,26 @@ export class Agents {
               { versionId: row.pending_id, check, problems },
             );
       } else if (row.status === 'draft') {
-        if (row.definition) await checkWhatsApp(tx, ws, row.definition);
+        if (row.definition) await this.checkChannels(tx, ws, row.definition);
         await tx`update job_plans set status='active',updated_at=clock_timestamp()
           where workspace_id=${ws} and id=${row.id}`;
         // Its triggers start from now: nothing from before starts work.
         if (row.definition) await syncTriggers(tx, ws, row.id, row.definition, caller.actor);
       } else {
-        if (row.definition) await checkWhatsApp(tx, ws, row.definition);
+        if (row.definition) await this.checkChannels(tx, ws, row.definition);
         await setPlanPause(tx, ws, row, 'active');
         // What arrived while it was paused is due now.
         wakeAgents(ws);
       }
       return this.detail(tx, ws, await this.row(tx, ws, id));
     });
+    if (agent.state === 'archived') await this.options.hangUp?.(ws, { planId: agent.id });
+    return agent;
+  }
+
+  private async checkChannels(tx: Tx, workspaceId: string, definition: AgentDefinition) {
+    await checkWhatsApp(tx, workspaceId, definition);
+    await checkPhone(tx, workspaceId, definition, this.ports);
   }
 
   /**
@@ -789,10 +803,13 @@ export class Agents {
     });
   }
 
-  /** Ends the assignment at once. A run in progress loses its lease and dispatches nothing more. */
+  /**
+   * Ends the assignment at once. A run in progress loses its lease and dispatches
+   * nothing more, and a phone call is hung up.
+   */
   async stop(caller: Caller, id: string): Promise<AssignmentSummary> {
     const ws = caller.workspaceId;
-    return this.tx(caller, async (tx) => {
+    const stopped = await this.tx(caller, async (tx) => {
       await this.member(tx, caller, 'stop an assignment');
       await lockJobConfiguration(tx, ws);
       const job = await this.assignment(tx, ws, id, true);
@@ -802,13 +819,15 @@ export class Agents {
       }
       return this.assignmentSummary(tx, ws, job.id);
     });
+    await this.options.hangUp?.(ws, { jobId: stopped.id });
+    return stopped;
   }
 
   private summaries(tx: Tx, workspaceId: string, where: ReturnType<Tx>, limit: number) {
     return tx<SummaryRow[]>`select j.id,j.plan_id,v.name as agent_name,j.input->>'goal' as goal,
         j.input->>'instructions' as instructions,j.focus_record_id,r.label as about_label,j.state,
         j.state_reason,j.outcome,j.started_by,j.started_at,j.ended_at,j.expires_at,j.timer_at,
-        j.notes,j.send_count,j.version_id,j.started_at::text as stamp
+        j.notes,j.call_brief,j.send_count,j.version_id,j.started_at::text as stamp
       from jobs j join job_plans p on p.workspace_id=j.workspace_id and p.id=j.plan_id
         left join job_plan_versions v on v.workspace_id=p.workspace_id and v.id=p.active_version_id
         left join records r on r.workspace_id=j.workspace_id and r.id=j.focus_record_id
@@ -913,6 +932,8 @@ export class Agents {
           })),
         },
         addresses: live ? await addressViews(tx, ws, row.id) : [],
+        callBrief: row.call_brief,
+        liveCall: (await liveCall(tx, ws, row.id)) ?? null,
         actions: live
           ? [
               'message',
@@ -934,6 +955,7 @@ export class Agents {
       const rows = await tx<
         {
           id: string;
+          kind: 'run' | 'call';
           number: number;
           state: string;
           attempt: number;
@@ -946,15 +968,23 @@ export class Agents {
           model_usd: string;
           stamp: string;
         }[]
-      >`select id,number,state,attempt,claimed_at,finished_at,reported_ending,log_line,failure_code,
+      >`select id,kind,number,state,attempt,claimed_at,finished_at,reported_ending,log_line,failure_code,
           model_answers,model_usd::text,claimed_at::text as stamp
         from job_runs where workspace_id=${ws} and job_id=${job.id}
           and ${after(tx, tx`claimed_at`, tx`id`, cursor, true)}
         order by claimed_at desc,id desc limit ${limit + 1}`;
       const { items, nextCursor } = page(rows, limit);
+      const calls = await callsOf(
+        tx,
+        ws,
+        job.id,
+        items.filter(({ kind }) => kind === 'call').map((run) => run.id),
+      );
       return {
         items: items.map((run) => ({
           id: run.id,
+          kind: run.kind,
+          call: calls.get(run.id) ?? null,
           number: run.number,
           state: run.state,
           attempt: run.attempt,
@@ -990,9 +1020,16 @@ export class Agents {
           and ${after(tx, tx`a.created_at`, tx`a.id`, cursor, true)}
         order by a.created_at desc,a.id desc limit ${limit + 1}`;
       const { items, nextCursor } = page(rows, limit);
+      const calls = await callsOf(
+        tx,
+        ws,
+        job.id,
+        items.filter(({ kind }) => kind === 'call').map((a) => a.id),
+      );
       return {
         items: items.map((a) => ({
           id: a.id,
+          call: calls.get(a.id) ?? null,
           runId: a.first_run_id,
           parentId: a.parent_id,
           step: a.step,
@@ -1048,6 +1085,7 @@ type SummaryRow = {
   expires_at: Date;
   timer_at: Date | null;
   notes: unknown;
+  call_brief: string | null;
   send_count: number;
   version_id: string;
   stamp: string;

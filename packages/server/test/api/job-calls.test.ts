@@ -56,21 +56,20 @@ import { createRecord, mergeRecord, patchRecord, withRead } from '../../src/reco
 import { recordActivity } from '../../src/retrieval/activity.js';
 import { applyTemplate, seedWorkspace } from '../../src/templates/apply.js';
 import { agentCore } from '../../src/voice-agent-runtime/prompt.js';
+import {
+  type CustomerDialer,
+  CustomerSendRefused,
+} from '../../src/voice-agent-runtime/provider.js';
+import {
+  parseApprovedTemplate,
+  type WhatsAppProvider,
+} from '../../src/voice-agent-runtime/whatsapp-provider.js';
 import { CustomerActions } from '../../src/voice-agents/actions.js';
 import { outboundCalls } from '../../src/voice-agents/calls.js';
 import { CustomerConversations } from '../../src/voice-agents/conversation.js';
 import { readCustomerConversation } from '../../src/voice-agents/detail.js';
-import {
-  type CustomerDialer,
-  CustomerSendRefused,
-  type VoiceAgentOptions,
-  VoiceAgents,
-} from '../../src/voice-agents/service.js';
+import { type VoiceAgentOptions, VoiceAgents } from '../../src/voice-agents/service.js';
 import { OutboundWhatsApp } from '../../src/voice-agents/whatsapp-outbound.js';
-import {
-  parseApprovedTemplate,
-  type WhatsAppProvider,
-} from '../../src/voice-agents/whatsapp-provider.js';
 import { sweepVoiceAgents } from '../../src/worker/voice-agents.js';
 import { startTestApp } from '../helpers/app.js';
 import { holdLock, lockWaiters, useTestDatabase } from '../helpers/db.js';
@@ -285,6 +284,7 @@ type PlanOptions = {
   model?: boolean;
   records?: boolean;
   maxSends?: number;
+  maxRuns?: number;
   rules?: JobPlanRules;
   recordAction?: JobPlanVersionInput['recordAction'];
   source?: string;
@@ -323,7 +323,12 @@ async function plan(
       ...(options.triggerMember ? { triggerMember: { userId: owner.userId } } : {}),
       tools: [],
     },
-    limits: { maxRuns: 20, maxDays: 5, maxSends: options.maxSends ?? 5, runSeconds: 60 },
+    limits: {
+      maxRuns: options.maxRuns ?? 20,
+      maxDays: 5,
+      maxSends: options.maxSends ?? 5,
+      runSeconds: 60,
+    },
     intentSteps: options.intentSteps ?? { call: { scope: 'job', operation: JOB_CALL_OPERATION } },
     ...(options.rules ? { rules: options.rules } : {}),
     ...(options.recordAction ? { recordAction: options.recordAction } : {}),
@@ -1373,6 +1378,50 @@ it('gives a callback to its live originating job even when another voice answers
     await db.owner`select id from jobs where plan_id in (${followUp.planId},${generic.planId})`,
   ).toEqual([]);
   expect(world.dialer.place).toHaveBeenCalledTimes(1);
+});
+
+it('leaves a callback to the voice that answers it when an agent had called', async () => {
+  const world = await clinicWorkspace();
+  const contact = await world.person('Dana', dana);
+  const followUp = await receptionistFollowUp(world);
+  await followUp.enable();
+  const callSid = sid();
+  world.dialer.place.mockResolvedValue({ callSid });
+  const j = await job(world, contact);
+  await place(world, j.lease, contact);
+  await world.hook('status', { CallSid: callSid, CallStatus: 'no-answer' });
+  await wait(world, j.lease);
+  // An agent's calls are rows of the same table, with no voice agent.
+  await db.owner`update customer_conversations set agent_id=null,version_id=null
+    where job_id=${j.jobId}`;
+  const callback = await inboundCall(world);
+  await callback.finish();
+  await new JobSources(world.sql).process(world.workspaceId);
+  expect(await deliveries(j.jobId)).toMatchObject([{ payload: { direction: 'outbound' } }]);
+  expect(
+    await db.owner`select id from job_trigger_occurrences where trigger_id in
+      (select id from job_triggers where plan_id=${followUp.planId})`,
+  ).toHaveLength(1);
+});
+
+it('closes a job at its last run though its call ended before the run did', async () => {
+  const world = await clinicWorkspace();
+  const contact = await world.person('Dana', dana);
+  const callSid = sid();
+  world.dialer.place.mockResolvedValue({ callSid });
+  const j = await job(world, contact, { maxRuns: 1 });
+  await place(world, j.lease, contact);
+  await world.hook('status', { CallSid: callSid, CallStatus: 'busy' });
+  expect(await deliveries(j.jobId)).toHaveLength(1);
+  expect(
+    await world.engine.settle(j.lease, {
+      ending: { kind: 'finish', outcome: 'Called' },
+      notes: {},
+      log: '',
+      changed: false,
+    }),
+  ).toMatchObject({ state: 'expired' });
+  expect(await world.engine.claim(world.workspaceId, j.jobId)).toBeNull();
 });
 
 it('keeps call follow-up disabled for missed, web and text conversations', async () => {
