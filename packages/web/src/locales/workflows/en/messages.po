@@ -6917,6 +6917,10 @@ msgstr "The WhatsApp sender is unavailable"
 msgid "The WhatsApp template is unavailable or approval could not be confirmed"
 msgstr "The WhatsApp template is unavailable or approval could not be confirmed"
 
+#: src/routes/agents/words.ts
+msgid "The work expired while its stop rule was broken. Check the conversation and take over."
+msgstr "The work expired while its stop rule was broken. Check the conversation and take over."
+
 #: src/routes/automations/copy.ts
 msgid "Their last runs failed, or they lost access. They keep trying; retry to try again now."
 msgstr "Their last runs failed, or they lost access. They keep trying; retry to try again now."

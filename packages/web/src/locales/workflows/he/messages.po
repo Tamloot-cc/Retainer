@@ -6917,6 +6917,10 @@ msgstr "שולח WhatsApp אינו זמין"
 msgid "The WhatsApp template is unavailable or approval could not be confirmed"
 msgstr "תבנית WhatsApp אינה זמינה או שלא ניתן לאשר את אישורה"
 
+#: src/routes/agents/words.ts
+msgid "The work expired while its stop rule was broken. Check the conversation and take over."
+msgstr "זמן העבודה הסתיים כשכלל העצירה לא היה תקין. כדאי לבדוק את השיחה ולהמשיך את הטיפול בעצמך."
+
 #: src/routes/automations/copy.ts
 msgid "Their last runs failed, or they lost access. They keep trying; retry to try again now."
 msgstr "ההרצות האחרונות נכשלו, או שהגישה אבדה. הניסיונות נמשכים מעצמם, ואפשר גם לנסות שוב עכשיו."

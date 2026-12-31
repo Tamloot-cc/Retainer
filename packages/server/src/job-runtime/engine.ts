@@ -234,8 +234,7 @@ const handoverPending = (job: JobView, run: JobRun) =>
 /** Whether no other run can follow a failed one: after a test's, a handover, or the job's time. */
 const endsWithRun = async (tx: Tx, job: JobView, run: JobRun) =>
   !!job.test ||
-  isHandover(job, run) ||
-  (run.final_reason === 'time_limit' && !(await keptByCall(tx, job)));
+  ((isHandover(job, run) || run.final_reason === 'time_limit') && !(await keptByCall(tx, job)));
 
 /** Stops work whose stop rule can't be read, and keeps its inbox until a version fixes the rule. */
 async function holdForRepair(tx: Tx, job: JobView) {

@@ -11,6 +11,7 @@ import {
   isBookkeeping,
   needsSomeone,
   nextText,
+  reasonText,
   toolLabels,
 } from './words.js';
 
@@ -104,4 +105,9 @@ it('puts work with an open question for the reader among what needs someone', ()
   expect(needsSomeone(work())).toBe(false);
   expect(assignmentState(asks).tone).toBe('pending');
   expect(nextText(work({ state: 'done', endedAt: base.startedAt }), new Date(), 'UTC')).toBeNull();
+});
+
+it('describes a repair only while the assignment can resume', () => {
+  expect(reasonText({ state: 'waiting', reason: 'invalid_stop_rule' })).toContain('resume');
+  expect(reasonText({ state: 'expired', reason: 'invalid_stop_rule' })).toContain('take over');
 });
