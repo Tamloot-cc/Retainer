@@ -231,6 +231,18 @@ const isHandover = (job: JobView, run: JobRun) => job.handover?.runId === run.id
 const handoverPending = (job: JobView, run: JobRun) =>
   isHandover(job, run) && run.model_answers < (job.handover?.number ?? 0);
 
+// An answer that missed a delivery cannot hand over that delivery. Include events
+// claimed after the answer as well as those that arrived while settling it.
+async function unreadAtHandover(tx: Tx, job: JobView, run: JobRun) {
+  if (!isHandover(job, run)) return true;
+  const [unread] = await tx`select 1 from job_inbox i where i.workspace_id=${job.workspace_id}
+    and i.job_id=${job.id} and i.handled_at is null
+    and i.seq>coalesce((select d.inbox_seq from job_decisions d
+      where d.workspace_id=i.workspace_id and d.run_id=${run.id}
+        and d.number=${job.handover?.number ?? 0}),0) limit 1`;
+  return !!unread;
+}
+
 /** Whether no other run can follow a failed one: after a test's, a handover, or the job's time. */
 const endsWithRun = async (tx: Tx, job: JobView, run: JobRun) =>
   !!job.test ||
@@ -938,10 +950,9 @@ export class JobEngine {
       // Keep the question and unread deliveries until a new version wakes the work.
       if (
         options.budgetSpent &&
-        job.handover &&
-        !isHandover(job, run) &&
         !job.test &&
-        run.final_reason !== 'time_limit'
+        run.final_reason !== 'time_limit' &&
+        (await unreadAtHandover(tx, job, run))
       ) {
         const held = await fenceJobRun(tx, job, 'model_budget');
         if (held) await returnDeliveries(tx, held);

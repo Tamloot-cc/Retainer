@@ -885,6 +885,32 @@ describe('limits', () => {
     expect((await w.agents.getAssignment(w.caller, id)).state).toBe('done');
   });
 
+  it('holds a note that arrived while the handover was being written', async () => {
+    const w = await agentWorld(db);
+    const agent = await w.agent({ limits: { days: 30, runs: 20, sends: 5, modelUsd: 0.005 } });
+    const id = await w.start(agent.id);
+    const session = required(await w.claim(id));
+    await session.open();
+    await session.answer(call('notes_update', { notes: 'One' }));
+    await session.answer(call('notes_update', { notes: 'Two' }));
+    const saved = await session.save(call('ask', { question: 'Take over?' }));
+    if (saved.ended) throw new Error('missing handover');
+    await w.agents.messageAssignment(w.caller, id, {
+      text: 'An extra delivery.',
+      idempotencyKey: 'mid-handover',
+    });
+    await w.runtime.carry(session.lease, required(saved.calls[0]).actionId);
+    expect((await w.runtime.next(session.lease, session.seq)).ended).toMatchObject({
+      state: 'waiting',
+    });
+    expect((await w.agents.listAssignments(w.caller, { attention: 'mine' })).items).toMatchObject([
+      { id, reason: 'model_budget' },
+    ]);
+    await w.agents.saveVersion(w.caller, agent.id, { definition: w.definition() });
+    const resumed = await w.run(id, [finish('Read')]);
+    expect(resumed.turns[0]?.context).toContain('An extra delivery.');
+  });
+
   it('hands a question to the member and can resume after a budget increase', async () => {
     const w = await agentWorld(db);
     const agent = await w.agent({ limits: { days: 30, runs: 2, sends: 5, modelUsd: 0.005 } });
