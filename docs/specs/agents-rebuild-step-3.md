@@ -1,8 +1,8 @@
 # Agents, rebuilt: the build contract for step 3
 
-**Status** · Proposed, 2026-12-30, and checked the same day against the merged
-code of step 2 (`b54bdf7f`). It is the contract a coding agent builds
-step 3 from. The design is [Agents, rebuilt](agents-rebuild.md).
+**Status** · Built and on hosted since 2026-12-31: WhatsApp in #569, calls in
+#570. The live checks and the measurement of [§12](#12-done-means) are still
+open. This is the contract step 3 was built from. The design is [Agents, rebuilt](agents-rebuild.md).
 [Step 1](agents-rebuild-step-1.md) and [step 2](agents-rebuild-step-2.md) are
 built. Where this file and the design differ, this file wins for
 step 3 and the design is corrected. Everything steps 1 and 2 say still holds
@@ -592,6 +592,16 @@ real email. Competing operations run concurrently.
   up in a normal run.
 - The measurement of §10.3 is in this file, with the decision it led to.
 - The pull requests list what changed in `job-runtime` and what step 5 deletes.
+
+What was done, as of 2026-12-31:
+
+- The tests of §11 pass, in CI and with the voice container in Compose. The
+  TLA+ models pass and each mutant breaks its invariant.
+- **Not done: anything on a real phone.** No agent has answered a WhatsApp
+  message or a call on hosted, so §10.3 has no measurement and the chat worker
+  is not decided. Both need a number whose WhatsApp sender in Twilio points at
+  `/agents/hooks/twilio/message` and whose calls point at
+  `/agents/hooks/twilio/call`. An operator sets that.
 
 ## 13. Left to the implementer
 
