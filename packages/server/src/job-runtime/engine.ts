@@ -471,6 +471,11 @@ export class JobEngine {
       await holdForRepair(tx, job);
       return null;
     }
+    if (job.state_reason === 'invalid_stop_rule') {
+      await tx`update jobs set ${noError(tx)} where id=${jobId}`;
+      job.state_reason = null;
+      job.failing_since = null;
+    }
     if (await this.stopMatches(tx, workspaceId, job, version)) {
       if (firstStart && missedStart(job, await jobClock(tx))) return null;
       await closeJob(tx, job, 'stopped', 'stop_rule');
@@ -710,7 +715,11 @@ export class JobEngine {
       await closeMissedStart(tx, job);
       return 1;
     }
-    if (job.state_reason === 'invalid_stop_rule' && job.expires_at <= now) {
+    if (
+      job.state_reason === 'invalid_stop_rule' &&
+      job.expires_at <= now &&
+      !(await activeTarget(tx, workspaceId, job))
+    ) {
       await closeJob(tx, job, 'expired', 'invalid_stop_rule');
       return 1;
     }
@@ -924,6 +933,24 @@ export class JobEngine {
       const rules = await runRules(tx, lease, run, job);
       if (await this.invalidStop(tx, lease.workspaceId, job, rules)) {
         const state = await holdForRepair(tx, job);
+        return { jobId: job.id, runId: run.id, state, retrying: false };
+      }
+      // New mail or an answer can arrive before a member raises the budget.
+      // Keep the question and unread deliveries until a new version wakes the work.
+      if (
+        options.budgetSpent &&
+        job.handover &&
+        !isHandover(job, run) &&
+        !job.test &&
+        !run.final_reason
+      ) {
+        const held = await fenceJobRun(tx, job, 'model_budget');
+        if (held) await returnDeliveries(tx, held);
+        const state = await flagJob(tx, job, 'model_budget', {
+          failures: job.failure_streak,
+          retryAt: null,
+          newsAt: null,
+        });
         return { jobId: job.id, runId: run.id, state, retrying: false };
       }
       const late = await unclaimedDelivery(tx, job);

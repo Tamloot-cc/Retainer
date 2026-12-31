@@ -3106,6 +3106,10 @@ msgstr "אני מסכים לשיתוף הודעות Gmail מתאימות"
 msgid "I understand this deletion is permanent."
 msgstr "ברור לי שהמחיקה היא לצמיתות."
 
+#: src/routes/agents/assignment.tsx
+msgid "I’ve taken over"
+msgstr "הטיפול עבר אליי"
+
 #: src/routes/automations/setup-tab.tsx
 msgid "If it can’t help"
 msgstr "אם אין ביכולתה לעזור"

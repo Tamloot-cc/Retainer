@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { readFile } from 'node:fs/promises';
 import type { AgentTrigger } from '@retainer/shared';
 import { describe, expect, it, vi } from 'vitest';
 import { inWorkspace } from '../../src/db/tx.js';
@@ -621,6 +622,17 @@ describe.concurrent('a routine', () => {
     await w.book(agent.id);
     await first.answer(finish());
     expect(await w.runs(id)).toMatchObject({ state: 'waiting' });
+    expect(
+      (await w.owner`select model_finish from jobs where id=${id}`)[0]?.model_finish,
+    ).toMatchObject({ outcome: expect.any(String) });
+    // The same assignment across a deploy, after the model settled and before the routine finishes.
+    await w.owner`update jobs set model_finish=null where id=${id}`;
+    await w.owner.unsafe(
+      await readFile(
+        new URL('../../drizzle/0344_backfill_assignment_finish.sql', import.meta.url),
+        'utf8',
+      ),
+    );
     expect(
       (await w.owner`select model_finish from jobs where id=${id}`)[0]?.model_finish,
     ).toMatchObject({ outcome: expect.any(String) });

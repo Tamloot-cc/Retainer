@@ -46,12 +46,12 @@ const needsAttention = (
   tx: Tx,
   member: string | null,
 ) => tx`((${isLive(tx)} and ${asks(tx, member)})
-  or (j.state_reason in ('invalid_stop_rule','model_budget')
+  or ((j.state_reason='invalid_stop_rule' and j.ended_at is null or j.state_reason='model_budget' and j.handover is not null)
     and j.authority->>'questionRecipientUserId'=${member}))`;
 
 /** Whether its last run failed, or its budget ran out before it handed over. */
 const isFailing = (tx: Tx) =>
-  tx`(j.failing_since is not null or j.state_reason is not distinct from 'model_budget')`;
+  tx`(j.failing_since is not null or (j.state_reason is not distinct from 'model_budget' and j.handover is not null))`;
 
 export type AgentCounts = {
   work: number;

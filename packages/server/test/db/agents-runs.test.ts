@@ -895,8 +895,18 @@ describe('limits', () => {
       call('ask', { question: 'Please take over?' }),
     ]);
     const question = required((await w.agents.getAssignment(w.caller, id)).questionsForYou[0]);
-    await w.agents.saveVersion(w.caller, agent.id, { definition: w.definition() });
+    await w.agents.messageAssignment(w.caller, id, {
+      text: 'An update before the question is answered.',
+      idempotencyKey: 'late-budget',
+    });
+    await w.run(id, []);
+    expect((await w.agents.getAssignment(w.caller, id)).questionsForYou).toMatchObject([
+      { id: question.id },
+    ]);
     await w.agents.answer(w.caller, id, question.id, { text: 'Continue' });
+    await w.run(id, []);
+    expect((await w.agents.getAssignment(w.caller, id)).reason).toBe('model_budget');
+    await w.agents.saveVersion(w.caller, agent.id, { definition: w.definition() });
     expect((await w.run(id, [finish('Complete')])).ended.state).toBe('done');
   });
 
@@ -929,6 +939,12 @@ describe('limits', () => {
     expect((await w.agents.listAssignments(w.caller, { attention: 'mine' })).items).toMatchObject([
       { id, reason: 'model_budget' },
     ]);
+    expect(await w.agents.stop(w.caller, id)).toMatchObject({
+      state: 'expired',
+      reason: 'model_budget',
+      flags: { failing: false },
+    });
+    expect((await w.agents.listAssignments(w.caller, { attention: 'mine' })).items).toHaveLength(0);
     expect(await w.claim(id)).toBeUndefined();
   });
 

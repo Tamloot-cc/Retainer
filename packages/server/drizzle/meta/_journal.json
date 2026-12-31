@@ -2409,6 +2409,13 @@
       "when": 1798730424941,
       "tag": "0343_conversation_summary",
       "breakpoints": true
+    },
+    {
+      "idx": 344,
+      "version": "7",
+      "when": 1798732001159,
+      "tag": "0344_backfill_assignment_finish",
+      "breakpoints": true
     }
   ]
 }

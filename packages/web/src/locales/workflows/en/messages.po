@@ -3106,6 +3106,10 @@ msgstr "I agree to share qualifying Gmail messages"
 msgid "I understand this deletion is permanent."
 msgstr "I understand this deletion is permanent."
 
+#: src/routes/agents/assignment.tsx
+msgid "I’ve taken over"
+msgstr "I’ve taken over"
+
 #: src/routes/automations/setup-tab.tsx
 msgid "If it can’t help"
 msgstr "If it can’t help"

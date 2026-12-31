@@ -216,6 +216,23 @@ describe.concurrent('a record change', () => {
     });
   });
 
+  it('checks schedule filters when a field stops being filterable', async () => {
+    const w = await world();
+    await w.agent({ triggers: [w.daily(w.everyone())] }, 'Daily visits');
+    const remove = () =>
+      inWorkspace(w.sql, w.workspaceId, (tx) =>
+        runSchemaChange(tx, {
+          workspaceId: w.workspaceId,
+          actor: w.caller.actor,
+          scopes: ['admin', 'schema:write', 'read', 'write'],
+          operations: [
+            { op: 'update_field', isFilterable: false, object: 'person', field: 'jobTitle' },
+          ],
+        }),
+      );
+    await expect(remove()).rejects.toThrow(/Daily visits.*schedule.*filterable/);
+  });
+
   it('names each live rule and warns about a paused agent', async () => {
     const w = await world();
     const stop = { objectTypeId: w.type.id, filter: { [w.title]: { eq: 'Visited' } } };
