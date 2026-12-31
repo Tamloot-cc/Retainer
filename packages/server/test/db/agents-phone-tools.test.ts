@@ -2,7 +2,7 @@ import type { AgentDefinition } from '@retainer/shared';
 import { describe, expect, it } from 'vitest';
 import { inWorkspace } from '../../src/db/tx.js';
 import { routeJobDelivery } from '../../src/job-runtime/delivery.js';
-import { phoneWorld } from '../helpers/agent-calls.js';
+import { callTo, phoneWorld } from '../helpers/agent-calls.js';
 import { codeWorld } from '../helpers/agent-code.js';
 import { newPhone } from '../helpers/agent-whatsapp.js';
 import { call, finish, required, result } from '../helpers/agents.js';
@@ -327,6 +327,35 @@ describe('a function', () => {
 });
 
 describe('a routine', () => {
+  it('does not take the run that is left to read a call', async () => {
+    const w = await phoneWorld(db, (world) => codeWorld(db, world));
+    const agent = await w.codeAgent(
+      `export const routines = {
+        async tidy(_event: RoutineEvent, ctx: Ctx) { ${task('Tidied')} },
+      };`,
+      { ...w.calling(), limits: { ...w.definition().limits, runs: 1 } },
+    );
+    w.work();
+    const id = await w.start(agent.id);
+    await w.run(id, [callTo(newPhone())]);
+    const speaker = await w.pickUp().claim();
+    // Somebody edits the record while the agent talks, so the routine is asked for first.
+    await inWorkspace(w.sql, w.workspaceId, (tx) =>
+      routeJobDelivery(tx, w.workspaceId, {
+        planId: agent.id,
+        sourceKind: 'record_event',
+        sourceScope: id,
+        sourceId: 'a change',
+        kind: 'event',
+        payload: { trigger: { name: 'changes' }, routine: 'tidy', at: new Date().toISOString() },
+        jobIds: [id],
+      }),
+    );
+    await speaker.finish();
+    const next = await w.run(id, [finish()]);
+    expect(next.turns[0]?.context).toContain('Tuesday works');
+  }, 60_000);
+
   it('that ends during a call waits for it', async () => {
     const w = await phoneWorld(db, (world) => codeWorld(db, world));
     const from = newPhone();

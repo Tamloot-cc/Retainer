@@ -466,7 +466,8 @@ export class JobEngine {
       >`select id,cause,cause_depth,${agent}::boolean and payload ? 'routine' as routine from job_inbox
         where workspace_id=${workspaceId} and job_id=${jobId} and handled_at is null and run_id is null
         order by job_inbox.seq`;
-      const pending = claimable(waiting, !!job.final_due_at);
+      // The run past the limit is there to read a call, not for a routine that waited longer.
+      const pending = claimable(waiting, !!job.final_due_at || used >= job.limits.maxRuns);
       if (!pending.length) {
         // Nothing to run, so nothing left to retry: access is back, or the work was withdrawn.
         await tx`update jobs set next_run_at=null,${noError(tx)} where id=${jobId}`;
