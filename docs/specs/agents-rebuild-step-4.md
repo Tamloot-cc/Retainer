@@ -1,6 +1,7 @@
 # Agents, rebuilt: the build contract for step 4
 
-**Status** · Built. What ran, and what did not, is in [done means](#13-done-means).
+**Status** · Built, and on for the hosted service since 2026-12-31 (#572, #573).
+What ran, and what did not, is in [done means](#13-done-means).
 The design is [Agents, rebuilt](agents-rebuild.md).
 Steps [1](agents-rebuild-step-1.md), [2](agents-rebuild-step-2.md) and
 [3](agents-rebuild-step-3.md) are built, and everything they say still holds
@@ -398,9 +399,9 @@ workspaces have work due, so a test runs also while its agent is paused.
 
 One pull request, so no link or guide text ships before its screen.
 `RETAINER_AGENTS` is on in production, so it goes live at the next deploy. No
-new function, queue, environment variable or permission is expected. Check on
-hosted that a test is picked up and that a slow sandbox step finishes before
-saying the private repo needs nothing.
+new function, queue, environment variable or permission was needed: on hosted a
+test is picked up at once and a slow sandbox step finishes
+([the hosted check](#the-hosted-check)), so the private repo needs nothing.
 
 Follow-ups: #566 items 1 (done in step 3), 4, 5, 7 and 8 are covered. Items 2,
 3 and 6 and #568 change neither building nor screens. #504's schema checks
@@ -471,6 +472,32 @@ What the runs changed:
   now says it waits for a reply, with what the routine returned.
 - The guide did not say that `sendGapHours` lets the first run of work a person
   started send freely, so a test of it looked wrong. It does now.
+
+### The hosted check
+
+Run on 2026-12-31 on a demo workspace with made-up people, with real models.
+None of the agents had a channel, so nothing could reach anyone.
+
+- **The Assistant built one** from one message: an agent that reads a person and
+  creates a task about them. It saved it as a draft.
+- **Its test** was picked up within a second and finished in 8 seconds for $0.02.
+  The task was held, and the person's record was unchanged.
+- **Slow code.** A tool that computed for 27 seconds finished and its write was
+  held. One that computed for 4.5 minutes also finished, in the same run.
+- **The pages** of both tests, and Setup, read right for the member, in Hebrew.
+
+It found two faults, fixed in #573. An agent without `get_context` was not told
+which record its work is about. A linked record showed by its ID on the
+assignment's page. With the fix deployed, the same start knew the person and the
+page named them.
+
+### What did not run
+
+- An outside agent building with only the CLI. The one above used only MCP.
+- A test, or any run, with real email. Holding an email was tried on a fake
+  mailbox.
+- A hosted test of an agent with a WhatsApp number or a phone. Those holds are
+  covered by the tests of §12.
 
 ## 14. Left to the implementer
 
