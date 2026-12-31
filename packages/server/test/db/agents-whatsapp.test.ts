@@ -68,8 +68,15 @@ describe('receiving', () => {
         })
       ).text(),
     ).toContain('just the number');
+    expect(
+      await (
+        await w.write(phone, 'the first one', {
+          extra: { ...extra, OriginalRepliedMessageSid: newSid() },
+        })
+      ).text(),
+    ).toContain('without quoting');
     const sid = newSid();
-    await Promise.all([w.write(phone, '1', { extra, sid }), w.write(phone, '1', { extra, sid })]);
+    await Promise.all([w.write(phone, '1.', { extra, sid }), w.write(phone, '1.', { extra, sid })]);
     expect(
       (await w.inbox(first))
         .filter((row) => row.kind === 'answer')
@@ -77,7 +84,11 @@ describe('receiving', () => {
     ).toEqual(['Monday']);
     const follow = await w.start(agent.id, { goal: 'Confirm the week.' });
     await w.run(follow, [call('ask', { question: 'Which week?' })]);
-    expect(await (await w.write(phone, '2', { extra })).text()).toContain('expired');
+    const photo = await w.write(phone, '', {
+      extra: { ...extra, NumMedia: '1', MediaContentType0: 'image/png' },
+    });
+    expect(await photo.text()).not.toContain('just the number');
+    expect(await (await w.write(phone, '#2', { extra })).text()).toContain('expired');
     expect((await w.agents.getAssignment(w.caller, second)).openItems.questions).toHaveLength(1);
     const item = required((await w.agents.getAssignment(w.caller, third)).openItems.questions[0]);
     await w.agents.answer(w.caller, third, item.id, { text: 'The office' });

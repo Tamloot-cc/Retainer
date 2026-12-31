@@ -163,16 +163,16 @@ async function readReply(
   message: ReceivedMessage,
 ): Promise<Reply | string | undefined> {
   const said = { body: message.body.trim(), sid: message.sid };
-  const numeric = /^\d+$/.test(said.body) && !message.attachment;
+  const pick = message.attachment ? undefined : /^#?([0-9]+)[.)]?$/.exec(said.body)?.[1];
   if (message.quotedSid !== undefined) {
     const [quoted, another] = await tx<{ id: string | null }[]>`select author->>'id' as id
       from whatsapp_number_messages where workspace_id=${ws} and chat_id=${chat}
         and direction='out' and author->>'type'='agent' and status='sent'
         and provider_message_id=${message.quotedSid} limit 2`;
     if (quoted?.id && !another) return { ...said, target: quoted.id };
-    if (!numeric) return;
+    if (!message.quotedSid) return;
   }
-  if (!numeric && !message.attachment) return said;
+  if (!pick && !message.attachment && message.quotedSid === undefined) return said;
   // Only the immediately preceding inbound row can offer choices. A pick leaves
   // one used marker: reject a second pick once, then accept ordinary numbers again.
   const [prior] = await tx<{ reply_choices: WhatsAppReplyChoices | null; fresh: boolean }[]>`
@@ -186,16 +186,19 @@ async function readReply(
   const ordinary = message.quotedSid === undefined ? said : undefined;
   if (!prior || !choices || choices.member !== teammate.id || choices.plan !== plan)
     return ordinary;
-  // Neither a photo nor a quote of an unknown SID can pick or replace an outstanding list.
-  if (message.quotedSid !== undefined || message.attachment) {
-    await tx`update whatsapp_number_messages set reply_choices=${tx.json(choices)}
-      where workspace_id=${ws} and chat_id=${chat} and key=${said.sid}`;
+  // Keep the original expiry and the used marker through interruptions. Only an
+  // unquoted choice consumes a live list. Ordinary media resumes after it closes.
+  const pending = prior.fresh && !choices.used;
+  const interrupted = message.quotedSid !== undefined || message.attachment;
+  if (!pending && !interrupted)
+    return 'That list has expired. Please send the original answer again, not the list number.';
+  const next = interrupted ? choices : { ...choices, used: true };
+  await tx`update whatsapp_number_messages set reply_choices=${tx.json(next)}
+    where workspace_id=${ws} and chat_id=${chat} and key=${said.sid}`;
+  if (interrupted) {
+    if (!pending) return ordinary;
     return 'Please type just the number without quoting the list.';
   }
-  if (choices.used || !prior.fresh)
-    return 'That list has expired. Please send the original answer again, not the list number.';
-  await tx`update whatsapp_number_messages set reply_choices=${tx.json({ ...choices, used: true })}
-    where workspace_id=${ws} and chat_id=${chat} and key=${said.sid}`;
   const [original] = await tx<{ text: string | null }[]>`select text from whatsapp_number_messages
     where workspace_id=${ws} and chat_id=${chat} and key=${choices.original} and direction='in'`;
   if (!original?.text) return 'That message is no longer available.';
@@ -203,7 +206,7 @@ async function readReply(
     body: original.text,
     sid: choices.original,
     choices,
-    selected: choices.questions[Number(said.body) - 1],
+    selected: choices.questions[Number(pick) - 1],
   };
 }
 
