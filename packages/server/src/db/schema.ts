@@ -5160,6 +5160,8 @@ export const whatsappNumberChats = pgTable(
 
 /** The numbered questions offered in reply to a teammate's message, in the order listed. */
 export type WhatsAppReplyChoices = {
+  /** Keep one extra pick from answering the next question. */
+  used?: boolean;
   /** The key of the message to route once one is picked. */
   original: string;
   member: string;

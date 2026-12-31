@@ -63,6 +63,12 @@ describe('receiving', () => {
     ).toEqual(['Monday']);
     expect(await (await w.write(phone, '2', { extra })).text()).toContain('expired');
     expect((await w.agents.getAssignment(w.caller, second)).openItems.questions).toHaveLength(1);
+    await w.write(phone, '5', { extra });
+    expect(
+      (await w.inbox(second))
+        .filter((row) => row.kind === 'answer')
+        .map((row) => row.payload.answer),
+    ).toEqual(['5']);
   });
 
   it('accepts the recipient once when another member races through the app', async () => {

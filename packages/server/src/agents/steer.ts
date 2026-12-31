@@ -78,6 +78,7 @@ export async function steer(
     const prior = last?.reply_choices;
     if (
       last?.key === message.sid &&
+      !prior?.used &&
       prior?.member === teammate.id &&
       prior.plan === plan &&
       questions.map((q) => q.id).join() === prior.questions.join()
@@ -173,22 +174,27 @@ async function readReply(
     return;
   }
   if (!/^\d+$/.test(said.body) || message.attachment) return said;
-  // A number picks from a prompt only when the message just before it got one.
-  // A used or expired pick must never turn into a free-text answer on the remaining work.
+  // Only the immediately preceding inbound row can offer choices. A pick leaves
+  // one used marker: reject a second pick once, then accept ordinary numbers again.
   const [prior] = await tx<
-    { reply_choices: WhatsAppReplyChoices; fresh: boolean; latest: boolean }[]
+    { reply_choices: WhatsAppReplyChoices | null; fresh: boolean; at: Date }[]
   >`
-    select reply_choices,sent_at>clock_timestamp()-interval '15 minutes' as fresh,
-      not exists(select 1 from whatsapp_number_messages n where n.workspace_id=${ws}
-        and n.chat_id=${chat} and n.direction='in' and n.id>m.id and n.key<>${said.sid}) as latest
-    from whatsapp_number_messages m where workspace_id=${ws} and chat_id=${chat}
-      and direction='in' and key<>${said.sid} and (reply_choices is not null or text is null or text !~ '^[0-9]+$')
-    order by id desc limit 1`;
+    select reply_choices,sent_at as at,sent_at>clock_timestamp()-interval '15 minutes' as fresh
+    from whatsapp_number_messages where workspace_id=${ws} and chat_id=${chat}
+      and key<>${said.sid} and direction='in' order by id desc limit 1`;
   const choices = prior?.reply_choices;
-  if (!choices) return said;
-  if (!prior.fresh || !prior.latest)
-    return 'That list has expired. Please send your message again.';
+  if (!prior || !choices) return said;
   if (choices.member !== teammate.id || choices.plan !== plan) return;
+  const [newer] =
+    await tx`select 1 from whatsapp_number_messages where workspace_id=${ws} and chat_id=${chat}
+    and direction='out' and status='sent' and sent_at>${prior.at}
+    union all select 1 from job_questions q join jobs j on j.workspace_id=q.workspace_id and j.id=q.job_id
+    where q.workspace_id=${ws} and j.plan_id=${plan} and q.recipient_user_id=${teammate.id}
+      and q.created_at>${prior.at} and q.closed_at is null limit 1`;
+  if (newer) return said;
+  if (!prior.fresh || choices.used) return 'That list has expired. Please send your message again.';
+  await tx`update whatsapp_number_messages set reply_choices=${tx.json({ ...choices, used: true })}
+    where workspace_id=${ws} and chat_id=${chat} and key=${said.sid}`;
   const [original] = await tx<{ text: string | null }[]>`select text from whatsapp_number_messages
     where workspace_id=${ws} and chat_id=${chat} and key=${choices.original} and direction='in'`;
   if (!original?.text) return;
