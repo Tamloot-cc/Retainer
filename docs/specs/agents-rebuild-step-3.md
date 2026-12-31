@@ -1,8 +1,8 @@
 # Agents, rebuilt: the build contract for step 3
 
 **Status** · Built and on hosted since 2026-12-31: WhatsApp in #569, calls in
-#570. The live checks and the measurement of [§12](#12-done-means) are still
-open. This is the contract step 3 was built from. The design is [Agents, rebuilt](agents-rebuild.md).
+#570. Tried on real phones the same day, with one check left ([§12](#12-done-means)).
+This is the contract step 3 was built from. The design is [Agents, rebuilt](agents-rebuild.md).
 [Step 1](agents-rebuild-step-1.md) and [step 2](agents-rebuild-step-2.md) are
 built. Where this file and the design differ, this file wins for
 step 3 and the design is corrected. Everything steps 1 and 2 say still holds
@@ -597,11 +597,44 @@ What was done, as of 2026-12-31:
 
 - The tests of §11 pass, in CI and with the voice container in Compose. The
   TLA+ models pass and each mutant breaks its invariant.
-- **Not done: anything on a real phone.** No agent has answered a WhatsApp
-  message or a call on hosted, so §10.3 has no measurement and the chat worker
-  is not decided. Both need a number whose WhatsApp sender in Twilio points at
-  `/agents/hooks/twilio/message` and whose calls point at
-  `/agents/hooks/twilio/call`. An operator sets that.
+- **On real phones, 2026-12-31, on hosted.** One agent, built with only the guide
+  and the CLI, on a number moved to the agent hooks for 28 minutes:
+  - It called a test phone, asked a member about Fridays, and waited. The person
+    called back into the same assignment and heard the member's answer. The voice
+    moved the appointment during the call, and the next run checked the record.
+  - When someone with another name answered, it gave no details and asked.
+  - Two WhatsApp messages, the second a correction, got one answer and one
+    change, to the corrected time.
+  - It sent a template to a number that had never written. Twilio could not
+    deliver it (63024). The assignment heard and did not send again.
+- **Not done:** a template that arrives after a real 23-hour window closed.
+
+**Reply speed (§10.3).** 50 answered messages or bursts, 6 of them in two parts,
+all in one chat, from arrival to Twilio accepting the answer:
+
+| Seconds                                  | Median | 90th percentile | Longest |
+| ---------------------------------------- | ------ | --------------- | ------- |
+| All of it                                | 9.3    | 11.7            | 12.7    |
+| The pause                                | 4.0    | 4.0             | 4.0     |
+| Waking and starting                      | 0.1    | 0.2             | 0.3     |
+| The model with its tools, and the send   | 5.2    | 7.6             | 8.6     |
+
+No acceptance time was missing. One more message got no answer: Twilio refused
+it before it reached us (14107, its guard against loops, at about 100 messages in
+20 minutes). The chat was steady, so cold starts are hardly in these numbers.
+The first message to the agent started 0.3 seconds after its pause.
+
+**Decision: no chat worker.** The median is over 8 seconds, but waking and
+starting take 0.1 of them, and the worker removes only those. The time is in the
+pause and the model, so a faster reply has to come from there.
+
+**Cost.** An answer cost about 5 cents with Sonnet 5.6. An assignment that watches
+a record also wakes for every change another assignment makes to it: here 19 moves
+of one appointment cost the watcher about 70 cents.
+
+**Moving a number.** Twilio applies a call address at once. A WhatsApp sender's
+new address took between 5 and 8 minutes, though its API showed it right away.
+Until then messages go to the old address, so keep both sides answering.
 
 ## 13. Left to the implementer
 
