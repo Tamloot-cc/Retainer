@@ -18,6 +18,7 @@ export async function answerLocked(
     actor,
     by,
     source,
+    targets,
   }: {
     questionId: string;
     answer: AnswerQuestionInput;
@@ -27,6 +28,7 @@ export async function answerLocked(
     actor: Actor;
     /** Who the assignment is told answered. */
     by: Actor;
+    targets?: string[];
     source?: { channel: 'whatsapp'; messageId: string };
   },
 ) {
@@ -48,6 +50,7 @@ export async function answerLocked(
     answer: 'text' in answer ? answer.text : answer.option,
     by,
     ...source,
+    ...(targets && { targets }),
   };
   const key = {
     planId: job.plan_id,

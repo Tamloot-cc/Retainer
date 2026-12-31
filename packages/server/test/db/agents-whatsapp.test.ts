@@ -38,7 +38,10 @@ describe('receiving', () => {
     await w.run(direct, [call('ask', { question: 'How many boxes?' })]);
     await w.write(phone, 'Three', { extra });
     await w.write(phone, 'Monday', { extra: quote });
-    expect(await (await w.write(phone, `#${chat} Move it.`, { extra })).text()).toContain(
+    expect((await w.inbox(chat)).find((row) => row.kind === 'answer')?.payload.targets).toContain(
+      `phone:${phone}`,
+    );
+    expect(await (await w.write(phone, `#${chat}: Move it.`, { extra })).text()).toContain(
       'reply directly',
     );
     expect(await (await w.write(phone, '2', { extra })).text()).toContain('expired');
@@ -72,7 +75,10 @@ describe('receiving', () => {
     await w.run(first, [call('ask', { question: 'Which day?' })]);
     await w.run(second, [call('ask', { question: 'Which hour?' })]);
     await w.write(phone, 'Look again.', { extra: quote });
-    expect((await w.inbox(chat)).at(-1)?.payload).toMatchObject({ text: 'Look again.' });
+    expect((await w.inbox(chat)).at(-1)?.payload).toMatchObject({
+      text: 'Look again.',
+      targets: [`phone:${phone}`],
+    });
     await w.write(phone, 'Unknown.', { extra: { ...extra, OriginalRepliedMessageSid: newSid() } });
     expect((await w.inbox(chat)).at(-1)?.payload).toMatchObject({ text: 'Look again.' });
     const foreign = newPhone();

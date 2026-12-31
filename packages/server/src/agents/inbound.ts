@@ -127,7 +127,16 @@ async function receive(tx: Tx, workspaceId: string, message: ReceivedMessage) {
     const plan = owner?.planId ?? answering?.plan_id;
     if (!plan && message.quotedSid !== undefined) return;
     if (plan) {
-      const result = await steer(tx, workspaceId, chat.id, plan, teammate, message, !fresh);
+      const result = await steer(
+        tx,
+        workspaceId,
+        chat.id,
+        plan,
+        teammate,
+        message,
+        targets,
+        !fresh,
+      );
       if (result !== false) return result;
     }
   }

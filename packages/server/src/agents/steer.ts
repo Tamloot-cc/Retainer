@@ -46,6 +46,7 @@ export async function steer(
   plan: string,
   teammate: { id: string; name: string },
   message: ReceivedMessage,
+  targets: string[],
   replay: boolean,
 ): Promise<string | false | undefined> {
   const member = await liveJobMember(tx, ws, teammate.id);
@@ -136,6 +137,7 @@ export async function steer(
       actor: by,
       by,
       source: { channel: 'whatsapp', messageId: sid },
+      targets,
     });
     // Invalidate the pending answer, but retain its labels so a late pick
     // cannot be applied as numeric text to a different assignment.
@@ -154,6 +156,7 @@ export async function steer(
     payload: jsonValue({
       channel: 'whatsapp',
       teammate,
+      targets,
       text: messageText({ text: body, attachment: message.attachment }),
       messageId: sid,
     }) as JobInput,
@@ -193,7 +196,7 @@ async function readReply(
   message: ReceivedMessage,
 ): Promise<Reply | string | undefined> {
   const said = { body: message.body.trim(), sid: message.sid };
-  if (/^#[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}(?:\s|$)/i.test(said.body))
+  if (/^#[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}(?![a-f0-9-])/i.test(said.body))
     return 'Please reply directly to the agent message for that assignment.';
   const pick = message.attachment ? undefined : /^#?([0-9]+)[.)]?$/.exec(said.body)?.[1];
   if (message.quotedSid !== undefined) {
