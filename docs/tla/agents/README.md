@@ -133,6 +133,7 @@ Each takes out one rule, and TLC then fails on the property named.
 | `MutCloseAgain` | a call ends once, `agents/call-end.ts` (`closeCall`) | `OneEvent` |
 | `MutDialAgain` | a granted dial only settles as a wait, `agents/run.ts` | `DialedOnce` |
 | `MutExpireUnread` | a limit closes nothing while a call is unread, `job-runtime/state.ts` (`keptByCall`) | `CallsRead` |
+| `MutExtraAgain` | a limit gives one run more, once, `job-runtime/state.ts` (`hasRunLeft`, `restartLastDay`) | `ExtraOnce` |
 
 `AgentWakes` covers 4 runs and 3 events (2,415,153 states), `AgentCalls` 4
 attempts at one call with one send (79,160), and `AgentChats` two assignments,

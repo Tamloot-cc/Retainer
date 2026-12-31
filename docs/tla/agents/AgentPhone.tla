@@ -24,7 +24,7 @@ vars == <<job, run, runs, call, calls, dialing, phone, asked, unread, told, saw,
 OnCall == call \in {"ringing", "open"}
 Rows == <<fn, holders>>
 \* One run more than the limit may read a call.
-RunLeft == runs < MaxRuns \/ (unread > 0 /\ runs = MaxRuns)
+RunLeft == runs < MaxRuns \/ (unread > 0 /\ (runs = MaxRuns \/ Mutation = "extraAgain"))
 \* How a run that waits leaves the assignment: the last one closes it, unless a call keeps it.
 AfterRun == IF runs >= MaxRuns /\ ~OnCall /\ (~(unread > 0 /\ RunLeft) \/ Mutation = "expireUnread")
             THEN "expired" ELSE job
@@ -161,4 +161,7 @@ OneHolder == holders \in {{}, {"call"}, {"run"}}
 FinishKnows == job = "done" => unread = 0 /\ fn # "stopped"
 \* No call goes unread for want of a run, but for one after the run given to read it.
 CallsRead == job = "expired" => unread = 0 \/ runs > MaxRuns
+\* That run is given once, or an assignment that calls each time would never end. The last day
+\* is such a limit too, of one run.
+ExtraOnce == runs <= MaxRuns + 1
 =============================================================================

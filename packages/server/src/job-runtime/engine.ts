@@ -452,7 +452,7 @@ export class JobEngine {
       const [spent] = await tx<{ runs: number }[]>`select ${runsUsed(tx, jobId)} as runs`;
       const used = spent?.runs ?? 0;
       if (!(await hasRunLeft(tx, job))) {
-        await closeJob(tx, job, 'expired', 'run_limit');
+        await closeJob(tx, job, 'expired', job.final_due_at ? 'time_limit' : 'run_limit');
         return null;
       }
       const number = job.runs_started + 1;

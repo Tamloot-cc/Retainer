@@ -358,6 +358,21 @@ export const holdsWork = (tx: Tx, job: Fragment) => tx`(${job}.failing_since is 
 export const runsUsed = (tx: Tx, jobId: string | Fragment) => tx`(select count(*)::int
   from job_runs used where used.job_id=${jobId} and used.kind='run' and used.state in ('leased','retry_due','settled'))`;
 
+/** Whether its last day may still have a run: the first, or one more that reads a call. */
+const lastDayLeft = (tx: Tx, jobId: string) => tx`(select count(*) from job_runs last
+  where last.job_id=${jobId} and last.final_reason='time_limit')<2`;
+
+/**
+ * Starts an assignment's last day again after a call, for the run that reads it.
+ * Once only, or one that calls again on its last day would never end.
+ */
+export async function restartLastDay(tx: Tx, job: JobView) {
+  if (!job.final_due_at) return true;
+  const restarted = await tx`update jobs set final_due_at=null,final_run_id=null
+    where id=${job.id} and ${lastDayLeft(tx, job.id)} returning id`;
+  return restarted.length > 0;
+}
+
 /**
  * Whether another run may start. The run that called somebody, or was going on
  * as they called, may have been the last. One more then reads what was said.
@@ -365,7 +380,8 @@ export const runsUsed = (tx: Tx, jobId: string | Fragment) => tx`(select count(*
 export async function hasRunLeft(tx: Tx, job: JobView) {
   const [row] = await tx<{ left: boolean }[]>`select ${runsUsed(tx, job.id)}<${job.limits.maxRuns}
     +(${job.plan_kind === 'agent'} and exists(select 1 from job_inbox where workspace_id=${job.workspace_id} and job_id=${job.id}
-      and kind='call' and handled_at is null and run_id is null))::int as left`;
+      and kind='call' and handled_at is null and run_id is null))::int
+    and ${lastDayLeft(tx, job.id)} as left`;
   return !!row?.left;
 }
 
@@ -381,8 +397,5 @@ export async function keptByCall(tx: Tx, job: JobView) {
   if (await isOnCall(tx, job.id)) return true;
   const [unread] = await tx`select 1 from job_inbox where workspace_id=${job.workspace_id}
     and job_id=${job.id} and kind='call' and handled_at is null and run_id is null limit 1`;
-  if (!unread || !(await hasRunLeft(tx, job))) return false;
-  if (job.final_due_at)
-    await tx`update jobs set final_due_at=null,final_run_id=null where id=${job.id}`;
-  return true;
+  return !!unread && (await hasRunLeft(tx, job)) && restartLastDay(tx, job);
 }

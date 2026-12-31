@@ -723,6 +723,25 @@ describe('a call during a run', () => {
     expect(await w.job(id)).toMatchObject({ state: 'expired' });
   });
 
+  it('that is placed on its last day is read by one more, and by no other after it', async () => {
+    const w = await phoneWorld(db);
+    const definition = { ...w.calling(), limits: { ...w.definition().limits, runs: 20 } };
+    const { id, to } = await w.dialed({ definition });
+    await (await w.pickUp().claim()).finish();
+    await w.owner`update jobs set expires_at=now()-interval '1 minute' where id=${id}`;
+    // Its last run calls again, and so does the one that reads that call.
+    for (let last = 1; last <= 2; last++) {
+      await w.engine.tick(w.workspaceId);
+      const next = await w.run(id, [callTo(to)]);
+      expect(next.turns[0]?.context).toContain('last day');
+      await w.reportCall('no-answer');
+    }
+    await w.engine.tick(w.workspaceId);
+    expect(await w.claim(id)).toBeUndefined();
+    expect(await w.job(id)).toMatchObject({ state: 'expired', state_reason: 'time_limit' });
+    expect(w.twilio.requests).toBe(3);
+  });
+
   it('that ends before the last run that placed it does is read by one more', async () => {
     const w = await phoneWorld(db);
     w.twilio.beforeCall = async () => {
