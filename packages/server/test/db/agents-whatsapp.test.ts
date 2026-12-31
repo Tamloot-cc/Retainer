@@ -63,10 +63,14 @@ describe('receiving', () => {
         .filter((row) => row.kind === 'answer')
         .map((row) => row.payload.answer),
     ).toEqual(['Monday']);
+    const follow = await w.start(agent.id, { goal: 'Confirm the week.' });
+    await w.run(follow, [call('ask', { question: 'Which week?' })]);
     expect(await (await w.write(phone, '2', { extra })).text()).toContain('expired');
     expect((await w.agents.getAssignment(w.caller, second)).openItems.questions).toHaveLength(1);
     const item = required((await w.agents.getAssignment(w.caller, third)).openItems.questions[0]);
     await w.agents.answer(w.caller, third, item.id, { text: 'The office' });
+    const week = required((await w.agents.getAssignment(w.caller, follow)).openItems.questions[0]);
+    await w.agents.answer(w.caller, follow, week.id, { text: 'Next week' });
     await w.write(phone, '5', { extra });
     expect(
       (await w.inbox(second))

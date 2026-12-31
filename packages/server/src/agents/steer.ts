@@ -88,14 +88,14 @@ export async function steer(
   }
   const [question] = questions;
   const id = target ?? question?.job_id;
-  if (choices && !question) return 'The questions changed. Please send your message again.';
+  if (choices && !question) return 'The questions changed. Your message was not applied.';
   if (!id) return false;
   if (questions.length > 1 || (choices && !selected)) {
     const ids = questions.map((q) => q.id);
     if (message.attachment || !body)
       return 'Please reply directly to the relevant WhatsApp message.';
     if (choices && ids.join() !== choices.questions.join())
-      return 'The questions changed. Please send your message again.';
+      return 'The questions changed. Your message was not applied.';
     if (questions.length > MAX_CHOICES)
       return 'Please reply directly to the relevant WhatsApp message or open the assignment in Retainer.';
     const offered: WhatsAppReplyChoices = {
@@ -177,31 +177,20 @@ async function readReply(
   if (!/^\d+$/.test(said.body) || message.attachment) return said;
   // Only the immediately preceding inbound row can offer choices. A pick leaves
   // one used marker: reject a second pick once, then accept ordinary numbers again.
-  const [prior] = await tx<
-    { reply_choices: WhatsAppReplyChoices | null; fresh: boolean; at: string }[]
-  >`
-    select reply_choices,created_at::text as at,created_at>clock_timestamp()-interval '15 minutes' as fresh
+  const [prior] = await tx<{ reply_choices: WhatsAppReplyChoices | null; fresh: boolean }[]>`
+    select reply_choices,created_at>clock_timestamp()-interval '15 minutes' as fresh
     from whatsapp_number_messages where workspace_id=${ws} and chat_id=${chat}
       and key<>${said.sid} and direction='in' order by id desc limit 1`;
   const choices = prior?.reply_choices;
   if (!prior || !choices) return said;
-  if (choices.member !== teammate.id || choices.plan !== plan) return;
-  // New work cannot change the meaning of a pending list. Only an explicit
-  // question asked since a pick or expiry can make a number unambiguous again.
-  if (choices.used || !prior.fresh) {
-    const [asked] =
-      await tx`select 1 from job_questions q join jobs j on j.workspace_id=q.workspace_id and j.id=q.job_id
-      where q.workspace_id=${ws} and j.plan_id=${plan} and q.recipient_user_id=${teammate.id}
-        and j.plan_kind='agent' and j.test is null and j.state in ${tx(liveJobStates)}
-        and q.created_at>${prior.at}::timestamptz and q.closed_at is null limit 1`;
-    if (asked) return said;
-    return 'That list has expired. Please send your message again.';
-  }
+  if (choices.member !== teammate.id || choices.plan !== plan) return said;
+  // Never reinterpret a stale pick as an answer or a new list, even if new work arrived.
+  if (choices.used || !prior.fresh) return 'That list has expired. Please send your message again.';
   await tx`update whatsapp_number_messages set reply_choices=${tx.json({ ...choices, used: true })}
     where workspace_id=${ws} and chat_id=${chat} and key=${said.sid}`;
   const [original] = await tx<{ text: string | null }[]>`select text from whatsapp_number_messages
     where workspace_id=${ws} and chat_id=${chat} and key=${choices.original} and direction='in'`;
-  if (!original?.text) return;
+  if (!original?.text) return 'That message is no longer available.';
   return {
     body: original.text,
     sid: choices.original,
