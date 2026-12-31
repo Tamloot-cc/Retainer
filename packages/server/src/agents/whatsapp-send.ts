@@ -15,7 +15,7 @@ import { lockJob } from '../job-runtime/state.js';
 import type { JobAction, JobLease } from '../job-runtime/types.js';
 import { lockWorkspaceTemplates, workspaceTemplates } from '../job-runtime/whatsapp.js';
 import { jobRules } from '../jobs/rules.js';
-import { CustomerSendRefused, type CustomerTypingSender } from '../voice-agents/service.js';
+import { CustomerSendRefused, type CustomerTypingSender } from '../voice-agent-runtime/provider.js';
 import {
   deliveryAdvances,
   deliveryFailure,
@@ -23,7 +23,7 @@ import {
   twilioDelivery,
   type WhatsAppProvider,
   type WhatsAppTextSender,
-} from '../voice-agents/whatsapp-transport.js';
+} from '../voice-agent-runtime/whatsapp-transport.js';
 import {
   dropEmptyChat,
   keepSending,

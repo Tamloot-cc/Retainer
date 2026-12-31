@@ -56,21 +56,20 @@ import { createRecord, mergeRecord, patchRecord, withRead } from '../../src/reco
 import { recordActivity } from '../../src/retrieval/activity.js';
 import { applyTemplate, seedWorkspace } from '../../src/templates/apply.js';
 import { agentCore } from '../../src/voice-agent-runtime/prompt.js';
+import {
+  type CustomerDialer,
+  CustomerSendRefused,
+} from '../../src/voice-agent-runtime/provider.js';
+import {
+  parseApprovedTemplate,
+  type WhatsAppProvider,
+} from '../../src/voice-agent-runtime/whatsapp-provider.js';
 import { CustomerActions } from '../../src/voice-agents/actions.js';
 import { outboundCalls } from '../../src/voice-agents/calls.js';
 import { CustomerConversations } from '../../src/voice-agents/conversation.js';
 import { readCustomerConversation } from '../../src/voice-agents/detail.js';
-import {
-  type CustomerDialer,
-  CustomerSendRefused,
-  type VoiceAgentOptions,
-  VoiceAgents,
-} from '../../src/voice-agents/service.js';
+import { type VoiceAgentOptions, VoiceAgents } from '../../src/voice-agents/service.js';
 import { OutboundWhatsApp } from '../../src/voice-agents/whatsapp-outbound.js';
-import {
-  parseApprovedTemplate,
-  type WhatsAppProvider,
-} from '../../src/voice-agents/whatsapp-provider.js';
 import { sweepVoiceAgents } from '../../src/worker/voice-agents.js';
 import { startTestApp } from '../helpers/app.js';
 import { holdLock, lockWaiters, useTestDatabase } from '../helpers/db.js';

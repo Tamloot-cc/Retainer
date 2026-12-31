@@ -46,18 +46,21 @@ import { logWhatsAppEvent } from '../memory/whatsapp-event.js';
 import { findLiveRecord } from '../records/read.js';
 import { type CompiledSchema, getSchema } from '../schema/compiled.js';
 import { lockPhoneBudget } from '../voice-agent-runtime/phone-lock.js';
+import { CustomerSendRefused } from '../voice-agent-runtime/provider.js';
+import {
+  renderWhatsAppTemplate,
+  type WhatsAppProvider,
+} from '../voice-agent-runtime/whatsapp-provider.js';
+import {
+  deliveryAdvances,
+  deliveryFailure,
+  twilioDelivery,
+} from '../voice-agent-runtime/whatsapp-transport.js';
 import { confirmedContacts, whatsappRefusal } from './capabilities.js';
 import { definitionObject } from './definition.js';
 import { callableNumbers } from './scope.js';
-import {
-  availableWhatsAppLines,
-  CustomerSendRefused,
-  loadCustomerVersion,
-  type VoiceAgents,
-} from './service.js';
+import { availableWhatsAppLines, loadCustomerVersion, type VoiceAgents } from './service.js';
 import { sendWithCopy } from './whatsapp-copy.js';
-import { renderWhatsAppTemplate, type WhatsAppProvider } from './whatsapp-provider.js';
-import { deliveryAdvances, deliveryFailure, twilioDelivery } from './whatsapp-transport.js';
 
 export const whatsappStatusPath = '/voice-agents/hooks/twilio/whatsapp-status';
 const whatsappOperation = ({ capability }: Pick<JobEffect, 'capability'>) =>

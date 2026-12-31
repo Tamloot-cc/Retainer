@@ -23,9 +23,9 @@ import { jobModelWorker } from '../jobs/model-actions.js';
 import { jobRules } from '../jobs/rules.js';
 import { log } from '../log.js';
 import { agentToolHost } from '../mcp/agent-tools.js';
-import type { CustomerDialer } from '../voice-agents/service.js';
-import { twilioDialer, twilioTyping } from '../voice-agents/twilio.js';
-import { twilioTemplates, twilioTexts } from '../voice-agents/whatsapp-provider.js';
+import type { CustomerDialer } from '../voice-agent-runtime/provider.js';
+import { twilioDialer, twilioTyping } from '../voice-agent-runtime/twilio.js';
+import { twilioTemplates, twilioTexts } from '../voice-agent-runtime/whatsapp-provider.js';
 import { AgentCodeWorker } from '../worker/agent-code.js';
 import {
   type AgentRunDriver,

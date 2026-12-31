@@ -5,7 +5,10 @@ import { AgentCalls } from '../../src/agents/calls.js';
 import { AgentWhatsApp, type AgentWhatsAppProvider } from '../../src/agents/whatsapp-send.js';
 import type { AppDeps } from '../../src/api/app.js';
 import { createRecord } from '../../src/records/service.js';
-import { type CustomerDialer, CustomerSendRefused } from '../../src/voice-agents/service.js';
+import {
+  type CustomerDialer,
+  CustomerSendRefused,
+} from '../../src/voice-agent-runtime/provider.js';
 import { agentWorld, required } from './agents.js';
 import { startTestApp } from './app.js';
 import type { TestDatabase } from './db.js';

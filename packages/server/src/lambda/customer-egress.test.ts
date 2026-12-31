@@ -1,6 +1,6 @@
 import { afterEach, expect, it, vi } from 'vitest';
-import { CustomerSendRefused } from '../voice-agents/service.js';
-import { twilioMediaLink, twilioTyping } from '../voice-agents/twilio.js';
+import { CustomerSendRefused } from '../voice-agent-runtime/provider.js';
+import { twilioMediaLink, twilioTyping } from '../voice-agent-runtime/twilio.js';
 import { createCustomerEgressHandler, hostedCustomerEgress } from './customer-egress.js';
 
 afterEach(() => vi.unstubAllEnvs());

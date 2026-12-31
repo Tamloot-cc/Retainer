@@ -6,30 +6,30 @@ import {
   whatsappTemplateSid,
 } from '@retainer/shared';
 import { z } from 'zod';
-import { verifyTurnstile } from '../voice-agents/links.js';
 import {
   type CustomerDialer,
   type CustomerMediaLink,
   type CustomerMessageSender,
   CustomerSendRefused,
   type CustomerTypingSender,
-} from '../voice-agents/service.js';
+} from '../voice-agent-runtime/provider.js';
 import {
   twilioDialer,
   twilioMediaLink,
   twilioTyping,
   twilioWhatsAppSender,
-} from '../voice-agents/twilio.js';
+} from '../voice-agent-runtime/twilio.js';
 import {
   twilioTemplates,
   twilioTexts,
   type WhatsAppProvider,
   whatsappDispatch,
-} from '../voice-agents/whatsapp-provider.js';
+} from '../voice-agent-runtime/whatsapp-provider.js';
 import {
   type WhatsAppTextSender,
   whatsappTextDispatch,
-} from '../voice-agents/whatsapp-transport.js';
+} from '../voice-agent-runtime/whatsapp-transport.js';
+import { verifyTurnstile } from '../voice-agents/links.js';
 import { invokeLambda, type LambdaInvoke } from '../worker/lambda-driver.js';
 
 /**

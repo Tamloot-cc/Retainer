@@ -20,6 +20,7 @@ import {
 import { AppError, forbidden, notFound } from '../errors.js';
 import { logCustomerEvent } from '../memory/customer-event.js';
 import { lockPerson } from '../memory/profiles.js';
+import { customerNumber } from '../records/phone-matches.js';
 import { getSchema } from '../schema/compiled.js';
 import { stableJson } from '../stable-json.js';
 import { cutoffs, phoneBudgetLeft } from '../voice-agent-runtime/budget.js';
@@ -33,6 +34,8 @@ import {
   verifyCustomerSecret,
 } from '../voice-agent-runtime/credentials.js';
 import { lockPhoneIngress } from '../voice-agent-runtime/phone-lock.js';
+import { workspaceZone } from '../voice-agent-runtime/times.js';
+import { recordUsage } from '../voice-agent-runtime/usage.js';
 import { memberChoices, requireDefinition } from './definition.js';
 import { closeLineConversation, lineJob, lineTranscript } from './lines.js';
 import { tryLogMissedCustomerEvent } from './missed.js';
@@ -45,10 +48,9 @@ import {
   customerActor,
   isLineText,
   lockConversation,
-  recordUsage,
   voiceModel,
 } from './row.js';
-import { customerNumber, prepareBrief, previousTurns, resolveScope } from './scope.js';
+import { prepareBrief, previousTurns, resolveScope } from './scope.js';
 import {
   loadAgent,
   loadCustomerVersion,
@@ -56,7 +58,6 @@ import {
   type VoiceAgents,
 } from './service.js';
 import { compileCustomerSession } from './session.js';
-import { workspaceZone } from './times.js';
 
 export {
   type ConversationRow,

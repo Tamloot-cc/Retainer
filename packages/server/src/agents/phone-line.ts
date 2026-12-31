@@ -18,7 +18,7 @@ import {
   readConversation,
   verifyCustomerSecret,
 } from '../voice-agent-runtime/credentials.js';
-import { workspaceZone } from '../voice-agents/times.js';
+import { workspaceZone } from '../voice-agent-runtime/times.js';
 import { closeCall, lockCall, settleDial } from './call-end.js';
 import { callActor } from './call-log.js';
 import { type AgentCallRow, isAgentCall } from './call-view.js';

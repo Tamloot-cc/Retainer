@@ -1,7 +1,10 @@
 import type { Sql } from '../db/client.js';
+import { CustomerSendRefused } from '../voice-agent-runtime/provider.js';
+import {
+  providerRejected,
+  type WhatsAppProvider,
+} from '../voice-agent-runtime/whatsapp-transport.js';
 import { type SentMessage, saveSent } from '../whatsapp-channel/messages.js';
-import { CustomerSendRefused } from './service.js';
-import { providerRejected, type WhatsAppProvider } from './whatsapp-transport.js';
 
 export type MessageCopy = Omit<SentMessage, 'status' | 'providerMessageId' | 'at'>;
 type Accepted = Awaited<ReturnType<WhatsAppProvider['send']>>;

@@ -18,8 +18,21 @@ import {
 import { AppError } from '../errors.js';
 import { log } from '../log.js';
 import { logCustomerEvent } from '../memory/customer-event.js';
+import { customerNumber } from '../records/phone-matches.js';
 import { mintAdmission } from '../voice-agent-runtime/credentials.js';
 import { lockPhoneIngress } from '../voice-agent-runtime/phone-lock.js';
+import {
+  type CustomerMediaLink,
+  type CustomerMessageSender,
+  CustomerSendRefused,
+  type CustomerTypingSender,
+} from '../voice-agent-runtime/provider.js';
+import {
+  twilioMediaLink,
+  twilioTyping,
+  twilioWhatsAppSender,
+} from '../voice-agent-runtime/twilio.js';
+import { recordUsage } from '../voice-agent-runtime/usage.js';
 import { tryLogMissedCustomerEvent } from './missed.js';
 import {
   type ConversationRow,
@@ -27,25 +40,18 @@ import {
   customerActor,
   isLineText,
   lockConversation,
-  recordUsage,
   replyLimitReached,
 } from './row.js';
-import { customerNumber } from './scope.js';
 import {
   type CustomerLineDriver,
-  type CustomerMediaLink,
-  type CustomerMessageSender,
-  CustomerSendRefused,
-  type CustomerTypingSender,
   loadAgent,
   loadCustomerVersion,
   type VoiceAgentOptions,
   type VoiceAgents,
 } from './service.js';
-import { twilioMediaLink, twilioTyping, twilioWhatsAppSender } from './twilio.js';
 import { sendWithCopy } from './whatsapp-copy.js';
 
-export { CustomerSendRefused } from './service.js';
+export { CustomerSendRefused } from '../voice-agent-runtime/provider.js';
 
 /** What the webhook and the reply route need from the API's conversations. */
 type LineApi = {

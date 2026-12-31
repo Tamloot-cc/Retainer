@@ -1,14 +1,14 @@
 import type { AgentPhone, CustomerModel, CustomerSession, CustomerTool } from '@retainer/shared';
 import type { Tx } from '../db/tx.js';
+import { memberNamesForCustomers } from '../records/members.js';
 import { getSchema } from '../schema/compiled.js';
 import { joined } from '../voice-agent-runtime/prompt.js';
+import { timeContext } from '../voice-agent-runtime/times.js';
 import {
   fitOutboundBrief,
   fitsOutboundPrompt,
   fitsRoughly,
 } from '../voice-agents/prompt-budget.js';
-import { memberNames } from '../voice-agents/scope.js';
-import { timeContext } from '../voice-agents/times.js';
 import { comingWakes } from './wakes.js';
 import { personTargets } from './whatsapp.js';
 
@@ -163,7 +163,7 @@ async function personValues(tx: Tx, workspaceId: string, person: string, focus: 
       and id=${known.id} and deleted_at is null`;
   const object = row && schema.objectsById.get(row.type);
   if (!row || !object) return [];
-  const names = await memberNames(tx, object.activeFields, [row.data]);
+  const names = await memberNamesForCustomers(tx, object.activeFields, [row.data]);
   const values = object.activeFields
     .flatMap((field) => {
       // Other records are IDs here, which say nothing to a speaker.

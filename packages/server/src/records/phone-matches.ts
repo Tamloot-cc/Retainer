@@ -1,8 +1,9 @@
 import type { RecordReference } from '@retainer/shared';
+import { customerPhone } from '@retainer/shared';
 import type { Tx } from '../db/tx.js';
 import { invalid, notFound } from '../errors.js';
 import type { CompiledSchema } from '../schema/compiled.js';
-import { phoneTail, samePhone } from './derive.js';
+import { normalizePhone, phoneTail, samePhone } from './derive.js';
 import { followMerges } from './participant-matches.js';
 import { references } from './references.js';
 
@@ -93,4 +94,10 @@ export async function filterRecord(
   if (!row || row.deleted_at || !schema.entityTypeIds.includes(row.object_type_id))
     throw notFound('record');
   return row.id;
+}
+
+/** A number a customer can be called or written to on, or null. */
+export function customerNumber(raw: string | undefined | null) {
+  const number = normalizePhone(raw ?? '');
+  return customerPhone.test(number) ? number : null;
 }

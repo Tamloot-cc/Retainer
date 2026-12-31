@@ -5,7 +5,7 @@ import { getWorkspace } from '../db/workspaces.js';
 import { AppError } from '../errors.js';
 import { requestHash } from '../idempotency.js';
 import { lockWorkspaceTemplates } from '../job-runtime/whatsapp.js';
-import type { WhatsAppProvider } from '../voice-agents/whatsapp-provider.js';
+import type { WhatsAppProvider } from '../voice-agent-runtime/whatsapp-provider.js';
 import { OPERATOR } from './actor.js';
 
 export async function changeWhatsAppTemplate(

@@ -8,6 +8,7 @@ import { log as serverLog } from '../log.js';
 import { logCustomerEvent } from '../memory/customer-event.js';
 import { logCallRecording } from '../recordings/customer-call.js';
 import { transcriptBody } from '../recordings/log.js';
+import type { CustomerMessageSender } from '../voice-agent-runtime/provider.js';
 import {
   type ConversationRow,
   callRecordingLogsEvent,
@@ -17,7 +18,7 @@ import {
 import { CustomerLines } from '../voice-agents/lines.js';
 import { logMissedCustomerEvent } from '../voice-agents/missed.js';
 import { endOutboundCall } from '../voice-agents/outbound.js';
-import { CUSTOMER_TEXT_MODEL, type CustomerMessageSender } from '../voice-agents/service.js';
+import { CUSTOMER_TEXT_MODEL } from '../voice-agents/service.js';
 
 /**
  * WhatsApp maintenance. A process with the agent runtime and Twilio moves

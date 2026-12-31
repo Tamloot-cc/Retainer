@@ -40,6 +40,14 @@ import { type CompiledSchema, getSchema } from '../schema/compiled.js';
 import { readWorkspaceBindings } from '../schema/workspace-bindings.js';
 import { stableJson } from '../stable-json.js';
 import { lockPhoneIngress } from '../voice-agent-runtime/phone-lock.js';
+import { CustomerSendRefused } from '../voice-agent-runtime/provider.js';
+import { localTime, workspaceZone } from '../voice-agent-runtime/times.js';
+import {
+  renderWhatsAppTemplate,
+  twilioTemplates,
+  type WhatsAppProvider,
+} from '../voice-agent-runtime/whatsapp-provider.js';
+import { providerRejected } from '../voice-agent-runtime/whatsapp-transport.js';
 import {
   confirmedContacts,
   dateRange,
@@ -67,14 +75,12 @@ import { sameAction } from './power.js';
 import { callableNumbers, currentScope, resolveScope, type ScopedRecord } from './scope.js';
 import {
   type CustomerAuthority,
-  CustomerSendRefused,
   customerOwnerConnection,
   hasUsableListedSchedule,
   loadCustomerVersion,
   usableTimeMembers,
 } from './service.js';
 import { findCustomerTimes, slotStillFree, timePreference } from './slots.js';
-import { localTime, workspaceZone } from './times.js';
 import {
   callerValue,
   chosenMembers,
@@ -84,12 +90,6 @@ import {
   toolValue,
 } from './values.js';
 import { type MessageCopy, sendWithCopy } from './whatsapp-copy.js';
-import {
-  renderWhatsAppTemplate,
-  twilioTemplates,
-  type WhatsAppProvider,
-} from './whatsapp-provider.js';
-import { providerRejected } from './whatsapp-transport.js';
 
 type Args = Record<string, unknown>;
 type StoredAction = {

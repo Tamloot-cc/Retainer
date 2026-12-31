@@ -10,8 +10,8 @@ import {
 } from '../job-runtime/delivery.js';
 import { lockJob } from '../job-runtime/state.js';
 import type { JobAction, JobInput } from '../job-runtime/types.js';
-import { forgetMailbox } from '../voice-agents/outbound.js';
-import { recordUsage } from '../voice-agents/row.js';
+import { discardCallAudio } from '../recordings/service.js';
+import { recordUsage } from '../voice-agent-runtime/usage.js';
 import { logCall } from './call-log.js';
 import { type AgentCallRow, isAgentCall } from './call-view.js';
 
@@ -91,7 +91,7 @@ export async function closeCall(
   if (row.hangup_reason && !(row.hangup_reason === 'stopped' && outcome === 'answered'))
     outcome = HANGUP_OUTCOME[row.hangup_reason];
   const heard = outcome !== 'voicemail';
-  if (!heard) await forgetMailbox(tx, row.id);
+  if (!heard) await discardCallAudio(tx, row.id);
   const finish: CustomerFinish = {
     ...ending.finish,
     outcome,

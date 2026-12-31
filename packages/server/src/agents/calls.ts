@@ -21,12 +21,16 @@ import type {
 import { jobRules } from '../jobs/rules.js';
 import { lockJobFocus } from '../jobs/sources.js';
 import { log } from '../log.js';
+import { discardCallAudio } from '../recordings/service.js';
+import { customerNumber } from '../records/phone-matches.js';
 import { cutoffs, phoneBudgetLeft, type RuntimeLimits } from '../voice-agent-runtime/budget.js';
 import { mintAdmission, phoneAdmission } from '../voice-agent-runtime/credentials.js';
 import { lockPhoneBudget } from '../voice-agent-runtime/phone-lock.js';
-import { type CallStatus, discardCallAudio } from '../voice-agents/outbound.js';
-import { customerNumber } from '../voice-agents/scope.js';
-import { type CustomerDialer, CustomerSendRefused } from '../voice-agents/service.js';
+import {
+  type CallStatus,
+  type CustomerDialer,
+  CustomerSendRefused,
+} from '../voice-agent-runtime/provider.js';
 import {
   type Address,
   addressOwner,

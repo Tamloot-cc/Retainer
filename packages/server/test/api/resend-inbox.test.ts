@@ -37,12 +37,13 @@ import {
 import { changeWhatsAppTemplate } from '../../src/operator/whatsapp-templates.js';
 import { listAutomationConversations } from '../../src/reads/automation-overview.js';
 import { runSchemaChange } from '../../src/schema-engine/engine.js';
+import type { CustomerDialer } from '../../src/voice-agent-runtime/provider.js';
+import type { WhatsAppProvider } from '../../src/voice-agent-runtime/whatsapp-provider.js';
 import { AssignmentCapabilities } from '../../src/voice-agents/assignment.js';
 import { outboundCalls } from '../../src/voice-agents/calls.js';
 import { CustomerConversations } from '../../src/voice-agents/conversation.js';
-import { type CustomerDialer, VoiceAgents } from '../../src/voice-agents/service.js';
+import { VoiceAgents } from '../../src/voice-agents/service.js';
 import { OutboundWhatsApp } from '../../src/voice-agents/whatsapp-outbound.js';
-import type { WhatsAppProvider } from '../../src/voice-agents/whatsapp-provider.js';
 import { useTestDatabase } from '../helpers/db.js';
 import { DOMAIN, ORIGIN, resendDeployment } from '../helpers/resend-inbox.js';
 
