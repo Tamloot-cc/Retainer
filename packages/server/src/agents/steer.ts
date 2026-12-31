@@ -125,7 +125,6 @@ export async function steer(
   const open = await tx<{ id: string; recipient_user_id: string | null }[]>`
     select id,recipient_user_id from job_questions
     where workspace_id=${ws} and job_id=${id} and closed_at is null for update`;
-  if (open.some((row) => row.recipient_user_id !== teammate.id)) return;
   if (question && !open.some((row) => row.id === question.id)) throw new Moved();
   const answer =
     question && open.length === 1 && !message.attachment

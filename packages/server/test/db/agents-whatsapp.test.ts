@@ -20,6 +20,29 @@ const linkPhone = (w: Awaited<ReturnType<typeof whatsappWorld>>, userId: string,
     values(${w.workspaceId},${userId},${phone.slice(1)},now()-interval '3 days',now()-interval '1 day')`;
 
 describe('receiving', () => {
+  it('delivers a quoted correction without answering for another recipient', async () => {
+    const w = await whatsappWorld(db);
+    const phone = newPhone();
+    const agent = await w.agent(w.answering);
+    await linkPhone(w, w.ada.id, phone);
+    const extra = { WaId: phone.slice(1), ProfileName: 'External' };
+
+    await w.write(phone, 'Hello', { extra });
+    const chat = required((await w.jobs(agent.id))[0]).id;
+    await w.run(chat, [
+      text(phone, 'The date is set.'),
+      call('ask', { question: 'Which venue?', to: w.eve.id }),
+    ]);
+    const quote = { ...extra, OriginalRepliedMessageSid: required(w.twilio.accepted[0]).sid };
+    await w.write(phone, 'Move it to Tuesday.', { extra: quote });
+    expect((await w.inbox(chat)).at(-1)?.payload).toMatchObject({
+      text: 'Move it to Tuesday.',
+      teammate: { id: w.ada.id },
+    });
+    expect((await w.agents.getAssignment(w.caller, chat)).openItems.questions).toHaveLength(1);
+    expect((await w.inbox(chat)).filter((row) => row.kind === 'answer')).toHaveLength(0);
+  });
+
   it('guards list numbers after a direct answer to a listed question', async () => {
     const w = await whatsappWorld(db);
     const phone = newPhone();
