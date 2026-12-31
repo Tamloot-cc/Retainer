@@ -2,6 +2,7 @@ import { Trans, useLingui } from '@lingui/react/macro';
 import {
   AGENT_TEXT_MAX,
   type AgentRecordAction,
+  type AgentSummary,
   type AssignmentSummary,
   type PresentedRecord,
 } from '@retainer/shared';
@@ -35,9 +36,23 @@ export function useAgentStarts(objectName: string, enabled: boolean): AgentStart
     queryKey: [...key, 'record-starts', objectType],
     queryFn:
       supported && objectType
-        ? ({ signal }) => api.agents({ objectType, limit: 100, signal })
+        ? async ({ signal }) => {
+            const items: AgentSummary[] = [];
+            let cursor: string | undefined;
+            do {
+              const page = await api.agents({
+                objectType,
+                limit: 100,
+                ...(cursor && { cursor }),
+                signal,
+              });
+              items.push(...page.items);
+              cursor = page.nextCursor ?? undefined;
+            } while (cursor);
+            return items;
+          }
         : skipToken,
-    select: ({ items }) =>
+    select: (items) =>
       items.flatMap(({ id, recordAction }): AgentStart[] =>
         recordAction ? [{ agentId: id, action: recordAction }] : [],
       ),

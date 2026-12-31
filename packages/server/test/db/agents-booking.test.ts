@@ -1,6 +1,7 @@
 import type { AgentDefinition } from '@retainer/shared';
 import { describe, expect, it } from 'vitest';
 import { agentsGuide } from '../../src/agents/guide.js';
+import { createRecord } from '../../src/records/service.js';
 import { phoneWorld } from '../helpers/agent-calls.js';
 import { clinicOf, inDays, later } from '../helpers/agent-clinic.js';
 import { codeWorld } from '../helpers/agent-code.js';
@@ -215,6 +216,53 @@ describe('a member’s own calendar', () => {
       w.agent({ tools, recordsOnlyMembers: ['somebody-who-left'] }),
     ).rejects.toMatchObject({ code: 'invalid_input' });
   });
+});
+
+it('checks a visit linked to a meeting too, for a member of recordsOnlyMembers', async () => {
+  const w = await agentWorld(db);
+  const clinic = await clinicOf(w);
+  const calendar = await clinic.memberCalendar(w.eve.id);
+  // Booked by an agent, since the time a person set would stand.
+  const earlier = {
+    ...w.caller,
+    userId: undefined,
+    actor: { type: 'agent' as const, id: 'earlier' },
+  };
+  const { id: linked } = await createRecord(w.sql, earlier as typeof w.caller, 'visit', {
+    ...book(w.eve.id, later(NINE, 4), 'Linked').values,
+    meeting: await calendar.meeting(later(NINE, 4)),
+  });
+  await clinic.visit(NINE, w.eve.id, 'Taken');
+  const agent = await w.agent({ tools, recordsOnlyMembers: [w.eve.id] });
+  const move = (startsAt: string) =>
+    call('upsert_record', {
+      object: 'visit',
+      id: linked,
+      values: { startsAt, endsAt: later(startsAt, 1) },
+    });
+  await w.run(await w.start(agent.id), [
+    move(NINE),
+    (turn) => {
+      expectError(turn, 'slot_unavailable');
+      return finish();
+    },
+  ]);
+  // It also waits for a booking of the same time by another assignment.
+  const free = later(NINE, 8);
+  const answers = await Promise.all(
+    [move(free), booking(w.eve.id, free)].map(async (first) => {
+      let taken: unknown;
+      await w.run(await w.start(agent.id), [
+        first,
+        (turn) => {
+          taken = result(turn).error;
+          return finish();
+        },
+      ]);
+      return taken;
+    }),
+  );
+  expect(answers.filter(Boolean)).toMatchObject([{ code: 'slot_unavailable' }]);
 });
 
 it('the guide’s function offers three free times inside opening hours', async () => {

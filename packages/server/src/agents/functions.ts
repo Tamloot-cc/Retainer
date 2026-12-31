@@ -209,7 +209,10 @@ export class FunctionQueue {
           : {
               status: 'failed',
               errorCode: output.code,
-              result: { message: output.message, ...(steps.length && { steps }) },
+              result: {
+                message: withoutPageAddresses(output.message),
+                ...(steps.length && { steps }),
+              },
             };
       return resolveJobAction(tx, call.workspaceId, call.actionId, call.nonce, outcome);
     });

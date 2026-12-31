@@ -303,13 +303,19 @@ export function agentCallRoutes(app: Hono<AppEnv>, line: PhoneLine, recordings: 
   };
   app.post(`${voiceRuntimePath}/claim`, async (c, next) => {
     const credential = voiceToken(c);
-    // A copy, so whoever answers a call that is not ours still finds the body.
-    const bytes = await readCapped(c.req.raw.clone().body, 1024);
-    const body = claimBody.safeParse(bytes && parsed(bytes));
-    if (!body.success) return next();
-    const { admission, callSid } = body.data;
+    const body = await readBody(c, claimBody, 1024);
+    const { admission, callSid } = body;
     const id = idParam(c);
-    if (!(await line.owns(readAdmission(admission, id).workspaceId, id))) return next();
+    if (!(await line.owns(readAdmission(admission, id).workspaceId, id))) {
+      // Whoever answers a call that is not ours reads the body again.
+      c.req.raw = new Request(c.req.url, {
+        method: 'POST',
+        headers: c.req.raw.headers,
+        body: JSON.stringify(body),
+        signal: c.req.raw.signal,
+      });
+      return next();
+    }
     return c.json(await line.claim(id, admission, credential, c.req.raw.signal, callSid));
   });
   app.post(`${voiceRuntimePath}/actions/:name`, async (c, next) => {
@@ -340,12 +346,4 @@ export function agentCallRoutes(app: Hono<AppEnv>, line: PhoneLine, recordings: 
     const finish = await readBody(c, customerFinish, VOICE_BODY_BYTES);
     return c.json(await line.finish(call.id, call.token, finish));
   });
-}
-
-function parsed(bytes: Uint8Array): unknown {
-  try {
-    return JSON.parse(Buffer.from(bytes).toString('utf8'));
-  } catch {
-    return undefined;
-  }
 }

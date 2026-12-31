@@ -62,7 +62,7 @@ export async function bookingFits(
   /** Members whose time was offered from Retainer's records alone, whatever their calendar says. */
   recordsOnly: readonly string[] = [],
 ) {
-  const block = await readRecordBlock(tx, schema, caller.workspaceId, record);
+  const block = await readRecordBlock(tx, schema, caller.workspaceId, record, recordsOnly);
   if (!block) return true;
   const from = new Date(Math.max(Date.parse(block.startsAt), Date.now()));
   if (Date.parse(block.endsAt) - +from > CALENDAR_RANGE_MS) return false;

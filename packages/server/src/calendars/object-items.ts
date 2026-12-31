@@ -151,7 +151,13 @@ async function readMappedItems(
 }
 
 /** A linked, live meeting decides each member's time even if it moved outside the range. */
-async function blockingMembers(tx: Tx, items: MappedItem[], calendarMembers?: readonly string[]) {
+async function blockingMembers(
+  tx: Tx,
+  items: MappedItem[],
+  calendarMembers?: readonly string[],
+  /** Members whose calendar is never consulted, so a meeting on it decides nothing. */
+  recordsOnly: readonly string[] = [],
+) {
   const members = await memberReferences(
     tx,
     items.flatMap((item) => item.assigned ?? []),
@@ -185,6 +191,7 @@ async function blockingMembers(tx: Tx, items: MappedItem[], calendarMembers?: re
       where c.kind='member' and c.state<>'disconnected' and i.state='active'
         and conn.state<>'disconnected'
         ${calendarMembers ? tx`and c.owner_id=any(${calendarMembers}::text[])` : tx``}
+        and c.owner_id<>all(${recordsOnly}::text[])
     `
       : [];
   const decided = new Set(linked.map((link) => `${link.record_id}:${link.owner_id}`));
@@ -247,6 +254,7 @@ export async function readRecordBlock(
   schema: CompiledSchema,
   workspace: string,
   record: { id: string; object: CompiledObject },
+  recordsOnly: readonly string[] = [],
 ) {
   if (!record.object.state.calendar?.blocks) return undefined;
   const [row] = await tx<{ zone: string }[]>`select ${workspaceTimeZone(tx)} as zone`;
@@ -261,7 +269,7 @@ export async function readRecordBlock(
     record,
   );
   if (!item) return undefined;
-  const { blocks } = (await blockingMembers(tx, [item])).blocks(item);
+  const { blocks } = (await blockingMembers(tx, [item], undefined, recordsOnly)).blocks(item);
   return blocks?.length
     ? { startsAt: item.startsAt, endsAt: item.endsAt, members: blocks }
     : undefined;

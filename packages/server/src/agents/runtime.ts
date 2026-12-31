@@ -619,7 +619,7 @@ export class AgentRuntime {
         },
       );
       // A model turn that stops without a tool call cannot end the run.
-      if (!step.calls.length) throw noEnding();
+      if (!step.calls.length) throw step.number === RUN_ANSWERS ? new AnswersSpent() : noEnding();
       return {
         calls: saved.calls.map((action) => ({
           actionId: action.id,

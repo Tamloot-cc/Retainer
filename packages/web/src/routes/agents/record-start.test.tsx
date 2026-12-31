@@ -5,7 +5,7 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { api, WorkspaceContext } from '../../api/client.js';
 import { renderLocalized as render } from '../../test-render.js';
-import { AgentRecordStart } from './record-start.js';
+import { AgentRecordStart, useAgentStarts } from './record-start.js';
 
 const navigate = vi.hoisted(() => vi.fn());
 vi.mock('@tanstack/react-router', async (original) => ({
@@ -88,4 +88,41 @@ it('says that work is already open, and offers to send the text to it', async ()
     text: 'Follow up.',
     idempotencyKey: expect.any(String),
   });
+});
+
+function Buttons() {
+  return useAgentStarts('person', true)?.map(({ agentId }) => <p key={agentId}>{agentId}</p>);
+}
+
+it('finds a button on any page of the list of agents', async () => {
+  vi.spyOn(api, 'agentCapabilities').mockResolvedValue({
+    recordTypes: [{ id: 'type', name: 'person' }],
+  } as never);
+  const action = { objectTypeId: 'type', label: 'Start follow-up', goal: 'Follow up.' };
+  const list = vi
+    .spyOn(api, 'agents')
+    .mockResolvedValueOnce({ items: [{ id: 'a' }], nextCursor: 'two' } as never)
+    .mockResolvedValueOnce({
+      items: [{ id: 'b', recordAction: action }],
+      nextCursor: null,
+    } as never);
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <WorkspaceContext.Provider
+        value={{
+          session: {
+            workspace: { id: 'w' },
+            agentsAvailable: true,
+            actor: { type: 'user', id: 'ada' },
+            scopes: ['read', 'write'],
+          } as unknown as Session,
+          schema: { objects: [] } as unknown as SchemaDescription,
+        }}
+      >
+        <Buttons />
+      </WorkspaceContext.Provider>
+    </QueryClientProvider>,
+  );
+  expect(await screen.findByText('b')).toBeTruthy();
+  expect(list).toHaveBeenLastCalledWith(expect.objectContaining({ cursor: 'two' }));
 });

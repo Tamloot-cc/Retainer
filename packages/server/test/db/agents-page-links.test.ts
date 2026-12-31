@@ -202,6 +202,31 @@ describe('code', () => {
     expect(JSON.stringify(call_.result ?? {})).not.toMatch(/\/p\/[\w-]{43}/);
   });
 
+  it('keeps the address out of the reason of a refusal', async () => {
+    const w = await codeWorld(db);
+    w.work();
+    const clinic = await clinicOf(w);
+    const [page, dana] = [await clinic.page(), await clinic.patient('Dana')];
+    const agent = await w.codeAgent(
+      `export const tools = {
+        act: tool({
+          description: 'Refuses.',
+          input: { type: 'object', properties: {}, additionalProperties: false },
+          async run(_input, ctx) {
+            const link = await ctx.page_link('link', { page: '${page}', record: '${dana}' });
+            return refuse('Not sent: ' + link.url);
+          },
+        }),
+      };`,
+      { tools: [] },
+    );
+    const id = await w.start(agent.id);
+    await w.run(id, [call('act', {}), finish()]);
+    const kept = JSON.stringify([await w.callOf(id), await w.agents.actions(w.caller, id)]);
+    expect(kept).toContain('Not sent: ');
+    expect(kept).not.toMatch(/\/p\/[\w-]{43}/);
+  });
+
   it('in a test gets an address that opens nothing, and issues none', async () => {
     const w = await codeWorld(db);
     const clinic = await clinicOf(w);

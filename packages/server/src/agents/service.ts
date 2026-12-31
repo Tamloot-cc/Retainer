@@ -76,7 +76,7 @@ import { closeJob, isLiveJob, jobClock, lockJob, runsUsed } from '../job-runtime
 import type { JobAction, JobVersion, JobView } from '../job-runtime/types.js';
 import { wakeAgents } from '../job-runtime/wake.js';
 import { pendingWakeups } from '../job-runtime/wakeups.js';
-import { withoutPageAddresses } from '../page-address.js';
+import { withoutPageAddresses, withoutPageKeys } from '../page-address.js';
 import { getSchema } from '../schema/compiled.js';
 import { actForPerson, readTrust, trustConnection, trustRequired } from '../trust.js';
 import { ownedAddresses } from './addresses.js';
@@ -1357,7 +1357,11 @@ export class Agents {
 
 /** An address of a page opens it, so what an agent sent is listed without the key. */
 const withoutAddresses = (value: unknown): unknown =>
-  JSON.parse(withoutPageAddresses(JSON.stringify(value)));
+  JSON.parse(withoutPageAddresses(JSON.stringify(value)), (key, part) =>
+    key === 'variables' && part && typeof part === 'object' && !Array.isArray(part)
+      ? withoutPageKeys(part)
+      : part,
+  );
 
 /** The addresses an assignment owns, with whether free text can be sent there now. */
 async function addressViews(

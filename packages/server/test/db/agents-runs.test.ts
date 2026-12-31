@@ -589,8 +589,17 @@ describe('endings', () => {
       2,
       1,
     ]);
-    await w.owner`update jobs set next_run_at=clock_timestamp()
-      where id=${id}`;
+    // The same when the last answer calls nothing at all.
+    const again = async () => {
+      await w.owner`update jobs set next_run_at=clock_timestamp() where id=${id}`;
+    };
+    await again();
+    const quiet = required(await w.claim(id));
+    await quiet.open();
+    for (let index = 1; index < RUN_ANSWERS; index++)
+      expect(await quiet.answer(call('notes_update', { notes: `Again ${index}` }))).toBeFalsy();
+    expect(await quiet.answer({ calls: [], message: 'Done.' })).toMatchObject({ retrying: false });
+    await again();
     const next = await w.run(id, [finish()]);
     expect(next.load).toMatchObject({ nextNumber: 1 });
     expect((await w.job(id)).state).toBe('done');

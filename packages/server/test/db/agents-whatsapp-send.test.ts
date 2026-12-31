@@ -177,6 +177,25 @@ describe('a template', () => {
     });
   });
 
+  it('takes the key of a page to the person and leaves it out of the log', async () => {
+    const w = await whatsappWorld(db);
+    const [to, key] = [newPhone(), 'k'.repeat(43)];
+    const template = await w.template({
+      body: 'Hello {{1}}: https://pages.test/p/{{2}}',
+      variables: ['1', '2'],
+    });
+    const id = await w.start((await w.agent(w.channel())).id);
+    const variables = { 1: 'Dana', 2: key };
+    await w.run(id, [
+      call('whatsapp_template_send', { to, templateId: template.id, variables }),
+      waits,
+    ]);
+    expect(w.twilio.accepted).toMatchObject([{ to, template: { variables } }]);
+    const log = JSON.stringify(await w.agents.actions(w.caller, id));
+    expect(log).toContain('Dana');
+    expect(log).not.toContain(key);
+  });
+
   it('is refused with the reason when it cannot be sent', async () => {
     const w = await whatsappWorld(db);
     const to = newPhone();

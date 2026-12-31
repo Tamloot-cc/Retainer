@@ -36,6 +36,7 @@ export async function clinicOf(w: Omit<AgentWorld, 'agent' | 'start' | 'definiti
               { name: 'title', label: 'Title', type: 'text' },
               { name: 'startsAt', label: 'Starts at', type: 'date_time' },
               { name: 'endsAt', label: 'Ends at', type: 'date_time' },
+              { name: 'meeting', label: 'Meeting', type: 'text' },
               {
                 name: 'practitioner',
                 label: 'Practitioner',
@@ -52,7 +53,12 @@ export async function clinicOf(w: Omit<AgentWorld, 'agent' | 'start' | 'definiti
                 },
               },
             ],
-            calendar: { start: 'startsAt', end: 'endsAt', blocks: { field: 'practitioner' } },
+            calendar: {
+              start: 'startsAt',
+              end: 'endsAt',
+              entry: 'meeting',
+              blocks: { field: 'practitioner' },
+            },
           },
         },
       ],
@@ -107,6 +113,17 @@ export async function clinicOf(w: Omit<AgentWorld, 'agent' | 'start' | 'definiti
         ${options.lost ? owner`now()-interval '2 days'` : owner`now()`},
         now()-interval '1 day',now()+interval '30 days')`;
     return {
+      /** A meeting on it, for a visit to be linked to. */
+      meeting: async (startsAt: string) => {
+        const { id } = await createRecord(sql, caller, 'calendarEntry', {
+          title: 'Meeting',
+          startsAt,
+          endsAt: later(startsAt, 1),
+        });
+        await owner`insert into calendar_entry_calendars(workspace_id,calendar_id,record_id)
+          values(${workspaceId},${calendar},${id})`;
+        return id;
+      },
       busy: (start: string, end: string) =>
         owner`insert into calendar_busy(workspace_id,calendar_id,source_item_id,starts_at,ends_at)
           values(${workspaceId},${calendar},${randomUUID()},${start},${end})`,
