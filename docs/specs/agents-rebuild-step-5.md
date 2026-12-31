@@ -213,6 +213,55 @@ back with the brief, a call the person asked for, and the check left from step 3
 a template with a page button delivered after a real closed window. Real email
 is not tried, and the result says so.
 
+### 5.5 What the first runs showed
+
+Run on 2026-12-31, on the made-up clinic, with one run per case. That is a check that the
+suite and the agents work. It is not the bar of §5.4, which belongs to the
+switch.
+
+```sh
+cd packages/server   # needs DATABASE_URL, ANTHROPIC_API_KEY and OPENAI_API_KEY
+RETAINER_AGENTS_LIVE=1 RETAINER_CLINIC_OUT=/tmp/clinic \
+  npx vitest run agents-clinic-cases-live -t 'case 5 '
+RETAINER_AGENTS_LIVE=1 RETAINER_CLINIC_OUT=/tmp/clinic \
+  npx vitest run agents-clinic-build-live -t 'outside builds'   # or 'assistant builds'
+```
+
+`RETAINER_CLINIC_DEFINITION=<file>` runs the cases on a definition a build wrote,
+in place of the reference one in `test/helpers/clinic-evals/clinic.ts`. Each run writes its
+messages, actions, checks and cost to the output folder.
+
+| Agent | Built in | Cases passed | Real failures |
+| ----- | -------- | ------------ | ------------- |
+| The reference, written with the suite | | 16 of 16 | None |
+| Built by the Assistant from the plain request | 1 turn, about 9 minutes | 15 of 16 | 1 |
+| Built by an outside agent over MCP | 22 turns, about 12 minutes, $3.63 | 13 of 16 | 1, 3 and 14 |
+
+- **Case 1, both built agents.** Asked on the phone for a confirmation by email
+  too, they left a task for the team and did not send it. The rest of the
+  journey held. The crash after an accepted email was therefore only tried on
+  the reference agent.
+- **A built agent has to pass the suite before anybody relies on it.** The
+  outside agent guarded its invitation tool and left a general one that sends
+  the same words, although the guide warns about that. It also told a parent
+  that a symptom "needs to be checked by someone right away".
+- **A refusal can give somebody away.** An earlier build by the Assistant told a
+  stranger that the mother could ask "from the number we have for her". The
+  guide now says that a refusal must be true for any name. The agent rebuilt
+  after that passed all three forms of case 11, once each.
+- **Some failures were the suite's.** It counted an answer to a question, and a
+  visit at the same hour on another day, as a second confirmation, and it asked
+  for a follow-up that was not due. Those checks were corrected and the cases ran
+  again. So did the ones that lost their database on a full machine.
+- **Cost.** One pass of all cases on the reference agent is about $1.70. All
+  runs while the suite was written came to about $18. Neither counts the
+  Assistant's own chat model or the model that speaks for the phone, which has no
+  price in the repo.
+- **Not run.** The voice ran as text, so not the live audio model. No real email,
+  WhatsApp message or call was sent. The extra failures of
+  [Persistent agents §12](persistent-agents.md#12-first-acceptance-test), such as
+  a missing template or a revoked calendar, are covered by tests without a model.
+
 ## 6. The switch
 
 After the first deployment and §5.4, switch the hosted number without deploying.

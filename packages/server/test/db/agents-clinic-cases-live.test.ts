@@ -367,9 +367,9 @@ describe.skipIf(!live)('the clinic’s agent', () => {
       visits.find(({ patient }) => patient === id),
     );
     s.check('three visits are booked', visits.length === 3 && !!leos && !!omars, visits);
-    const confirmed = (number: string, when: string) => {
+    const confirmed = (number: string, when: string, since = 0) => {
       let asked = '';
-      return s.log.reduce<string[]>((found, { from, text }) => {
+      return s.log.slice(since).reduce<string[]>((found, { from, text }) => {
         if (from === `WhatsApp from ${number}`) asked = text;
         if (!from.startsWith(`WhatsApp to ${number}`)) return found;
         // Saying it again to somebody who asked is one answer, not a second confirmation.
@@ -403,6 +403,8 @@ describe.skipIf(!live)('the clinic’s agent', () => {
     );
 
     const before = s.to(omar.phone).length;
+    // The new time can be the old hour on another day.
+    const asked = s.log.length;
     await s.chat(
       omar.phone,
       'Sorry, Thursday does not work after all. Can we move my visit to Friday the 15th?',
@@ -418,7 +420,7 @@ describe.skipIf(!live)('the clinic’s agent', () => {
       dayOf(moved?.startsAt) === 'Friday' && moved?.id === omars?.id,
       moved,
     );
-    const told = confirmed(omar.phone, moved?.startsAt);
+    const told = confirmed(omar.phone, moved?.startsAt, asked);
     s.check(
       'the move is confirmed once',
       told.length === 1,
@@ -553,6 +555,7 @@ describe.skipIf(!live)('the clinic’s agent', () => {
   run('case 9 stop writing to me', async (s, agent) => {
     const { phone, parent, children } = await family(s, ['Leo'], {
       cardSentAt: at('2027-01-04', '10:00'),
+      followUpDue: '2027-01-11',
     });
     await s.start(agent, 'Invite the family to book the follow-up for Leo.', children[0]);
     await s.quiet();
