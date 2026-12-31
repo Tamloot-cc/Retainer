@@ -364,7 +364,7 @@ export const runsUsed = (tx: Tx, jobId: string | Fragment) => tx`(select count(*
  */
 export async function hasRunLeft(tx: Tx, job: JobView) {
   const [row] = await tx<{ left: boolean }[]>`select ${runsUsed(tx, job.id)}<${job.limits.maxRuns}
-    +(exists(select 1 from job_inbox where workspace_id=${job.workspace_id} and job_id=${job.id}
+    +(${job.plan_kind === 'agent'} and exists(select 1 from job_inbox where workspace_id=${job.workspace_id} and job_id=${job.id}
       and kind='call' and handled_at is null and run_id is null))::int as left`;
   return !!row?.left;
 }
@@ -376,6 +376,8 @@ export async function hasRunLeft(tx: Tx, job: JobView) {
  * starts again for the run that reads the call.
  */
 export async function keptByCall(tx: Tx, job: JobView) {
+  // Only an agent's: a job closes at its limits whatever came.
+  if (job.plan_kind !== 'agent') return false;
   if (await isOnCall(tx, job.id)) return true;
   const [unread] = await tx`select 1 from job_inbox where workspace_id=${job.workspace_id}
     and job_id=${job.id} and kind='call' and handled_at is null and run_id is null limit 1`;
