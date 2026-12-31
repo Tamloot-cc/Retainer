@@ -1,5 +1,6 @@
 import {
   AGENT_CODE_LIMITS,
+  AGENT_PHONE_CALL,
   type AgentArtifact,
   type AgentDefinition,
   type AgentFunctionInputs,
@@ -28,6 +29,7 @@ import { admitJob, lockJobAdmission } from '../job-runtime/authority.js';
 import { endsRun, modelSpend } from '../job-runtime/decisions.js';
 import { dispatchState } from '../job-runtime/dispatch.js';
 import type { JobAction, JobActionOutcome, JobLease, Json } from '../job-runtime/types.js';
+import { withoutPageAddresses } from '../page-address.js';
 import { agentValidation, liveArtifact } from './code.js';
 import { unknownStep } from './run.js';
 import { type DecideContext, decideCall, toolFailure } from './tools.js';
@@ -199,7 +201,11 @@ export class FunctionQueue {
       const outcome: JobActionOutcome = stopped
         ? { status: 'unknown', errorCode: 'step_unresolved', result: { steps } }
         : output.ok
-          ? { status: 'done', result: output.result }
+          ? // An address of a page is a key to it, so what is kept has none (step 5 §4.1).
+            {
+              status: 'done',
+              result: JSON.parse(withoutPageAddresses(JSON.stringify(output.result ?? null))),
+            }
           : {
               status: 'failed',
               errorCode: output.code,
@@ -241,6 +247,9 @@ export const checkCall = (sql: Sql, call: FunctionCall) =>
 
 /** What the code reads for a step: its saved outcome. */
 export function stepResult(action: JobAction): AgentStepResult {
+  // Its run places the call once the function returned, so there is nothing to wait for.
+  if (action.kind === 'call' && action.status !== 'failed')
+    return { status: 'done', result: { saved: true } };
   if (action.status === 'pending') return { status: 'pending' };
   if (action.status === 'unknown')
     return {
@@ -283,7 +292,32 @@ export type StepPorts = {
   context(tx: Tx, definition: AgentDefinition): Promise<DecideContext>;
   /** Brings a reserved step as far as it can go in one request. */
   carryOut(actionId: string): Promise<JobAction>;
+  /** A step as its code reads it, with what is never kept in the log. */
+  shown(action: JobAction): Promise<JobAction>;
 };
+
+/**
+ * Why a function may not call somebody (step 5 §4.3). Its run ends with the call, so
+ * nothing else may be waiting on that run, and it must be a run that can end this way.
+ */
+async function noDialing(tx: Tx, call: FunctionCall, role: FunctionRequest['operation']['role']) {
+  if (role === 'context') return 'The context function only reads. Call in a tool.';
+  if (role)
+    return 'A routine cannot call. Start an assignment for it with assignment_start, and let that one call.';
+  const [state] = await tx<{ on_call: boolean; others: number; dialed: boolean }[]>`
+    select r.kind='call' as on_call,
+      (select count(*)::int-1 from job_actions o where o.decision_id=a.decision_id) as others,
+      exists(select 1 from job_actions s where s.parent_id=a.id and s.kind='call'
+        and s.status<>'failed') as dialed
+    from job_actions a join job_runs r on r.workspace_id=a.workspace_id and r.id=a.first_run_id
+    where a.workspace_id=${call.workspaceId} and a.id=${call.actionId}`;
+  if (!state) throw staleCall();
+  if (state.on_call) return 'A phone call is going on. Call once it is over.';
+  if (state.others)
+    return 'This function calls somebody, which ends the run, so it must be alone in its answer. Do the rest first, then call it by itself.';
+  if (state.dialed) return 'This function has already saved a call. It can make one.';
+  return null;
+}
 
 /**
  * One step of a running function. Its first outcome is its outcome: a refusal
@@ -309,7 +343,8 @@ export async function serveStep(
       const [parent] = await tx<Pick<JobAction, 'first_run_id' | 'request'>[]>`
       select first_run_id,request from job_actions where workspace_id=${ws} and id=${call.actionId}`;
       if (!parent) throw staleCall();
-      const reading = functionRequest(parent).operation.role === 'context';
+      const { role } = functionRequest(parent).operation;
+      const reading = role === 'context';
       let decided: Awaited<ReturnType<typeof decideCall>> | undefined;
       if (request.tool !== 'model' && !(await existing())) {
         const version = await callVersion(tx, ws, parent.first_run_id);
@@ -411,6 +446,10 @@ export async function serveStep(
           : own.targets?.length || own.account
             ? 'write'
             : 'read';
+      if (request.tool === AGENT_PHONE_CALL) {
+        const why = await noDialing(tx, call, role);
+        if (why) return refuse('invalid_input', why);
+      }
       if (reading && effect !== 'read') return refuse('invalid_input', only);
       try {
         return (await tx.savepoint(async (sp) => {
@@ -437,9 +476,10 @@ export async function serveStep(
     },
   );
   if (!('intent_key' in saved)) return saved;
-  if (saved.status === 'done' || saved.status === 'failed') return stepResult(saved);
+  if (saved.status === 'done' || saved.status === 'failed' || saved.kind === 'call')
+    return stepResult(await ports.shown(saved));
   const carried = await ports.carryOut(saved.id);
-  if (carried.status !== 'unknown') return stepResult(carried);
+  if (carried.status !== 'unknown') return stepResult(await ports.shown(carried));
   // Its result may arrive any moment. Once the code hears that it is unknown, this attempt is
   // over: whatever it does next would rest on a result that can still turn out differently.
   return inWorkspace(ports.sql, ws, async (tx) => {

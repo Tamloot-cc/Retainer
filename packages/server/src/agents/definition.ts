@@ -2,6 +2,7 @@ import {
   AGENT_ASSIGNMENT_TOOLS,
   AGENT_CATALOG_TOOLS,
   AGENT_CODE_LIMITS,
+  AGENT_PHONE_CALL,
   AGENT_READ_TOOLS,
   AGENT_WRITE_TOOLS,
   type AgentDefinition,
@@ -12,6 +13,7 @@ import {
 import type { Tx } from '../db/tx.js';
 import { AppError } from '../errors.js';
 import type { JobGrantCeiling, JobLimits, JobVersion } from '../job-runtime/types.js';
+import { memberReferences } from '../records/members.js';
 import { getSchema } from '../schema/compiled.js';
 import { readWorkspaceBindings } from '../schema/workspace-bindings.js';
 import type { ExtensionTools } from './extension-tools.js';
@@ -116,7 +118,17 @@ export async function checkPhone(
   { voices, extensions }: Pick<VersionPorts, 'voices' | 'extensions'>,
 ) {
   const phone = definition.channels.phone;
-  if (!phone) return;
+  if (!phone) {
+    if (
+      definition.tools.includes(AGENT_PHONE_CALL) ||
+      (definition.code && /\bctx\s*\.\s*phone_call\b/.test(definition.code))
+    )
+      throw phoneRefused(
+        'phone_number_required',
+        'Calling needs a number. Set channels.phone, or take phone_call out of tools and code.',
+      );
+    return;
+  }
   const { numberId, voice, tools = [] } = phone;
   if (voices && !voices.length)
     throw phoneRefused(
@@ -167,6 +179,30 @@ export async function checkPhone(
     );
 }
 
+/** The record type of the start button, and the members whose schedule is only in records. */
+async function checkNamed(tx: Tx, workspaceId: string, definition: AgentDefinition) {
+  const { recordAction, recordsOnlyMembers = [] } = definition;
+  if (recordAction) {
+    const type = (await getSchema(tx, workspaceId)).objectsById.get(recordAction.objectTypeId);
+    if (type?.state.status !== 'active')
+      throw new AppError(
+        422,
+        'invalid_input',
+        'recordAction.objectTypeId is no record type of this workspace. recordTypes in the agent capabilities has them.',
+        { objectTypeId: recordAction.objectTypeId },
+      );
+  }
+  const members = await memberReferences(tx, recordsOnlyMembers);
+  const unknown = recordsOnlyMembers.filter((id) => members[id]?.status !== 'active');
+  if (unknown.length)
+    throw new AppError(
+      422,
+      'invalid_input',
+      'recordsOnlyMembers takes the IDs of active members. list_members has them.',
+      { members: unknown },
+    );
+}
+
 /**
  * What the core reads from an agent's version (§4.2), built from its
  * definition. The grant is the server's: a caller never sends one.
@@ -206,6 +242,7 @@ export async function versionColumns(
     );
   await checkWhatsApp(tx, workspaceId, definition);
   await checkPhone(tx, workspaceId, definition, ports);
+  await checkNamed(tx, workspaceId, definition);
   if (definition.stop) {
     // Fails with `invalid_filter` when the filter does not fit the schema.
     const schema = await getSchema(tx, workspaceId);

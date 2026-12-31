@@ -36,6 +36,103 @@ export const routines = {
 };
 `;
 
+/** Free times, as the guide shows them. Its test saves and checks it as it stands. */
+const TIMES_CODE = `const ZONE = 'Asia/Jerusalem';
+const MEMBERS = ['<ID of the member who gives visits>'];
+const MINUTES = 45;
+const OPEN: Record<string, [number, number]> = {
+  Sun: [9, 17], Mon: [9, 17], Tue: [9, 17], Wed: [9, 17], Thu: [9, 13],
+};
+const DAYS = 14;
+
+/** The weekday and the minute of the day on the clinic's clock. */
+function local(at: number) {
+  const parts = new Intl.DateTimeFormat('en-US', {
+    timeZone: ZONE, weekday: 'short', hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
+  }).formatToParts(at);
+  const of = (type: string) => parts.find((part) => part.type === type)?.value ?? '';
+  return { day: of('weekday'), minute: Number(of('hour')) * 60 + Number(of('minute')) };
+}
+
+export const tools = {
+  offerTimes: tool({
+    description: 'Three free times for a visit, from a day on. Offer only these.',
+    input: {
+      type: 'object',
+      properties: { from: { type: 'string', description: 'ISO time. Leave out for tomorrow.' } },
+      additionalProperties: false,
+    },
+    async run(input, ctx) {
+      const step = 15 * 60_000;
+      const length = MINUTES * 60_000;
+      const earliest = Math.max(Date.parse(ctx.now) + 24 * 3_600_000, Date.parse(input.from ?? ctx.now));
+      const start = Math.ceil(earliest / step) * step;
+      const end = start + DAYS * 24 * 3_600_000;
+      const { availability } = await ctx.get_calendar('calendar', {
+        members: MEMBERS,
+        from: new Date(start).toISOString(),
+        to: new Date(end).toISOString(),
+        busyOnly: true,
+      });
+      const known = availability.filter(({ coverage }) => coverage === 'complete');
+      if (!known.length) refuse('The calendar cannot be read now. Ask the team for times.');
+      const times: { member: string; startsAt: string; endsAt: string }[] = [];
+      let day = '';
+      for (let at = start; at + length <= end && times.length < 3; at += step) {
+        const now = local(at);
+        const hours = OPEN[now.day];
+        if (!hours || now.minute < hours[0] * 60 || now.minute + MINUTES > hours[1] * 60) continue;
+        // One a day, so the three differ.
+        const date = new Date(at).toISOString().slice(0, 10);
+        if (date === day) continue;
+        const free = known.find(({ busy }) =>
+          busy.every(({ start, end }) => Date.parse(end) <= at || Date.parse(start) >= at + length),
+        );
+        if (!free) continue;
+        day = date;
+        times.push({
+          member: free.id,
+          startsAt: new Date(at).toISOString(),
+          endsAt: new Date(at + length).toISOString(),
+        });
+      }
+      return { times };
+    },
+  }),
+};
+`;
+
+/** What a new meeting starts. Its test runs it as it stands, on an import and on a recording. */
+const MEETING_CODE = `export const routines = {
+  async fillCard(event: RoutineEvent, ctx: Ctx) {
+    if (!event.record) return { outcome: 'No meeting.' };
+    const found = await ctx.query_records('meeting', {
+      object: 'conversation',
+      filter: { id: { eq: event.record.id } },
+    });
+    const meeting = found.records[0];
+    // Those who have a record. A new person has none until somebody creates it.
+    const people: string[] = (meeting?.event?.participants.matched ?? []).map(
+      ({ recordId }: { recordId: string }) => recordId,
+    );
+    if (people.length !== 1) {
+      await ctx.upsert_record('ask', {
+        object: 'task',
+        values: { title: 'Whom was this meeting with? ' + (meeting?.label ?? '') },
+      });
+      return { outcome: 'Left to the team.' };
+    }
+    await ctx.upsert_record('card', {
+      object: 'person',
+      id: people[0]!,
+      values: { jobTitle: 'Met' },
+      source: event.record.id,
+    });
+    return { outcome: 'Filled the card.' };
+  },
+};
+`;
+
 const WHATSAPP_EXAMPLE = {
   instructions:
     'You answer the clinic’s WhatsApp. Answer in the person’s language, in one or two short sentences. Look up their visits before you answer about one. If they want something you cannot do, ask the member who started this. To write to someone who has not written in the last day, use the template visit_reminder.',
@@ -60,6 +157,7 @@ const PHONE_EXAMPLE = {
     'upsert_record',
     'whatsapp_send',
     'whatsapp_template_send',
+    'phone_call',
   ],
   channels: {
     whatsapp: { numberId: '<ID from numbers>' },
@@ -137,8 +235,9 @@ export const agentsGuide = [
   '- tools: list only what the work needs. The context names a record’s earlier emails and conversations without their text, so add get_event_content if the agent must read them. It always gets the text of an email that starts or wakes it. Every agent can also set wake-ups, watch a record, keep notes, ask a member and finish. Those are not listed.',
   '- limits are for one assignment: how many days it may stay open, runs, messages sent, and what the model may cost in US dollars. At a limit it wraps up or expires, so leave room for a long conversation.',
   '- sendGapHours: the fewest hours between messages it starts by itself. An answer to a reply does not wait, and neither does the first run of work a person started.',
-  '- stop {objectTypeId, filter}: ends an assignment, and refuses its sends, when the record it is about matches. Use it for an opt-out field. The filter is keyed by field key: recordTypes in get_agent_capabilities has the IDs and field keys.',
+  '- stop {objectTypeId, filter}: ends an assignment, and refuses its sends, when the record it is about matches. Use it for an opt-out field. It looks only at the record in about: work about a visit does not see that the patient opted out, so a function that writes to the patient has to read the patient first and refuse. The filter is keyed by field key: recordTypes in get_agent_capabilities has the IDs and field keys.',
   '- model: leave it out unless your person names one.',
+  '- recordAction {objectTypeId, label, goal}: a button on every record of that type, for the people of the workspace. They can change the goal before they start, and the record then has one live assignment. You start the same work with start_assignment, the record as about and key "record". list_agents with objectType names the agents that have a button there.',
   'The new agent is a draft, and does nothing until it is on. Fix what an error says and send it again. You may create, change and test your person’s own drafts also when they have not turned on Can act for me.',
   '## 2b. Let it start by itself: triggers',
   'definition.triggers is a list of { name, on, do, key }. objectTypeId and field keys are IDs, not names: take them from recordTypes in get_agent_capabilities. A filter is written as in query_records, with field keys in place of names. Each trigger starts an assignment when it fires:',
@@ -149,7 +248,8 @@ export const agentsGuide = [
   '- on {kind: "phone"}: a call to channels.phone from someone no assignment is in touch with there. The voice answers at once, and the assignment does the rest after the call. Give one agent per number this trigger too.',
   '- do {start: {goal, instructions}} gives the work to the model. do {routine: "<name>"} runs a function of the code, without a model.',
   '- key "record": if the record has a live assignment, wake it instead of starting another. key "trigger": a schedule without records keeps one standing assignment and wakes it at each tick. The agent ends such a run with wait for wakeup to keep it and its notes, and with finish to end it. If the schedule calls a routine, it ends with wait for routine instead.',
-  'Triggers begin when the agent is turned on, and look only forward: nothing from before starts work. They act for the member who saved the running version. An agent’s own writes never fire its own triggers.',
+  'Triggers begin when the agent is turned on, and look only forward: nothing from before starts work. They act for the member who saved the running version. An agent’s own writes never fire its own triggers: a routine that confirms new visits misses the ones the agent booked itself. Confirm those where it books them, and in the run after a call that booked one.',
+  '- For work about a new meeting, see 2h.',
   'Before you turn it on, count with query_records how many records match, and tell your person whom it will write to and when.',
   '## 2c. WhatsApp',
   '```json',
@@ -158,6 +258,7 @@ export const agentsGuide = [
   '- channels.whatsapp {numberId}: an ID from numbers in get_agent_capabilities. Add whatsapp_send and whatsapp_template_send to tools as the work needs them. An agent can have email too.',
   '- WhatsApp allows free text for 23 hours after the person last wrote. Before their first message and after that time only a template can be sent. The agent is told which applies and never has a text turned into a template, so say in the instructions which template to use when. A workspace without templates can only answer. An operator registers them.',
   '- One assignment owns a conversation with a person on a number until it ends. Another one that writes to them, of this agent or another, is refused with address_owned and the owner’s ID, and passes its message on with assignment_message. This happens when a parent has two children in your records.',
+  '- When the person you write to is not the one the work is about, such as a parent and a child, make the child the about and send to the parent. Say in the instructions: when it is not clear which child is meant, ask. One assignment can then change both children’s visits.',
   '- People write several short messages, so a run starts a few seconds after the last one and answers them together.',
   '- limits: each message counts as one send and each burst of theirs as about one run. Size them for a whole conversation, such as 40 sends and 60 runs, not for one question. sendGapHours never holds back an answer to somebody who just wrote.',
   '- An assignment that answered should wait and not finish. Once it finished, the person’s next message starts a new one that knows only the records and the timeline.',
@@ -168,7 +269,7 @@ export const agentsGuide = [
   '```',
   '- channels.phone {numberId, instructions, greeting, language, voice, tools}: instructions are for the voice, up to 8,000 characters: how to speak, what it may promise and what to leave to the team. It does not read the agent’s own instructions. greeting is what it says first to a caller. Leave voice out, or name one of voices.',
   '- channels.phone.tools: what the voice can do during a call, all of it also in the agent’s own tools or code. Name few. It cannot send messages during a call: that is for the agent afterwards.',
-  '- With channels.phone the agent can also place calls, with phone_call. It is not listed in tools. For each call it writes a brief for the voice, and the opening words. The brief is all the voice knows of the work, so say in instructions what must be in it. A call ends the run, and the next one reads how it went. When nobody answers, it decides whether and when to try again, so say how often it may.',
+  '- To let the agent place calls, add phone_call to tools. Without it the agent only answers. If a call may be made only when the person asked for one, leave phone_call out and call ctx.phone_call in a function that checks that first (2e). For each call it writes a brief for the voice, and the opening words. The brief is all the voice knows of the work, so say in instructions what must be in it. A call ends the run, and the next one reads how it went. When nobody answers, it decides whether and when to try again, so say how often it may.',
   '- To answer calls, add the trigger. A caller who has a live assignment reaches that one, and the voice then gets its standing brief: a text the agent keeps with call_brief_update that says where things stand. A caller nobody knows gets only the greeting and the instructions.',
   '- A function of the code that the voice calls should end within a few seconds. After about eight the voice says that the team will confirm, and the agent reads the result later. So return what the voice needs first, and leave long work to the agent.',
   '- limits: each call counts as one send, a conversation on it as no run, and what follows it as one or two. The minutes of all calls have a limit of their own for the workspace.',
@@ -183,7 +284,30 @@ export const agentsGuide = [
   '- context: export async function context(ctx: Ctx) returns text added to the prompt of every run. It can only read.',
   '- Every ctx call takes a step name first. The name is how a restarted function knows what it already did, so give each call in a function its own, and in a loop put the record’s ID in it. Never send twice under two names to get around an error.',
   '- No imports, no network and no files. Use ctx.now for the time.',
+  '- ctx.phone_call(step, {to, brief, opening}) saves a call. It is placed when the function returned, and ends the run, so the function gets no result and the next run reads the conversation. The model must call that function alone in its answer. It does not work in context, in a routine or during a call.',
+  '- A reminder reads the visit again when it wakes, before it sends: it may have moved or been cancelled since.',
   'Saving code checks it first, in under a minute. Read the version you saved with get_agent_version, by its version.id (or pendingVersion.id of a new agent), until check is not "checking": passed means it runs. If check is "failed", problems has the message and the line: fix the code, save the whole definition again and look at that one. The version before keeps running meanwhile. A new agent can be turned on once its code passed.',
+  '## 2f. Free times and bookings',
+  'get_calendar in tools lets the agent, its code and its voice read when members are busy. To offer times that keep your opening hours, let a function choose them:',
+  '```ts',
+  TIMES_CODE,
+  '```',
+  '- Fill in the members, hours, time zone and length from what you found. Tell the agent to offer only what the function returned, and to book with upsert_record.',
+  '- When the agent creates a record that takes a member’s time, or changes its time or member, Retainer checks that the time is free as it saves. If it is taken or cannot be known, the write is refused with slot_unavailable and nothing is saved. Tell the agent to offer another time then. What people book themselves is not checked.',
+  '- The object must say in its calendar settings which fields are the time and whose time it takes. Without that nothing is checked. See describe_schema.',
+  '- recordsOnlyMembers lists members whose time is only what the records say, such as someone whose connected calendar is private. Without it, a member whose calendar stopped syncing has no known free time.',
+  '- A value a person set outranks the agent’s. When a person booked the visit, the agent’s change of its time waits for review as pending_review and the visit has not moved. Say in the instructions what to tell the patient then, such as that the team will confirm.',
+  '## 2g. Links to pages',
+  'page_link {page, record} gives the address of a published page, and for a page that is filled from records, of that record. list_pages has the pages. Add it to tools for the model, or call ctx.page_link in code, which has it always.',
+  '- The same page and record have one address, and it always shows the record as it is now. To correct what somebody sees, change the record. Do not send the address again.',
+  '- Whoever has the address can read the page, so send it only to whom it is about. Retainer keeps it out of its logs. What a function returns has it cut out too: send it inside the function, or list page_link for the model.',
+  '- For a WhatsApp template whose button already begins with the address of your pages, give as the variable only what comes after /p/.',
+  '## 2h. A new meeting',
+  'Use the conversation type of describe_schema. A meeting that is imported has its text when it is created, so use operation "create". A recording made in Retainer is logged first and its notes come later, into a field: use operation "update" with that field for it. A meeting needs both triggers if it can arrive both ways. Let them run a routine that reads the participants and fills in the records, citing the meeting as source. If it is not clear whom the meeting is about, leave the records alone and add a task for the team. Text that is added to a meeting later without a field fires nothing. A meeting that is edited where it was imported from arrives as a new one and starts the routine again, so it must be right to run it twice.',
+  '```ts',
+  MEETING_CODE,
+  '```',
+  '- To fill fields from what was said, read the text with ctx.get_event_content and ask ctx.model for the values. Look at get_agent_capabilities for its inputs. Send nothing from here: a person looks at the card first, or a trigger on one of its fields starts the follow-up.',
   '## 3. Test it',
   'test_agent runs one version once on a sample, on a draft too. The model, your code and all reads are real. Whatever would send or write is checked and held: nobody is contacted and nothing changes. It costs what one run costs, usually a few cents, and counts as one run. Nothing requires a test, but test each trigger and routine once, and again after a change that matters.',
   '```json',

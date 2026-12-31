@@ -56,11 +56,14 @@ import { checkCall, type FunctionCall, serveStep, timeOutContext } from './funct
 import { askOnTheLine, type LineRequest, type LineTools, onTheLine, spokenTools } from './line.js';
 import { localTools } from './local-tools.js';
 import { adapterFor, type MailAdapter, type Mailboxes } from './mail.js';
+import { AgentPages } from './page-links.js';
 import { modelUsd } from './prices.js';
 import { routineDelivery, runRoutine } from './routines.js';
 import {
   AgentRun,
+  AnswersSpent,
   type EndingRefusal,
+  noEnding,
   Pending,
   RUN_ANSWERS,
   RUN_ANSWERS_WARNING,
@@ -95,6 +98,8 @@ export type AgentRuntimeOptions = {
   lineWait?: number | undefined;
   /** Tells a worker that a function call waits for it. */
   wakeFunction?: RunPorts['wakeFunction'] | undefined;
+  /** Where published pages open. Without it an agent has no page links. */
+  pagesOrigin?: string | undefined;
   /** Retainer's own tools. Without it an agent has only its assignment tools and its mail. */
   host?: RetainerToolHost | undefined;
 };
@@ -112,8 +117,6 @@ const view = (settlement: JobSettlement): AgentRunSettlement => ({
   state: settlement.state,
   retrying: settlement.retrying,
 });
-const noEnding = () =>
-  new AppError(409, 'run_no_ending', 'The run did not end with wait, ask or finish.');
 
 /** Said near the end of a run, so the model ends it instead of having it cut off. */
 const answersWarning = (left: number) =>
@@ -131,13 +134,16 @@ const answersWarning = (left: number) =>
  */
 export class AgentRuntime {
   private readonly local: NonNullable<RunPorts['local']>;
+  private readonly pages: AgentPages;
 
   constructor(private readonly options: AgentRuntimeOptions) {
+    this.pages = new AgentPages(options.sql, options.pagesOrigin);
     this.local = localTools({
       sql: options.sql,
       host: options.host,
       caller: (lease, assignment) => this.caller(lease, assignment),
       mailboxes: options.mailboxes,
+      pages: this.pages,
     });
   }
 
@@ -185,13 +191,15 @@ export class AgentRuntime {
   private async caller(
     lease: JobLease,
     assignment?: Caller['assignment'],
-    knownName?: string,
+    known?: { name: string; definition: AgentDefinition },
   ): Promise<Caller> {
-    const name = knownName ?? (await this.tx(lease, (tx) => this.definition(tx, lease))).name;
+    const { name, definition } =
+      known ?? (await this.tx(lease, (tx) => this.definition(tx, lease)));
     return {
       workspaceId: lease.workspaceId,
       actor: { type: 'agent', id: lease.jobId, name },
       scopes: ['read', 'write'],
+      ...(definition.recordsOnlyMembers && { recordsOnlyMembers: definition.recordsOnlyMembers }),
       ...(assignment && { assignment }),
     };
   }
@@ -382,7 +390,7 @@ export class AgentRuntime {
       });
       return { ended: view(settled) };
     }
-    if (state.answers >= RUN_ANSWERS) return { ended: view(await run.fail(noEnding())) };
+    if (state.answers >= RUN_ANSWERS) return { ended: view(await run.fail(new AnswersSpent())) };
     return { answersLeft: RUN_ANSWERS - state.answers };
   }
 
@@ -447,7 +455,7 @@ export class AgentRuntime {
       if (budget.ended) return { ended: budget.ended };
 
       const { host } = this.options;
-      const caller = await this.caller(lease, undefined, name);
+      const caller = await this.caller(lease, undefined, { name, definition });
       const said = manifest?.context ? await this.contextText(run) : undefined;
       const extensions = await this.tx(lease, (tx) => this.listed(tx, lease, definition));
       const tools = await toolList(host, caller, definition, !!mail, { manifest, extensions });
@@ -493,6 +501,10 @@ export class AgentRuntime {
       // The core gives a last run when the runs or the days are used up (§4).
       if (claimed.run.final_reason)
         gathered.assignment.limits += ` This is the assignment's last run (${claimed.run.final_reason === 'run_limit' ? 'its runs are used up' : 'its last day has come'}): wrap up and end with finish. Anything else ends it as expired.`;
+      for (const decision of decisions)
+        decision.calls = await Promise.all(
+          decision.calls.map((call) => this.pages.shown(lease, call)),
+        );
       const context = renderContext({
         assignment: gathered.assignment,
         openItems: gathered.openItems,
@@ -534,7 +546,7 @@ export class AgentRuntime {
     const step = agentRunStepSchema.parse(raw);
     const run = this.run(lease);
     try {
-      if (step.number > RUN_ANSWERS) throw noEnding();
+      if (step.number > RUN_ANSWERS) throw new AnswersSpent();
       const decided: Decided[] = [];
       let ending: AgentEnding | null = null;
       const { usage, ...answer } = step;
@@ -632,7 +644,7 @@ export class AgentRuntime {
         if (settled) return { output: { ended: true }, ended: view(settled) };
         return { output: toolOutput(await read()) };
       }
-      return { output: toolOutput(await run.carryOut(actionId)) };
+      return { output: toolOutput(await this.pages.shown(lease, await run.carryOut(actionId))) };
     } catch (error) {
       if (error instanceof Pending) return { output: null, pending: true };
       return { output: null, ended: view(await run.fail(error)) };
@@ -738,7 +750,7 @@ export class AgentRuntime {
     const allowed = tools.definition.channels.phone?.tools ?? [];
     if (!allowed.length) return [];
     const { definition, manifest, extensions } = onTheLine(tools);
-    const caller = await this.caller(lease, undefined, name);
+    const caller = await this.caller(lease, undefined, { name, definition });
     return spokenTools(
       await toolList(this.options.host, caller, definition, false, { manifest, extensions }),
       allowed,
@@ -771,6 +783,7 @@ export class AgentRuntime {
           };
         },
         carryOut: (actionId) => this.run(lease).carryOut(actionId),
+        shown: (action) => this.pages.shown(lease, action),
       },
       call,
       request,

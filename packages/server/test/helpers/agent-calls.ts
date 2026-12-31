@@ -97,7 +97,7 @@ export async function phoneWorld<W extends World = World>(
     }) as NonNullable<AgentDefinition['channels']['phone']>;
   /** An agent that calls, with no trigger. */
   const calling = (changes: Parameters<typeof phone>[0] = {}): Partial<AgentDefinition> => ({
-    tools: ['query_records', 'upsert_record'],
+    tools: ['query_records', 'upsert_record', 'phone_call'],
     channels: { phone: phone(changes) },
   });
   /** An agent that also answers whoever calls. */

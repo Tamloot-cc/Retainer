@@ -856,7 +856,7 @@ describe('a call during a run', () => {
       to,
       definition: {
         ...w.calling(),
-        tools: ['whatsapp_template_send'],
+        tools: ['whatsapp_template_send', 'phone_call'],
         channels: { ...w.calling().channels, whatsapp: { numberId: w.line.id } },
       },
     });

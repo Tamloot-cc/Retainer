@@ -743,6 +743,19 @@ async function routineOf(
   return call && { ...call };
 }
 
+/**
+ * Refuses a reserved action nobody is waiting on, unless it was refused already, and tells the
+ * assignment. The caller holds the agent's routing lock and the job's.
+ */
+export async function refuseTold(tx: Tx, lease: JobLease, actionId: string, code: string) {
+  const [job] = await tx<{ plan_id: string }[]>`select plan_id from jobs
+    where workspace_id=${lease.workspaceId} and id=${lease.jobId}`;
+  if (!job) throw staleLease();
+  const now = await readAction(tx, lease.workspaceId, lease.jobId, actionId, true);
+  const refused = await refuseReserved(tx, now, code);
+  if (refused.status === 'failed') await tellResolved(tx, lease.workspaceId, job.plan_id, refused);
+}
+
 /** An assignment learns once that an action it could not account for has a result. */
 async function tellResolved(tx: Tx, workspaceId: string, planId: string, action: JobAction) {
   const routine = await routineOf(tx, workspaceId, action);

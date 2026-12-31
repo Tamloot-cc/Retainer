@@ -1,10 +1,11 @@
 import {
   AGENT_ASSIGNMENT_TOOLS,
+  AGENT_CALL_BRIEF,
   AGENT_CATALOG_TOOLS,
   AGENT_EMAIL_TOOLS,
   AGENT_ENDING_TOOLS,
+  AGENT_PAGE_LINK,
   AGENT_PHONE_CALL,
-  AGENT_PHONE_TOOLS,
   AGENT_READ_TOOLS,
   AGENT_WHATSAPP_INFO,
   AGENT_WHATSAPP_TEXT_MAX,
@@ -20,6 +21,7 @@ import {
   cutText,
   emailReplyInputSchema,
   emailSendInputSchema,
+  pageLinkInputSchema,
   whatsappInfoInputSchema,
   whatsappSendInputSchema,
   whatsappTemplateSendInputSchema,
@@ -105,6 +107,9 @@ const WHATSAPP_TOOLS = {
   },
 };
 
+const PAGE_LINK_DESCRIPTION =
+  'Get the address of a published page, to put in a message. A page filled from a record needs that record, and shows what it says now, also after the message went out: change the record to change the page, and do not send the address again. The same page and record always give the same address.';
+
 /** The model's caller for Retainer's own tools: the agent, acting in its assignment. */
 export type ToolCaller = (assignment?: Caller['assignment']) => Caller;
 
@@ -146,6 +151,15 @@ export async function toolList(
           },
         ]
       : []),
+    ...(definition.tools.includes(AGENT_PAGE_LINK)
+      ? [
+          {
+            name: AGENT_PAGE_LINK,
+            description: PAGE_LINK_DESCRIPTION,
+            inputSchema: schemaOf(pageLinkInputSchema),
+          },
+        ]
+      : []),
     ...(own.extensions ?? [])
       .filter(({ codeOnly }) => !codeOnly)
       .map(({ name, tool }) => ({
@@ -158,8 +172,13 @@ export async function toolList(
       description,
       inputSchema: inputSchema as Record<string, unknown>,
     })),
-    ...AGENT_ASSIGNMENT_TOOLS.filter(
-      (name) => definition.channels.phone || !includes(AGENT_PHONE_TOOLS, name),
+    ...AGENT_ASSIGNMENT_TOOLS.filter((name) =>
+      name === AGENT_CALL_BRIEF
+        ? definition.channels.phone
+        : name === AGENT_PHONE_CALL
+          ? // Only an agent told to call people is offered it. Answering needs the number alone.
+            definition.channels.phone && definition.tools.includes(name)
+          : true,
     ).map((name) => ({
       name,
       description: ASSIGNMENT_TOOL_DESCRIPTIONS[name],
@@ -243,9 +262,12 @@ export async function decideCall(
     };
   }
   if (isAssignmentTool(tool)) {
-    if (ctx.code && !includes(STEP_TOOLS, tool)) return bad(`ctx has no ${tool}.`);
-    if (includes(AGENT_PHONE_TOOLS, tool) && !ctx.definition.channels.phone)
+    if (ctx.code && !includes(STEP_TOOLS, tool) && tool !== AGENT_PHONE_CALL)
+      return bad(`ctx has no ${tool}.`);
+    if ((tool === AGENT_CALL_BRIEF || tool === AGENT_PHONE_CALL) && !ctx.definition.channels.phone)
       return bad('This agent has no phone number.');
+    if (tool === AGENT_PHONE_CALL && !ctx.code && !ctx.definition.tools.includes(tool))
+      return bad(`This agent has no tool named ${tool}.`);
     const parsed = assignmentToolInputs[tool].safeParse(input ?? {});
     if (!parsed.success) return bad(z.prettifyError(parsed.error));
     if (tool === AGENT_PHONE_CALL)
@@ -347,6 +369,17 @@ export async function decideCall(
   }
   if (ctx.code ? !includes(AGENT_CATALOG_TOOLS, tool) : !includes(ctx.definition.tools, tool))
     return bad(ctx.code ? `ctx has no ${tool}.` : `This agent has no tool named ${tool}.`);
+  if (tool === AGENT_PAGE_LINK) {
+    const parsed = pageLinkInputSchema.safeParse(input ?? {});
+    if (!parsed.success) return bad(z.prettifyError(parsed.error));
+    return {
+      call: {
+        operation: { kind: 'agent_tool', operation: tool, effect: 'write' },
+        input: parsed.data as Json,
+        call,
+      },
+    };
+  }
   if (includes(AGENT_READ_TOOLS, tool) || includes(AGENT_WRITE_TOOLS, tool))
     return {
       call: {
@@ -512,6 +545,22 @@ const MESSAGES: Record<string, [message: string, fix: string]> = {
   whatsapp_template_unavailable: [
     'The template cannot be sent.',
     'Choose another one from whatsapp_info, or ask a member to register it again.',
+  ],
+  slot_unavailable: [
+    'That time is taken, or cannot be confirmed as free.',
+    'Nothing was saved. Read the calendar again and offer another time.',
+  ],
+  page_not_published: [
+    'This page is not published, so its address would not open.',
+    'Go on without it and ask a member to publish it.',
+  ],
+  page_record_required: [
+    'This page is filled from a record.',
+    'Call page_link again with record, the ID of the one this address is for.',
+  ],
+  page_link_closed: [
+    'A member stopped this address.',
+    'Do not send it. Ask a member whether there should be a new one.',
   ],
   account_unavailable: [
     'The account this tool uses is not connected.',

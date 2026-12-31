@@ -1,4 +1,5 @@
 import {
+  AGENT_PAGE_LINK,
   AGENT_READ_TOOLS,
   AGENT_WHATSAPP_INFO,
   type AgentAssignmentTool,
@@ -7,9 +8,11 @@ import {
   type assignmentToolInputs,
   cutText,
   type JobRecordFilter,
+  pageLinkInputSchema,
 } from '@retainer/shared';
 import type { z } from 'zod';
 import type { RetainerToolHost } from '../agent-sessions/tools.js';
+import { bookingFits, touchesTime } from '../calendars/booking.js';
 import type { Caller } from '../caller.js';
 import type { Sql } from '../db/client.js';
 import { isUuid } from '../db/ids.js';
@@ -32,6 +35,7 @@ import { recordMatchesFilter } from '../records/filter-match.js';
 import { getSchema } from '../schema/compiled.js';
 import { readCall, readHistory } from './context.js';
 import { type Mailboxes, pretendBody } from './mail.js';
+import type { AgentPages } from './page-links.js';
 import { lockAbout, startFromStep } from './start.js';
 import { isAssignmentTool } from './tools.js';
 import { whatsappInfo } from './whatsapp.js';
@@ -81,6 +85,25 @@ function capped(output: unknown, whole = false): Json {
   };
 }
 
+/**
+ * An agent books only time that is free (agents-rebuild-step-5 §4.2). Checked in the
+ * write itself, so of two that take one time the second is refused and rolled back.
+ */
+const checkBooking: NonNullable<NonNullable<Caller['assignment']>['written']> = async (
+  tx,
+  { schema, caller, record, writes, created },
+) => {
+  if (
+    touchesTime(record.object, writes, created) &&
+    !(await bookingFits(tx, schema, caller, record, caller.recordsOnlyMembers))
+  )
+    throw new AppError(
+      422,
+      'slot_unavailable',
+      'That time is taken, or cannot be confirmed as free. Read the calendar again and offer another time.',
+    );
+};
+
 /** The records a read showed: the one asked for, and those listed in the answer. */
 function recordsRead(input: unknown, output: unknown): string[] {
   const ids = new Set<string>();
@@ -110,6 +133,7 @@ export type LocalToolPorts = {
   /** The agent's caller for one call: its assignment is set for a write. */
   caller(lease: JobLease, assignment?: Caller['assignment']): Promise<Caller>;
   mailboxes: Mailboxes;
+  pages: AgentPages;
 };
 
 type Input<T extends AgentAssignmentTool> = z.infer<(typeof assignmentToolInputs)[T]>;
@@ -392,6 +416,19 @@ export function localTools(ports: LocalToolPorts) {
     );
   }
 
+  function pageLink(lease: JobLease, action: JobAction) {
+    const input = pageLinkInputSchema.parse((action.request as { input: unknown }).input);
+    return settle(
+      lease,
+      action,
+      (tx) => ports.pages.issue(tx, lease, input),
+      async (tx) => {
+        await lockJobAdmission(tx, lease);
+        await ports.pages.lock(tx, lease.workspaceId, input);
+      },
+    );
+  }
+
   const whatsApp = (lease: JobLease, action: JobAction) =>
     settle(lease, action, async (tx) => {
       const [version] = await tx<{ definition: AgentDefinition }[]>`select v.definition from jobs j
@@ -489,6 +526,7 @@ export function localTools(ports: LocalToolPorts) {
         }),
         result: (output) => capped(output),
         recordIds: (output) => recordsRead(input, output),
+        written: checkBooking,
       }),
       action.operation,
       input,
@@ -518,5 +556,7 @@ export function localTools(ports: LocalToolPorts) {
         ? startAssignment(lease, action)
         : action.operation === AGENT_WHATSAPP_INFO
           ? whatsApp(lease, action)
-          : retainerTool(lease, action);
+          : action.operation === AGENT_PAGE_LINK
+            ? pageLink(lease, action)
+            : retainerTool(lease, action);
 }

@@ -155,6 +155,7 @@ export function agentsFrom(
         host,
         whatsapp,
         calls,
+        pagesOrigin: config.RETAINER_PAGES_ORIGIN,
         ...(send && {
           wakeFunction: (workspaceId, actionId) =>
             send('a function', { task: 'run-function', workspaceId, actionId }),

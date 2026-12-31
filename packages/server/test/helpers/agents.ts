@@ -19,6 +19,7 @@ import {
   type OutsideService,
   type ResolvedMail,
 } from '../../src/agents/mail.js';
+import { AgentPages } from '../../src/agents/page-links.js';
 import { jobRules } from '../../src/agents/rules.js';
 import { AgentRuntime } from '../../src/agents/runtime.js';
 import { Agents } from '../../src/agents/service.js';
@@ -48,6 +49,8 @@ export function required<T>(value: T | null | undefined): T {
   return value;
 }
 
+/** Where the test workspaces’ pages are read. */
+export const PAGES_ORIGIN = 'https://pages.example.test';
 export const MAIL_PROVIDERS: AgentMailProvider[] = ['resend_inbox'];
 const SEND: Record<AgentMailProvider, string> = {
   resend_inbox: 'inbox_send_email',
@@ -354,6 +357,7 @@ export async function agentWorld(
     whatsapp: options.whatsapp?.(sql),
     calls,
     lineWait: options.lineWait,
+    pagesOrigin: PAGES_ORIGIN,
   });
   const triggers = new AgentTriggers(sql, mailboxes);
   const accountId = jobThreadAccount(mail.account);
@@ -576,6 +580,7 @@ export async function agentWorld(
     mailboxes,
     extensions,
     calls,
+    pages: new AgentPages(sql, PAGES_ORIGIN),
     definition,
     agent,
     start,

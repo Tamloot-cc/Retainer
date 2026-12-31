@@ -1,5 +1,7 @@
 import { createHash } from 'node:crypto';
 import {
+  AGENT_PAGE_LINK,
+  AGENT_PHONE_CALL,
   AGENT_READ_TOOLS,
   AGENT_RESERVED_NAMES,
   AGENT_WHATSAPP_INFO,
@@ -18,6 +20,7 @@ import {
   assignmentToolInputs,
   emailReplyInputSchema,
   emailSendInputSchema,
+  pageLinkInputSchema,
   whatsappInfoInputSchema,
   whatsappSendInputSchema,
   whatsappTemplateSendInputSchema,
@@ -133,6 +136,12 @@ export async function builtInCodeTools(
       inputSchema: schemaOf(whatsappTemplateSendInputSchema),
     },
     { name: AGENT_WHATSAPP_INFO, effect: 'read', inputSchema: schemaOf(whatsappInfoInputSchema) },
+    { name: AGENT_PAGE_LINK, effect: 'write', inputSchema: schemaOf(pageLinkInputSchema) },
+    {
+      name: AGENT_PHONE_CALL,
+      effect: 'send',
+      inputSchema: schemaOf(assignmentToolInputs[AGENT_PHONE_CALL]),
+    },
     ...STEP_TOOLS.map((name) => ({
       name,
       effect: name === 'history_read' ? ('read' as const) : ('write' as const),
@@ -155,6 +164,8 @@ export const CTX_TOOLS: readonly string[] = [
   'whatsapp_send',
   'whatsapp_template_send',
   AGENT_WHATSAPP_INFO,
+  AGENT_PAGE_LINK,
+  AGENT_PHONE_CALL,
   ...STEP_TOOLS,
   'assignment_start',
   'model',

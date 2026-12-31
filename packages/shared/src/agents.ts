@@ -28,6 +28,7 @@ export const AGENT_READ_TOOLS = [
   'get_context',
   'get_timeline',
   'get_event_content',
+  'get_calendar',
 ] as const;
 export const AGENT_WRITE_TOOLS = ['upsert_record', 'remember', 'log_event'] as const;
 export const AGENT_EMAIL_TOOLS = ['email_send', 'email_reply'] as const;
@@ -35,16 +36,20 @@ export const AGENT_WHATSAPP_TOOLS = ['whatsapp_send', 'whatsapp_template_send'] 
 export type AgentWhatsAppTool = (typeof AGENT_WHATSAPP_TOOLS)[number];
 /** What an agent with a WhatsApp number can look up, whether or not its tools list it. */
 export const AGENT_WHATSAPP_INFO = 'whatsapp_info';
+/** Makes the address of a published page. */
+export const AGENT_PAGE_LINK = 'page_link';
+/** Places a call. It ends the run, which goes on once the call is over. */
+export const AGENT_PHONE_CALL = 'phone_call';
 export const AGENT_CATALOG_TOOLS = [
   ...AGENT_READ_TOOLS,
   ...AGENT_WRITE_TOOLS,
   ...AGENT_EMAIL_TOOLS,
   ...AGENT_WHATSAPP_TOOLS,
+  AGENT_PAGE_LINK,
+  AGENT_PHONE_CALL,
 ] as const;
 export type AgentCatalogTool = (typeof AGENT_CATALOG_TOOLS)[number];
 
-/** Places a call. It ends the run, which goes on once the call is over. */
-export const AGENT_PHONE_CALL = 'phone_call';
 export const AGENT_ENDING_TOOLS = ['wait', 'ask', 'finish', AGENT_PHONE_CALL] as const;
 export type AgentEndingTool = (typeof AGENT_ENDING_TOOLS)[number];
 export const AGENT_ASSIGNMENT_TOOLS = [
@@ -60,11 +65,8 @@ export const AGENT_ASSIGNMENT_TOOLS = [
   ...AGENT_ENDING_TOOLS,
 ] as const;
 export type AgentAssignmentTool = (typeof AGENT_ASSIGNMENT_TOOLS)[number];
-/** The assignment tools only an agent with a phone number has. */
-export const AGENT_PHONE_TOOLS: readonly AgentAssignmentTool[] = [
-  'call_brief_update',
-  AGENT_PHONE_CALL,
-];
+/** What an agent with a phone number keeps for whoever answers. It needs no place in `tools`. */
+export const AGENT_CALL_BRIEF = 'call_brief_update';
 
 export const AGENT_MAIL_PROVIDERS = ['resend_inbox'] as const;
 export type AgentMailProvider = (typeof AGENT_MAIL_PROVIDERS)[number];
@@ -212,6 +214,20 @@ export const agentPhoneSchema = z.strictObject({
 });
 export type AgentPhone = z.infer<typeof agentPhoneSchema>;
 
+export const AGENT_ACTION_LABEL_MAX = 60;
+/** The button that starts an agent from a record of one type. */
+export const agentRecordActionSchema = z.strictObject({
+  objectTypeId: z.uuid().toLowerCase().describe('A record type’s ID, from the agent capabilities.'),
+  label: z
+    .string()
+    .trim()
+    .min(1)
+    .max(AGENT_ACTION_LABEL_MAX)
+    .describe('What the button says, such as "Start follow-up".'),
+  goal: triggerText.describe('The goal it starts with. The person can change it first.'),
+});
+export type AgentRecordAction = z.infer<typeof agentRecordActionSchema>;
+
 const agentDefinitionShape = z.strictObject({
   instructions: z.string().trim().min(1).max(AGENT_INSTRUCTIONS_MAX),
   tools: z
@@ -259,6 +275,17 @@ const agentDefinitionShape = z.strictObject({
     .describe('One TypeScript file exporting tools, routines and context (get_guide "agents").'),
   extensionTools: z.array(agentExtensionToolSchema).max(40).optional(),
   triggers: z.array(agentTriggerSchema).max(20).optional(),
+  recordAction: agentRecordActionSchema
+    .optional()
+    .describe('A button on every record of one type that starts this agent on it.'),
+  recordsOnlyMembers: z
+    .array(z.string().min(1).max(200))
+    .max(50)
+    .refine((members) => new Set(members).size === members.length, 'list each member once')
+    .optional()
+    .describe(
+      'IDs of members whose schedule is only what Retainer’s records say. Their connected calendars are left out when the agent reads the calendar and when it books.',
+    ),
 });
 
 /** Names that extension tools and an agent's own functions cannot have. */
@@ -564,6 +591,14 @@ export const whatsappInfoInputSchema = z.strictObject({
     .describe('Also tell whether free text can be sent to this number, and who owns the chat.'),
 });
 
+export const pageLinkInputSchema = z.strictObject({
+  page: z.uuid().describe('A published page’s ID.'),
+  record: z
+    .uuid()
+    .optional()
+    .describe('The record it is for. Needed when the page is filled from a record.'),
+});
+
 export const AGENT_HISTORY_KINDS = ['event', 'message', 'action'] as const;
 
 export const assignmentToolInputs = {
@@ -658,6 +693,8 @@ export type AgentSummary = {
   blockedTriggers: number;
   /** How the check of a newer version stands, while there is one. */
   pendingCheck: AgentCheckState | null;
+  /** The button it puts on records of one type, as the version it runs says. */
+  recordAction: AgentRecordAction | null;
   createdAt: string;
   updatedAt: string;
 };
@@ -966,6 +1003,15 @@ export type AssignmentAction = {
   createdAt: string;
   finishedAt: string | null;
 };
+export const agentFilterSchema = z.strictObject({
+  objectType: z
+    .uuid()
+    .optional()
+    .describe(
+      'A record type’s ID: only the agents that are on and have a start button on its records.',
+    ),
+});
+export type AgentFilter = z.infer<typeof agentFilterSchema>;
 export type AgentPage<T> = { items: T[]; nextCursor: string | null };
 export type AssignmentReceipt = { assignment: AssignmentSummary; created: boolean };
 /** The tools that build, run and follow agents, as MCP and the Assistant have them. */

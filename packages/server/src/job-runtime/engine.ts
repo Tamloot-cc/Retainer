@@ -931,7 +931,13 @@ export class JobEngine {
     });
   }
 
-  async fail(lease: JobLease, code: string, message?: string): Promise<JobSettlement> {
+  async fail(
+    lease: JobLease,
+    code: string,
+    message?: string,
+    /** False when another attempt of this run would only fail the same way. */
+    { again = true }: { again?: boolean } = {},
+  ): Promise<JobSettlement> {
     // With nowhere to run, a wake would only spend the next attempt.
     const wakes = code !== 'execution_unavailable';
     return this.ending(
@@ -947,7 +953,9 @@ export class JobEngine {
             retrying: false,
           };
         await tx`update job_runs set log_line=${message?.slice(0, 1000) ?? null} where id=${run.id}`;
-        return this.failAttempt(tx, job, run, now, code);
+        return again
+          ? this.failAttempt(tx, job, run, now, code)
+          : this.endFailedRun(tx, job, run, code);
       },
       wakes,
     );

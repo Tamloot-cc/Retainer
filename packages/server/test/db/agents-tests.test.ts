@@ -396,7 +396,7 @@ describe.concurrent('a test', () => {
     const dana = await person(w, DANA, from);
     const agent = await w.draft(
       w.definition({
-        tools: ['query_records', 'whatsapp_send'],
+        tools: ['query_records', 'whatsapp_send', 'phone_call'],
         channels: w.channels,
         triggers: [
           { name: 'chats', on: { kind: 'whatsapp' }, do: { start: { goal: 'Answer.' } } },

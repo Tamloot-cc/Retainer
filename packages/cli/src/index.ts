@@ -16,6 +16,7 @@ import {
 import {
   type AutomationStatus,
   agentConversationFilterSchema,
+  agentFilterSchema,
   assignmentFilterSchema,
   automationChangeInput,
   automationChannel,
@@ -147,6 +148,7 @@ const ownOptions: Record<string, readonly (keyof Options)[]> = {
   'whatsapp chats': ['unmatched'],
   'assignment answer': ['option'],
   'assignment resolve': ['outcome'],
+  agents: ['object-type'],
   assignments: ['about', 'attention', 'kind'],
   'agent conversations': ['assignment'],
 };
@@ -301,6 +303,7 @@ function parse(argv: string[]) {
       channel: { type: 'string' },
       query: { type: 'string' },
       object: { type: 'string' },
+      'object-type': { type: 'string' },
       unmatched: { type: 'boolean' },
       after: { type: 'string' },
       cursor: { type: 'string' },
@@ -1459,7 +1462,12 @@ async function execute(ctx: CommandContext, command: string, args: string[]): Pr
         ? wrap(await api.archiveJobPlan(first()))
         : waiting(await api.requestAction('archive job plan', first()));
     case 'agents':
-      return wrap(await api.agents({ cursor: options.cursor }));
+      return wrap(
+        await api.agents({
+          ...filters(agentFilterSchema, { objectType: options['object-type'] }),
+          cursor: options.cursor,
+        }),
+      );
     case 'agent show':
       return wrap(await api.agent(first()));
     case 'agent capabilities':

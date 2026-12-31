@@ -5,6 +5,7 @@ import type {
   AgentConversationDetail,
   AgentConversationFilter,
   AgentDetail,
+  AgentFilter,
   AgentMessageInput,
   AgentPage,
   AgentState,
@@ -2626,7 +2627,7 @@ export class RetainerClient {
     );
   }
   // Agents (agents-rebuild-step-1 §9). The server has these only with `RETAINER_AGENTS` on.
-  agents({ signal, ...params }: PageOptions = {}) {
+  agents({ signal, ...params }: PageOptions & AgentFilter = {}) {
     return this.get<AgentPage<AgentSummary>>('/v1/agents', params, signal);
   }
   /** One agent, with the definition that runs and what the caller may do next. */
