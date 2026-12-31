@@ -30,15 +30,18 @@ import {
   failureBackoff,
   fenceJobRun,
   flagJob,
+  hasRunLeft,
   hasUnclaimedDelivery,
   isLiveJob,
   isOnCall,
   jobClock,
   lockJob,
   loseAccess,
+  MAX_ATTEMPTS,
   noError,
   onCall,
   openRun,
+  REPORT_GRACE_MS,
   returnDeliveries,
   runsUsed,
   scheduleUnread,
@@ -66,8 +69,6 @@ import {
 import { wakeAgents, wakesAgents } from './wake.js';
 import { fireDueWakeups, syncTimer } from './wakeups.js';
 
-const REPORT_GRACE_MS = 15_000;
-const MAX_ATTEMPTS = 3;
 /** When a question with no time is looked at again. */
 const QUESTION_CHECK_MS = 300_000;
 /** Live runs at a time in one workspace, by default (`RETAINER_JOBS_CONCURRENCY`). */
@@ -449,7 +450,7 @@ export class JobEngine {
     } else {
       const [spent] = await tx<{ runs: number }[]>`select ${runsUsed(tx, jobId)} as runs`;
       const used = spent?.runs ?? 0;
-      if (used >= job.limits.maxRuns) {
+      if (!(await hasRunLeft(tx, job))) {
         await closeJob(tx, job, 'expired', 'run_limit');
         return null;
       }
@@ -658,8 +659,7 @@ export class JobEngine {
       return 1;
     }
     if (job.expires_at <= now) {
-      const [spent] = await tx<{ runs: number }[]>`select ${runsUsed(tx, job.id)} as runs`;
-      if (paused || (spent?.runs ?? 0) >= job.limits.maxRuns) {
+      if (paused || !(await hasRunLeft(tx, job))) {
         await closeJob(tx, job, 'expired', 'time_limit');
         return 1;
       }

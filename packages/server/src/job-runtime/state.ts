@@ -35,6 +35,10 @@ export async function lockJob(tx: Tx, workspaceId: string, jobId: string) {
   return job;
 }
 
+/** How long after its time a run may still report. */
+export const REPORT_GRACE_MS = 15_000;
+export const MAX_ATTEMPTS = 3;
+
 export async function openRun(tx: Tx, job: JobView) {
   const [run] = await tx<JobRun[]>`select * from job_runs where job_id=${job.id}
     and kind='run' and state in ('leased','retry_due') for update`;
@@ -353,3 +357,14 @@ export const holdsWork = (tx: Tx, job: Fragment) => tx`(${job}.failing_since is 
  */
 export const runsUsed = (tx: Tx, jobId: string | Fragment) => tx`(select count(*)::int
   from job_runs used where used.job_id=${jobId} and used.kind='run' and used.state in ('leased','retry_due','settled'))`;
+
+/**
+ * Whether another run may start. The run that called somebody, or was going on
+ * as they called, may have been the last. One more then reads what was said.
+ */
+export async function hasRunLeft(tx: Tx, job: JobView) {
+  const [row] = await tx<{ left: boolean }[]>`select ${runsUsed(tx, job.id)}<${job.limits.maxRuns}
+    +(exists(select 1 from job_inbox where workspace_id=${job.workspace_id} and job_id=${job.id}
+      and kind='call' and handled_at is null))::int as left`;
+  return !!row?.left;
+}

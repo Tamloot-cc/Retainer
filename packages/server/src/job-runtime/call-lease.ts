@@ -1,6 +1,6 @@
 import { jsonValue, type Tx } from '../db/tx.js';
 import { refuseReserved } from './actions.js';
-import { abandonDispatches, openRun } from './state.js';
+import { abandonDispatches, MAX_ATTEMPTS, openRun, REPORT_GRACE_MS } from './state.js';
 import type { JobAction, JobAuthority, JobLease, JobRun, JobView } from './types.js';
 
 /**
@@ -60,8 +60,14 @@ export async function endCallLease(tx: Tx, job: JobView, runId: string) {
   for (const action of waiting) await refuseReserved(tx, action, 'call_ended');
   await tx`update job_runs set state='settled',lease_until=null,effects_until=null,
     finished_at=clock_timestamp() where id=${run.id}`;
+  if (!job.final_due_at) return true;
   // Its last run came and went during the call: it gets another, which reads what was said.
-  if (job.final_due_at && !(await openRun(tx, job)))
-    await tx`update jobs set final_due_at=null,final_run_id=null where id=${job.id}`;
+  // One that failed could not go on meanwhile, so it has its time and a try again.
+  const last = await openRun(tx, job);
+  if (last)
+    await tx`update job_runs set attempt=least(attempt,${MAX_ATTEMPTS - 1}),
+      retry_until=greatest(retry_until,clock_timestamp()
+        +make_interval(secs=>${job.limits.runSeconds + REPORT_GRACE_MS / 1000})) where id=${last.id}`;
+  else await tx`update jobs set final_due_at=null,final_run_id=null where id=${job.id}`;
   return true;
 }

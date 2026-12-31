@@ -642,6 +642,50 @@ describe('a call during a run', () => {
     expect(next.turns[0]?.context).toContain('Tuesday works');
   });
 
+  it('that its last run placed is read by one more, and by no other after it', async () => {
+    const w = await phoneWorld(db);
+    const definition = { ...w.calling(), limits: { ...w.definition().limits, runs: 1 } };
+    const { id, to } = await w.dialed({ definition });
+    await (await w.pickUp().claim()).finish();
+    const next = await w.run(id, [callTo(to)]);
+    expect(next.turns[0]?.context).toContain('Tuesday works');
+    expect(next.turns[0]?.context).toContain('last run');
+    await (await w.pickUp().claim()).finish();
+    expect(await w.claim(id)).toBeUndefined();
+    expect(await w.job(id)).toMatchObject({ state: 'expired' });
+  });
+
+  it('that comes in during its last run is read by one more', async () => {
+    const { w, id, to, session } = await during({
+      limits: { days: 30, runs: 2, sends: 5, modelUsd: 5 },
+    });
+    const speaker = await required(await w.ring(to)).claim();
+    expect(await session.answer(onCall)).toMatchObject({ state: 'waiting' });
+    await speaker.finish();
+    const next = await w.run(id, [finish()]);
+    expect(next.turns[0]?.context).toContain('Tuesday works');
+    expect((await w.job(id)).state).toBe('done');
+  });
+
+  it.each([1, 3])('outlasts a failed last run, at try %i, which then goes on', async (attempt) => {
+    const w = await phoneWorld(db);
+    const { id, to } = await owned(w);
+    await w.owner`update jobs set expires_at=now()-interval '1 minute' where id=${id}`;
+    await w.engine.tick(w.workspaceId);
+    const session = required(await w.claim(id));
+    await session.open();
+    const speaker = await required(await w.ring(to)).claim();
+    // Its worker died, and the call goes on for longer than the run may be retried.
+    await w.owner`update job_runs set attempt=${attempt},lease_until=now()-interval '2 minutes',
+      retry_until=now()-interval '1 minute' where id=${session.lease.runId}`;
+    await w.engine.tick(w.workspaceId);
+    await speaker.finish();
+    await w.engine.tick(w.workspaceId);
+    const last = await w.run(id, [finish()]);
+    expect(last.turns[0]?.context).toContain('Tuesday works');
+    expect((await w.job(id)).state).toBe('done');
+  });
+
   it('puts off the last day of the assignment', async () => {
     const w = await phoneWorld(db);
     const { id } = await w.dialed();
