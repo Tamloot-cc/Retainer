@@ -1,7 +1,8 @@
 # Agents: one entity, rebuilt
 
-**Status** · Being built. Step 1 is done and on for the hosted service since
-2026-12-30 ([live results](agents-rebuild-step-1.md#the-live-tests-on-the-hosted-service)).
+**Status** · Being built. As of 2026-12-31, steps 1 to 3 are built and on for
+the hosted service, step 4 is being specified and step 5 is not started
+([delivery](#13-delivery)).
 High level. It replaces the direction in
 [Persistent agents](persistent-agents.md) and would replace
 [Jobs](jobs.md), [Automations](automations.md), the
@@ -639,6 +640,14 @@ that moves from code to the model needs an eval run before the switch.
 
 Build it as a new feature beside today's, then delete the old one.
 
+| Step | Status on 2026-12-31 |
+| ---- | -------------------- |
+| 1. The loop | Built and on for the hosted service since 2026-12-30 ([live results](agents-rebuild-step-1.md#the-live-tests-on-the-hosted-service)) |
+| 2. Code and triggers | Built and on since 2026-12-30 (#567). The merged code has not run on a real mailbox ([done means](agents-rebuild-step-2.md#13-done-means)) |
+| 3. Channels | Built and on since 2026-12-31 (#569, #570). Tried on real phones; one check is left, a template delivered after a real closed window ([done means](agents-rebuild-step-3.md#12-done-means)) |
+| 4. Building and screens | Being specified. The operations in REST, the SDK, the CLI and MCP, and the guide, came with steps 1 to 3. The test run and the screens are not built |
+| 5. Switch | Not started |
+
 1. **The loop** ([build contract](agents-rebuild-step-1.md)). Agent,
    assignment, events, runs, context, the saved decision, the assignment
    tools, on Mastra's model loop. Email only, through the admin-enabled
@@ -649,7 +658,8 @@ Build it as a new feature beside today's, then delete the old one.
    Tools, routines, the `context` function, extension tools, and triggers for
    record changes, schedules and new incoming email.
 3. **Channels** ([build contract](agents-rebuild-step-3.md)). WhatsApp on the same loop, then voice as a transport.
-   Measure chat latency on Lambda and add the worker of §9.1 if needed.
+   Chat latency was measured on Lambda (median 9.3 s, 0.1 s of it waking), so
+   the worker of §9.1 was not added.
 4. **Building and screens.** The guide, MCP, CLI, SDK, the list and the
    page.
 5. **Switch.** Rebuild the clinic's agent, run its evals, delete Jobs, the
@@ -666,27 +676,29 @@ added to it:
 - A member answers the agent's question by email. The next day the patient
   calls, and the agent knows the answer before it says hello.
 
-## 14. Open items, each with a suggested answer
+## 14. Open items
+
+Each has the suggested answer, or what was decided and built.
 
 Before step 1:
 
 | # | Open item | Suggested answer |
 | - | --------- | ---------------- |
 | 1 | **The step 1 contract.** [Written](agents-rebuild-step-1.md), with the crash results in it, and reviewed by Claude Code and Codex | Built, and on for the hosted service |
-| 2 | **The code file's API** (step 2). What a tool or routine gets in `ctx` | `ctx` offers the same operations the agent's tools do, with SDK shapes. The code names every step. The four rules for functions are in the [contract §5.5](agents-rebuild-step-1.md#55-for-step-2-decided-now) |
+| 2 | **The code file's API** (step 2). What a tool or routine gets in `ctx` | Built in step 2: `ctx` offers the same operations the agent's tools do, with SDK shapes, and the code names every step ([contract §4.2](agents-rebuild-step-2.md#42-ctx)) |
 | 3 | **Renaming the tables** (step 5). Agents run on the `job_*` tables until plans are deleted | Rename in one migration at step 5. Interfaces use the new names from step 1 |
 
 With the step that needs them:
 
 | # | Open item | Suggested answer |
 | - | --------- | ---------------- |
-| 4 | **Reports for people** (step 2 or later). Where findings land when they are for a person and belong to no record | One more tool, "post an update". Updates show on the agent's page beside questions and outcomes, and can name a member to tell. Until then a scout sends an email |
-| 5 | **Sharing an address** (step 3). "Can we move both appointments?" | One owner, and the others pass messages through it (§6). Check it with a two-children case in the clinic's eval. If it reads badly, one assignment per parent |
-| 6 | **The chat pause** (step 3) | Start at 4 seconds since the latest message and 15 in total. Tune on real chats |
-| 7 | **Chat speed on Lambda** (step 3) | Measure. Add the worker of §9.1 if a typical answer takes over about 8 seconds |
-| 8 | **Events during a call** (step 3) | They wait. The run after the call handles them. No interruption until someone asks |
-| 9 | **Asking the text agent during a call.** A tool the speech model calls when the brief is not enough | Later. It costs a silence. Build it if real calls show the brief falling short |
-| 10 | **A member messaging over WhatsApp or email** | Later. Start with the page, MCP, the CLI and the SDK |
+| 4 | **Reports for people** (step 2 or later). Where findings land when they are for a person and belong to no record | Not built; left out of step 2. Until then a scout sends an email. The suggestion was one more tool, "post an update", shown on the agent's page |
+| 5 | **Sharing an address** (step 3). "Can we move both appointments?" | Built in step 3: one live assignment owns a channel, number and person, across agents ([contract §5.1](agents-rebuild-step-3.md#51-whose-conversation-it-is)). The two-children case is checked in the clinic's eval in step 5 |
+| 6 | **The chat pause** (step 3) | Built with 4 seconds since the latest message and 15 in total. Tune on real chats |
+| 7 | **Chat speed on Lambda** (step 3) | Measured: a median of 9.3 s, of which waking and starting take 0.1 s. No worker ([contract §12](agents-rebuild-step-3.md#12-done-means)) |
+| 8 | **Events during a call** (step 3) | Built as suggested: they wait, and the run after the call handles them |
+| 9 | **Asking the text agent during a call.** A tool the speech model calls when the brief is not enough | Not built. Later, if real calls show the brief falling short |
+| 10 | **A member messaging over WhatsApp or email** | Not built. Members use MCP, the CLI and the SDK, and the page once step 4 builds it |
 | 11 | **Summary quality** (when compaction is built) | The agent's own model writes it, told to keep commitments and preferences. Notes are the safety net. The three-month case of §13 is the check |
 
 Product choices:
