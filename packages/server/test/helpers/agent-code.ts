@@ -22,6 +22,7 @@ type Options = Parameters<typeof agentWorld>[3] & {
   can?: { lookup: boolean; repeatKey: boolean };
   /** Answers the model requests of the code, as the model proxy would. */
   model?: typeof fetch;
+  price?: Parameters<typeof jobModelWorker>[0]['price'];
 };
 
 /**
@@ -71,7 +72,7 @@ export async function codeWorld(db: TestDatabase, options: Options = {}) {
         model: 'claude-sonnet-5-6',
         dailyLimit: 100,
         ...(options.model && { transport: options.model }),
-        price: (usage) => usage.output_tokens / 1000,
+        price: options.price ?? ((usage) => usage.output_tokens / 1000),
       }),
       concurrency: 4,
       onError: (error) => errors.push(error),

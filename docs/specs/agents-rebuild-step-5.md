@@ -1,6 +1,9 @@
 # Agents, rebuilt: the build contract for step 5
 
-**Status** · Proposed 2026-12-31, not built. The design is
+**Status** · The first pull request, "Ready" (§11.1), was built 2026-12-31: §4, the
+moves of §7.1, the made-up clinic and its evals ([results](#55-what-the-first-runs-showed)),
+the guide and their tests. The switch (§6) and the second pull request have not
+started. The design is
 [Agents, rebuilt](agents-rebuild.md). Steps [1](agents-rebuild-step-1.md),
 [2](agents-rebuild-step-2.md), [3](agents-rebuild-step-3.md) and
 [4](agents-rebuild-step-4.md) are built and on the hosted service, and what
@@ -128,6 +131,11 @@ to a field later (`worker/recording-notes.ts`), so the guide uses `update` of th
 field for it. Text added later without a field changes no record and fires
 nothing. Prove both with a real import and a real recording.
 
+Two things the build showed, now in the guide. A meeting that is edited where it
+was imported from arrives as a new event and starts the routine again, so it must
+be right to run it twice. Emails, chats and calls are conversations too, the
+agent's own among them, so the trigger filters on `medium`.
+
 ### 4.6 Open issues
 
 | Issue | |
@@ -135,7 +143,7 @@ nothing. Prove both with a real import and a real recording.
 | #566 item 3: a run out of model answers is retried twice | **In.** It fails without a retry |
 | #566 item 2: work that reaches its cost limit ends with nobody told | **Out.** The clinic's limit is set from the cost the evals measure, with room. The issue stays open |
 | #566 item 6, the mailbox poll; #568, where a finish is saved | **Out.** Neither changes with the switch |
-| #504, a schema change that breaks an agent | **Out**, reworded for agents. A stop rule that cannot be read still counts as a match (`jobs/rules.ts`): nothing is sent, and live work ends as stopped |
+| #504, a schema change that breaks an agent | **Out**, reworded for agents. A stop rule that cannot be read still counts as a match (`agents/rules.ts`): nothing is sent, and live work ends as stopped |
 
 ## 5. The clinic's agent and its evals
 
@@ -252,11 +260,11 @@ Move these in the first pull request. Both sides use the new locations.
 | ---- | ---- | -- |
 | `jobs/rules.ts` | The stop rule, filters, `recordMatches`, `blockTrigger`, `resolveTriggerMembers`; without the consent import | `agents/rules.ts` |
 | `jobs/sources.ts` | `lockJobFocus`, `sweepQuery`, `liveJobCount`, `systemActor` | `agents/sources.ts` |
-| `jobs/tool-contracts.ts`, `jobs/extension-tools.ts` | Binding, grant and readiness; the queue adapter that sends email | `agents/extension-tools.ts` |
+| `jobs/tool-contracts.ts`, `jobs/extension-tools.ts` | Binding, grant and readiness; the queue adapter that sends email | `agents/tool-contracts.ts` and `agents/tool-queue.ts`, apart from `agents/extension-tools.ts` so that `mail.ts` imports them without a cycle |
 | `jobs/model-actions.ts` | `jobModelWorker`, which answers `ctx.model` | `agents/model-actions.ts` |
 | `extension-control/job-execution.ts` | `jobDiscoverySql`, used by `lambda/agents.ts` and `index.ts` | `extension-control/agents.ts` |
 | `jobs/record-actions.ts` | `touchesTime` | `calendars/booking.ts` |
-| `job-runtime/review.ts` | `toolRole` | Beside `actions.ts` |
+| `job-runtime/review.ts` | `toolRole` | `job-runtime/tool-roles.ts` |
 | `voice-agents/prompt-budget.ts` | All of it. A deploy check in the hosting repo loads this path | `voice-agent-runtime/` |
 | `voice-agents/numbers.ts` | `whatsappNumbers` | `agents/whatsapp.ts`, beside `workspaceNumbers` |
 | `worker/voice-agents.ts` | The scheduled scan calling `expireCall` in `agents/call-end.ts`, including ringing calls without assignments | `worker/agent-calls.ts` |

@@ -125,7 +125,9 @@ export async function granolaFixture(db: TestDatabase) {
     expect(installed.status).toBe(201);
     const id = installed.body.id as string,
       queue = new ExtensionQueue(app.sql, catalog.runtime);
-    const providerId = 'not_123456789abcde';
+    let providerId = 'not_123456789abcde';
+    /** What the meeting that is imported next has in place of the fixture's. */
+    let changes: Record<string, unknown> = {};
     let version = 1,
       status = 200,
       expectedKey = 'fixture-provider-key';
@@ -155,6 +157,7 @@ export async function granolaFixture(db: TestDatabase) {
           end_time: '2026-11-10T09:01:00Z',
         },
       ],
+      ...changes,
     });
     const seenApiBodies: string[] = [];
     const signing = randomBytes(32);
@@ -282,6 +285,10 @@ export async function granolaFixture(db: TestDatabase) {
             },
           });
         return Promise.all([send(), send()]);
+      },
+      setNote: (id: string, note: Record<string, unknown>) => {
+        providerId = id;
+        changes = note;
       },
       setCredential: (value: string) => {
         expectedKey = value;

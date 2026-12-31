@@ -14,12 +14,18 @@ import { connect, fetchClientMetadata } from './oauth.js';
  */
 export async function agentClients(
   db: TestDatabase,
-  options: { off?: boolean; world?: AgentWorld } = {},
+  options: {
+    off?: boolean;
+    world?: AgentWorld;
+    /** What else the server has, such as an address for pages. */
+    deps?: Parameters<typeof startAccountsApp>[1];
+  } = {},
 ) {
   const w: AgentWorld = options.world ?? (await agentWorld(db));
   const app = startAccountsApp(db, {
     mail: true,
     fetchClientMetadata,
+    ...options.deps,
     ...(!options.off && { agents: { service: w.agents, runtime: () => w.runtime } }),
   });
   const signIn = (member: TestMember) =>

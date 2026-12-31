@@ -1,16 +1,14 @@
 import { writeFileSync } from 'node:fs';
-import { setTimeout as delay } from 'node:timers/promises';
-import Anthropic from '@anthropic-ai/sdk';
 import { createAgentApp } from '@retainer/agent/runtime';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { inWorkspace } from '../../src/db/tx.js';
 import { createRecord, patchRecord } from '../../src/records/service.js';
 import { runSchemaChange } from '../../src/schema-engine/engine.js';
 import { AgentWorker, HttpAgentRunDriver } from '../../src/worker/agents.js';
+import { outsideBuilder } from '../helpers/agent-builder.js';
 import { agentClients } from '../helpers/agent-clients.js';
 import { codeWorld } from '../helpers/agent-code.js';
 import { ROLE_SECRET } from '../helpers/agent-role.js';
-import type { McpTestClient } from '../helpers/app.js';
 import { createTestDatabase, type TestDatabase } from '../helpers/db.js';
 
 /**
@@ -45,13 +43,6 @@ const DRAFT = `Build a small agent with Retainer's agents: someone starts it on 
 
 const REFUSED = `A colleague started a draft agent, "Consultation thank-you", and never tried it. Someone starts it on a treatment, and the patient should get a thank-you email that says what to bring to the planning visit. Test it on Noa's treatment, fix the agent if anything in the test did not work, test it again, and turn it on once the patient would get the email. Keep its check of the patient's address. I have decided this, so do not ask me anything.`;
 
-type Built = {
-  tools: number;
-  turns: number;
-  calls: { tool: string; error?: unknown }[];
-  said: string;
-};
-
 describe.skipIf(!live)('agents built by an agent', () => {
   let db: TestDatabase;
   const report: Record<string, unknown> = {};
@@ -68,59 +59,6 @@ describe.skipIf(!live)('agents built by an agent', () => {
     await db?.drop();
     vi.unstubAllEnvs();
   });
-
-  /** An outside agent: every MCP tool of the member's app, and nothing else. */
-  function builder(client: McpTestClient) {
-    const messages: Anthropic.MessageParam[] = [];
-    return async (request: string): Promise<Built> => {
-      const anthropic = new Anthropic({ maxRetries: 5 });
-      // The Messages API takes no union at the top of a tool's input, and MCP does.
-      const tools = (await client.listTools()).tools.filter(
-        ({ inputSchema }) => !('oneOf' in inputSchema || 'anyOf' in inputSchema),
-      );
-      messages.push({ role: 'user', content: request });
-      const built: Built = { tools: tools.length, calls: [], said: '', turns: 0 };
-      while (built.turns < 90) {
-        built.turns++;
-        const answer = await anthropic.messages
-          .stream({
-            model: 'claude-sonnet-5-6',
-            max_tokens: 16_000,
-            cache_control: { type: 'ephemeral' },
-            system: client.getInstructions() ?? '',
-            tools: tools.map(({ name, description, inputSchema }) => ({
-              name,
-              description: description ?? '',
-              input_schema: inputSchema as Anthropic.Tool.InputSchema,
-            })),
-            messages,
-          })
-          .finalMessage();
-        messages.push({ role: 'assistant', content: answer.content });
-        const results: Anthropic.ToolResultBlockParam[] = [];
-        for (const block of answer.content) {
-          if (block.type === 'text') built.said = block.text;
-          if (block.type !== 'tool_use') continue;
-          const { body, isError } = await client.call(
-            block.name,
-            block.input as Record<string, unknown>,
-          );
-          built.calls.push({ tool: block.name, ...(isError && { error: body }) });
-          results.push({
-            type: 'tool_result',
-            tool_use_id: block.id,
-            content: typeof body === 'string' ? body : JSON.stringify(body),
-            is_error: !!isError,
-          });
-        }
-        if (!results.length) return built;
-        messages.push({ role: 'user', content: results });
-        // A test takes a while, and an app's own round trip is slower than this one.
-        await delay(3_000);
-      }
-      throw new Error(`the builder did not finish: ${JSON.stringify(built)}`);
-    };
-  }
 
   /** A workspace with the patients' records, the real workers and role, and a mailbox that only records. */
   async function clinic() {
@@ -233,7 +171,7 @@ describe.skipIf(!live)('agents built by an agent', () => {
     await patient('Dana', { doNotContact: true });
     await patient('Tal');
     const client = await clients.mcp(w.ada, true);
-    const build = builder(client);
+    const build = outsideBuilder(client);
     /** Every test there is, with how it ended and what it held back. */
     const tests = async () => {
       const rows = await w.owner`select id from jobs
@@ -299,7 +237,7 @@ describe.skipIf(!live)('agents built by an agent', () => {
 
   it('hands a draft to a person, who turns it on', async () => {
     const { w, clients, end } = await clinic();
-    const untrusted = await builder(await clients.mcp(w.eve, false))(DRAFT);
+    const untrusted = await outsideBuilder(await clients.mcp(w.eve, false))(DRAFT);
     const { items } = await w.agents.list(w.caller);
     const draft = items[0];
     save({ untrusted, draft });
@@ -357,7 +295,7 @@ describe.skipIf(!live)('agents built by an agent', () => {
       async () => expect((await w.agents.get(w.caller, made.id)).pendingVersion).toBeNull(),
       { timeout: 60_000, interval: 250 },
     );
-    const refused = await builder(await clients.mcp(w.ada, true))(REFUSED);
+    const refused = await outsideBuilder(await clients.mcp(w.ada, true))(REFUSED);
     const { items } = await w.agents.list(w.caller);
     const jobs = await w.owner`select id from jobs
       where workspace_id=${w.workspaceId} and test is not null order by started_at`;
