@@ -7,15 +7,20 @@ import {
   type CustomerFinish,
   cutText,
 } from '@retainer/shared';
+import type { SavedDecision } from '../assignment-runtime/decisions.js';
+import { unknownActions } from '../assignment-runtime/decisions.js';
+import { runsUsed } from '../assignment-runtime/state.js';
+import type {
+  JobAccountBinding,
+  JobAction,
+  JobDelivery,
+  JobView,
+} from '../assignment-runtime/types.js';
+import { jobThreadAccount } from '../assignment-runtime/types.js';
+import { pendingWatches } from '../assignment-runtime/watches.js';
 import { isUuid } from '../db/ids.js';
 import type { Tx } from '../db/tx.js';
 import { AppError } from '../errors.js';
-import type { SavedDecision } from '../job-runtime/decisions.js';
-import { unknownActions } from '../job-runtime/decisions.js';
-import { runsUsed } from '../job-runtime/state.js';
-import type { JobAccountBinding, JobAction, JobDelivery, JobView } from '../job-runtime/types.js';
-import { jobThreadAccount } from '../job-runtime/types.js';
-import { pendingWatches } from '../job-runtime/watches.js';
 import { matchPeople } from '../records/phone-matches.js';
 import { getSchema } from '../schema/compiled.js';
 import { type Address, isAddress, ownedAddresses } from './addresses.js';
@@ -489,20 +494,20 @@ export async function gatherContext(
   const { job, timeZone } = input;
   const ws = job.workspace_id;
   const [last] = await tx<{ ending: { kind: string } | null; log: string | null; at: Date }[]>`
-    select reported_ending as ending,log_line as log,finished_at as at from job_runs
-    where workspace_id=${ws} and job_id=${job.id} and kind='run' and state='settled'
+    select reported_ending as ending,log_line as log,finished_at as at from assignment_runs
+    where workspace_id=${ws} and assignment_id=${job.id} and kind='run' and state='settled'
     order by number desc limit 1`;
   const [used] = await tx<{ runs: number; usd: string }[]>`select ${runsUsed(tx, job.id)} as runs,
-    coalesce(sum(model_usd),0)::text as usd from job_runs where workspace_id=${ws} and job_id=${job.id}`;
-  const [about] = job.focus_record_id
+    coalesce(sum(model_usd),0)::text as usd from assignment_runs where workspace_id=${ws} and assignment_id=${job.id}`;
+  const [about] = job.about_id
     ? await tx<{ id: string; label: string | null }[]>`select id,label from records
-        where workspace_id=${ws} and id=${job.focus_record_id}`
+        where workspace_id=${ws} and id=${job.about_id}`
     : [];
   const questions = await tx<QuestionRow[]>`select q.id,q.question,q.options,q.answer,q.created_at,
       q.closed_at,u.name as recipient
-    from job_questions q left join retainer_workspace_members() u
+    from assignment_questions q left join retainer_workspace_members() u
           on u.user_id=q.recipient_user_id
-    where q.workspace_id=${ws} and q.job_id=${job.id}
+    where q.workspace_id=${ws} and q.assignment_id=${job.id}
       and (q.closed_at is null or q.answer is not null) order by q.created_at desc limit 5`;
   const coming = await comingWakes(tx, ws, job.id);
   const watches = await pendingWatches(tx, ws, job.id);
@@ -544,14 +549,14 @@ export async function gatherContext(
   ];
 
   // Part 6: the synced messages on the owned threads, plus finished sends the sync has not written yet.
-  const sends = await tx<LoggedAction[]>`select * from job_actions where workspace_id=${ws}
-    and job_id=${job.id} and effect_class='send' and status='done'
+  const sends = await tx<LoggedAction[]>`select * from assignment_actions where workspace_id=${ws}
+    and assignment_id=${job.id} and effect_class='send' and status='done'
       and (tool is null or tool in ('email_send','email_reply')) order by finished_at,id`;
   const threads = await tx<
     { id: string; account: JobAccountBinding }[]
   >`select t.provider_thread_id as id,coalesce(t.account_binding,a.account_binding) as account
-     from job_threads t left join job_actions a on a.workspace_id=t.workspace_id and a.id=t.first_action_id
-     where t.workspace_id=${ws} and t.job_id=${job.id}
+     from assignment_threads t left join assignment_actions a on a.workspace_id=t.workspace_id and a.id=t.first_action_id
+     where t.workspace_id=${ws} and t.assignment_id=${job.id}
        and not ${isAddress(tx)}
        and coalesce(t.account_binding,a.account_binding) is not null`;
   // Provider message and thread IDs are only unique within one mailbox.
@@ -620,8 +625,10 @@ export async function gatherContext(
   const shown = new Set((input.events ?? []).map(({ payload }) => payload.messageId));
   // A test shows its sample and what it did itself, not what was really said to the person.
   if (job.test) {
-    const written = await tx<LoggedAction[]>`select * from job_actions where workspace_id=${ws}
-      and job_id=${job.id} and kind='whatsapp' and held order by finished_at,id`;
+    const written = await tx<
+      LoggedAction[]
+    >`select * from assignment_actions where workspace_id=${ws}
+      and assignment_id=${job.id} and kind='whatsapp' and held order by finished_at,id`;
     for (const { finished_at: at, created_at: asked, resolved_input: input } of written) {
       const { to, text } = whatsappEnvelope.parse(input);
       conversation.push({
@@ -669,7 +676,7 @@ export async function gatherContext(
         .filter((target) => target.startsWith('record:'))
         .map((target) => target.slice('record:'.length)),
     ),
-  ].filter((id) => id !== job.focus_record_id);
+  ].filter((id) => id !== job.about_id);
   const limits = job.limits as { maxRuns: number; maxSends: number; modelUsd?: number };
   return {
     assignment: {
@@ -688,25 +695,25 @@ export async function gatherContext(
     openItems,
     summary: job.conversation_summary,
     conversation,
-    recordIds: [...(job.focus_record_id ? [job.focus_record_id] : []), ...linked],
+    recordIds: [...(job.about_id ? [job.about_id] : []), ...linked],
   };
 }
 
 /** Other live assignments, of any agent, about this record or in conversation with this person. */
 const others = (tx: Tx, job: JobView, addresses: readonly Address[]) =>
   tx<{ id: string; agent: string; goal: string | null; state: string }[]>`
-    select j.id,v.name as agent,j.input->>'goal' as goal,j.state from jobs j
-      join job_plan_versions v on v.workspace_id=j.workspace_id and v.id=j.version_id
-    where j.workspace_id=${job.workspace_id} and j.plan_kind='agent' and j.id<>${job.id}
+    select j.id,v.name as agent,j.input->>'goal' as goal,j.state from assignments j
+      join agent_versions v on v.workspace_id=j.workspace_id and v.id=j.version_id
+    where j.workspace_id=${job.workspace_id}  and j.id<>${job.id}
       and j.test is null
       and j.state in ('running','waiting','needs_you')
-      and (j.focus_record_id=${job.focus_record_id}
-        or ${addresses.length > 0} and (exists(select 1 from job_actions a
-          where a.workspace_id=j.workspace_id and a.job_id=j.id
+      and (j.about_id=${job.about_id}
+        or ${addresses.length > 0} and (exists(select 1 from assignment_actions a
+          where a.workspace_id=j.workspace_id and a.assignment_id=j.id
           and a.effect_class='send'
           and a.targets && ${addresses.map(({ person }) => `phone:${person}`)}::text[])
-        or exists(select 1 from job_threads t where t.workspace_id=j.workspace_id
-          and t.job_id=j.id and ${isAddress(tx)}
+        or exists(select 1 from assignment_threads t where t.workspace_id=j.workspace_id
+          and t.assignment_id=j.id and ${isAddress(tx)}
           and t.provider_thread_id=any(${addresses.map(({ person }) => person)}::text[]))))
     order by j.started_at limit 10`;
 
@@ -789,11 +796,11 @@ export async function readCall(
   // A test's call was never placed: all of it is in the event that told of it.
   const [call] = await tx<{ transcript: CustomerFinish['transcript'] | null }[]>`
     select finish->'transcript' as transcript from customer_conversations
-      where workspace_id=${workspaceId} and job_id=${jobId} and id=${callId}
+      where workspace_id=${workspaceId} and assignment_id=${jobId} and id=${callId}
     union all
-    select i.payload->'transcript' from job_inbox i
-      join jobs j on j.workspace_id=i.workspace_id and j.id=i.job_id
-      where i.workspace_id=${workspaceId} and i.job_id=${jobId} and j.test is not null
+    select i.payload->'transcript' from assignment_inbox i
+      join assignments j on j.workspace_id=i.workspace_id and j.id=i.assignment_id
+      where i.workspace_id=${workspaceId} and i.assignment_id=${jobId} and j.test is not null
         and i.kind='call' and i.payload->>'callId'=${callId}
     limit 1`;
   if (!call) throw new AppError(404, 'call_not_found', 'This assignment has no call with this ID.');
@@ -830,9 +837,9 @@ export async function readHistory(
     const rows = await tx<
       JobDelivery[]
     >`select id,seq::text,kind,payload,received_at,cause,cause_depth
-      from job_inbox where workspace_id=${job.workspace_id} and job_id=${job.id}
+      from assignment_inbox where workspace_id=${job.workspace_id} and assignment_id=${job.id}
         and (${before}::timestamptz is null or date_trunc('milliseconds',received_at)<=${before})
-      order by date_trunc('milliseconds',received_at) desc,job_inbox.seq desc limit ${fetch}`;
+      order by date_trunc('milliseconds',received_at) desc,assignment_inbox.seq desc limit ${fetch}`;
     for (const row of rows)
       items.push({
         at: row.received_at.toISOString(),
@@ -845,8 +852,8 @@ export async function readHistory(
   if (want('action')) {
     const rows = await tx<
       LoggedAction[]
-    >`select * from job_actions where workspace_id=${job.workspace_id}
-      and job_id=${job.id} and decision_id is not null
+    >`select * from assignment_actions where workspace_id=${job.workspace_id}
+      and assignment_id=${job.id} and decision_id is not null
       and (${before}::timestamptz is null or date_trunc('milliseconds',created_at)<=${before}) order by date_trunc('milliseconds',created_at) desc,id desc limit ${fetch}`;
     for (const a of rows)
       items.push({

@@ -45,9 +45,8 @@ import {
 import { nextIndex, usePageKeys } from '../../ui/keyboard.js';
 import { type ShortcutEntry, usePageShortcuts } from '../../ui/shortcut-page.js';
 import { AgentUpdates } from '../agents/updates.js';
-import { AccountAccessRequests, useAccessRequests } from '../automations/access-requests.js';
-import { AgentChangesSection } from '../automations/agent-changes.js';
 import { recordWriteFailure } from '../records/words.js';
+import { AgentChangesSection } from '../review/agent-changes.js';
 import { loadModule } from '../route-loading.js';
 import {
   byCursor,
@@ -83,7 +82,6 @@ const RecordSheet = lazy(() =>
 
 export function ActivityPage() {
   const { t, i18n } = useLingui();
-  const accessRequests = useAccessRequests();
   const { session, schema } = useWorkspace();
   const { search, setSearch: updateSearch } = useView();
   const simple = useSimple();
@@ -183,7 +181,6 @@ export function ActivityPage() {
     <Page layout="fill" title={t`Home`}>
       <HomeNavigation current="activity" />
       <HomeScroll>
-        <AccountAccessRequests items={accessRequests.data?.items} />
         <AgentUpdates />
         <AgentChangesSection />
         <HomeControls>

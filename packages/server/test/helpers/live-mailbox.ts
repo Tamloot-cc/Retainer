@@ -17,9 +17,9 @@ import { Agents } from '../../src/agents/service.js';
 import { codeSurface } from '../../src/agents/surface.js';
 import { AgentTriggers } from '../../src/agents/triggers.js';
 import { AgentChecks } from '../../src/agents/versions.js';
+import { AssignmentEngine, discoverJobWorkspaces } from '../../src/assignment-runtime/engine.js';
 import { RUNTIME_ROLE } from '../../src/db/client.js';
 import { ExtensionCatalog } from '../../src/extensions/catalog.js';
-import { discoverJobWorkspaces, JobEngine } from '../../src/job-runtime/engine.js';
 import { agentToolHost } from '../../src/mcp/agent-tools.js';
 import { AgentCodeWorker } from '../../src/worker/agent-code.js';
 import { AgentWorker, HttpAgentRunDriver } from '../../src/worker/agents.js';
@@ -157,7 +157,7 @@ export async function liveMailbox(db: TestDatabase) {
     },
   });
   const mailboxes = extensionMailboxes(sql, catalog.runtime, executor.queue);
-  const engine = new JobEngine(sql, 'agents-test-ending-secret-0123456789', {
+  const engine = new AssignmentEngine(sql, {
     bindMailbox: bindAgentAccounts(mailboxes),
     rules: jobRules,
   });

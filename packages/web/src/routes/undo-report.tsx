@@ -1,8 +1,8 @@
 import { Trans } from '@lingui/react/macro';
 import { type ReactNode, useState } from 'react';
 import { api } from '../api/client.js';
+import { OperationFailure } from '../ui/failure.js';
 import { Button } from '../ui/index.js';
-import { OperationFailure } from './automations/failure.js';
 
 /** News of a deletion, with the way back (docs/specs/agent-trust.md 6). */
 export function UndoReport({

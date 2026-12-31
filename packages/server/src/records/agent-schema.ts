@@ -12,7 +12,7 @@ import type { SchemaState } from '../schema/types.js';
 import { mapFilter } from './plan-data.js';
 import { matchingRecords } from './query.js';
 
-/** A trigger or rule filter that no longer fits the schema (jobs-upgrade §7.1). */
+/** A trigger or rule filter that no longer fits the schema (assignments-upgrade §7.1). */
 export const invalidJobFilter = (message: string) => new AppError(422, 'invalid_filter', message);
 
 export const isInvalidFilter = (error: unknown): error is AppError =>
@@ -107,9 +107,9 @@ export async function checkAgents(tx: Tx, ws: string, current: SchemaState, desi
   const agents = await tx<
     { id: string; name: string; definition: AgentDefinition; status: string }[]
   >`
-    select p.id,p.status,v.name,v.definition from job_plans p join job_plan_versions v
+    select p.id,p.status,v.name,v.definition from agents p join agent_versions v
       on v.workspace_id=p.workspace_id and v.id=p.active_version_id
-    where p.workspace_id=${ws} and p.kind='agent' and p.status in ('active','paused') order by p.id`;
+    where p.workspace_id=${ws} and p.status in ('active','paused') order by p.id`;
   if (!agents.length) return { errors: [], warnings: [] };
   const before = compileSchema(current, 0);
   const after = compileSchema({ objects: desired.objects.filter((o) => o.id) }, 0);

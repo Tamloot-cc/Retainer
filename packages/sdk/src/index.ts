@@ -23,18 +23,6 @@ import type {
   AssignmentReceipt,
   AssignmentRun,
   AssignmentSummary,
-  AutomationCapabilities,
-  AutomationChangeDecision,
-  AutomationChangeInput,
-  AutomationChangeReceipt,
-  AutomationDetail,
-  AutomationPrepareInput,
-  AutomationPreviewInput,
-  AutomationPreviewResult,
-  AutomationRef,
-  AutomationSetupDecision,
-  AutomationStatus,
-  AutomationVoiceTest,
   CreateAgentInput,
   ResolveActionInput,
   SaveAgentVersionInput,
@@ -46,22 +34,6 @@ import type {
 export type {
   AgentChange,
   AgentChanges,
-  AutomationCapabilities,
-  AutomationChangeDecision,
-  AutomationChangeImpact,
-  AutomationChangeInput,
-  AutomationChangeReceipt,
-  AutomationChangeReview,
-  AutomationDetail,
-  AutomationPrepareInput,
-  AutomationPreviewInput,
-  AutomationPreviewResult,
-  AutomationRef,
-  AutomationSetupDecision,
-  AutomationStatus,
-  AutomationVoiceTest,
-  JobPlanVersionInput,
-  JobTriggerInput,
   Undone,
 } from '@retainer/shared';
 
@@ -156,18 +128,11 @@ import type {
   AssertionView,
   AssignedList,
   AttachedEventPage,
-  AutomationChannel,
-  AutomationConversations,
-  AutomationFilter,
-  AutomationOverview,
-  AutomationPage,
-  AutomationWorkspaceView,
   BulkDeleteImpact,
   CommentPage,
   ContextInput,
   ContextPack,
   CreateViewInput,
-  CustomerDisclosure,
   DecisionResult,
   DeleteImpact,
   DeleteRecordResult,
@@ -182,44 +147,6 @@ import type {
   GmailComposeInput,
   GmailComposeResult,
   InboxAddressCheck,
-  JobActionView,
-  JobAuthoringInput,
-  JobBulkPrepareInput,
-  JobBulkReview,
-  JobBulkReviewLink,
-  JobBulkStartInput,
-  JobBulkStartReceipt,
-  JobCapabilities,
-  JobDetail,
-  JobDraftReference,
-  JobDraftReview,
-  JobDraftStatus,
-  JobHeldInput,
-  JobHeldResult,
-  JobPlan,
-  JobPlanAuthoring,
-  JobPlanDetail,
-  JobPlanJobsResult,
-  JobPlanKind,
-  JobPlanStats,
-  JobPlanVersion,
-  JobPlanVersionInput,
-  JobPrepareInput,
-  JobPreviewInput,
-  JobPreviewReport,
-  JobRecordAction,
-  JobRetryActionInput,
-  JobRunNowInput,
-  JobRunView,
-  JobStartInput,
-  JobStartReceipt,
-  JobState,
-  JobSweep,
-  JobTrigger,
-  JobTriggerInput,
-  JobTriggerPreview,
-  JobTriggerSource,
-  JobView,
   LinkedRecordPage,
   LogEventResult,
   MemberAssignments,
@@ -230,8 +157,6 @@ import type {
   MoveEventsInput,
   MoveEventsResult,
   Page,
-  PreparedJob,
-  PreparedJobBatch,
   PresentedComment,
   PresentedFact,
   PresentedRecord,
@@ -258,11 +183,6 @@ import type {
   UpdateViewInput,
   UpsertRecordsResponse,
   ViewCheckResult,
-  VoiceAgentMembers,
-  VoiceLineInput,
-  VoiceLineResult,
-  VoiceNumber,
-  VoicePublicationReview,
   WhatsAppChatDetail,
   WhatsAppChatFilters,
   WhatsAppChatPage,
@@ -368,101 +288,8 @@ const isFailedChange = (body: unknown) =>
 /** Correlates a successful keep with a draft rendered in this chat. */
 export type BuildContext = { chatId: string; draftKey: string };
 
-export type FeatureBuildKind = 'dashboard' | 'view' | 'voice_agent';
-export type { CustomerDisclosure, VoicePublicationReview };
-export type VoiceAgentItem = {
-  id: string;
-  name: string;
-  active_version_id: string | null;
-  pause_reason: string | null;
-};
-export type VoiceAgentList = {
-  agents: VoiceAgentItem[];
-  availability: { voice: boolean; text: boolean };
-};
-export type CustomerWebLink = { id: string; slug: string; created_at: string };
-export type VoiceAgentDetail = VoiceAgentMembers & {
-  agent: VoiceAgentItem;
-  /** Conversations with customers, without tests: all of them, and the last 30 days'. */
-  calls: { total: number; last30Days: number };
-  /** What the live version can do and where, with the reason when it cannot. */
-  capabilities: import('@retainer/shared').AgentCapability[];
-  phoneNumbers: string[];
-  /** The numbers among phoneNumbers that also take WhatsApp messages and calls. */
-  whatsappNumbers: string[];
-  webLinks: CustomerWebLink[];
-  /** Whether this deployment can serve web links (a voice runtime and Turnstile). */
-  webLinksAvailable: boolean;
-  versions: Array<{
-    id: string;
-    created_at?: string;
-    published_by?: Actor;
-    note?: string | null;
-    definition: import('@retainer/shared').VoiceAgentDefinition;
-  }>;
-  proposals: Array<{
-    id: string;
-    base_version_id?: string | null;
-    automationRequestId?: string;
-    definition: import('@retainer/shared').VoiceAgentDefinition;
-    review?: VoicePublicationReview;
-    check: {
-      problems: FeatureBuildProblem[];
-      warnings: FeatureBuildProblem[];
-      disclosure: CustomerDisclosure;
-    };
-  }>;
-};
-export type CustomerTestAdmission = { id: string; admission: string; origin: string };
-export type CustomerConversationItem = {
-  id: string;
-  agent_id: string | null;
-  agent_name: string | null;
-  channel: 'voice' | 'text';
-  /** How the customer reached the agent: an assigned number, a web link, or neither. */
-  line: 'number' | 'web' | null;
-  /** `outbound`: a job placed the call. */
-  direction: 'inbound' | 'outbound';
-  /** The customer's number, whoever called. */
-  caller_number: string | null;
-  status: string;
-  outcome: string | null;
-  created_at: string;
-  started_at: string | null;
-  ended_at: string | null;
-  event_id: string | null;
-  /** Action counts by outcome, for calls and message conversations. */
-  actions?: Partial<Record<'done' | 'refused' | 'unknown' | 'pending' | 'pending_review', number>>;
-  /** Message counts by status, for message conversations. */
-  messages?: Partial<
-    Record<
-      | 'queued'
-      | 'processing'
-      | 'reply_ready'
-      | 'sending'
-      | 'sent'
-      | 'no_answer'
-      | 'failed'
-      | 'uncertain'
-      | 'expired',
-      number
-    >
-  >;
-};
-export type CustomerConversationList = {
-  conversations: CustomerConversationItem[];
-  nextCursor: string | null;
-};
-export type CustomerPreviewReply = {
-  conversationId: string;
-  status: 'reply_ready' | 'no_answer' | 'failed' | 'uncertain';
-  text?: string;
-  /** With `no_answer`: why the message needed none. */
-  reason?: string;
-  actions: Array<{ name: string; result: import('@retainer/shared').CustomerActionResult }>;
-};
-export type FeatureBuildAction =
-  'pin' | 'save_view' | 'update' | 'save_as_new' | 'propose' | 'publish' | 'request_access';
+export type FeatureBuildKind = 'dashboard' | 'view';
+export type FeatureBuildAction = 'pin' | 'save_view' | 'update' | 'save_as_new';
 export type FeatureBuildReceipt = {
   draftId: string;
   action: FeatureBuildAction;
@@ -492,11 +319,6 @@ export type PrepareBuildInput = { revisesDraftId?: string } & (
       | { definition: ViewBuildDefinition; target?: FeatureBuildEdit }
       | { definition: ViewBuildChanges; target: FeatureBuildEdit }
     ))
-  | {
-      feature: 'voice_agent';
-      definition: import('@retainer/shared').VoiceAgentDefinition;
-      target?: { id: string; expectedVersionId: string | null };
-    }
 );
 export type PrepareBuildResult =
   | { ok: false; problems: FeatureBuildProblem[] }
@@ -516,30 +338,21 @@ export type PrepareBuildResult =
         warnings?: FeatureBuildProblem[];
       };
     };
-export type VoicePublication =
-  { state: 'awaiting_publication' | 'changed' } | { state: 'published'; versionId: string };
 export type BuildStatus =
-  | { status: 'pending' | 'expired' }
-  | { status: 'kept'; receipt: FeatureBuildReceipt; voicePublication?: VoicePublication };
+  { status: 'pending' | 'expired' } | { status: 'kept'; receipt: FeatureBuildReceipt };
 
 export type FeatureBuildReview = {
   feature: FeatureBuildKind;
   draftId: string;
   title: string;
   expiresAt: string;
-  automationRequestId?: string;
   status: 'pending' | 'kept' | 'expired';
   receipt?: FeatureBuildReceipt;
-  voicePublication?: VoicePublication;
-  separatePublication?: true;
-  publicationReview?: VoicePublicationReview;
   target?: { name?: string; visibility?: 'workspace' | 'private'; stale: boolean } | null;
   actions?: FeatureBuildAction[];
   problems?: FeatureBuildProblem[];
   warnings?: FeatureBuildProblem[];
   program?: string;
-  voiceAgent?: import('@retainer/shared').VoiceAgentDefinition;
-  disclosure?: CustomerDisclosure;
   view?: {
     preview: SavedView;
     count?: number;
@@ -551,12 +364,6 @@ export type {
   GmailComposeInput,
   GmailComposeResult,
   GmailRecipient,
-  JobAuthoringInput,
-  JobDraftReference,
-  JobDraftReview,
-  JobDraftStatus,
-  JobPlanAuthoring,
-  JobStartAt,
 } from '@retainer/shared';
 
 export class RetainerClient {
@@ -930,144 +737,14 @@ export class RetainerClient {
   view(id: string, signal?: AbortSignal) {
     return this.get<SavedView>(`/v1/views/${encodeURIComponent(id)}`, {}, signal);
   }
-  automationAccessRequests(signal?: AbortSignal) {
-    return this.get<{ items: import('@retainer/shared').AutomationAccessRequest[] }>(
-      '/v1/automations/access-requests',
-      {},
-      signal,
-    );
-  }
-  listAutomations({
-    signal,
-    ...params
-  }: PageOptions & { filter?: AutomationFilter; view?: AutomationWorkspaceView; q?: string } = {}) {
-    return this.get<AutomationPage>('/v1/automations', params, signal);
-  }
-  getAutomation(
-    { kind, id }: AutomationRef,
-    { signal, ...params }: PageOptions & { historyCursor?: string | undefined } = {},
-  ): Promise<AutomationDetail> {
-    return this.get<AutomationDetail>(
-      `/v1/automations/${kind}/${encodeURIComponent(id)}`,
-      params,
-      signal,
-    );
-  }
-  /** One automation whole, by the ID of its voice agent or its plan. */
-  automationOverview(id: string, signal?: AbortSignal) {
-    return this.get<AutomationOverview>(`/v1/automations/${encodeURIComponent(id)}`, {}, signal);
-  }
-  /** Its emails, WhatsApp and calls in one list, newest first. */
-  automationConversations(
-    id: string,
-    { signal, ...params }: PageOptions & { channel?: AutomationChannel | undefined } = {},
-  ) {
-    return this.get<AutomationConversations>(
-      `/v1/automations/${encodeURIComponent(id)}/conversations`,
-      params,
-      signal,
-    );
-  }
-  async automationCapabilities(signal?: AbortSignal) {
-    const path = '/v1/automations/capabilities';
-    try {
-      return await this.get<AutomationCapabilities>(path, {}, signal);
-    } catch (error) {
-      // Older servers lack this route in both the API and CLI admission
-      // list. These exact responses to the capability probe establish that
-      // the current client cannot use the feature.
-      if (
-        error instanceof RetainerApiError &&
-        ((error.status === 404 &&
-          error.code === 'not_found' &&
-          error.message === `no route for GET ${path}`) ||
-          (this.options.accessToken &&
-            error.status === 403 &&
-            error.code === 'forbidden' &&
-            error.message === 'The Retainer CLI cannot call this route.'))
-      )
-        throw new RetainerUnsupportedFeatureError('automation authoring');
-      throw error;
-    }
-  }
-  async prepareAutomation(
-    input: AutomationPrepareInput,
-    signal?: AbortSignal,
-  ): Promise<AutomationStatus> {
-    const capabilities = await this.automationCapabilities(signal);
-    if (capabilities?.authoring?.available === false)
-      throw new RetainerUnsupportedFeatureError('automation authoring');
-    if (capabilities?.authoring?.available !== true)
-      throw new RetainerApiError(
-        502,
-        'invalid_response',
-        'Retainer returned an unexpected automation capability response.',
-      );
-    return this.post<AutomationStatus>('/v1/automations/prepare', input, signal);
-  }
-  requestAutomationChange(
-    input: AutomationChangeInput,
-    signal?: AbortSignal,
-  ): Promise<AutomationStatus> {
-    return this.post<AutomationStatus>('/v1/automations/changes', input, signal);
-  }
-
-  /** Applies an exact review using a signed-in browser session. */
-  decideAutomationChange(
-    id: string,
-    input: AutomationChangeDecision,
-    signal?: AbortSignal,
-  ): Promise<AutomationChangeReceipt> {
-    return this.post<AutomationChangeReceipt>(
-      `/v1/automations/requests/${encodeURIComponent(id)}/decision`,
-      input,
-      signal,
-    );
-  }
-
-  decideAutomationSetup(
-    id: string,
-    input: AutomationSetupDecision,
-    signal?: AbortSignal,
-  ): Promise<AutomationStatus> {
-    return this.post<AutomationStatus>(
-      `/v1/automations/requests/${encodeURIComponent(id)}/setup-decision`,
-      input,
-      signal,
-    );
-  }
-
-  /** What this person's agents did for them in the last seven days. */
   agentChanges(signal?: AbortSignal) {
-    return this.get<AgentChanges>('/v1/automations/agent-changes', {}, signal);
+    return this.get<AgentChanges>('/v1/agent-changes', {}, signal);
   }
-  /** Undoes a change to a view, dashboard or automation, with `undo.id` from its result. */
+  /** Undoes a change to a view, dashboard, with `undo.id` from its result. */
   undo(id: string, signal?: AbortSignal) {
     return this.post<Undone>(`/v1/undo/${encodeURIComponent(id)}`, {}, signal);
   }
 
-  getAutomationStatus(id: string, signal?: AbortSignal): Promise<AutomationStatus> {
-    return this.get<AutomationStatus>(
-      `/v1/automations/requests/${encodeURIComponent(id)}/status`,
-      {},
-      signal,
-    );
-  }
-  previewAutomation(id: string, input: AutomationPreviewInput, signal?: AbortSignal) {
-    return this.post<AutomationPreviewResult>(
-      `/v1/automations/requests/${encodeURIComponent(id)}/preview`,
-      input,
-      signal,
-    );
-  }
-  /** Tries a voice agent draft with what a caller would say, before anything is prepared. */
-  testAutomationVoice(input: AutomationVoiceTest, signal?: AbortSignal) {
-    return this.post<AutomationPreviewResult>('/v1/automations/voice-test', input, signal);
-  }
-  /** The workspace's phone numbers, and who answers each. */
-  voiceNumbers(signal?: AbortSignal) {
-    return this.get<{ numbers: VoiceNumber[] }>('/v1/voice-numbers', {}, signal);
-  }
   /** Whether members can read the workspace's WhatsApp chats, and on which numbers. */
   whatsAppPage(signal?: AbortSignal) {
     return this.get<WhatsAppPageState>('/v1/whatsapp-chats/page', {}, signal);
@@ -1087,96 +764,6 @@ export class RetainerClient {
       params,
       signal,
     );
-  }
-  /** Chooses who answers a number, or adds or removes a web link. Send `undo` back to reverse it. */
-  setVoiceLine(line: VoiceLineInput, signal?: AbortSignal) {
-    return this.send<VoiceLineResult>('PUT', '/v1/voice-lines', line, signal);
-  }
-  voiceUsedBy(id: string, { signal, ...params }: PageOptions = {}) {
-    return this.get<AutomationPage>(
-      `/v1/voice-agents/${encodeURIComponent(id)}/used-by`,
-      params,
-      signal,
-    );
-  }
-  voiceAgents(signal?: AbortSignal) {
-    return this.get<VoiceAgentList>('/v1/voice-agents', {}, signal);
-  }
-  voiceAgent(id: string, signal?: AbortSignal) {
-    return this.get<VoiceAgentDetail>(`/v1/voice-agents/${encodeURIComponent(id)}`, {}, signal);
-  }
-  publishVoiceAgent(id: string, proposalId: string, allowAccess?: string, reviewImpact?: string) {
-    return this.post<{ versionId: string }>(`/v1/voice-agents/${encodeURIComponent(id)}/publish`, {
-      proposalId,
-      allowAccess,
-      reviewImpact,
-    });
-  }
-  decideVoiceAccess(
-    id: string,
-    proposalId: string,
-    action: 'request' | 'allow' | 'decline',
-    digest?: string,
-  ) {
-    return this.post(`/v1/voice-agents/${encodeURIComponent(id)}/access`, {
-      proposalId,
-      action,
-      digest,
-    });
-  }
-  restoreVoiceVersion(id: string, versionId: string, baseVersionId: string) {
-    return this.post<{ proposalId: string }>(`/v1/voice-agents/${encodeURIComponent(id)}/restore`, {
-      versionId,
-      baseVersionId,
-    });
-  }
-  addCustomerWebLink(id: string) {
-    return this.post<CustomerWebLink>(`/v1/voice-agents/${encodeURIComponent(id)}/lines`);
-  }
-  removeCustomerWebLink(id: string, lineId: string) {
-    return this.send<{ removed: true }>(
-      'DELETE',
-      `/v1/voice-agents/${encodeURIComponent(id)}/lines/${encodeURIComponent(lineId)}`,
-    );
-  }
-  /** One conversation with what the agent knew, said and did. */
-  customerConversation(id: string, signal?: AbortSignal) {
-    return this.get<import('@retainer/shared').CustomerConversationDetail>(
-      `/v1/customer-conversations/${encodeURIComponent(id)}`,
-      {},
-      signal,
-    );
-  }
-  customerConversations(
-    input: { agentId?: string; cursor?: string; limit?: number } = {},
-    signal?: AbortSignal,
-  ) {
-    return this.get<CustomerConversationList>('/v1/customer-conversations', input, signal);
-  }
-  pauseVoiceAgent(id: string, paused: boolean) {
-    return this.post<{ paused: boolean }>(`/v1/voice-agents/${encodeURIComponent(id)}/pause`, {
-      paused,
-    });
-  }
-  testCustomerCall(id: string, input: { number?: string; proposalId?: string }) {
-    return this.post<CustomerTestAdmission>(`/v1/voice-agents/${encodeURIComponent(id)}/test`, {
-      channel: 'voice',
-      ...input,
-    });
-  }
-  testCustomerReply(
-    id: string,
-    input: {
-      number?: string;
-      proposalId?: string;
-      text: string;
-      conversationId?: string;
-    },
-  ) {
-    return this.post<CustomerPreviewReply>(`/v1/voice-agents/${encodeURIComponent(id)}/test`, {
-      channel: 'text',
-      ...input,
-    });
   }
   prepareBuild(input: PrepareBuildInput) {
     return this.post<PrepareBuildResult>('/v1/builds', input);
@@ -1294,7 +881,7 @@ export class RetainerClient {
       signal,
     );
   }
-  /** People-facing activity on a record, including visible job outcomes and team comments. */
+  /** People-facing activity on a record, including team comments. */
   recordActivity(
     id: string,
     options: PageOptions & {
@@ -2386,248 +1973,7 @@ export class RetainerClient {
     );
   }
 
-  // Jobs (jobs-contract.md §6).
-  jobCapabilities(signal?: AbortSignal) {
-    return this.get<JobCapabilities>('/v1/jobs/capabilities', {}, signal);
-  }
-  jobPlans({ signal, ...params }: PageOptions & { kind?: JobPlanKind } = {}) {
-    return this.get<Page<JobPlan>>('/v1/job-plans', params, signal);
-  }
-  jobPlan(planId: string, signal?: AbortSignal) {
-    return this.get<JobPlanDetail>(`/v1/job-plans/${encodeURIComponent(planId)}`, {}, signal);
-  }
-  jobPlanForEdit(planId: string, draftId?: string, signal?: AbortSignal) {
-    return this.get<JobPlanAuthoring>(
-      `/v1/job-plans/${encodeURIComponent(planId)}/authoring`,
-      { draftId },
-      signal,
-    );
-  }
-  prepareJobDraft(input: JobAuthoringInput, idempotencyKey?: string) {
-    return this.post<JobDraftReference>('/v1/job-drafts', input, undefined, idempotencyKey);
-  }
-  jobDraftStatus(draftId: string, signal?: AbortSignal) {
-    return this.get<JobDraftStatus>(`/v1/job-drafts/${encodeURIComponent(draftId)}`, {}, signal);
-  }
-  jobDraftReview(draftId: string, signal?: AbortSignal) {
-    return this.get<JobDraftReview>(
-      `/v1/job-drafts/${encodeURIComponent(draftId)}/review`,
-      {},
-      signal,
-    );
-  }
-  approveJobDraft(draftId: string) {
-    return this.post<{ versionId: string }>(
-      `/v1/job-drafts/${encodeURIComponent(draftId)}/approve`,
-      {},
-    );
-  }
-  publishJobDraft(
-    draftId: string,
-    input: { allowAccess?: string | undefined; pendingWork?: 'drain' | 'discard' | undefined } = {},
-  ) {
-    return this.post<{ versionId: string }>(
-      `/v1/job-drafts/${encodeURIComponent(draftId)}/publish`,
-      input,
-    );
-  }
-  /** Declines a draft nobody has decided yet. What is live stays as it is. */
-  declineJobDraft(draftId: string) {
-    return this.post<void>(`/v1/job-drafts/${encodeURIComponent(draftId)}/decline`, {});
-  }
-  decideJobDraftAccess(draftId: string, action: 'request' | 'decline') {
-    return this.post<{ status: string }>(`/v1/job-drafts/${encodeURIComponent(draftId)}/access`, {
-      action,
-    });
-  }
-  restoreJobPlanVersion(planId: string, versionId: string, baseVersionId: string, key: string) {
-    return this.post<JobDraftReference>(
-      `/v1/job-plans/${encodeURIComponent(planId)}/versions/${encodeURIComponent(versionId)}/restore`,
-      { baseVersionId },
-      undefined,
-      key,
-    );
-  }
-  activateJobDraftTrigger(draftId: string, index: number) {
-    return this.post<{ triggerId: string }>(
-      `/v1/job-drafts/${encodeURIComponent(draftId)}/triggers`,
-      { index },
-    );
-  }
-  createJobPlan(kind: JobPlanKind) {
-    return this.post<JobPlan>('/v1/job-plans', { kind });
-  }
-  createJobPlanVersion(planId: string, input: JobPlanVersionInput) {
-    return this.post<JobPlanVersion>(`/v1/job-plans/${encodeURIComponent(planId)}/versions`, input);
-  }
-  consentJobPlanVersion(planId: string, versionId: string, bindingDigest: string) {
-    return this.post<JobPlanVersion>(
-      `/v1/job-plans/${encodeURIComponent(planId)}/versions/${encodeURIComponent(versionId)}/consent`,
-      { bindingDigest },
-    );
-  }
-  withdrawJobPlanConsent(planId: string, versionId: string) {
-    return this.send<void>(
-      'DELETE',
-      `/v1/job-plans/${encodeURIComponent(planId)}/versions/${encodeURIComponent(versionId)}/consent`,
-    );
-  }
-  approveJobPlanVersion(planId: string, versionId: string, expectedActiveVersionId: string | null) {
-    return this.post<JobPlanVersion>(
-      `/v1/job-plans/${encodeURIComponent(planId)}/versions/${encodeURIComponent(versionId)}/approve`,
-      { expectedActiveVersionId },
-    );
-  }
-  archiveJobPlan(planId: string) {
-    return this.post<Pick<JobPlan, 'id' | 'status'>>(
-      `/v1/job-plans/${encodeURIComponent(planId)}/archive`,
-      {},
-    );
-  }
-  pauseJobPlan(planId: string, expectedVersionId: string) {
-    return this.post<JobPlan>(`/v1/job-plans/${encodeURIComponent(planId)}/pause`, {
-      expectedVersionId,
-    });
-  }
-  resumeJobPlan(planId: string, expectedVersionId: string) {
-    return this.post<JobPlan>(`/v1/job-plans/${encodeURIComponent(planId)}/resume`, {
-      expectedVersionId,
-    });
-  }
-  releaseHeldJobs(planId: string, input: JobHeldInput) {
-    return this.post<JobHeldResult>(`/v1/job-plans/${encodeURIComponent(planId)}/held`, input);
-  }
-  runJobScheduleNow(planId: string, input: JobRunNowInput, idempotencyKey: string) {
-    return this.post<JobStartReceipt>(
-      `/v1/job-plans/${encodeURIComponent(planId)}/run-now`,
-      input,
-      undefined,
-      idempotencyKey,
-    );
-  }
-  withdrawJobPlanVersion(planId: string, versionId: string) {
-    return this.post<JobPlanVersion>(
-      `/v1/job-plans/${encodeURIComponent(planId)}/versions/${encodeURIComponent(versionId)}/withdraw`,
-      {},
-    );
-  }
-  createJobTrigger(planId: string, input: JobTriggerInput) {
-    return this.post<JobTrigger>(`/v1/job-plans/${encodeURIComponent(planId)}/triggers`, input);
-  }
-  /** What a trigger's filter matches now, and how many jobs it would start. */
-  previewJobTrigger(planId: string, source: JobTriggerSource) {
-    return this.post<JobTriggerPreview>(
-      `/v1/job-plans/${encodeURIComponent(planId)}/triggers/preview`,
-      { source },
-    );
-  }
-  jobPlanStats(planId: string, signal?: AbortSignal) {
-    return this.get<JobPlanStats>(`/v1/job-plans/${encodeURIComponent(planId)}/stats`, {}, signal);
-  }
-  jobPlanSweeps(
-    planId: string,
-    params: { limit?: number; cursor?: string } = {},
-    signal?: AbortSignal,
-  ) {
-    return this.get<Page<JobSweep>>(
-      `/v1/job-plans/${encodeURIComponent(planId)}/sweeps`,
-      params,
-      signal,
-    );
-  }
-  /** Stops every live job of a plan. */
-  stopJobPlanJobs(planId: string, expectedVersionId: string) {
-    return this.post<JobPlanJobsResult>(`/v1/job-plans/${encodeURIComponent(planId)}/jobs/stop`, {
-      expectedVersionId,
-    });
-  }
-  /** Tries every job of a plan that has an error now, instead of at its next try. */
-  retryJobPlanJobs(planId: string, expectedVersionId: string) {
-    return this.post<JobPlanJobsResult>(`/v1/job-plans/${encodeURIComponent(planId)}/jobs/retry`, {
-      expectedVersionId,
-    });
-  }
-  disableJobTrigger(planId: string, triggerId: string) {
-    return this.send<void>(
-      'DELETE',
-      `/v1/job-plans/${encodeURIComponent(planId)}/triggers/${encodeURIComponent(triggerId)}`,
-    );
-  }
-  jobRecordActions(objectTypeId: string, signal?: AbortSignal) {
-    return this.get<{ items: JobRecordAction[] }>(
-      '/v1/job-record-actions',
-      { objectTypeId },
-      signal,
-    );
-  }
-  prepareJobBulkStart(planId: string, input: JobBulkPrepareInput, signal?: AbortSignal) {
-    return this.post<PreparedJobBatch>(
-      `/v1/job-plans/${encodeURIComponent(planId)}/jobs/bulk-prepare`,
-      input,
-      signal,
-    );
-  }
-  startJobsBulk(planId: string, input: JobBulkStartInput, idempotencyKey: string) {
-    return this.post<JobBulkStartReceipt>(
-      `/v1/job-plans/${encodeURIComponent(planId)}/jobs/bulk-start`,
-      input,
-      undefined,
-      idempotencyKey,
-    );
-  }
-  startUnattendedBulkReview(planId: string, reviewId: string) {
-    return this.post<JobBulkStartReceipt>(
-      `/v1/job-plans/${encodeURIComponent(planId)}/jobs/bulk-reviews/${encodeURIComponent(reviewId)}/start`,
-      {},
-    );
-  }
-  stageJobBulkReview(planId: string, input: JobBulkPrepareInput) {
-    return this.post<JobBulkReviewLink>(
-      `/v1/job-plans/${encodeURIComponent(planId)}/jobs/bulk-reviews`,
-      input,
-    );
-  }
-  jobBulkReview(planId: string, reviewId: string, signal?: AbortSignal) {
-    return this.get<JobBulkReview>(
-      `/v1/job-plans/${encodeURIComponent(planId)}/jobs/bulk-reviews/${encodeURIComponent(reviewId)}`,
-      {},
-      signal,
-    );
-  }
-  /** Closes the review. Nothing starts. */
-  declineJobBulkReview(planId: string, reviewId: string) {
-    return this.send<void>(
-      'DELETE',
-      `/v1/job-plans/${encodeURIComponent(planId)}/jobs/bulk-reviews/${encodeURIComponent(reviewId)}`,
-    );
-  }
-  confirmJobBulkReview(planId: string, reviewId: string, approvalProof: string) {
-    return this.post<JobBulkStartReceipt>(
-      `/v1/job-plans/${encodeURIComponent(planId)}/jobs/bulk-reviews/${encodeURIComponent(reviewId)}/confirm`,
-      { approvalProof },
-    );
-  }
-  prepareJob(planId: string, input: JobPrepareInput, signal?: AbortSignal) {
-    return this.post<PreparedJob>(
-      `/v1/job-plans/${encodeURIComponent(planId)}/jobs/prepare`,
-      input,
-      signal,
-    );
-  }
-  previewJob(planId: string, versionId: string, input: JobPreviewInput) {
-    return this.post<JobPreviewReport>(
-      `/v1/job-plans/${encodeURIComponent(planId)}/versions/${encodeURIComponent(versionId)}/preview`,
-      input,
-    );
-  }
-  jobPreview(planId: string, versionId: string, previewId: string, signal?: AbortSignal) {
-    return this.get<JobPreviewReport>(
-      `/v1/job-plans/${encodeURIComponent(planId)}/versions/${encodeURIComponent(versionId)}/preview/${encodeURIComponent(previewId)}`,
-      {},
-      signal,
-    );
-  }
-  // Agents (agents-rebuild-step-1 §9). The server has these only with `RETAINER_AGENTS` on.
+  // Agents (agents-rebuild-step-1 §9).
   agents({ signal, ...params }: PageOptions & AgentFilter = {}) {
     return this.get<AgentPage<AgentSummary>>('/v1/agents', params, signal);
   }
@@ -2780,92 +2126,6 @@ export class RetainerClient {
       {},
     );
   }
-  startJob(planId: string, input: JobStartInput, idempotencyKey: string) {
-    return this.post<JobStartReceipt>(
-      `/v1/job-plans/${encodeURIComponent(planId)}/jobs`,
-      input,
-      undefined,
-      idempotencyKey,
-    );
-  }
-  jobStartReceipt(planId: string, requestId: string, signal?: AbortSignal) {
-    return this.get<JobStartReceipt | null>(
-      `/v1/job-plans/${encodeURIComponent(planId)}/jobs/starts/${encodeURIComponent(requestId)}`,
-      {},
-      signal,
-    );
-  }
-  jobs({
-    signal,
-    ...params
-  }: PageOptions & {
-    planId?: string;
-    focusRecordId?: string;
-    state?: JobState;
-    /** Only live jobs that carry an error (true) or that don't (false). */
-    failing?: boolean;
-    planKind?: JobPlanKind;
-    /** Only jobs that ended (true) or that are still live (false). */
-    ended?: boolean;
-    /** Only jobs whose plan the caller can no longer see, such as an archived plan's. */
-    planHidden?: boolean;
-  } = {}) {
-    return this.get<Page<JobView>>('/v1/jobs', params, signal);
-  }
-  job(jobId: string, signal?: AbortSignal) {
-    return this.get<JobDetail>(`/v1/jobs/${encodeURIComponent(jobId)}`, {}, signal);
-  }
-  jobRuns(jobId: string, { signal, ...params }: PageOptions = {}) {
-    return this.get<Page<JobRunView>>(`/v1/jobs/${encodeURIComponent(jobId)}/runs`, params, signal);
-  }
-  jobActions(jobId: string, { signal, ...params }: PageOptions = {}) {
-    return this.get<Page<JobActionView>>(
-      `/v1/jobs/${encodeURIComponent(jobId)}/actions`,
-      params,
-      signal,
-    );
-  }
-  deliverToJob(jobId: string, text: string, idempotencyKey: string) {
-    return this.post<{ receiptId: string }>(
-      `/v1/jobs/${encodeURIComponent(jobId)}/deliveries`,
-      { text },
-      undefined,
-      idempotencyKey,
-    );
-  }
-  /** Takes back a note you sent, while the job has not read it. */
-  withdrawJobNote(jobId: string, receiptId: string) {
-    return this.send<void>(
-      'DELETE',
-      `/v1/jobs/${encodeURIComponent(jobId)}/deliveries/${encodeURIComponent(receiptId)}`,
-    );
-  }
-  stopJob(jobId: string) {
-    return this.post<JobDetail>(`/v1/jobs/${encodeURIComponent(jobId)}/stop`, {});
-  }
-  acknowledgeMissedJobStart(jobId: string) {
-    return this.post<JobDetail>(
-      `/v1/jobs/${encodeURIComponent(jobId)}/acknowledge-missed-start`,
-      {},
-    );
-  }
-  retryJob(jobId: string) {
-    return this.post<JobDetail>(`/v1/jobs/${encodeURIComponent(jobId)}/retry`, {});
-  }
-  retryJobAction(
-    jobId: string,
-    actionId: string,
-    input: JobRetryActionInput,
-    idempotencyKey: string,
-  ) {
-    return this.post<{ actionId: string }>(
-      `/v1/jobs/${encodeURIComponent(jobId)}/actions/${encodeURIComponent(actionId)}/retry`,
-      input,
-      undefined,
-      idempotencyKey,
-    );
-  }
-
   dashboards(chatId?: string, signal?: AbortSignal) {
     return this.get<{ dashboards: DashboardSummary[] }>('/v1/dashboards', { chatId }, signal);
   }
@@ -3004,27 +2264,6 @@ export class RetainerClient {
   chatAboutAgent(agentId: string, signal?: AbortSignal) {
     return this.post<AgentChat>(`/v1/agent/agent-chats/${encodeURIComponent(agentId)}`, {}, signal);
   }
-  automationChat(planId: string, signal?: AbortSignal) {
-    return this.post<AgentChat>(
-      `/v1/agent/automation-chats/${encodeURIComponent(planId)}`,
-      {},
-      signal,
-    );
-  }
-  automationRequestChat(requestId: string, signal?: AbortSignal) {
-    return this.post<AgentChat>(
-      `/v1/agent/automation-request-chats/${encodeURIComponent(requestId)}`,
-      {},
-      signal,
-    );
-  }
-  voiceAutomationChat(id: string, signal?: AbortSignal) {
-    return this.post<AgentChat>(
-      `/v1/agent/voice-automation-chats/${encodeURIComponent(id)}`,
-      {},
-      signal,
-    );
-  }
   /** The person's chats with the workspace agent. */
   agentChats(signal?: AbortSignal) {
     return this.get<{ chats: AgentChat[] }>('/v1/agent/chats', {}, signal);
@@ -3055,26 +2294,6 @@ export class RetainerClient {
       `/v1/agent/chats/${encodeURIComponent(id)}`,
       undefined,
       signal,
-    );
-  }
-  agentQuestion(id: string, signal?: AbortSignal) {
-    return this.get<{ id: string; question: string; options: string[] }>(
-      `/v1/review/questions/${encodeURIComponent(id)}`,
-      {},
-      signal,
-    );
-  }
-  answerAgentQuestion(id: string, answer: { text?: string; option?: string }) {
-    return this.post<{ id: string; status: 'answered'; answerId: string }>(
-      `/v1/review/requests/${encodeURIComponent(id)}/answer`,
-      answer,
-    );
-  }
-  /** Takes back one answer, while the job has not read it. The question opens again. */
-  withdrawAgentAnswer(id: string, answerId: string) {
-    return this.send<void>(
-      'DELETE',
-      `/v1/review/requests/${encodeURIComponent(id)}/answers/${encodeURIComponent(answerId)}`,
     );
   }
   workspaceTimeZone(signal?: AbortSignal) {
@@ -3237,10 +2456,7 @@ export class RetainerAccountClient extends RetainerClient {
   ) {
     return this.send<{ url: string }>('POST', '/account/cli/remote-links', { screen, reason });
   }
-  requestAction(
-    operation: 'archive job plan' | 'enable extension' | 'remove extension',
-    id: string,
-  ) {
+  requestAction(operation: 'enable extension' | 'remove extension', id: string) {
     return this.send<CliApprovalRequest>('POST', '/account/cli/actions', { operation, id });
   }
   startElevation(input: {

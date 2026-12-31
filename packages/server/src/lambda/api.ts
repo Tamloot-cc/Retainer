@@ -1,25 +1,16 @@
 import { handle, type LambdaContext, type LambdaEvent } from '@hono/aws-lambda';
 import type { Context, Hono } from 'hono';
-import { agentTaskDriver } from '../agent-sessions/dispatch.js';
 import { whatsAppChannelConfig } from '../agent-sessions/whatsapp-configuration.js';
 import type { AppDeps } from '../api/app.js';
 import { createApp, recordingOptions } from '../api/app.js';
 import { type Handler, withPagesHost } from '../api/pages-host.js';
-import {
-  agentApiConfig,
-  type Config,
-  customerApiConfig,
-  loadConfig,
-  rateLimitPerMinute,
-} from '../config.js';
+import { agentApiConfig, type Config, loadConfig, rateLimitPerMinute } from '../config.js';
 import { createApiSql, type Sql } from '../db/client.js';
 import { agentsFrom } from '../extension-control/agents.js';
 import { extensionServices } from '../extension-control/configuration.js';
-import { jobRuntimeFrom } from '../extension-control/job-runtime.js';
 import { setLogLevel } from '../log.js';
 import { hostedWhatsApp } from './agent-whatsapp.js';
 import { hostedCustomerEgress } from './customer-egress.js';
-import { lambdaCustomerPreview } from './customer-preview.js';
 import { clientIpOf, requireEdge } from './edge.js';
 import { executorWake } from './executor-wake.js';
 import { hostedKapso } from './kapso-client.js';
@@ -61,15 +52,6 @@ export function createApiHandler(
     sql,
     ...extensions,
     inboxDomain: config.RESEND_INBOX_DOMAIN,
-    jobRuntime: extensions.extensionCatalog
-      ? jobRuntimeFrom(
-          config,
-          sql,
-          extensions.extensionCatalog.runtime,
-          wakeExecutor,
-          hostedCustomerEgress(config.RETAINER_CUSTOMER_EGRESS_FUNCTION),
-        )
-      : undefined,
     agents: extensions.extensionCatalog
       ? agentsFrom(
           config,
@@ -91,13 +73,12 @@ export function createApiHandler(
     pagesOrigin: config.RETAINER_PAGES_ORIGIN,
     clientIp,
     agent: agentApiConfig(config),
-    voiceAgents: hostedVoiceAgents(config),
     agentWhatsApp: whatsAppChannelConfig(
       config,
       hostedWhatsApp(config.RETAINER_AGENT_WHATSAPP_FUNCTION),
     ),
     execution: {
-      modelAvailable: !!(config.RETAINER_MODEL_ORIGIN && config.RETAINER_JOB_ENDING_SECRET),
+      modelAvailable: !!config.RETAINER_MODEL_ORIGIN,
       wake: wakeExecutor,
     },
   });
@@ -137,26 +118,3 @@ export const handler = async (event: LambdaEvent, context: LambdaContext) => {
     return (await cached)(event, context);
   });
 };
-
-/**
- * Hosted, Twilio sends and Turnstile checks leave the VPC through the egress
- * function, and typed previews reach the agent runtime by invoking it.
- */
-function hostedVoiceAgents(config: Config) {
-  const egress = hostedCustomerEgress(config.RETAINER_CUSTOMER_EGRESS_FUNCTION);
-  const options = customerApiConfig(config, egress?.verify);
-  return {
-    ...options,
-    lineDriver: agentTaskDriver(config),
-    ...(config.RETAINER_AGENT_FUNCTION && {
-      textPreview: lambdaCustomerPreview(config.RETAINER_AGENT_FUNCTION),
-    }),
-    ...(egress && {
-      lineSender: egress.send,
-      mediaLink: egress.mediaLink,
-      lineTyping: egress.typing,
-      dialer: egress.dialer,
-      templateSender: egress.templates,
-    }),
-  };
-}

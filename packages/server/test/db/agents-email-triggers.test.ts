@@ -10,9 +10,9 @@ import { Agents } from '../../src/agents/service.js';
 import { codeSurface } from '../../src/agents/surface.js';
 import { AgentTriggers } from '../../src/agents/triggers.js';
 import { AgentChecks } from '../../src/agents/versions.js';
+import { AssignmentEngine } from '../../src/assignment-runtime/engine.js';
+import { promptingDelivery } from '../../src/assignment-runtime/rules.js';
 import type { Caller } from '../../src/caller.js';
-import { JobEngine } from '../../src/job-runtime/engine.js';
-import { promptingDelivery } from '../../src/job-runtime/plan-rules.js';
 import { agentToolHost } from '../../src/mcp/agent-tools.js';
 import { createRecord } from '../../src/records/service.js';
 import { repeated, required } from '../helpers/agents.js';
@@ -46,7 +46,7 @@ async function world() {
   const mailboxes = extensionMailboxes(sql, d.catalog.runtime, d.queue);
   const agents = new Agents(sql, mailboxes);
   const triggers = new AgentTriggers(sql, mailboxes);
-  const engine = new JobEngine(sql, 'agents-email-ending-secret-0123456789', {
+  const engine = new AssignmentEngine(sql, {
     bindMailbox: bindAgentAccounts(mailboxes),
     rules: jobRules,
   });
@@ -66,8 +66,8 @@ async function world() {
   /** On since a minute ago, or `at`, by the mailbox's clock. The database's is another one. */
   const turnOn = async (id: string, at = new Date(Date.now() - 60_000)) => {
     const agent = await agents.setState(caller, id, { state: 'on' });
-    await db.owner`update job_triggers set enabled_at=${at}
-      where plan_id=${id}`;
+    await db.owner`update agent_triggers set enabled_at=${at}
+      where agent_id=${id}`;
     return agent;
   };
   const address = `${w.workspace.slug}@${DOMAIN}`;
@@ -94,16 +94,16 @@ async function world() {
       },
       thread,
     );
-  const jobs = (planId: string) =>
-    db.owner<{ id: string; focus_record_id: string | null; state: string }[]>`
-      select id,focus_record_id,state from jobs where plan_id=${planId} order by started_at,id`;
+  const assignments = (planId: string) =>
+    db.owner<{ id: string; about_id: string | null; state: string }[]>`
+      select id,about_id,state from assignments where agent_id=${planId} order by started_at,id`;
   const events = (jobId: string) =>
     db.owner<{ kind: string; payload: Record<string, unknown> }[]>`
-      select kind,payload from job_inbox where job_id=${jobId} order by seq`;
+      select kind,payload from assignment_inbox where assignment_id=${jobId} order by seq`;
   const process = () => triggers.process(workspaceId);
   /** Opens the next run and returns the prompt the model would get. */
   const prompt = async (id: string) => {
-    const { lease } = required(await engine.claim(workspaceId, id, 'agent'));
+    const { lease } = required(await engine.claim(workspaceId, id));
     const load = await runtime.load(lease);
     if ('pending' in load && load.pending) throw new Error('unexpected pending load');
     return (load as { context: string }).context;
@@ -123,7 +123,7 @@ async function world() {
     turnOn,
     address,
     receive,
-    jobs,
+    assignments,
     events,
     process,
     prompt,
@@ -148,9 +148,9 @@ describe('a new email', () => {
     const other = new AgentTriggers(w.sql, w.mailboxes);
     await Promise.all([w.process(), other.process(w.workspaceId)]);
     await w.process();
-    const [job, ...more] = await w.jobs(agent.id);
+    const [job, ...more] = await w.assignments(agent.id);
     expect(more).toEqual([]);
-    expect(job?.focus_record_id).toBe(dana);
+    expect(job?.about_id).toBe(dana);
     const id = required(job).id;
     expect((await w.events(id)).map((event) => event.kind)).toEqual(['start', 'message']);
     // A person wrote, so the answer does not wait for the gap between messages.
@@ -161,7 +161,7 @@ describe('a new email', () => {
     w.receive('Never mind.', thread);
     await w.poll();
     expect(await w.events(id)).toHaveLength(3);
-    expect(await w.jobs(agent.id)).toHaveLength(1);
+    expect(await w.assignments(agent.id)).toHaveLength(1);
     const context = await w.prompt(id);
     for (const text of ['Are you open on Friday?', 'And on Sunday?', 'Never mind.'])
       expect(context).toContain(text);
@@ -171,10 +171,11 @@ describe('a new email', () => {
     w.receive('One more question.', thread);
     await w.poll();
     await w.process();
-    const [, next] = await w.jobs(agent.id);
-    const [row] = await db.owner`select job_id from job_threads where workspace_id=${w.workspaceId}
+    const [, next] = await w.assignments(agent.id);
+    const [row] =
+      await db.owner`select assignment_id from assignment_threads where workspace_id=${w.workspaceId}
       and provider_thread_id=${thread}`;
-    expect(row).toMatchObject({ job_id: required(next).id });
+    expect(row).toMatchObject({ assignment_id: required(next).id });
   });
 
   it('starts once when it is delivered twice', async () => {
@@ -183,15 +184,15 @@ describe('a new email', () => {
     w.receive('Hello');
     await w.poll();
     await w.process();
-    const [job] = await w.jobs(agent.id);
+    const [job] = await w.assignments(agent.id);
     await w.agents.stop(w.caller, required(job).id);
     // Captured a second time, after the first start committed and ended.
-    await db.owner`insert into job_trigger_occurrences(workspace_id,plan_id,version_id,trigger_id,
+    await db.owner`insert into agent_trigger_occurrences(workspace_id,agent_id,version_id,trigger_id,
         trigger_ids,key_mode,event_id,cause,cause_depth)
-      select workspace_id,plan_id,version_id,trigger_id,trigger_ids,key_mode,event_id,cause,cause_depth
-      from job_trigger_occurrences where plan_id=${agent.id}`;
+      select workspace_id,agent_id,version_id,trigger_id,trigger_ids,key_mode,event_id,cause,cause_depth
+      from agent_trigger_occurrences where agent_id=${agent.id}`;
     await w.process();
-    expect(await w.jobs(agent.id)).toHaveLength(1);
+    expect(await w.assignments(agent.id)).toHaveLength(1);
   });
 
   it('starts nothing when it is older than the trigger, or was sent from the inbox', async () => {
@@ -204,7 +205,7 @@ describe('a new email', () => {
     await w.poll();
     await w.process();
     expect(await w.imported()).toHaveLength(2);
-    expect(await w.jobs(id)).toEqual([]);
+    expect(await w.assignments(id)).toEqual([]);
   });
 
   it('starts nothing with the flag off, also after it is on again', async () => {
@@ -215,11 +216,11 @@ describe('a new email', () => {
     await w.poll();
     vi.stubEnv('RETAINER_AGENTS', 'true');
     await w.process();
-    expect(await w.jobs(agent.id)).toEqual([]);
+    expect(await w.assignments(agent.id)).toEqual([]);
     w.receive('Now it is on');
     await w.poll();
     await w.process();
-    expect(await w.jobs(agent.id)).toHaveLength(1);
+    expect(await w.assignments(agent.id)).toHaveLength(1);
   });
 });
 
@@ -236,11 +237,11 @@ describe('an inbox that was uninstalled', () => {
     await w.poll();
     await w.process();
     expect(await w.imported()).toHaveLength(1);
-    expect(await w.jobs(agent.id)).toEqual([]);
+    expect(await w.assignments(agent.id)).toEqual([]);
     w.receive('Now it is back', undefined, 'inbound', new Date(Date.now() + 60_000));
     await w.poll();
     await w.process();
-    expect(await w.jobs(agent.id)).toHaveLength(1);
+    expect(await w.assignments(agent.id)).toHaveLength(1);
   });
 
   it('keeps what an inbox that was only disabled received', async () => {
@@ -252,7 +253,7 @@ describe('an inbox that was uninstalled', () => {
     await w.drain();
     await w.poll();
     await w.process();
-    expect(await w.jobs(agent.id)).toHaveLength(1);
+    expect(await w.assignments(agent.id)).toHaveLength(1);
   });
 });
 
@@ -264,7 +265,7 @@ it('shows an email once, before the mailbox lists it and after', async () => {
   const { thread } = w.receive('Are you open on Friday?');
   await w.poll();
   await w.process();
-  const id = required((await w.jobs(agent.id))[0]).id;
+  const id = required((await w.assignments(agent.id))[0]).id;
   const list = async () => (await w.agents.conversations(w.caller, agent.id)).items;
   const read = (key: string) => w.agents.conversation(w.caller, agent.id, key);
   const [asked] = await list();
@@ -277,7 +278,7 @@ it('shows an email once, before the mailbox lists it and after', async () => {
     state: null,
   });
 
-  const { lease } = required(await w.engine.claim(w.workspaceId, id, 'agent'));
+  const { lease } = required(await w.engine.claim(w.workspaceId, id));
   const load = await repeated(() => w.runtime.load(lease));
   if (load.ended) throw new Error('expected a run');
   const replyTo = required(/replyTo ([0-9a-f-]{36})/.exec(required(load.context))?.[1]);

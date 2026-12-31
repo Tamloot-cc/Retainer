@@ -5,7 +5,7 @@ import {
   type ToolAnswer,
   WEB_MAX_USES,
 } from '@retainer/agent';
-import { AGENT_TOOLS, AUTOMATION_TOOLS, JOB_AUTHORING_TOOLS } from '@retainer/shared';
+import { AGENT_TOOLS } from '@retainer/shared';
 import type { Caller } from '../caller.js';
 import type { Tx } from '../db/tx.js';
 import type { RuntimeCatalog } from '../extension-runtime/availability.js';
@@ -54,13 +54,6 @@ export const pinsAgents = (tools: readonly { name: string }[]) =>
 /** Whether the chat can make and change pages. Chats started before then cannot. */
 export const pinsPages = (tools: readonly { name: string }[]) =>
   tools.some((tool) => tool.name === 'save_page');
-export const pinsJobs = (tools: readonly { name: string }[]) =>
-  tools.some((tool) => tool.name === 'prepare_job');
-/** Whether the chat pinned the shared Jobs authoring tools, not only the older one-off set. */
-export const pinsJobAuthoring = (tools: readonly { name: string }[]) =>
-  tools.some((tool) => tool.name === 'get_job_plan_for_edit');
-export const pinsJobBatchReview = (tools: readonly { name: string }[]) =>
-  tools.some((tool) => tool.name === 'prepare_job_bulk_start');
 
 /** Whether the chat can react to WhatsApp messages. Chats started before then cannot. */
 export const pinsReactions = (tools: readonly { name: string }[]) =>
@@ -71,11 +64,6 @@ export const CHAT_BUILD_TOOLS = [
   'get_build_status',
   'list_dashboards',
   'get_dashboard',
-  'get_voice_agent_capabilities',
-  'get_voice_agent',
-  'get_voice_conversation',
-  'check_voice_agent',
-  'set_voice_line',
   'save_view',
   'delete_view',
   'save_dashboard',
@@ -104,18 +92,12 @@ export async function pinnedTools(
   catalog: RuntimeCatalog | undefined,
   web = false,
   cli = false,
-  jobs = false,
   agents = false,
 ): Promise<{ tools: PinnedTool[]; extensionTools: Record<string, ExtensionToolRef> }> {
   const retainer = await host.list(caller, [
     ...RETAINER_TOOL_NAMES,
-    ...(web || cli
-      ? [...CHAT_BUILD_TOOLS, ...(caller.person ? AUTOMATION_TOOLS : ['list_automations'])]
-      : []),
+    ...(web || cli ? CHAT_BUILD_TOOLS : []),
     ...(agents ? AGENT_TOOLS : []),
-    ...(jobs ? JOB_AUTHORING_TOOLS : []),
-    ...(jobs && (web || cli) ? ['get_job_reuse_context'] : []),
-    ...(jobs && web ? ['list_job_record_actions', 'prepare_job_bulk_start'] : []),
   ]);
   const tools: PinnedTool[] = retainer.map((tool) => ({
     kind: 'retainer',

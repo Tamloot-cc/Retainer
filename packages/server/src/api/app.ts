@@ -8,7 +8,6 @@ import type { WhatsAppChannelConfig } from '../agent-sessions/whatsapp-configura
 import { reactToMessage } from '../agent-sessions/whatsapp-reaction.js';
 import type { AgentCalls } from '../agents/calls.js';
 import { PhoneLine } from '../agents/phone-line.js';
-import { jobRules } from '../agents/rules.js';
 import type { AgentRuntime } from '../agents/runtime.js';
 import type { Agents } from '../agents/service.js';
 import { whatsappNumbers } from '../agents/whatsapp.js';
@@ -21,7 +20,6 @@ import {
 } from '../auth/oauth-token.js';
 import { meRoute, sessionRoutes } from '../auth/session.js';
 import { authenticateV1 } from '../auth/v1.js';
-import { Automations } from '../automations/service.js';
 import { FeatureBuilds } from '../builds/service.js';
 import { type Config, publicOriginSchema } from '../config.js';
 import type { Sql } from '../db/client.js';
@@ -37,44 +35,23 @@ import type { FileStorage } from '../file-storage/contract.js';
 import { maintenanceResponse, readOnlyViolation } from '../http/maintenance.js';
 import { type RateLimit, rateLimit } from '../http/rate-limit.js';
 import { type AppEnv, errorResponse, toAppError } from '../http/response.js';
-import { jobCapabilities } from '../jobs/capabilities.js';
-import { Jobs } from '../jobs/service.js';
 import { agentToolHost } from '../mcp/agent-tools.js';
 import { hostedSetup } from '../mcp/hosted-setup.js';
 import type { InProcessMcpOptions } from '../mcp/in-process.js';
 import { mcpRoute, PINNED_MCP_ROUTE } from '../mcp/route.js';
-import type { JobDraftTools } from '../mcp/tools/jobs.js';
 import { mountModelRoutes } from '../model/mount.js';
 import { recallFrom } from '../recordings/recall.js';
 import type { RecordingOptions } from '../recordings/service.js';
 import { Recordings } from '../recordings/service.js';
 import { type KapsoProvider, localKapso } from '../sources/kapso.js';
 import { VERSION } from '../version.js';
-import { CustomerActions } from '../voice-agents/actions.js';
-import { outboundCalls } from '../voice-agents/calls.js';
-import { CustomerConversations } from '../voice-agents/conversation.js';
-import { CustomerLines } from '../voice-agents/lines.js';
-import { CustomerLinks } from '../voice-agents/links.js';
-import { httpCustomerPreview } from '../voice-agents/preview.js';
-import {
-  CUSTOMER_TEXT_MODEL,
-  type CustomerPreviewRunner,
-  type VoiceAgentOptions,
-  VoiceAgents,
-} from '../voice-agents/service.js';
-import { whatsappStatusPath } from '../voice-agents/whatsapp-outbound.js';
 import type { Webhooks } from '../webhooks/service.js';
 import { admitRestrictedApi, admitRestrictedCredential } from './restricted.js';
 import { agentChatRoutes, agentRuntimeRoutes, agentStreamForward } from './routes/agent.js';
 import { agentBriefingRoutes } from './routes/agent-briefing.js';
-import {
-  agentCallRoutes,
-  agentPhoneWebhooks,
-  whatsappStatusWebhook,
-} from './routes/agent-phone.js';
+import { agentCallRoutes, agentPhoneWebhooks } from './routes/agent-phone.js';
 import { agentWhatsAppIngress, agentWhatsAppRoutes } from './routes/agent-whatsapp.js';
 import { agentRoutes, agentRunRoutes } from './routes/agents.js';
-import { automationRoutes } from './routes/automations.js';
 import { buildRoutes } from './routes/builds.js';
 import {
   acknowledgeFencedCalendarCopy,
@@ -83,8 +60,6 @@ import {
 } from './routes/calendars.js';
 import { changeRoutes } from './routes/changes.js';
 import { commentRoutes } from './routes/comments.js';
-import { customerLinkRoutes } from './routes/customer-links.js';
-import { customerPhoneWebhook } from './routes/customer-phone.js';
 import { dashboardRoutes } from './routes/dashboards.js';
 import { deletionRequestRoutes } from './routes/deletion-requests.js';
 import { extensionDataRoutes } from './routes/extension-data.js';
@@ -92,10 +67,7 @@ import { runtimeRoutes } from './routes/extension-runtime.js';
 import { extensionRoutes } from './routes/extensions.js';
 import { featureActivityRoutes } from './routes/feature-activity.js';
 import { fileRoutes } from './routes/files.js';
-import { type JobRuntime, jobRuntimeRoutes } from './routes/job-runtime.js';
 
-import { type JobsApi, jobRoutes, reviewAnswerRoutes } from './routes/jobs.js';
-import { createJobsApi } from './routes/jobs-service.js';
 import { memberRoutes } from './routes/members.js';
 import { memoryRoutes } from './routes/memory.js';
 import { pageRoutes } from './routes/pages.js';
@@ -107,7 +79,6 @@ import { schemaRoutes } from './routes/schema.js';
 import { templateRoutes } from './routes/templates.js';
 import { undoRoutes } from './routes/undo.js';
 import { viewRoutes } from './routes/views.js';
-import { customerRuntimeRoutes, voiceAgentRoutes } from './routes/voice-agents.js';
 import { webReadRoutes } from './routes/web-read.js';
 import { webhookIngress, webhookRuntime } from './routes/webhooks.js';
 import { whatsappRoutes } from './routes/whatsapp.js';
@@ -188,13 +159,12 @@ export type AppDeps = {
   /** RESEND_INBOX_DOMAIN: the domain workspace email addresses are on (Resend Inbox spec §11). */
   inboxDomain?: string | undefined;
   runTokens?: RunTokens;
-  jobRuntime?: JobRuntime | undefined;
-  /** Agents of the rebuild, when `RETAINER_AGENTS` is on (agents-rebuild-step-1). */
   agents?:
     | {
         service: Agents;
         whatsapp?: AgentWhatsApp | undefined;
         calls?: AgentCalls | undefined;
+        twilio?: Parameters<typeof agentPhoneWebhooks>[3] | undefined;
         runtime(host?: RetainerToolHost): AgentRuntime;
       }
     | undefined;
@@ -258,13 +228,8 @@ export type AppDeps = {
     /** Whether task jobs reach a runtime (agent spec §9.3); defaults to true. */
     tasks?: boolean;
   };
-  voiceAgents?: Omit<VoiceAgentOptions, 'accounts' | 'catalog'> & {
-    /** Hosted: runs typed previews by invoking the agent function, not over HTTP. */
-    textPreview?: CustomerPreviewRunner;
-  };
   /** The workspace agent's private WhatsApp channel; needs `agent` with a read store. */
   agentWhatsApp?: WhatsAppChannelConfig | undefined;
-  jobs?: (JobsApi & JobDraftTools) | undefined;
   execution?: {
     modelAvailable?: boolean;
     wake?: (() => Promise<void>) | undefined;
@@ -313,84 +278,8 @@ export function createApp(deps: AppDeps) {
     deps.extensionOAuthClients,
     deps.inboxDomain,
   );
-  const customerOrigin = deps.agent?.upstream ?? deps.agent?.origin;
-  const { textPreview, ...customerOptions } = deps.voiceAgents ?? {};
-  const runtimeSecret = deps.agent?.runtimeSecret;
-  const preview =
-    textPreview ??
-    (runtimeSecret && customerOrigin
-      ? httpCustomerPreview(customerOrigin, runtimeSecret)
-      : undefined);
-  const voiceAgents = new VoiceAgents(deps.sql, {
-    catalog: extensions.catalog.runtime,
-    accounts: !!deps.accountsSecret,
-    ...customerOptions,
-    speechAvailable: !!deps.fileStorage && !!deps.voiceAgents?.speechAvailable,
-    ...(runtimeSecret &&
-      preview && {
-        text: { secret: runtimeSecret, model: CUSTOMER_TEXT_MODEL, preview },
-      }),
-  });
-  const calls = deps.restricted
-    ? undefined
-    : outboundCalls(deps.sql, voiceAgents, publicOrigin, jobRules);
-  const phone = !!(
-    publicOrigin &&
-    !deps.restricted &&
-    voiceAgents.options.voice &&
-    voiceAgents.options.twilio
-  );
-  const jobService = new Jobs(deps.sql, {
-    approvalSecret: deps.accountsSecret,
-    publicOrigin,
-    catalog: extensions.catalog.runtime,
-  });
-  const jobCapabilityOptions = {
-    catalog: extensions.catalog.runtime,
-    model: deps.execution?.modelAvailable ?? !!deps.model?.apiKey,
-    agent: !!deps.jobRuntime?.agentTool,
-    ...(calls && { calls }),
-    messages: !!deps.jobRuntime?.whatsapp,
-    inboundCalls: phone,
-  };
-  const jobs = deps.restricted
-    ? undefined
-    : (deps.jobs ??
-      (deps.jobRuntime && deps.accountsSecret && deps.runTokens
-        ? createJobsApi(deps.sql, jobService, jobCapabilityOptions)
-        : undefined));
-  const jobsAvailable = !!jobs;
   const agentsAvailable = !!deps.agents && !deps.restricted;
-  const web = !!(
-    publicOrigin &&
-    !deps.restricted &&
-    voiceAgents.options.voice &&
-    voiceAgents.options.turnstile
-  );
-  const calling = phone || web;
-  const builds = new FeatureBuilds(deps.sql, !!deps.accountsSecret, publicOrigin, voiceAgents);
-  const automationAvailability = {
-    jobs: jobsAvailable,
-    calling,
-    phone,
-    web,
-    chat: !!deps.agent?.readStoreUrl && !!runtimeSecret && !!customerOrigin,
-  };
-  const automations = deps.restricted
-    ? undefined
-    : new Automations(
-        deps.sql,
-        jobService,
-        voiceAgents,
-        builds,
-        automationAvailability,
-        jobsAvailable
-          ? (caller) =>
-              jobCapabilities(deps.sql, caller, { ...jobCapabilityOptions, calls: !!calls })
-          : undefined,
-        !!deps.accountsSecret,
-        publicOrigin,
-      );
+  const builds = new FeatureBuilds(deps.sql, !!deps.accountsSecret, publicOrigin);
   const pagesAvailable = !!deps.pagesOrigin;
   const toolOptions: InProcessMcpOptions = {
     publicOrigin,
@@ -400,9 +289,6 @@ export function createApp(deps: AppDeps) {
     inboxDomain: deps.inboxDomain,
     fileStorage: deps.fileStorage,
     fileQuota: deps.fileQuota,
-    jobs,
-    automationAvailability,
-    automations,
     agents: deps.restricted ? undefined : deps.agents?.service,
     accounts: !!deps.accountsSecret,
   };
@@ -433,14 +319,10 @@ export function createApp(deps: AppDeps) {
             keys: !deps.accountsSecret,
             platformAdmin: !!deps.accountsSecret && deps.platformAdmin === true && !deps.restricted,
             extensionWaitMs: deps.agent.extensionWaitMs,
-            jobs: jobsAvailable,
             agents: agentsAvailable,
           },
           {
             ...agentExtensions(deps.sql, deps.extensionCatalog ?? new ExtensionCatalog()),
-            ...(!deps.restricted && deps.jobRuntime?.agentTool
-              ? { jobTool: deps.jobRuntime.agentTool }
-              : {}),
             react:
               whatsapp &&
               ((turn, input) => reactToMessage(deps.sql, whatsapp.provider, turn, input)),
@@ -449,36 +331,8 @@ export function createApp(deps: AppDeps) {
       : undefined;
   if (agent) agentRuntimeRoutes(app, agent, whatsapp?.worker);
   const recordings = deps.recordings ?? recordingOptions();
-  const customerConversations = new CustomerConversations(voiceAgents);
-  const customerLines = new CustomerLines(
-    deps.sql,
-    voiceAgents.options,
-    {
-      send: voiceAgents.options.lineSender,
-      driver: voiceAgents.options.lineDriver,
-      mediaLink: voiceAgents.options.mediaLink,
-      typing: voiceAgents.options.lineTyping,
-    },
-    customerConversations,
-  );
-  if (publicOrigin && !deps.restricted) {
-    const { twilio } = voiceAgents.options;
-    if (twilio && deps.jobRuntime?.whatsapp)
-      whatsappStatusWebhook(
-        app,
-        publicOrigin,
-        twilio,
-        deps.jobRuntime.whatsapp,
-        whatsappStatusPath,
-      );
-    if (twilio && deps.agents) agentPhoneWebhooks(app, deps.sql, publicOrigin, twilio, deps.agents);
-    customerPhoneWebhook(app, customerConversations, customerLines, publicOrigin, calls);
-    customerLinkRoutes(
-      app,
-      new CustomerLinks(customerConversations, new URL(publicOrigin).origin),
-      deps.clientIp,
-    );
-  }
+  if (publicOrigin && !deps.restricted && deps.agents?.twilio)
+    agentPhoneWebhooks(app, deps.sql, publicOrigin, deps.agents.twilio, deps.agents);
   const agentRuntime =
     deps.agents && !deps.restricted
       ? deps.agents.runtime(agentToolHost(deps.sql, { ...toolOptions, buildSurface: 'mcp' }))
@@ -487,29 +341,15 @@ export function createApp(deps: AppDeps) {
   if (agentRuntime && deps.agents?.calls)
     agentCallRoutes(
       app,
-      new PhoneLine(
-        deps.sql,
-        deps.agents.calls,
-        agentRuntime,
-        voiceAgents.options.speechAvailable === true,
-      ),
+      new PhoneLine(deps.sql, deps.agents.calls, agentRuntime, !!deps.fileStorage),
       callRecordings,
     );
-  customerRuntimeRoutes(
-    app,
-    customerConversations,
-    new CustomerActions(customerConversations, deps.execution?.wake),
-    callRecordings,
-    customerLines,
-  );
   if (!deps.agent?.origin) agentStreamForward(app, agent ? deps.agent?.upstream : undefined);
 
   webhookIngress(app, deps.webhooks, deps.clientIp);
   speechDeliveryRoute(app, deps.sql, deps.speechWebhookSecret);
   recallDeliveryRoute(app, deps.sql, recordings.recallWebhookSecrets ?? []);
   mountModelRoutes(app, deps);
-  if (deps.jobRuntime && deps.runTokens && !deps.restricted)
-    jobRuntimeRoutes(app, deps.runTokens, deps.jobRuntime);
   if (agentRuntime && deps.runTokens) agentRunRoutes(app, deps.runTokens, agentRuntime);
   // Chat works only with its read store and somewhere to stream to: the agent's own
   // origin (hosted) or the container this server forwards to (self-hosted).
@@ -519,9 +359,7 @@ export function createApp(deps: AppDeps) {
     !!(deps.agent.origin || deps.agent.upstream);
   if (!deps.accountsSecret)
     sessionRoutes(app, deps.sql, publicOrigin, {
-      jobsAvailable,
       agentsAvailable,
-      voiceAvailable: calling,
       agentAvailable,
       pagesAvailable,
     });
@@ -553,23 +391,16 @@ export function createApp(deps: AppDeps) {
   });
   v1.use('*', limit);
   meRoute(v1, deps.sql, {
-    jobsAvailable,
     agentsAvailable,
-    voiceAvailable: calling,
     agentAvailable,
     pagesAvailable,
     restricted: deps.restricted !== undefined,
   });
-  webReadRoutes(v1, deps.sql, jobsAvailable);
-  automationRoutes(v1, deps.sql, { ...automationAvailability, chat: agentAvailable }, automations);
-  undoRoutes(v1, deps.sql, automations);
+  webReadRoutes(v1, deps.sql);
+  undoRoutes(v1, deps.sql);
   workspaceTimeZoneRoutes(v1, deps.sql);
   workspaceSimpleSidebarRoutes(v1, deps.sql);
   if (deps.agents && !deps.restricted) agentRoutes(v1, deps.agents.service);
-  if (jobs) {
-    jobRoutes(v1, jobs);
-    reviewAnswerRoutes(v1, jobs);
-  }
   schemaRoutes(v1, deps.sql);
   templateRoutes(v1, deps.sql);
   recordRoutes(v1, deps.sql);
@@ -589,7 +420,6 @@ export function createApp(deps: AppDeps) {
   });
   whatsappChatRoutes(v1, { sql: deps.sql, whatsappNumbers });
   buildRoutes(v1, builds);
-  voiceAgentRoutes(v1, customerConversations, builds);
   featureActivityRoutes(v1, deps.sql);
   agentChatRoutes(v1, agent, publicOrigin);
   agentWhatsAppRoutes(v1, whatsapp?.links);

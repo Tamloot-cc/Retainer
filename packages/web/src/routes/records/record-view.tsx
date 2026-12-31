@@ -49,7 +49,6 @@ import { CalendarEntryDetails, calendarDate } from '../calendars/record-calendar
 import { useRememberCommand } from '../command-recents.js';
 import { EventDetailsView } from '../events/event-details.js';
 import { ExtensionRecordButtons } from '../extensions/record-buttons.js';
-import { JobRecordButtons, RecordJobs } from '../jobs/record-start.js';
 import { RecordPages } from '../pages/record-pages.js';
 import { RecordSubmissions } from '../pages/submissions.js';
 import {
@@ -211,7 +210,6 @@ export function RecordSheet({
       {r && !readOnly ? (
         <ActionGroup stack>
           <ExtensionRecordButtons object={r.object} recordId={r.id} onReport={reportExtension} />
-          <JobRecordButtons object={r.object} recordId={r.id} />
         </ActionGroup>
       ) : null}
       {extensionReport?.id === id ? (
@@ -416,7 +414,6 @@ export function RecordView({
               </Section>
             ) : null}
             {entity ? <RecordAgents recordId={r.id} /> : null}
-            {entity ? <RecordJobs recordId={r.id} /> : null}
             <RecordPages recordId={r.id} />
             <RecordSubmissions recordId={r.id} />
           </div>

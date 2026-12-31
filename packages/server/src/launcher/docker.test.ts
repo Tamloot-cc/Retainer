@@ -3,7 +3,7 @@ import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { json } from 'node:stream/consumers';
-import { JOB_RUNNER_FUNCTION_ID } from '@retainer/shared';
+import { AGENT_RUNNER_FUNCTION_ID } from '@retainer/shared';
 import { expect, it } from 'vitest';
 import { DockerSandbox } from './docker.js';
 
@@ -30,7 +30,7 @@ it('permits a remote HTTPS API through the trusted proxy without attaching a loc
   ).not.toThrow();
 });
 
-it.each([['job', JOB_RUNNER_FUNCTION_ID]])(
+it.each([['job', AGENT_RUNNER_FUNCTION_ID]])(
   'requires a local API when registering the closed %s runner',
   (runner, functionId) => {
     const options = {

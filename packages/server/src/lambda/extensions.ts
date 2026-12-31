@@ -4,11 +4,8 @@ import { createApiSql } from '../db/client.js';
 import { registerAgentWake } from '../extension-control/agent-wake.js';
 import { createExtensionControlApp } from '../extension-control/app.js';
 import { extensionServices } from '../extension-control/configuration.js';
-import { jobRuntimeFrom } from '../extension-control/job-runtime.js';
 import { setLogLevel } from '../log.js';
-import { hostedCustomerEgress } from './customer-egress.js';
 import { clientIpOf, requireEdge } from './edge.js';
-import { executorWake } from './executor-wake.js';
 import { hostedKapso } from './kapso-client.js';
 import { withHttpWriter } from './writer-admission.js';
 
@@ -27,15 +24,6 @@ async function createHandler() {
     inboxDomain: config.RESEND_INBOX_DOMAIN,
     webhooks: services.webhooks,
     ...(services.tokens ? { runTokens: services.tokens } : {}),
-    jobRuntime: jobRuntimeFrom(
-      config,
-      sql,
-      services.catalog.runtime,
-      config.RETAINER_EXECUTOR_FUNCTION
-        ? executorWake(config.RETAINER_EXECUTOR_FUNCTION)
-        : undefined,
-      hostedCustomerEgress(config.RETAINER_CUSTOMER_EGRESS_FUNCTION),
-    ),
     ...(services.broker ? { extensionSecrets: services.broker } : {}),
     extensionOAuthClients: services.oauthClients,
     publicOrigin: config.RETAINER_PUBLIC_ORIGIN,

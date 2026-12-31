@@ -15,7 +15,6 @@ import {
 } from '../../ui/index.js';
 import { calendarDate } from '../calendars/record-calendar.js';
 import { ExtensionRecordButtons } from '../extensions/record-buttons.js';
-import { JobRecordButtons } from '../jobs/record-start.js';
 import { classLabel, failedToLoad, objectByName, QueryError, recordTitle } from '../state.js';
 import { useSimple } from '../view.js';
 import { RecordActions, RecordRunButtons } from './actions.js';
@@ -140,7 +139,6 @@ export function RecordPage() {
       {!split ? (
         <ActionGroup stack>
           <ExtensionRecordButtons object={r.object} recordId={r.id} />
-          <JobRecordButtons object={r.object} recordId={r.id} />
         </ActionGroup>
       ) : null}
       <RecordView

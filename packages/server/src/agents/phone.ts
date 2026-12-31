@@ -1,7 +1,7 @@
 import type { AgentDefinition } from '@retainer/shared';
 import { z } from 'zod';
+import type { Json } from '../assignment-runtime/types.js';
 import type { Tx } from '../db/tx.js';
-import type { Json } from '../job-runtime/types.js';
 import { type Address, refuseOwned, SendRefused } from './addresses.js';
 import { type AgentNumber, agentNumber, personTargets } from './whatsapp.js';
 

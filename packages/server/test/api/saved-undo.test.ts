@@ -1,8 +1,8 @@
 import type { AgentChanges, SavedDashboard, SavedItemDeleted, SavedView } from '@retainer/shared';
 import { expect, it } from 'vitest';
 import { ORIGIN } from '../helpers/accounts.js';
-import { authoringHelpers } from '../helpers/automation-authoring.js';
 import { useTestDatabase } from '../helpers/db.js';
+import { authoringHelpers } from '../helpers/saved-items.js';
 
 // An agent saves, edits, deletes and brings back views and dashboards by itself,
 // through MCP and the CLI (docs/specs/agent-trust.md 6, 10, 13).
@@ -176,7 +176,7 @@ it('lists what agents changed on Home, for the person they work for', async () =
     { kind: 'view', title: 'Mine', change: 'created', undo: { id: view.undo?.id }, path: null },
   ]);
   const theirs = await read<AgentChanges>(
-    f.browser('/v1/automations/agent-changes', undefined, f.named.cookie),
+    f.browser('/v1/agent-changes', undefined, f.named.cookie),
   );
   expect(theirs.changes).toEqual([]);
   const edited = await call<SavedDashboard>('save_dashboard', {

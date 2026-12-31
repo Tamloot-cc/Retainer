@@ -7,16 +7,13 @@ import type { MemberPage } from '@retainer/shared';
 import { decodeJwt } from 'jose';
 import { beforeAll, expect, it, onTestFinished } from 'vitest';
 import { pullPage, pushPage } from '../../../cli/src/page-folder.js';
-import { createJobsApi } from '../../src/api/routes/jobs-service.js';
 import { createApiKey } from '../../src/auth/keys.js';
 import { lockSchemaShared } from '../../src/db/tx.js';
 import { ExtensionCatalog } from '../../src/extensions/catalog.js';
-import { Jobs } from '../../src/jobs/service.js';
 import {
   assignCustomerNumber,
   setCustomerNumberWhatsApp,
 } from '../../src/operator/customer-numbers.js';
-import { VoiceAgents } from '../../src/voice-agents/service.js';
 import { saveReceived } from '../../src/whatsapp-channel/messages.js';
 import { deliverMail } from '../../src/worker/mail.js';
 import {
@@ -34,17 +31,13 @@ import { startByteService } from '../helpers/recordings.js';
 
 const db = useTestDatabase();
 let app: AccountsTestApp;
-let voiceAgents: VoiceAgents;
 let storage: Awaited<ReturnType<typeof startByteService>>;
 beforeAll(async () => {
   const { tokens } = await testRunTokens();
   storage = await startByteService();
   const sql = db.connect({ role: 'retainer_app' });
   const catalog = new ExtensionCatalog().runtime;
-  const jobs = new Jobs(sql, { catalog, approvalSecret: 'cli-tests' });
-  voiceAgents = new VoiceAgents(sql, { accounts: true, catalog });
   app = startAccountsApp(db, {
-    jobs: createJobsApi(sql, jobs, { catalog, model: false, agent: false }),
     runTokens: tokens,
     mail: true,
     fetchClientMetadata,
@@ -185,124 +178,6 @@ it('lets CLI logins prepare and poll builds and requires the owner’s browser t
     status: 'kept',
     receipt: { draftId, action: 'save_view' },
   });
-});
-
-const voiceAgentBuild = async (t: Awaited<ReturnType<typeof fixture>>) => {
-  const { objects } = await voiceAgents.capabilities({
-    workspaceId: t.workspace.id,
-    actor: { type: 'user', id: t.person.userId },
-    scopes: ['read'],
-  });
-  const object = (name: string) => {
-    const found = objects.find((item) => item.name === name);
-    if (!found) throw new Error(`missing object ${name}`);
-    return found;
-  };
-  const phones = object('person').fields.find(({ name }) => name === 'phones');
-  return {
-    feature: 'voice_agent',
-    definition: {
-      name: 'Front desk',
-      instructions: 'Ask what the customer needs.',
-      language: 'English',
-      knowledge: 'Open Monday through Friday.',
-      event: object('conversation').id,
-      voice: { greeting: 'Hello, how can I help?', style: 'Calm and brief.' },
-      records: { match: [phones?.id], brief: [] },
-      actions: [{ kind: 'end', name: 'end', description: 'End the call', channels: ['voice'] }],
-    },
-  };
-};
-
-it.each(['owner', 'editor'] as const)(
-  'lets an unelevated CLI login of an %s prepare a voice agent that only the browser can keep',
-  async (role) => {
-    const t = await fixture(role);
-    const res = await t.request('/v1/builds', 'POST', await voiceAgentBuild(t));
-    const prepared = (await res.json()) as { draftId: string };
-    expect(res.status, JSON.stringify(prepared)).toBe(200);
-    expect(prepared).toMatchObject({ ok: true, feature: 'voice_agent' });
-    const review = `/v1/builds/${prepared.draftId}`;
-    expect(await (await t.request(`${review}/status`)).json()).toEqual({ status: 'pending' });
-
-    // Elevation opens neither route.
-    const approval = await t.request('/account/cli/approvals', 'POST', {
-      workspaceIds: [t.workspace.id],
-    });
-    const { id } = (await approval.json()) as { id: string };
-    const decided = await t.request(
-      `/account/cli/approvals/${id}/decide`,
-      'POST',
-      { allow: true },
-      t.userHeaders,
-    );
-    expect(decided.status).toBe(200);
-    const keep = { action: 'propose' };
-    expect((await t.request(`${review}/keep`, 'POST', keep)).status).toBe(403);
-    expect(
-      await db.owner`select id from voice_agents
-      where workspace_id = ${t.workspace.id}`,
-    ).toHaveLength(0);
-
-    const userHeaders = { ...t.userHeaders, 'x-retainer-workspace': t.workspace.id };
-    const kept = await t.request(`${review}/keep`, 'POST', keep, userHeaders);
-    expect(kept.status).toBe(200);
-    const { savedId, revision } = (await kept.json()) as { savedId: string; revision: string };
-    expect(await (await t.request(`${review}/status`)).json()).toMatchObject({
-      status: 'kept',
-      receipt: { draftId: prepared.draftId, action: 'propose', savedId },
-    });
-    const publish = await t.request(`/v1/voice-agents/${savedId}/publish`, 'POST', {
-      proposalId: revision,
-    });
-    expect(publish.status).toBe(403);
-    expect(
-      await db.owner`select id from voice_agents
-      where id = ${savedId} and active_version_id is null`,
-    ).toHaveLength(1);
-  },
-);
-
-it('refuses a voice agent prepared through the CLI login of a viewer', async () => {
-  const t = await fixture('viewer');
-  const res = await t.request('/v1/builds', 'POST', await voiceAgentBuild(t));
-  expect(res.status).toBe(403);
-  expect(await res.json()).toMatchObject({
-    error: { code: 'forbidden', message: 'Voice agents require workspace write access' },
-  });
-  expect(
-    await db.owner`select id from feature_build_drafts
-    where workspace_id = ${t.workspace.id}`,
-  ).toHaveLength(0);
-});
-
-it('refuses a voice agent when its editor becomes a viewer before the revision is stored', async () => {
-  const t = await fixture('editor');
-  const build = await voiceAgentBuild(t);
-  const first = await t.request('/v1/builds', 'POST', build);
-  const { draftId } = (await first.json()) as { draftId: string };
-  const held = await holdLock(
-    db,
-    (tx) => tx`select id from feature_build_drafts where id = ${draftId} for update`,
-  );
-  const pending = Promise.resolve(
-    t.request('/v1/builds', 'POST', { ...build, revisesDraftId: draftId }),
-  );
-  try {
-    await lockWaiters(db, 1);
-    await setWorkspaceMember(db.owner, {
-      workspace: t.workspace.id,
-      email: t.email,
-      role: 'viewer',
-    });
-  } finally {
-    await held.release();
-  }
-  expect((await pending).status).toBe(403);
-  expect(
-    await db.owner`select id from feature_build_drafts
-    where workspace_id = ${t.workspace.id}`,
-  ).toHaveLength(1);
 });
 
 it('enables build tools in new CLI chats and keeps the tools on legacy chats pinned', async () => {
@@ -1197,11 +1072,14 @@ it('emails only the signing person, with independent request and redemption dead
     'x-retainer-cli-reason': 'reason=Archive+finished+work',
   };
   const id = randomUUID();
-  await db.owner`insert into job_plans(id,workspace_id,kind,created_by) values(${id},${t.workspace.id},'shared','{"type":"system","id":"test"}')`;
+  await db.owner`insert into extension_installations(id,workspace_id,registration_id,version,
+    release_digest,state,connection_health,granted_actor,granted_scopes,created_by)
+    values(${id},${t.workspace.id},${randomUUID()},'1.0.0','test','active','ok','agent',
+      '["read","write"]','{"type":"system","id":"test"}')`;
   const request = await t.request(
     '/account/cli/actions',
     'POST',
-    { operation: 'archive job plan', id },
+    { operation: 'remove extension', id },
     headers,
   );
   expect(request.status, await request.clone().text()).toBe(201);
@@ -1238,7 +1116,7 @@ it('emails only the signing person, with independent request and redemption dead
   expect(Date.parse(status.expiresAt)).toBeLessThanOrEqual(after.stamp.getTime() + 600000);
   const redeem = () =>
     t.request(
-      `/v1/job-plans/${id}/archive`,
+      `/v1/extensions/${id}/uninstall`,
       'POST',
       {},
       { ...t.cliHeaders, 'x-retainer-approval': approval.id },
@@ -1252,10 +1130,10 @@ it('emails only the signing person, with independent request and redemption dead
 
 it('queues a server-built remote screen link and rejects an unverified mailbox', async () => {
   const t = await fixture();
-  const screen = { screen: 'job-plan approve', target: randomUUID(), version: randomUUID() };
+  const screen = { screen: 'extension configure', target: randomUUID() };
   const request = () =>
     t.request('/account/cli/remote-links', 'POST', { screen, reason: 'Review these changes' });
-  const expected = `${ORIGIN}/app/w/${t.workspace.slug}/jobs/plans/${screen.target}?version=${screen.version}`;
+  const expected = `${ORIGIN}/app/w/${t.workspace.slug}/extensions/${screen.target}/bindings`;
   expect(await (await request()).json()).toEqual({ url: expected });
   expect(await db.owner`select recipient,link from cli_mail where recipient=${t.email}`).toEqual([
     { recipient: t.email, link: expected },
@@ -1406,8 +1284,6 @@ it('requires separate approval for durable credentials, ownership, service conse
     ['POST', '/account/oauth/consent'],
     ['POST', '/account/passkeys/change-options'],
     ['DELETE', org],
-    ['POST', `/v1/job-plans/${id}/versions/${id}/consent`],
-    ['POST', `/v1/job-plans/${id}/versions/${id}/withdraw`],
     ['POST', `/v1/extensions/${id}/connections`],
   ] as const)
     expect((await t.request(path, method, {})).status, path).toBe(403);

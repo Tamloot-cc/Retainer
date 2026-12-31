@@ -20,9 +20,10 @@ const tokenOf = (url: unknown) => required(String(url).split('/p/')[1]);
 
 /** Everything the server keeps of an assignment, as text. */
 const kept = async (w: Awaited<ReturnType<typeof agentWorld>>, id: string) => {
-  const rows = await w.owner`select to_jsonb(a) as row from job_actions a where job_id=${id}
-    union all select to_jsonb(d) from job_decisions d where job_id=${id}
-    union all select to_jsonb(i) from job_inbox i where job_id=${id}`;
+  const rows =
+    await w.owner`select to_jsonb(a) as row from assignment_actions a where assignment_id=${id}
+    union all select to_jsonb(d) from assignment_decisions d where assignment_id=${id}
+    union all select to_jsonb(i) from assignment_inbox i where assignment_id=${id}`;
   return JSON.stringify(rows);
 };
 
@@ -249,8 +250,8 @@ describe('code', () => {
     const id = await w.start(agent.id);
     await w.run(id, [call('act', {}), call('wait', { for: 'reply', note: 'x' })]);
     expect((await w.callOf(id)).result).toEqual({ token: '…' });
-    await w.owner`update job_actions set status='unknown'
-      where job_id=${id} and tool='email_send'`;
+    await w.owner`update assignment_actions set status='unknown'
+      where assignment_id=${id} and tool='email_send'`;
     const { openItems } = await w.agents.getAssignment(w.caller, id);
     expect(openItems.unknownActions).toMatchObject([
       { tool: 'email_send', input: { body: `${PAGES_ORIGIN}/p/…` } },

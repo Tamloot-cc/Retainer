@@ -157,8 +157,9 @@ describe.skipIf(!live)('agents built by an agent', () => {
     const end = async (part: string) => {
       stop.abort();
       await running;
-      const jobs = await w.owner`select id from jobs where workspace_id=${w.workspaceId}`;
-      const runs = await Promise.all(jobs.map(({ id }) => w.agents.runs(w.caller, id)));
+      const assignments =
+        await w.owner`select id from assignments where workspace_id=${w.workspaceId}`;
+      const runs = await Promise.all(assignments.map(({ id }) => w.agents.runs(w.caller, id)));
       const usd = runs.flatMap(({ items }) => items).reduce((sum, r) => sum + r.modelUsd, 0);
       save({ [`${part}Usd`]: usd, [`${part}Errors`]: errors.map(String) });
       expect(errors).toEqual([]);
@@ -174,7 +175,7 @@ describe.skipIf(!live)('agents built by an agent', () => {
     const build = outsideBuilder(client);
     /** Every test there is, with how it ended and what it held back. */
     const tests = async () => {
-      const rows = await w.owner`select id from jobs
+      const rows = await w.owner`select id from assignments
       where workspace_id=${w.workspaceId} and test is not null order by started_at`;
       return Promise.all(
         rows.map(async ({ id }) => {
@@ -297,10 +298,10 @@ describe.skipIf(!live)('agents built by an agent', () => {
     );
     const refused = await outsideBuilder(await clients.mcp(w.ada, true))(REFUSED);
     const { items } = await w.agents.list(w.caller);
-    const jobs = await w.owner`select id from jobs
+    const assignments = await w.owner`select id from assignments
       where workspace_id=${w.workspaceId} and test is not null order by started_at`;
     const log = await Promise.all(
-      jobs.map(async ({ id }) =>
+      assignments.map(async ({ id }) =>
         (await w.agents.actions(w.caller, id)).items
           .map((a) => [a.tool, a.step, a.status, a.held && 'held'].filter(Boolean).join(' · '))
           .reverse(),

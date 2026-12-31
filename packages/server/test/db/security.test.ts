@@ -341,7 +341,6 @@ describe('SECURITY DEFINER functions', () => {
     retainer_prune_model_calls: 'retainer_executor',
     retainer_prune_model_call_payloads: 'retainer_executor',
     // Removes model traces for one eligible plan in the current workspace during plan purge.
-    retainer_purge_job_plan_traces: RUNTIME_ROLE,
     // Removes expired standalone definitions and receipts in bounded batches.
     retainer_prune_feature_build_drafts: 'retainer_executor',
     retainer_lookup_api_key: RUNTIME_ROLE,
@@ -354,8 +353,7 @@ describe('SECURITY DEFINER functions', () => {
     // App sign-in finds the workspace, then checks membership as usual.
     retainer_extension_installation_workspace: 'retainer_control',
     retainer_retire_extension_secrets: RUNTIME_ROLE,
-    retainer_jobs_due: 'retainer_executor',
-    retainer_automations_due: 'retainer_executor',
+    retainer_assignments_due: 'retainer_executor',
     retainer_session_access: RUNTIME_ROLE,
     // Validate a signed browser session's internal reference, and lock an active grant for a write.
     retainer_platform_admin_session: RUNTIME_ROLE,
@@ -391,7 +389,7 @@ describe('SECURITY DEFINER functions', () => {
     // two triggers that queue audio for erasure, called by no role.
     retainer_recordings_due: 'retainer_executor',
     // Bounded worker discovery exposes workspace IDs only, never conversation data.
-    retainer_voice_agents_due: RUNTIME_ROLE,
+    retainer_agent_calls_due: RUNTIME_ROLE,
     retainer_customer_phone_workspace: RUNTIME_ROLE,
     retainer_customer_phone_seconds: RUNTIME_ROLE,
     retainer_recordings_overdue: 'retainer_executor',

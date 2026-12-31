@@ -1,6 +1,6 @@
 import type { AgentPhone, CustomerTool } from '@retainer/shared';
 import { expect, it } from 'vitest';
-import { fitsOutboundPrompt } from '../voice-agent-runtime/prompt-budget.js';
+import { fitsOutboundPrompt } from '../channel-runtime/prompt-budget.js';
 import { type SpokenCall, speakerSession } from './speaker.js';
 
 const phone = {

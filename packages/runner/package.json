@@ -37,8 +37,7 @@
     "./whatsapp": "./dist/whatsapp.js",
     "./whatsapp-contract": "./dist/whatsapp-contract.js",
     "./webhooks": "./dist/webhooks.js",
-    "./agent": "./dist/agent.js",
-    "./job": "./dist/job.js"
+    "./agent": "./dist/agent.js"
   },
   "devDependencies": {
     "@types/html-to-text": "^9.0.4",

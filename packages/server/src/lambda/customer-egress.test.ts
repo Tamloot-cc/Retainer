@@ -1,6 +1,6 @@
 import { afterEach, expect, it, vi } from 'vitest';
-import { CustomerSendRefused } from '../voice-agent-runtime/provider.js';
-import { twilioMediaLink, twilioTyping } from '../voice-agent-runtime/twilio.js';
+import { CustomerSendRefused } from '../channel-runtime/provider.js';
+import { twilioMediaLink, twilioTyping } from '../channel-runtime/twilio.js';
 import { createCustomerEgressHandler, hostedCustomerEgress } from './customer-egress.js';
 
 afterEach(() => vi.unstubAllEnvs());
@@ -124,21 +124,6 @@ it('reports a send that may have happened as an error, never a refusal', async (
   const error = await egress?.send(message).catch((caught: unknown) => caught);
   expect(error).toBeInstanceOf(Error);
   expect(error).not.toBeInstanceOf(CustomerSendRefused);
-});
-
-it('checks Turnstile with the function’s secret and fails closed', async () => {
-  vi.stubEnv('RETAINER_TURNSTILE_SECRET', 'turnstile-secret');
-  const verify = vi.fn().mockResolvedValueOnce(true).mockResolvedValueOnce(false);
-  const egress = hostedCustomerEgress(
-    'retainer-customer-egress',
-    through(createCustomerEgressHandler({ verify })),
-  );
-  await expect(egress?.verify('token', '203.0.113.7')).resolves.toBe(true);
-  expect(verify).toHaveBeenCalledWith('turnstile-secret', 'token', '203.0.113.7');
-  await expect(egress?.verify('token', undefined)).resolves.toBe(false);
-
-  vi.stubEnv('RETAINER_TURNSTILE_SECRET', '');
-  await expect(egress?.verify('token', undefined)).resolves.toBe(false);
 });
 
 it('refuses stale events and fields the caller may not choose', async () => {

@@ -177,7 +177,7 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm build
       - run: node scripts/build-extension-artifacts.mjs --development
-      - run: pnpm test:jobs:compose --build
+      - run: pnpm test:agents:compose --build
 
   # Push and pull-request CI skip these (about 5 minutes); run them locally
   # with `pnpm test:docker` before pushing a change to docker/, the extension

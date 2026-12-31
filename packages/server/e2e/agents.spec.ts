@@ -122,7 +122,7 @@ test('a member runs an agent from its page, Home and a record', async ({
   w.mail.mode = 'accept';
   await w.write(phone, 'Is Tuesday free?');
   const earlier = [tried.assignmentId, given, unsure];
-  const chat = required((await w.jobs(id)).find((job) => !earlier.includes(job.id))).id;
+  const chat = required((await w.assignments(id)).find((job) => !earlier.includes(job.id))).id;
   await w.run(chat, [
     call('whatsapp_send', { to: phone, text: 'It is.' }),
     () => finish('Told Dana that Tuesday is free.'),

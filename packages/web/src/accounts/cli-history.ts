@@ -10,10 +10,6 @@ const eventLabels = {
   remembered_facts: msg`Remembered facts`,
   linked_events: msg`Linked events`,
   created_events: msg`Created events`,
-  prepared_automation_work: msg`Prepared automation work`,
-  changed_job_plans: msg`Changed job plans`,
-  changed_jobs: msg`Changed jobs`,
-  prepared_job_plans: msg`Prepared job plans`,
   changed_agents: msg`Changed agents`,
   changed_assignments: msg`Changed assignments`,
   changed_views: msg`Changed views`,
@@ -37,26 +33,7 @@ const eventLabels = {
   accepted_assertion: msg`Accepted pending values`,
   rejected_assertion: msg`Rejected pending values`,
   dismissed_duplicate: msg`Dismissed duplicate suggestions`,
-  archived_plan: msg`Archived job plan`,
-  started_scheduled_jobs: msg`Started scheduled jobs`,
-  added_job_note: msg`Added job notes`,
-  withdrew_job_note: msg`Withdrew a job note`,
-  stopped_job: msg`Stopped jobs`,
-  retried_job: msg`Retried jobs`,
   merged_records: msg`Merged records`,
-  automation_applied: msg`Automation applied`,
-  automation_previewed: msg`Previewed automation`,
-  automation_prepared: msg`Prepared automation`,
-  automation_change_applied: msg`Applied automation change`,
-  automation_undone: msg`Automation undone`,
-  approved_job_version: msg`Approved job plan version`,
-  requested_automation_access: msg`Requested automation access`,
-  paused_plan: msg`Paused job plans`,
-  resumed_plan: msg`Resumed job plans`,
-  decided_held_work: msg`Decided held work`,
-  previewed_plan: msg`Previewed job plans`,
-  stopped_plan_jobs: msg`Stopped plan jobs`,
-  retried_plan_jobs: msg`Retried plan jobs`,
   schema_change: msg`Schema changes`,
 };
 const schemaOutcomes = {
@@ -148,59 +125,9 @@ export function cliHistoryWords(
       detail = i18n._(msg`Merged ${from} into ${into}`);
       break;
     }
-    case 'approved_job_version': {
-      if (event.records.length) kind = i18n._(msg`Started jobs`);
-      const name = isolate(event.name),
-        version = format.number(event.version),
-        id = isolate(event.id);
-      const tools = [
-        ...event.tools.map(isolate),
-        ...(event.calls ? [i18n._(msg`phone calls`)] : []),
-        ...(event.messages ? [i18n._(msg`WhatsApp templates`)] : []),
-      ].join(', ');
-      const pages = (event.pages ?? []).map(({ id, title }) => isolate(title ?? id)).join(', ');
-      const max = format.number(event.maxSends);
-      const records = event.records.map(isolate).join(', ');
-      const count = format.number(event.records.length);
-      detail = [
-        i18n._(msg`${name}, version ${version} (${id}).`),
-        event.goal,
-        tools
-          ? i18n._(
-              msg`Permitted sends: ${tools}. Up to ${max} per job. Recipients are selected by the plan at run time.`,
-            )
-          : i18n._(msg`This version has no permission to send.`),
-        ...(pages
-          ? [
-              i18n._(
-                msg`It may make links to these pages, which open for anyone who has the link: ${pages}.`,
-              ),
-            ]
-          : []),
-        records
-          ? i18n._(msg`Starting on ${count} records: ${records}.`)
-          : i18n._(msg`This approval starts no records. Future triggers may start jobs.`),
-      ].join('\n');
-      break;
-    }
-    case 'decided_held_work': {
-      const id = isolate(event.id);
-      detail =
-        event.action === 'run'
-          ? i18n._(msg`Run held jobs in plan ${id}`)
-          : i18n._(msg`Discard held jobs in plan ${id}`);
-      break;
-    }
-    case 'previewed_plan': {
-      const id = isolate(event.id),
-        version = isolate(event.version);
-      detail = i18n._(msg`Queued a preview for plan ${id}, version ${version}`);
-      break;
-    }
     default:
       if ('id' in event) detail = isolate(event.id);
       else if ('target' in event && event.target) detail = isolate(event.target);
-      else if ('name' in event) detail = event.name;
   }
   return {
     kind,

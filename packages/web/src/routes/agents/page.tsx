@@ -6,6 +6,8 @@ import { Ellipsis, Pause, Play } from 'lucide-react';
 import { type ReactNode, useRef, useState } from 'react';
 import { api, canMutate, useWorkspace } from '../../api/client.js';
 import { isTransientReadError, readWithStaleData } from '../../api/read-errors.js';
+import { Strip } from '../../ui/decision.js';
+import { OperationFailure } from '../../ui/failure.js';
 import {
   Button,
   Loading,
@@ -17,8 +19,6 @@ import {
   Tabs,
 } from '../../ui/index.js';
 import { EditChatPanel, EditChatToggle, useEditChat } from '../agent/edit-chat.js';
-import { OperationFailure } from '../automations/failure.js';
-import { Strip } from '../jobs/decision.js';
 import { QueryError } from '../state.js';
 import { AgentLine } from '../view.js';
 import { OpenAssignment } from './assignment.js';

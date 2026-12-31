@@ -28,7 +28,6 @@ test.describe('Settings', () => {
   test.use({
     locale: 'en-GB',
     viewport: { width: 1440, height: 1000 },
-    jobsAuthoring: true,
     whatsappFixture: true,
   });
   test('owner manages the same workspace and organization in English and Hebrew', async ({

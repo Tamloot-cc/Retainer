@@ -7,13 +7,13 @@ import {
   whatsappTemplateSendInputSchema,
 } from '@retainer/shared';
 import { z } from 'zod';
+import { jobClock } from '../assignment-runtime/state.js';
+import type { Json } from '../assignment-runtime/types.js';
+import { workspaceTemplates } from '../assignment-runtime/whatsapp.js';
+import { renderWhatsAppTemplate } from '../channel-runtime/whatsapp-provider.js';
 import type { Tx } from '../db/tx.js';
-import { jobClock } from '../job-runtime/state.js';
-import type { Json } from '../job-runtime/types.js';
-import { workspaceTemplates } from '../job-runtime/whatsapp.js';
 import { matchPeople } from '../records/phone-matches.js';
 import { getSchema } from '../schema/compiled.js';
-import { renderWhatsAppTemplate } from '../voice-agent-runtime/whatsapp-provider.js';
 import { type Address, addressOwner, refuseOwned, SendRefused } from './addresses.js';
 
 /**
@@ -76,7 +76,7 @@ export async function textWindow(
   const [chat] = await tx<{ at: Date | null }[]>`select greatest(
       (select last_inbound_at from whatsapp_number_chats where workspace_id=${workspaceId}
         and number=${number} and contact=${person}),
-      (select (test->>'wroteAt')::timestamptz from jobs where workspace_id=${workspaceId}
+      (select (test->>'wroteAt')::timestamptz from assignments where workspace_id=${workspaceId}
         and id=${jobId} and test->'addresses' @> ${tx.json([{ channel: 'whatsapp', number, person }])}))
     as at`;
   return freeTextUntil(chat?.at ?? null);

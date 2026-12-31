@@ -1,11 +1,11 @@
 import type { JobRecordFilter } from '@retainer/shared';
+import { captureJobTransitions, lockJobConfiguration } from '../assignment-runtime/delivery.js';
+import { staleLease } from '../assignment-runtime/state.js';
+import type { AssignmentLease, JobInput, RecordTransition } from '../assignment-runtime/types.js';
+import { fireRecordWatches } from '../assignment-runtime/watches.js';
 import type { Caller } from '../caller.js';
 import { jsonValue, publishAtCommit, type Tx } from '../db/tx.js';
 import { AppError } from '../errors.js';
-import { agentsOn, captureJobTransitions, lockJobConfiguration } from '../job-runtime/delivery.js';
-import { staleLease } from '../job-runtime/state.js';
-import type { JobInput, JobLease, RecordTransition } from '../job-runtime/types.js';
-import { fireRecordWatches } from '../job-runtime/watches.js';
 import { recordMatchesFilter } from '../records/filter-match.js';
 import type { CompiledSchema } from '../schema/compiled.js';
 import { stableJson } from '../stable-json.js';
@@ -69,19 +69,24 @@ export class ChangeCollector {
     /** The assignment whose run is writing. Its own watches do not fire on its writes. */
     private readonly writerJobId: string | null = null,
   ) {}
-  static async forCaller(tx: Tx, caller: Caller, schema: CompiledSchema, jobLease?: JobLease) {
+  static async forCaller(
+    tx: Tx,
+    caller: Caller,
+    schema: CompiledSchema,
+    jobLease?: AssignmentLease,
+  ) {
     const existing = ChangeCollector.transactions.get(tx);
     if (existing) return existing;
     await lockJobConfiguration(tx, caller.workspaceId);
     if (jobLease) {
       if (jobLease.workspaceId !== caller.workspaceId) throw staleLease();
-      const [run] = await tx<{ plan_id: string; cause: string[]; cause_depth: number }[]>`
-        select j.plan_id,r.cause,r.cause_depth from job_runs r
-        join jobs j on j.workspace_id=r.workspace_id and j.id=r.job_id
-        where r.workspace_id=${caller.workspaceId} and r.job_id=${jobLease.jobId}
+      const [run] = await tx<{ agent_id: string; cause: string[]; cause_depth: number }[]>`
+        select j.agent_id,r.cause,r.cause_depth from assignment_runs r
+        join assignments j on j.workspace_id=r.workspace_id and j.id=r.assignment_id
+        where r.workspace_id=${caller.workspaceId} and r.assignment_id=${jobLease.jobId}
           and r.id=${jobLease.runId} and r.fence=${jobLease.fence}::bigint and r.state='leased'`;
       if (!run) throw staleLease();
-      const cause = [...new Set([...run.cause, run.plan_id])];
+      const cause = [...new Set([...run.cause, run.agent_id])];
       return ChangeCollector.attach(
         tx,
         new ChangeCollector(
@@ -369,7 +374,7 @@ export class ChangeCollector {
         recordMatchesFilter(sp, this.workspace, this.schema, recordId, filter),
       );
     // Watches of assignments, fired while this transaction still holds the records.
-    if (this.captureJobs && agentsOn())
+    if (this.captureJobs)
       await fireRecordWatches(
         tx,
         this.workspace,
@@ -431,7 +436,7 @@ export class ChangeCollector {
       merged_into_id: change.merged_into_id,
       merged_from_id: change.merged_from_id,
     }));
-    await tx`insert into record_changes(workspace_id,position,record_id,object_type_id,operation,field_keys,related_record_ids,origin_installation_id,cause,cause_depth,merged_into_id,merged_from_id,writer_job_id)
+    await tx`insert into record_changes(workspace_id,position,record_id,object_type_id,operation,field_keys,related_record_ids,origin_installation_id,cause,cause_depth,merged_into_id,merged_from_id,writer_assignment_id)
       select ${this.workspace}::uuid,r.position,r.record_id,r.object_type_id,r.operation,r.field_keys,r.related_record_ids,r.origin_installation_id,r.cause,r.cause_depth,r.merged_into_id,r.merged_from_id,${this.writerJobId}::uuid
       from jsonb_to_recordset(${tx.json(rows)}::jsonb) as r(position bigint,record_id uuid,object_type_id uuid,operation text,
         field_keys jsonb,related_record_ids jsonb,origin_installation_id uuid,cause jsonb,cause_depth int,merged_into_id uuid,merged_from_id uuid)`;

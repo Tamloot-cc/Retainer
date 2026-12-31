@@ -187,37 +187,6 @@ export async function planWorkspaceBindings(
   return { saved, resolved, readOnly, legacy };
 }
 
-/** Published agents still logging to the old conversation type, once it has no notes field. */
-async function agentsLosingNotes(
-  tx: Tx,
-  workspaceId: string,
-  desired: SchemaState,
-  saved: WorkspaceBindingsInput,
-  conversation: string,
-  readOnly: ReadonlySet<string>,
-) {
-  const oldId = saved.conversation.object;
-  const oldType = desired.objects.find((o) => o.id === oldId);
-  if (oldType?.universalId === conversation) return [];
-  const agents = await tx<{ id: string; name: string }[]>`
-    select a.id, v.definition->>'name' as name
-    from voice_agents a join voice_agent_versions v
-      on v.workspace_id = a.workspace_id and v.id = a.active_version_id
-    join object_types o on o.workspace_id = a.workspace_id
-      and v.definition->>'event' in (o.id::text, o.universal_id::text)
-    where a.workspace_id = ${workspaceId} and o.id = ${oldId}
-      and v.definition->'voice'->>'record' is distinct from 'false'
-    order by name, a.id`;
-  if (!oldType || !agents.length) return agents;
-  const [settings] = await tx<{ notes_fields: Record<string, string> }[]>`
-    select notes_fields from recording_settings where workspace_id = ${workspaceId}`;
-  const override = settings?.notes_fields[oldId];
-  const keepsNotes = oldType.fields.some(
-    (f) => f.id && f.id === override && acceptsNotes(f, readOnly),
-  );
-  return keepsNotes ? [] : agents;
-}
-
 export async function reviewWorkspaceBindings(
   tx: Tx,
   workspaceId: string,
@@ -234,9 +203,6 @@ export async function reviewWorkspaceBindings(
     diff: {
       from: saved && namedSaved(current, saved),
       to: resolved.names,
-      affectedVoiceAgents: saved
-        ? await agentsLosingNotes(tx, workspaceId, desired, saved, conversation, readOnly)
-        : [],
     },
   };
 }

@@ -11,7 +11,7 @@ import { type QueryKey, useInfiniteQuery, useQuery, useQueryClient } from '@tans
 import { useMemo, useState } from 'react';
 import { api, useWorkspace } from '../../api/client.js';
 import { isTransientReadError, readWithStaleData } from '../../api/read-errors.js';
-import { jobObjects } from '../jobs/plain.js';
+import { jobObjects } from '../agents/plain.js';
 import { byCursor } from '../state.js';
 
 export const agentsKey = (workspaceId: string) => [workspaceId, 'agents'] as const;

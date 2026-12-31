@@ -11,7 +11,7 @@ import {
   type VerificationResult,
   verificationResultSchema,
 } from '@retainer/extension';
-import { type ClosedInvocation, closedKind, JOB_RUNNER_FUNCTION_ID } from '@retainer/shared';
+import { AGENT_RUNNER_FUNCTION_ID, type ClosedInvocation, closedKind } from '@retainer/shared';
 import { z } from 'zod';
 
 export const bundleSchema = z.strictObject({
@@ -231,7 +231,7 @@ export class DockerSandbox {
     for (const input of options.bundles) {
       const bundle = bundleSchema.parse(input);
       if (this.bundles.has(bundle.id)) throw new Error('duplicate bundle');
-      if (!options.apiContainer && bundle.functionIds.includes(JOB_RUNNER_FUNCTION_ID))
+      if (!options.apiContainer && bundle.functionIds.includes(AGENT_RUNNER_FUNCTION_ID))
         throw new Error('the job runner requires a local API container');
       const ids = [...bundle.functionIds, ...bundle.verifierFunctionIds];
       if (!ids.length || new Set(ids).size !== ids.length)
@@ -336,7 +336,8 @@ export class DockerSandbox {
     const bundle = this.bundles.get(bundleId);
     const closed = closedKind(invocation);
     const disconnected = verifying || closed?.connected === false;
-    const functionId = 'functionId' in invocation ? invocation.functionId : JOB_RUNNER_FUNCTION_ID;
+    const functionId =
+      'functionId' in invocation ? invocation.functionId : AGENT_RUNNER_FUNCTION_ID;
     if (
       !bundle ||
       bundle.releaseDigest !== invocation.releaseDigest ||

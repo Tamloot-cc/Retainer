@@ -5,9 +5,9 @@ import { skipToken, useMutation, useQuery, useQueryClient } from '@tanstack/reac
 import { Link, useNavigate, useSearch } from '@tanstack/react-router';
 import { useId, useMemo } from 'react';
 import { api, hasScope, useWorkspace } from '../../api/client.js';
+import { OperationFailure } from '../../ui/failure.js';
 import { ActionGroup, Button, Notice } from '../../ui/index.js';
 import { DraftCard } from '../agent/draft-card.js';
-import { OperationFailure } from '../automations/failure.js';
 import { DashboardView } from './dashboard-view.js';
 import { dashboardKey } from './keys.js';
 import { mergeDashboardBlocks, programTitle, sameDashboardProgram } from './program.js';

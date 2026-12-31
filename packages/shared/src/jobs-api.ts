@@ -1,20 +1,11 @@
 import { z } from 'zod';
 import type { Actor } from './actor.js';
-import type { AutomationContact } from './automations.js';
 import { normalizeEmail } from './domain.js';
 import { INPUT_SCHEMA_RULES } from './input-schema.js';
-import { JOB_RUNTIME_LIMITS, type JobPreviewEvidence } from './job-runtime.js';
-import { type JobStartAt, jobStartAt } from './job-start-time.js';
-import type { PageFields } from './pages.js';
-import type { CustomerOutcome } from './voice-agents.js';
-import {
-  type WhatsAppDeliveryStatus,
-  type WhatsAppTemplate,
-  whatsappTemplateContent,
-} from './whatsapp-templates.js';
+import { AGENT_RUNTIME_LIMITS } from './job-runtime.js';
+import { whatsappTemplateContent } from './whatsapp-templates.js';
 
 const jsonObject = z.record(z.string(), z.json());
-type JobJson = z.infer<typeof jsonObject>;
 
 export const toolRoleSchema = z.enum([
   'calendar_book',
@@ -23,8 +14,6 @@ export const toolRoleSchema = z.enum([
   'email_send',
 ]);
 export type ToolRole = z.infer<typeof toolRoleSchema>;
-
-export const jobPlanKind = z.enum(['one_off', 'shared']);
 export const jobState = z.enum(['running', 'waiting', 'needs_you', 'done', 'stopped', 'expired']);
 export const jobLimits = z.strictObject({
   maxRuns: z.int().positive().max(2_147_483_647),
@@ -225,10 +214,13 @@ export const jobPlanVersionInput = z.strictObject({
   source: z
     .string()
     .min(1)
-    .max(JOB_RUNTIME_LIMITS.sourceBytes)
-    .refine((source) => new TextEncoder().encode(source).length <= JOB_RUNTIME_LIMITS.sourceBytes, {
-      message: 'plan source exceeds 512 KiB',
-    }),
+    .max(AGENT_RUNTIME_LIMITS.sourceBytes)
+    .refine(
+      (source) => new TextEncoder().encode(source).length <= AGENT_RUNTIME_LIMITS.sourceBytes,
+      {
+        message: 'plan source exceeds 512 KiB',
+      },
+    ),
   inputSchema: jsonObject.describe(INPUT_SCHEMA_RULES),
   grantCeiling: jobGrantCeilingInput,
   limits: jobLimits,
@@ -257,7 +249,6 @@ export const jobSweepSpec = z.strictObject({
   reenter: jobReenter,
   maxStarts: z.int().min(1).max(JOB_SWEEP_MAX_STARTS).optional(),
 });
-export type JobSweepSpec = z.infer<typeof jobSweepSpec>;
 
 export const jobTriggerSource = z.discriminatedUnion('kind', [
   z.strictObject({
@@ -291,106 +282,6 @@ export const jobTriggerSource = z.discriminatedUnion('kind', [
 ]);
 export type JobTriggerSource = z.infer<typeof jobTriggerSource>;
 
-export const jobTriggerInput = z.strictObject({
-  expectedVersionId: z.uuid(),
-  mode: z.enum(['start', 'wake']),
-  source: jobTriggerSource,
-  keyMode: z.enum(['occurrence', 'record']).optional(),
-});
-export const jobTriggerDraft = jobTriggerInput.omit({ expectedVersionId: true });
-export const jobEditRouting = z.discriminatedUnion('kind', [
-  z.strictObject({ kind: z.literal('preserve') }),
-  z.strictObject({
-    kind: z.literal('replace'),
-    triggers: z.array(jobTriggerDraft).min(1).max(10),
-    pending: z.enum(['drain', 'discard']),
-  }),
-]);
-export type JobEditRouting = z.infer<typeof jobEditRouting>;
-export const jobTriggerPreviewInput = z.strictObject({ source: jobTriggerSource });
-export type JobTriggerPreviewInput = z.infer<typeof jobTriggerPreviewInput>;
-/** What a trigger's filter matches now (jobs-upgrade §7.3). */
-export type JobTriggerPreview = {
-  matched: number;
-  sample: { id: string; label: string | null }[];
-  wouldStart: number;
-};
-
-export const jobPrepareInput = z.strictObject({
-  expectedVersionId: z.uuid(),
-  focusRecordId: z.uuid().optional(),
-  input: jsonObject,
-  startAt: jobStartAt.optional(),
-});
-
-export const jobStartInput = jobPrepareInput.extend({
-  approvalProof: z.string().min(1).max(8192).optional(),
-});
-
-export const jobBulkPrepareInput = jobPrepareInput
-  .omit({ focusRecordId: true, startAt: true })
-  .extend({
-    recordIds: z.array(z.uuid()).min(1).max(50),
-  });
-
-export const jobBulkStartInput = jobBulkPrepareInput.extend({
-  approvalProof: z.string().regex(/^[a-f0-9]{64}$/),
-});
-export const jobBulkReviewConfirmInput = jobBulkStartInput.pick({ approvalProof: true });
-
-export const jobPreviewInput = jobPrepareInput.omit({ expectedVersionId: true, startAt: true });
-export const jobPlanControlInput = z.strictObject({ expectedVersionId: z.uuid() });
-export const jobRunNowInput = jobPlanControlInput.extend({ input: jsonObject });
-export const jobHeldInput = jobPlanControlInput.extend({ action: z.enum(['run', 'discard']) });
-export const jobApproveInput = z.strictObject({ expectedActiveVersionId: z.uuid().nullable() });
-export const jobConsentInput = z.strictObject({
-  bindingDigest: z.string().regex(/^[a-f0-9]{64}$/),
-});
-export const jobNoteInput = z.strictObject({ text: z.string().trim().min(1).max(4000) });
-export const jobRetryActionInput = z.strictObject({
-  expectedRequestHash: z.string().regex(/^[a-f0-9]{64}$/),
-  acknowledgeUnknown: z.literal(true),
-});
-
-const oneOffDraft = z.strictObject({
-  kind: z.literal('one_off'),
-  version: jobPlanVersionInput,
-  focusRecordId: z.uuid().optional(),
-  input: jsonObject,
-  startAt: jobStartAt.optional(),
-  revisesDraftId: z.uuid().optional(),
-});
-const sharedDraft = z.strictObject({
-  kind: z.literal('shared'),
-  version: jobPlanVersionInput,
-  triggers: z.array(jobTriggerDraft).max(10).optional(),
-  revisesDraftId: z.uuid().optional(),
-  routing: jobEditRouting.optional(),
-  target: z
-    .strictObject({ planId: z.uuid(), expectedActiveVersionId: z.uuid().nullable() })
-    .optional(),
-});
-
-export const jobAuthoringInput = z.discriminatedUnion('kind', [oneOffDraft, sharedDraft]);
-/** The tool also accepts the earlier shared-plan edit argument. */
-export const jobDraftInput = z.discriminatedUnion('kind', [
-  oneOffDraft,
-  sharedDraft.extend({ planId: z.uuid().optional() }),
-]);
-
-export const JOB_AUTHORING_TOOLS = [
-  'list_job_plans',
-  'get_job_plan',
-  'get_job_plan_for_edit',
-  'get_job_capabilities',
-  'prepare_job',
-  'get_job_draft_status',
-  'preview_job_plan',
-  'get_job_preview',
-] as const;
-
-export const jobDraftTriggerInput = z.strictObject({ index: z.int().min(0).max(9) });
-
 const jobDraftPhase = z.enum(['pending', 'superseded', 'withdrawn', 'approved', 'started']);
 
 export const jobDraftReference = z.strictObject({
@@ -405,25 +296,6 @@ export const jobDraftReference = z.strictObject({
   reviewPath: z.string(),
   reviewUrl: z.url().optional(),
 });
-
-export const jobDraftCard = z.discriminatedUnion('kind', [
-  z.strictObject({
-    kind: z.literal('job_start'),
-    planId: z.uuid(),
-    requestId: z.uuid(),
-    start: jobPrepareInput.omit({ startAt: true }),
-  }),
-  z.strictObject({
-    kind: z.literal('job_plan'),
-    planId: z.uuid(),
-    versionId: z.uuid(),
-    name: z.string().optional(),
-    goal: z.string(),
-    triggers: z.array(jobTriggerDraft).max(10).optional(),
-  }),
-]);
-
-export type JobPlanKind = z.infer<typeof jobPlanKind>;
 export type JobState = z.infer<typeof jobState>;
 export type JobLimits = z.infer<typeof jobLimits>;
 export const allowedSchema = z.discriminatedUnion('ok', [
@@ -431,8 +303,6 @@ export const allowedSchema = z.discriminatedUnion('ok', [
   z.object({ ok: z.literal(false), code: z.string() }),
 ]);
 export type Allowed = z.infer<typeof allowedSchema>;
-export const blockerSchema = z.object({ code: z.string(), text: z.string() });
-export type Blocker = z.infer<typeof blockerSchema>;
 const recordActionSchema = z.enum(['read', 'search', 'create', 'update', 'remember']);
 export type RecordAction = z.infer<typeof recordActionSchema>;
 const item = z.object({ text: z.string() });
@@ -485,35 +355,6 @@ export const accessItemSchema = z.discriminatedUnion('kind', [
   item.extend({ kind: z.literal('model') }),
 ]);
 export type AccessItem = z.infer<typeof accessItemSchema>;
-export const jobPowerChangeSchema = z.discriminatedUnion('code', [
-  item.extend({
-    code: z.enum([
-      'records',
-      'tools',
-      'model',
-      'calendar',
-      'calls',
-      'whatsapp',
-      'pages',
-      'acting_member',
-      'fence',
-      'record_action',
-      'action_kinds',
-      'input',
-      'stop_rule',
-      'send_gap',
-      'consent_again',
-      'start_rule',
-    ]),
-  }),
-  item.extend({
-    code: z.literal('limit'),
-    key: z.enum(['maxRuns', 'maxDays', 'maxSends', 'runSeconds']),
-    before: z.number(),
-    after: z.number(),
-  }),
-]);
-export type JobPowerChange = z.infer<typeof jobPowerChangeSchema>;
 export const jobGrantCeilingPresentation = jobGrantCeiling.extend({
   tools: z
     .array(jobGrantCeiling.shape.tools.element.extend({ role: toolRoleSchema.nullable() }))
@@ -522,158 +363,7 @@ export const jobGrantCeilingPresentation = jobGrantCeiling.extend({
 export type JobGrantCeiling = z.infer<typeof jobGrantCeilingPresentation>;
 export type JobAccountBinding = z.infer<typeof jobAccountBinding>;
 export type JobPlanVersionInput = z.input<typeof jobPlanVersionInput>;
-export type JobTriggerInput = z.infer<typeof jobTriggerInput>;
-export type JobPrepareInput = z.infer<typeof jobPrepareInput>;
-export type JobBulkPrepareInput = z.infer<typeof jobBulkPrepareInput>;
-export type JobBulkStartInput = z.infer<typeof jobBulkStartInput>;
-export type JobPreviewInput = z.infer<typeof jobPreviewInput>;
-export type JobRunNowInput = z.infer<typeof jobRunNowInput>;
-export type JobHeldInput = z.infer<typeof jobHeldInput>;
-export type JobHeldResult = { planId: string; status: 'active' | 'paused'; affectedJobs: number };
-/** The result of a control over all of a plan's jobs (jobs-upgrade §11.3). */
-export type JobPlanJobsResult = { planId: string; affectedJobs: number };
-export type JobPlanStats = {
-  live: Record<'running' | 'waiting' | 'needs_you', number>;
-  /** Live jobs that carry an error, whatever their state. */
-  failing: number;
-  ended: { state: 'done' | 'stopped' | 'expired'; outcome: string | null; count: number }[];
-  sendsLast30Days: number;
-  /** When the plan last sent or tried a send, done or unknown; null before its first. */
-  lastSendAt: string | null;
-};
-export type JobSweep = {
-  id: string;
-  triggerId: string;
-  tickAt: string;
-  matched: number;
-  started: number;
-  skippedLive: number;
-  skippedStop: number;
-  skippedReentry: number;
-  capped: number;
-  startedAt: string;
-  finishedAt: string | null;
-};
 export type JobRecordActionConfig = z.infer<typeof jobRecordActionConfig>;
-export type JobRecordAction = JobRecordActionConfig & { planId: string; versionId: string };
-export type JobStartInput = z.infer<typeof jobStartInput>;
-export type JobRetryActionInput = z.infer<typeof jobRetryActionInput>;
-export type JobDraftInput = z.infer<typeof jobDraftInput>;
-export type JobDraftCard = z.infer<typeof jobDraftCard>;
-export type JobAuthoringInput = z.infer<typeof jobAuthoringInput>;
-export type JobDraftReference = z.infer<typeof jobDraftReference>;
-export type JobDraftStatus = JobDraftReference & {
-  state: z.infer<typeof jobDraftPhase>;
-  successor?: JobDraftReference;
-  startAt?: JobStartAt;
-};
-export type JobPlanAuthoring = {
-  planId: string;
-  activeVersionId: string | null;
-  versionId: string;
-  definition: JobPlanVersionInput;
-};
-
-export type JobDraftReview = JobDraftStatus & {
-  kind: JobPlanKind;
-  version: JobPlanVersion & { source: string };
-  baseVersionId: string | null;
-  activeVersionId: string | null;
-  stale: boolean;
-  member: { id: string; name: string };
-  accounts: string[];
-  start: { requestId: string; input: JobPrepareInput; focusLabel: string | null } | null;
-  startedJobId: string | null;
-  triggers: JobTrigger[];
-  proposals: {
-    index: number;
-    input: z.infer<typeof jobTriggerDraft>;
-    triggerId: string | null;
-    line?: string;
-    overlaps?: boolean;
-    conflictingPlanId?: string;
-  }[];
-  /** Live jobs of a shared plan that will continue on this version once it is approved. */
-  liveJobs?: number;
-  publisherBlocker?: Blocker;
-  separateDecisions?: boolean;
-  reusableConsent?: boolean;
-  automationRequestId?: string;
-  newPower?: JobPowerChange[];
-  consentRequest?: 'requested' | 'declined' | null;
-  routing?: {
-    kind: JobEditRouting['kind'];
-    pending?: 'drain' | 'discard' | undefined;
-    work: { captured: number; sweeps: number; lateCalls: number; unread: boolean };
-  };
-  canStart: boolean;
-  canApprove: boolean;
-  canActivate: boolean;
-  canPreview: boolean;
-  canDecline: boolean;
-  canUndo: boolean;
-};
-
-/** Whether earlier start rules still have work waiting to be dispatched. */
-export const hasRoutingWork = (work: NonNullable<JobDraftReview['routing']>['work']) =>
-  work.captured > 0 || work.sweeps > 0 || work.lateCalls > 0 || work.unread;
-
-export type JobCapabilities = {
-  timeZone: string;
-  objects: {
-    id: string;
-    name: string;
-    event: boolean;
-    fields: { key: string; name: string; type: string }[];
-  }[];
-  member: { id: string; name: string } | null;
-  model: boolean;
-  agent: boolean;
-  /** Calendar availability can be granted (`grantCeiling.calendar`). */
-  calendar: boolean;
-  /** Who can phone people and from which numbers (`grantCeiling.calls`). Null where calls are not set up. */
-  calls: {
-    agents: { agentId: string; name: string; voiceVersionId: string }[];
-    numbers: { numberId: string; number: string; answeredBy: string | null }[];
-  } | null;
-  inboundCalls:
-    | {
-        agentId: string;
-        voiceVersionId: string;
-        lineId: string;
-        objectTypeId: string;
-        focus: { objectTypeId: string };
-        name: string;
-        number: string;
-      }[]
-    | null;
-  messages?: {
-    numbers: { numberId: string; number: string; agent: string }[];
-    templates: WhatsAppTemplate[];
-  };
-  /** Published pages a plan may make links to (`grantCeiling.pages`), and what fills each one. */
-  pages: ({ id: string; title: string } & PageFields)[];
-  tools: (JobGrantCeiling['tools'][number] & {
-    label: string;
-    inputSchema: unknown;
-    outputSchema: unknown;
-    account: JobAccountBinding | null;
-  })[];
-};
-
-export type JobPlan = {
-  id: string;
-  kind: JobPlanKind;
-  status: 'draft' | 'active' | 'paused' | 'archived';
-  /** Why a paused plan is paused: an admin, or five jobs that failed with no success between them. */
-  pausedReason?: 'admin' | 'failures' | null;
-  activeVersionId: string | null;
-  /** The name and description of the active version, or of the latest one before approval. */
-  name: string | null;
-  description: string | null;
-  goal: string | null;
-  createdAt: string;
-};
 
 export type JobPlanVersion = Omit<
   JobPlanVersionInput,
@@ -708,173 +398,6 @@ export type JobPlanVersion = Omit<
   createdBy?: { type: Actor['type']; name: string | null };
 };
 
-export type JobTrigger = Omit<JobTriggerInput, 'expectedVersionId'> & {
-  id: string;
-  status: 'enabled' | 'disabled' | 'blocked';
-  /** Why a blocked trigger is blocked, such as `invalid_filter`. */
-  blockedCode?: string;
-  sourceLabel?: string;
-  lastSkippedReason?: string;
-};
-
-export type JobPlanDetail = JobPlan & {
-  operatorPauses?: { at: string; actor: Actor; reason: string }[];
-  heldInboundCalls?: number;
-  /** The agent this plan belongs to. While it is paused, the plan's work waits. */
-  agent?: { id: string; name: string; paused: boolean };
-  versions: JobPlanVersion[];
-  triggers: JobTrigger[];
-  /** Plan detail includes whether the caller can edit, withdraw, or archive the plan. */
-  canEdit?: boolean;
-  actions: { retry: Allowed; stop: Allowed };
-};
-
-export type JobStartReceipt = { jobId: string; receiptId: string };
-export type JobBulkStartReceipt = { items: (JobStartReceipt & { recordId: string })[] };
-export type JobBulkReviewLink = {
-  reviewId: string;
-  planId: string;
-  versionId: string;
-  path: string;
-};
-export type JobBulkReview = JobBulkReviewLink & {
-  input: JobBulkPrepareInput;
-  expiresAt: string;
-  status: 'pending' | 'confirmed' | 'expired';
-  receipt: JobBulkStartReceipt | null;
-};
-export type PreparedJobBatch = Omit<PreparedJob, 'focus'> & {
-  records: { requestedId: string; id: string; label: string | null }[];
-  /** Stable across input edits, but changes when the reviewed authority or records change. */
-  scopeProof?: string;
-};
-export type JobPreviewReport = {
-  id: string;
-  planId: string;
-  versionId: string;
-  name: string;
-  goal: string;
-  completionCriteria: string;
-  permissions: string[];
-  focusRecordId: string | null;
-  status: 'queued' | 'running' | JobPreviewEvidence['status'];
-  evidence: JobPreviewEvidence | null;
-  problems: string[];
-};
-
-export type PreparedJob = {
-  planId: string;
-  versionId: string;
-  approvalProof: string;
-  name: string;
-  description: string | null;
-  goal: string;
-  completionCriteria: string;
-  source?: string;
-  instructions?: string;
-  focus: { id: string; label: string | null } | null;
-  member: { id: string; name: string };
-  accounts: { label: string; provider: string }[];
-  permissions: string[];
-  access: AccessItem[];
-  limits: JobLimits;
-  input: JobJson;
-  startAt?: JobStartAt;
-};
-
-export type JobError = {
-  /**
-   * The last failed run's code, `job_authority_lost` when the job has no access, or
-   * `job_version_refused` when its plan changed and the member it acts for has not approved that.
-   */
-  code: string;
-  since: string;
-  /** Failed runs in a row. */
-  failedRuns: number;
-  /**
-   * When it tries again by itself; news, such as a reply, can bring it forward.
-   * Null while it is trying, and while its automation is paused.
-   */
-  nextTryAt: string | null;
-};
-
-export type JobView = {
-  id: string;
-  planId: string;
-  versionId: string;
-  name: string;
-  description: string | null;
-  goal: string;
-  focus: { id: string; label: string | null } | null;
-  state: JobState;
-  actions: { retry: Allowed };
-  /** Why a job ended, in the server's words. */
-  stateReason: string | null;
-  /** What went wrong with a live job. It keeps trying; a run that succeeds clears it. */
-  error: JobError | null;
-  startedBy: Actor;
-  startedAt: string;
-  startAt?: JobStartAt;
-  startStatus?: 'scheduled' | 'queued' | 'missed_start';
-  missedStartAcknowledgedAt?: string;
-  endedAt: string | null;
-  outcome: string | null;
-  /** The next look: when the job wakes by itself, and why. */
-  timer: { at: string; reason: string } | null;
-  /** On one job and in a plan's list: the latest run's own words on where it stands. */
-  standing?: string | null;
-  /** On one job and in a plan's list: the last email, message or call with the person. */
-  lastContact?: Pick<AutomationContact, 'channel' | 'direction' | 'at'> | null;
-};
-
-export type JobDetail = JobView & {
-  completionCriteria: string;
-  access: AccessItem[];
-  expiresAt: string;
-  question: JobQuestion | null;
-  notes: JobJson;
-  limits: JobLimits;
-  runsStarted: number;
-  /** Runs that count toward `limits.maxRuns`. A failed run does not. */
-  runsUsed: number;
-  sendCount: number;
-  /** The job may call people, so its sends include calls. */
-  calls: boolean;
-  canControl: boolean;
-  canManageSchedule?: boolean;
-  canMakeReusable?: boolean;
-  automationPlanId?: string;
-  voiceId?: string;
-};
-
-export type JobRunView = {
-  id: string;
-  number: number;
-  /** The plan version this run used. */
-  versionId?: string | null;
-  state: 'leased' | 'retry_due' | 'settled' | 'failed' | 'fenced';
-  claimedAt: string;
-  finishedAt: string | null;
-  logLine: string | null;
-  changed: boolean | null;
-  failureCode: string | null;
-  /**
-   * What woke the run, one entry per kind of delivery it handled. `source`
-   * says where a start came from (`manual_start`, `manual_schedule`,
-   * `schedule`, `record_change`, `record_event`, `inbound_call`); it is null otherwise.
-   */
-  woke: { kind: JobDeliveryKind; source: string | null }[];
-  /** How the run ended, as its report said. Null until it settles. */
-  ending: JobRunEnding | null;
-  /** Set when the run was the job's last because a limit was reached. */
-  finalReason: 'time_limit' | 'run_limit' | null;
-  /**
-   * The job's state once this run settled, which can differ from its ending: a
-   * finish with news waiting runs again, and a send refused by the stop rule stops it.
-   */
-  settledState: JobState | null;
-};
-
 export type JobDeliveryKind =
   | 'start'
   | 'reply'
@@ -886,45 +409,3 @@ export type JobDeliveryKind =
   | 'call'
   | 'whatsapp_failure'
   | 'expiry';
-
-export type JobRunEnding =
-  | { kind: 'wait'; next: { at: string; reason: string } | null }
-  | { kind: 'ask'; question: string; next: { at: string; reason: string } | null }
-  | { kind: 'finish'; outcome: string };
-
-export type JobActionDetail = { text: string } & (
-  | { kind: 'calendar_book'; start: string | null; end: string | null; title: string | null }
-  | { kind: 'calendar_move'; from: string | null; to: string | null; title: string | null }
-  | { kind: 'calendar_cancel'; start: string | null; title: string | null }
-  | { kind: 'email_send'; to: string[]; subject: string | null }
-  | { kind: 'whatsapp'; to: string | null; template: string | null }
-  | { kind: 'call'; to: string | null }
-);
-
-export type JobActionView = {
-  id: string;
-  /** The run that first asked for the action. */
-  runId: string;
-  operation: string;
-  tool?: { registrationId: string; role: ToolRole | null };
-  detail?: JobActionDetail;
-  effectClass: 'read' | 'write' | 'send';
-  status: 'pending' | 'done' | 'failed' | 'unknown';
-  createdAt: string;
-  finishedAt: string | null;
-  errorCode: string | null;
-  retryRequestHash: string | null;
-  /** On a WhatsApp message: its delivery, and its event, once logged. */
-  whatsapp?: { status: WhatsAppDeliveryStatus; eventId: string | null; reason: string | null };
-  /** On a phone call: how it went, once it ended, and its event, once logged. */
-  call?: { outcome: CustomerOutcome | null; eventId: string | null };
-};
-
-export type JobQuestion = {
-  id: string;
-  job: { id: string; name: string; description: string | null; goal: string } | null;
-  record: { id: string; label: string | null } | null;
-  question: string;
-  options: string[];
-  createdAt: string;
-};

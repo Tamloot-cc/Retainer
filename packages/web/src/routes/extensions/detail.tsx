@@ -17,6 +17,7 @@ import { useAccount } from '../../accounts/context.js';
 import { api, canMutate, useWorkspace } from '../../api/client.js';
 import { formatFor } from '../../locales/format.js';
 import { ActorBadge } from '../../provenance/index.js';
+import { OperationFailure } from '../../ui/failure.js';
 import {
   Badge,
   Button,
@@ -45,7 +46,6 @@ import {
   ReviewIcon,
 } from '../../ui/review.js';
 import { usePageShortcuts } from '../../ui/shortcut-page.js';
-import { OperationFailure } from '../automations/failure.js';
 import { failedToLoad, QueryError, useView } from '../state.js';
 import { BindingSummary } from './bindings.js';
 import { ExtensionIcon } from './branding.js';

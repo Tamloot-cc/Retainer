@@ -1,17 +1,17 @@
-import type { Sql } from '../db/client.js';
-import { inWorkspace, jsonValue, type Tx } from '../db/tx.js';
-import { AppError } from '../errors.js';
-import { readAction, refuseReserved } from '../job-runtime/actions.js';
-import { admitJob } from '../job-runtime/authority.js';
-import { lockJobThread } from '../job-runtime/delivery.js';
-import { testOf } from '../job-runtime/state.js';
+import { readAction, refuseReserved } from '../assignment-runtime/actions.js';
+import { admitJob } from '../assignment-runtime/authority.js';
+import { lockJobThread } from '../assignment-runtime/delivery.js';
+import { testOf } from '../assignment-runtime/state.js';
 import {
+  type AssignmentLease,
   type JobAction,
-  type JobLease,
   type JobThreadIdentity,
   type Json,
   liveJobStates,
-} from '../job-runtime/types.js';
+} from '../assignment-runtime/types.js';
+import type { Sql } from '../db/client.js';
+import { inWorkspace, jsonValue, type Tx } from '../db/tx.js';
+import { AppError } from '../errors.js';
 
 /**
  * Whose conversation it is (agents-rebuild-step-3 §5.1). An address is a
@@ -36,7 +36,7 @@ export type AddressOwner = {
   goal: string | null;
 };
 
-/** Whether the row `t` of `job_threads` is an address. The rest are email threads. */
+/** Whether the row `t` of `assignment_threads` is an address. The rest are email threads. */
 export const isAddress = (tx: Tx) => tx`t.provider=any(${[...ADDRESS_CHANNELS]}::text[])`;
 
 const identity = ({ channel, numberId, person }: Address): JobThreadIdentity => ({
@@ -71,11 +71,11 @@ export async function addressOwner(
   workspaceId: string,
   { channel, numberId, person }: Pick<Address, 'channel' | 'numberId' | 'person'>,
 ): Promise<AddressOwner | undefined> {
-  const [row] = await tx<AddressOwner[]>`select j.id as "jobId",j.plan_id as "planId",
+  const [row] = await tx<AddressOwner[]>`select j.id as "jobId",j.agent_id as "planId",
       v.name as agent,j.input->>'goal' as goal
-    from job_threads t join jobs j on j.workspace_id=t.workspace_id and j.id=t.job_id
-      join job_plans p on p.workspace_id=j.workspace_id and p.id=j.plan_id
-      join job_plan_versions v on v.workspace_id=p.workspace_id and v.id=p.active_version_id
+    from assignment_threads t join assignments j on j.workspace_id=t.workspace_id and j.id=t.assignment_id
+      join agents p on p.workspace_id=j.workspace_id and p.id=j.agent_id
+      join agent_versions v on v.workspace_id=p.workspace_id and v.id=p.active_version_id
     where t.workspace_id=${workspaceId} and t.provider=${channel} and t.account_id=${numberId}
       and t.provider_thread_id=${person} and ${owns(tx)}`;
   return row;
@@ -90,14 +90,14 @@ async function takeOne(
 ) {
   const { provider, accountId, providerThreadId } = identity(address);
   const binding = { provider, numberId: address.numberId, number: address.number };
-  await tx`insert into job_threads(workspace_id,provider,account_id,provider_thread_id,job_id,
+  await tx`insert into assignment_threads(workspace_id,provider,account_id,provider_thread_id,assignment_id,
       first_action_id,account_binding)
     values(${workspaceId},${provider},${accountId},${providerThreadId},${jobId},${actionId},
       ${tx.json(jsonValue(binding))})
     on conflict (workspace_id,provider,account_id,provider_thread_id) do update
-      set job_id=excluded.job_id,first_action_id=excluded.first_action_id,
+      set assignment_id=excluded.assignment_id,first_action_id=excluded.first_action_id,
         account_binding=excluded.account_binding
-      where job_threads.job_id<>excluded.job_id`;
+      where assignment_threads.assignment_id<>excluded.assignment_id`;
 }
 
 /**
@@ -116,9 +116,9 @@ export async function takeAddress(
   await takeOne(tx, workspaceId, address, jobId, actionId);
   for (const channel of ADDRESS_CHANNELS) {
     if (channel === address.channel) continue;
-    const [usable] = await tx`select 1 from jobs j
-      join job_plans p on p.workspace_id=j.workspace_id and p.id=j.plan_id
-      join job_plan_versions v on v.workspace_id=p.workspace_id and v.id=p.active_version_id
+    const [usable] = await tx`select 1 from assignments j
+      join agents p on p.workspace_id=j.workspace_id and p.id=j.agent_id
+      join agent_versions v on v.workspace_id=p.workspace_id and v.id=p.active_version_id
       where j.workspace_id=${workspaceId} and j.id=${jobId}
         and v.definition#>>array['channels',${channel}::text,'numberId']=${address.numberId}`;
     const other = { ...address, channel };
@@ -148,18 +148,18 @@ async function releaseOne(
   { jobId, actionId }: { jobId: string; actionId: string },
 ) {
   const { provider, accountId, providerThreadId } = identity(address);
-  await tx`delete from job_threads t where t.workspace_id=${workspaceId}
+  await tx`delete from assignment_threads t where t.workspace_id=${workspaceId}
     and t.provider=${provider} and t.account_id=${accountId}
-    and t.provider_thread_id=${providerThreadId} and t.job_id=${jobId}
+    and t.provider_thread_id=${providerThreadId} and t.assignment_id=${jobId}
     and t.first_action_id=${actionId}
-    and not exists(select 1 from job_inbox i where i.workspace_id=t.workspace_id
-      and i.job_id=t.job_id and i.payload->>'channel'=${address.channel}
+    and not exists(select 1 from assignment_inbox i where i.workspace_id=t.workspace_id
+      and i.assignment_id=t.assignment_id and i.payload->>'channel'=${address.channel}
       and i.payload->>'from'=${address.person})
     and not exists(select 1 from customer_conversations c where ${address.channel === 'phone'}
-      and c.workspace_id=t.workspace_id and c.job_id=t.job_id and c.direction='inbound'
+      and c.workspace_id=t.workspace_id and c.assignment_id=t.assignment_id and c.direction='inbound'
       and c.from_number_id=${address.numberId} and c.caller_number=${address.person})
-    and not exists(select 1 from job_actions a where a.workspace_id=t.workspace_id
-      and a.job_id=t.job_id and a.id<>${actionId} and a.effect_class='send'
+    and not exists(select 1 from assignment_actions a where a.workspace_id=t.workspace_id
+      and a.assignment_id=t.assignment_id and a.id<>${actionId} and a.effect_class='send'
       and a.dispatch_state='submitted' and a.status<>'failed'
       and a.resolved_input->>'numberId'=${address.numberId}
       and a.resolved_input->>'to'=${address.person})`;
@@ -176,10 +176,10 @@ export async function ownedAddresses(
   if (test) return test.addresses ?? [];
   return tx<Address[]>`select t.provider as channel,t.account_id as "numberId",
       t.account_binding->>'number' as number,t.provider_thread_id as person
-    from job_threads t join jobs j on j.workspace_id=t.workspace_id and j.id=t.job_id
-      join job_plans p on p.workspace_id=j.workspace_id and p.id=j.plan_id
-      join job_plan_versions v on v.workspace_id=p.workspace_id and v.id=p.active_version_id
-    where t.workspace_id=${workspaceId} and t.job_id=${jobId}
+    from assignment_threads t join assignments j on j.workspace_id=t.workspace_id and j.id=t.assignment_id
+      join agents p on p.workspace_id=j.workspace_id and p.id=j.agent_id
+      join agent_versions v on v.workspace_id=p.workspace_id and v.id=p.active_version_id
+    where t.workspace_id=${workspaceId} and t.assignment_id=${jobId}
       and ${isAddress(tx)} and ${owns(tx)}
     order by t.created_at,t.provider,t.provider_thread_id`;
 }
@@ -198,7 +198,7 @@ export class SendRefused extends AppError {
 /** Keeps why a send was not granted, unless another request has settled or sent it meanwhile. */
 export const refuseSend = (
   sql: Sql,
-  lease: JobLease,
+  lease: AssignmentLease,
   actionId: string,
   { code, message, told }: SendRefused,
 ): Promise<JobAction> =>

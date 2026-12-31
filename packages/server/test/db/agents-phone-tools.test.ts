@@ -1,7 +1,7 @@
 import type { AgentDefinition } from '@retainer/shared';
 import { describe, expect, it } from 'vitest';
+import { routeJobDelivery } from '../../src/assignment-runtime/delivery.js';
 import { inWorkspace } from '../../src/db/tx.js';
-import { routeJobDelivery } from '../../src/job-runtime/delivery.js';
 import { callTo, phoneWorld } from '../helpers/agent-calls.js';
 import { codeWorld } from '../helpers/agent-code.js';
 import { newPhone } from '../helpers/agent-whatsapp.js';
@@ -51,7 +51,7 @@ async function onTheLine(
   );
   const from = newPhone();
   const speaker = await required(await w.ring(from)).claim();
-  const id = required((await w.jobs(agent.id))[0]).id;
+  const id = required((await w.assignments(agent.id))[0]).id;
   const titles = async () =>
     (
       await w.owner<{ label: string }[]>`select r.label from records r join object_types o
@@ -66,7 +66,7 @@ describe('the built-in tools', () => {
     const w = await phoneWorld(db);
     const agent = await w.agent({ ...w.answers({ tools: ['upsert_record'] }), tools: ['search'] });
     const speaker = await required(await w.ring(newPhone())).claim();
-    const id = required((await w.jobs(agent.id))[0]).id;
+    const id = required((await w.assignments(agent.id))[0]).id;
     expect(speaker.session.tools.map(({ name }) => name)).toEqual(['upsert_record']);
     const write = { object: 'task', values: { title: 'Call back' } };
     const answers = await Promise.all([
@@ -248,7 +248,7 @@ describe('a function', () => {
     const speaker = await required(await w.ring(from)).claim();
     const answer = await speaker.act('write', {});
     expect(answer.outcome).toBe('refused');
-    const [job] = await w.jobs(agent.id);
+    const [job] = await w.assignments(agent.id);
     expect((await w.actions(required(job).id)).find(({ step }) => step === 'send')).toMatchObject({
       status: 'failed',
       error_code: 'call_in_progress',
@@ -367,7 +367,7 @@ describe('a routine', () => {
     );
     w.work();
     await (await required(await w.ring(from)).claim()).finish();
-    const id = required((await w.jobs(agent.id))[0]).id;
+    const id = required((await w.assignments(agent.id))[0]).id;
     await w.run(id, [call('wait', { for: 'reply', note: 'Waiting.' })]);
     await inWorkspace(w.sql, w.workspaceId, (tx) =>
       routeJobDelivery(tx, w.workspaceId, {

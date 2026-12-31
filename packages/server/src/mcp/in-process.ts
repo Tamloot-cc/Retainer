@@ -1,15 +1,12 @@
 import { type AuthInfo, createMcpHandler } from '@modelcontextprotocol/server';
 import type { Agents } from '../agents/service.js';
-import type { Automations } from '../automations/service.js';
 import type { BuildSurface } from '../builds/service.js';
 import type { Caller } from '../caller.js';
 import type { Sql } from '../db/client.js';
 import type { ExtensionCatalog } from '../extensions/catalog.js';
 import type { FileStorage } from '../file-storage/contract.js';
 import { log } from '../log.js';
-import type { AutomationAvailability } from '../reads/automations.js';
 import { createMcpServer } from './server.js';
-import type { JobDraftTools } from './tools/jobs.js';
 
 export type InProcessMcpOptions = {
   extensionCatalog?: ExtensionCatalog | undefined;
@@ -18,10 +15,7 @@ export type InProcessMcpOptions = {
   inboxDomain?: string | undefined;
   fileStorage?: FileStorage | undefined;
   fileQuota?: number | undefined;
-  jobs?: JobDraftTools | undefined;
-  automationAvailability?: AutomationAvailability | undefined;
-  automations?: Automations | undefined;
-  /** Agents of the rebuild, when `RETAINER_AGENTS` is on. */
+  /** Agents of the rebuild, when the model and worker are configured. */
   agents?: Agents | undefined;
   publicOrigin?: string | undefined;
   pagesOrigin?: string | undefined;

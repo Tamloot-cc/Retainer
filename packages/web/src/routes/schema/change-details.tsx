@@ -76,14 +76,6 @@ export function WorkspaceBindingChanges({ diff }: { diff: WorkspaceBindingsDiff 
       <p className="text-sm">
         <Trans>Proposed: {destinations(diff.to, i18n)}</Trans>
       </p>
-      {diff.affectedVoiceAgents.length > 0 && (
-        <p className="text-sm">
-          <Trans>
-            Calling automations that would stop saving notes:{' '}
-            {diff.affectedVoiceAgents.map((agent) => agent.name).join(', ')}
-          </Trans>
-        </p>
-      )}
     </Stack>
   );
 }

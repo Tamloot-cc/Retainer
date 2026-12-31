@@ -1,8 +1,6 @@
 import {
-  type ActivityJob,
   type Actor,
   CALENDAR_ENTRY_TYPE_ID,
-  type JobState,
   RECORD_ACTIVITY_KINDS,
   type RecordActivityItem,
   type RecordActivityPage,
@@ -19,8 +17,7 @@ import { after, page } from '../db/pagination.js';
 import type { Tx } from '../db/tx.js';
 import { eventDetails } from '../memory/event-links.js';
 import { eventHistory, eventReferences, viaOf } from '../memory/events.js';
-import { jobRows } from '../reads/jobs.js';
-import { memberNames, recordMembers } from '../records/members.js';
+import { memberNames } from '../records/members.js';
 import { findLiveRecord } from '../records/read.js';
 import { referenceRows } from '../records/references.js';
 import type { CompiledSchema } from '../schema/compiled.js';
@@ -42,13 +39,11 @@ type Row = { id: string; at: Date; stamp: string } & (
         rank: number;
         field_id: string | null;
         via_record_id: string | null;
-        job: ActivityJob | null;
       };
     }
   | { kind: 'field_change'; meta: null }
   | { kind: 'entry'; meta: { rank: number; through: string | null } }
   | { kind: 'comment'; meta: { body: string; author: Actor } }
-  | { kind: 'job'; meta: { job: ActivityJob; summary: string; state: JobState } }
 );
 
 /** Match schema labels and values without indexing the keys of composite values. */
@@ -85,30 +80,22 @@ export async function recordActivity(
   caller: Caller,
   id: string,
   input: z.infer<typeof activityInput>,
-  jobsAvailable: boolean,
 ): Promise<RecordActivityPage> {
   const ws = caller.workspaceId;
   const record = await findLiveRecord(tx, ws, schema, id);
   const rid = record.id;
   const { limit, channel, q, cursor } = input;
   const kinds = new Set(input.types ?? RECORD_ACTIVITY_KINDS);
-  const jobs = jobsAvailable && kinds.has('job');
   const branches: Fragment[] = [];
   const matches = (text: Fragment) =>
     q ? tx`strpos(lower(${text}),lower(${q}::text))>0` : tx`true`;
   const older = (at: Fragment, key: Fragment) => after(tx, at, key, cursor, true);
-  // Keep only a visible job's public label. Never infer access from the contact or call.
-  const jobRef = tx`jsonb_build_object('id',j.id,'name',j.name)`;
-  if (kinds.has('event') || jobs) {
+  if (kinds.has('event')) {
     const history = eventHistory(tx, schema, ws, rid, {
       where: (at, key) =>
         tx`${older(at, key)} and ${channel ? tx`e.channel=${channel}` : tx`true`}`,
       ...(!q && kinds.has('event') ? { limit: limit + 1 } : {}),
     });
-    const calls = jobsAvailable
-      ? tx`left join customer_conversations c on c.workspace_id=${ws} and c.event_id=h.event_id
-      left join (${jobRows(tx, caller)}) j on j.id=c.job_id`
-      : tx``;
     // Search only the rendered title (an event's label) and summary, whose key is schema-defined.
     const summary = tx`case r.object_type_id ${schema.eventTypeIds
       .map((type) => {
@@ -117,12 +104,10 @@ export async function recordActivity(
       })
       .reduce((a, b) => tx`${a} ${b}`, tx`when null::uuid then null::text`)} end`;
     branches.push(tx`select 'event' as kind,h.event_id as id,h.occurred_at as at,
-      jsonb_build_object('rank',h.rank,'field_id',h.field_id,'via_record_id',h.via_record_id,
-       'job',${jobsAvailable ? tx`case when j.id is not null then ${jobRef} end` : tx`null::jsonb`}) as meta
-      from ${history} h ${calls}
+      jsonb_build_object('rank',h.rank,'field_id',h.field_id,'via_record_id',h.via_record_id) as meta
+      from ${history} h
       ${q ? tx`join records r on r.id=h.event_id join event_records ev on ev.record_id=h.event_id` : tx``}
-      where ${kinds.has('event') ? tx`true` : tx`j.id is not null`}
-      and ${matches(tx`concat_ws(' ',r.label,${summary},replace(ev.channel,'_',' '),${jobsAvailable ? tx`j.name` : tx`null`})`)}`);
+      where ${matches(tx`concat_ws(' ',r.label,${summary},replace(ev.channel,'_',' '))`)}`);
   }
   if (!channel && kinds.has('entry') && schema.objectsByUniversalId.has(CALENDAR_ENTRY_TYPE_ID)) {
     branches.push(tx`select 'entry' as kind,e.record_id as id,e.starts_at as at,
@@ -145,21 +130,6 @@ export async function recordActivity(
       jsonb_build_object('body',c.body,'author',c.author) as meta from comments c
       where c.workspace_id=${ws} and c.record_id=${rid} and c.deleted_at is null
       and ${older(tx`c.created_at`, tx`c.id`)} and ${matches(tx`concat_ws(' ',c.body,c.author->>'name')`)}`);
-  }
-  if (!channel && jobs) {
-    // A wait that only placed a call is represented by the call. A subsequent
-    // decision (completion, request for help) is a distinct result.
-    const summary = tx`coalesce(nullif(u.reported_ending->>'outcome',''),nullif(u.reported_ending->>'question',''),nullif(u.reported_ending#>>'{next,reason}',''),'')`;
-    branches.push(tx`select 'job' as kind,u.id,u.finished_at as at,
-      jsonb_build_object('job',${jobRef},'summary',${summary},'state',coalesce(u.settlement_result->>'state',j.state)) as meta
-      from (${jobRows(tx, caller)}) j join job_runs u on u.workspace_id=${ws} and u.job_id=j.id
-      where j.focus_record_id in (select id from records
-        where workspace_id=${ws} and (id=${rid} or merged_into_id=${rid})) and u.state='settled' and u.finished_at is not null
-      and ${older(tx`u.finished_at`, tx`u.id`)} and ${matches(tx`concat_ws(' ',j.name,${summary})`)}
-      and (u.reported_ending->>'kind' in ('finish','ask') or
-        (u.changed and not exists (select 1 from job_actions a join customer_conversations c
-          on c.workspace_id=a.workspace_id and c.job_action_id=a.id
-          where a.workspace_id=u.workspace_id and a.first_run_id=u.id and c.event_id is not null)))`);
   }
   const rows = branches.length
     ? await tx<Row[]>`
@@ -195,7 +165,6 @@ export async function recordActivity(
         via: viaOf(schema, row.meta),
         kind: 'event' as const,
         at,
-        ...(row.meta.job ? { job: row.meta.job } : {}),
       };
       attached.push(item);
       items.push(item);
@@ -205,8 +174,6 @@ export async function recordActivity(
     } else if (row.kind === 'field_change') {
       const value = values.get(row.id);
       if (value) items.push(value);
-    } else if (row.kind === 'job') {
-      items.push({ kind: 'job', id: row.id, at, ...row.meta });
     } else {
       items.push({ kind: 'comment', id: row.id, at, ...row.meta });
     }

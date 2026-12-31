@@ -1,6 +1,6 @@
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
-import { JOB_RUNNER_FUNCTION_ID, JOB_RUNNER_REGISTRATION_ID } from '@retainer/shared';
+import { AGENT_RUNNER_FUNCTION_ID, AGENT_RUNNER_REGISTRATION_ID } from '@retainer/shared';
 import { expect, test, vi } from 'vitest';
 import { loadConfig } from '../../src/config.js';
 import { ExtensionCatalog } from '../../src/extensions/catalog.js';
@@ -192,7 +192,7 @@ test('Lambda status checks every distinct packaged target and its release and ro
   expect(aws.send).not.toHaveBeenCalled();
 });
 
-test.each([['job-runner', JOB_RUNNER_REGISTRATION_ID, JOB_RUNNER_FUNCTION_ID]])(
+test.each([['job-runner', AGENT_RUNNER_REGISTRATION_ID, AGENT_RUNNER_FUNCTION_ID]])(
   'Lambda status probes the pinned %s as a job function',
   async (name, registrationId, functionId) => {
     const prefix = 'arn:aws:lambda:eu-central-1:123456789012:function:retainer-ext-';

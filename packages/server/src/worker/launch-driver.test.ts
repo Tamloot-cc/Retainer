@@ -1,8 +1,8 @@
 import { createServer } from 'node:http';
 import { setTimeout as delay } from 'node:timers/promises';
 import {
-  JOB_RUNNER_FUNCTION_ID,
-  JOB_RUNNER_REGISTRATION_ID,
+  AGENT_RUNNER_FUNCTION_ID,
+  AGENT_RUNNER_REGISTRATION_ID,
   JOB_SDK_VERSION,
 } from '@retainer/shared';
 import { expect, it } from 'vitest';
@@ -11,10 +11,9 @@ import { LauncherDriver } from './launch-driver.js';
 it('waits for the launcher to send the job result and obeys the execution signal', async () => {
   const token = 'a'.repeat(32);
   const digest = 'a'.repeat(64);
-  const runId = 'a3b22be0-4f1c-4f86-aa56-86489e629012';
   const executable = {
-    registrationId: JOB_RUNNER_REGISTRATION_ID,
-    functionId: JOB_RUNNER_FUNCTION_ID,
+    registrationId: AGENT_RUNNER_REGISTRATION_ID,
+    functionId: AGENT_RUNNER_FUNCTION_ID,
     releaseDigest: digest,
     packageDigest: digest,
     handlerDigest: digest,
@@ -22,22 +21,13 @@ it('waits for the launcher to send the job result and obeys the execution signal
     driverTarget: 'job-runner',
   };
   const invocation = {
-    kind: 'job_plan' as const,
+    kind: 'agent_check' as const,
+    code: 'export function check() {}',
+    types: 'export {};',
     protocolVersion: 1 as const,
     releaseDigest: digest,
-    jobId: 'ddb0203e-a43f-479d-abdf-b1a935f4180c',
-    runId,
-    attempt: 1,
     deadline: new Date(Date.now() + 600_000).toISOString(),
     apiOrigin: 'https://retainer.invalid',
-    runToken: 'job-run-token',
-    artifact: {
-      sdkVersion: JOB_SDK_VERSION,
-      sourceDigest: digest,
-      sdkDigest: digest,
-      compiledDigest: digest,
-      javascript: 'export function main() {}',
-    },
   };
   let markReceived!: () => void;
   const received = new Promise<void>((resolve) => {
@@ -53,7 +43,7 @@ it('waits for the launcher to send the job result and obeys the execution signal
       req.url !== '/run' ||
       req.method !== 'POST' ||
       req.headers.authorization !== `Bearer ${token}` ||
-      JSON.parse(Buffer.concat(chunks).toString()).invocation.runId !== runId
+      JSON.parse(Buffer.concat(chunks).toString()).invocation.kind !== invocation.kind
     ) {
       res.writeHead(400).end();
       return;

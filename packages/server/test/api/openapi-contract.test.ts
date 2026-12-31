@@ -1,9 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { expect, test } from 'vitest';
-import { createJobsApi } from '../../src/api/routes/jobs-service.js';
 import { RUNTIME_ROLE } from '../../src/db/client.js';
 import { ExtensionCatalog } from '../../src/extensions/catalog.js';
-import { Jobs } from '../../src/jobs/service.js';
 import { startTestApp } from '../helpers/app.js';
 import { useTestDatabase } from '../helpers/db.js';
 import { loadDocsContract } from '../helpers/docs-contract.js';
@@ -51,9 +49,7 @@ test('the documented methods, paths and scopes match the mounted workspace API',
   const contract = await loadDocsContract();
   const runtime = db.connect({ role: RUNTIME_ROLE });
   const catalog = new ExtensionCatalog().runtime;
-  const app = startTestApp(db, {
-    jobs: createJobsApi(runtime, new Jobs(runtime), { catalog, model: false, agent: false }),
-  });
+  const app = startTestApp(db, {});
   const { keys } = await app.setupWorkspace(
     { name: 'OpenAPI contract' },
     {

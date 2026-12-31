@@ -26,7 +26,7 @@
     "test:extensions:compose": "node scripts/test-extension-compose.mjs",
     "test:files:compose": "node scripts/test-files-compose.mjs",
     "test:pages:compose": "node scripts/test-pages-compose.mjs",
-    "test:jobs:compose": "node scripts/test-jobs-compose.mjs",
+    "test:agents:compose": "node scripts/test-agents-compose.mjs",
     "test:docker": "scripts/test-docker.sh",
     "test:extensions:verifier": "node scripts/test-extension-verifier.mjs",
     "test:extensions:webhooks": "node scripts/test-extension-compose.mjs --webhook",

@@ -328,7 +328,7 @@ export async function eventDetails(
             -- A voice agent's. An agent's call is an event with its transcript, like its chats.
             and (c.agent_id is not null or c.preview_by is not null)) as conversation,
         (select jsonb_build_object('status',a.result->>'status','reason',a.result->>'reason')
-          from job_actions a where e.channel=${WHATSAPP_TEMPLATE_CHANNEL} and a.workspace_id=e.workspace_id
+          from assignment_actions a where e.channel=${WHATSAPP_TEMPLATE_CHANNEL} and a.workspace_id=e.workspace_id
             and a.id=case when e.channel=${WHATSAPP_TEMPLATE_CHANNEL} and e.external_id ~* '^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$' then e.external_id::uuid end
             and a.result->>'eventId'=e.record_id::text and a.kind='whatsapp') as whatsapp,
         case when v.id is null then null else json_build_object('sourceItemId',v.item_id,'revisionId',v.id,'current',v.is_current,'previousEventId',v.previous_event_id) end as source

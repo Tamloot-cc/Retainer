@@ -26,6 +26,7 @@ import {
   HIDDEN_TYPE_IDS,
 } from '@retainer/shared';
 import { z } from 'zod';
+import { restartEmailTriggers } from '../assignment-runtime/delivery.js';
 import { disconnectConnection, disconnectResourceCalendars } from '../calendars/lifecycle.js';
 import { type Caller, canApproveDestructive } from '../caller.js';
 import { recheckElevation, redeemCliAction } from '../db/cli.js';
@@ -65,7 +66,6 @@ import { cancelRuns, failDisconnectCleanup, lockQueue } from '../extension-runti
 import { ExtensionQueue } from '../extension-runtime/queue.js';
 import { clearInstallationReview, retireInstallation } from '../extension-runtime/retire.js';
 import { pendingSecrets, type SecretBroker } from '../extension-runtime/secrets.js';
-import { restartEmailTriggers } from '../job-runtime/delivery.js';
 import { log } from '../log.js';
 import { references } from '../records/references.js';
 import { withRead } from '../records/service.js';

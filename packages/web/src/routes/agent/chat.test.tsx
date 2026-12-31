@@ -1,10 +1,4 @@
-import type {
-  JobPlanDetail,
-  JobPlanVersion,
-  PresentedRecord,
-  SchemaDescription,
-  Session,
-} from '@retainer/shared';
+import type { PresentedRecord, SchemaDescription, Session } from '@retainer/shared';
 import { focusManager, QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
@@ -137,206 +131,7 @@ afterEach(() => {
   router.reset();
 });
 
-const planId = '238938bc-4d79-4734-b7b8-2c39eea372c4';
-const requestId = 'dbe22c35-1d71-452a-8d32-04d91d7ef86c';
-const versionId = '28bc4967-cc2c-4e12-a218-9d05383a2d1b';
-
-function savedJobDraft(start: {
-  expectedVersionId: string;
-  input: object;
-  focusRecordId?: string;
-}) {
-  router.params = { id: 'chat-1' };
-  chat({
-    messages: [
-      {
-        id: 'draft',
-        role: 'assistant',
-        parts: [
-          {
-            type: 'tool-prepare_job',
-            toolCallId: 'job-draft',
-            state: 'output-available',
-            output: { kind: 'job_start', planId, requestId, start },
-          },
-        ],
-      },
-    ],
-  });
-  return vi.spyOn(api, 'jobStartReceipt').mockResolvedValue(null);
-}
-
-function jobPlan(validation: JobPlanVersion['validation']): JobPlanDetail {
-  const version = {
-    id: versionId,
-    planId,
-    number: 1,
-    name: 'Dana follow-up',
-    description: null,
-    goal: 'Follow up with Dana',
-    completionCriteria: 'Dana confirms',
-    inputSchema: {},
-    limits: { maxRuns: 4, maxDays: 2, maxSends: 1 },
-    grantCeiling: {
-      records: [],
-      tools: [
-        {
-          operation: 'gmail_send_email',
-          role: 'email_send' as const,
-          functionId: 'a1f0c3f4-8d0b-4a39-9a43-3d3d6d6b0a11',
-          effectClass: 'send' as const,
-          inputDigest: 'in',
-          outputDigest: 'out',
-          registrationId: 'b6a7f6f2-34f6-4c29-9a3e-9e2f1f0c1b22',
-          connection: 'member' as const,
-          model: false,
-        },
-      ],
-      model: false,
-    },
-    intentSteps: {},
-    permissions: [],
-    access: [],
-    approvalDigest: 'digest',
-    approvedAt: null,
-    withdrawnAt: null,
-  };
-  return {
-    id: planId,
-    kind: 'one_off',
-    status: 'draft',
-    actions: {
-      retry: { ok: false, code: 'not_available' },
-      stop: { ok: false, code: 'not_available' },
-    },
-    activeVersionId: null,
-    name: version.name,
-    description: null,
-    goal: version.goal,
-    createdAt: '',
-    versions: [
-      { ...version, id: 'another-version', validation: { status: 'valid' } },
-      { ...version, validation },
-    ],
-    triggers: [],
-  };
-}
-
 describe('ChatPage', () => {
-  it('shows the pinned plan, input and authority before starting a saved Jobs draft', async () => {
-    await import('../jobs/start-card.js');
-    const input = { contact: 'Dana Reed', message: 'Confirm the Friday appointment' };
-    const start = {
-      expectedVersionId: versionId,
-      focusRecordId: '19347f6c-e752-425b-9ad9-c7c88d6c27dc',
-      input,
-    };
-    const source = `export async function main(): Promise<JobReport> {
-  return { ending: { kind: 'finish', outcome: 'Friday appointment confirmed' }, notes: {}, log: '', changed: false };
-}`;
-    const permissions = 'Read admitted email and send Gmail messages';
-    const receipt = savedJobDraft(start);
-    vi.spyOn(api, 'jobPlan')
-      .mockResolvedValueOnce(jobPlan({ status: 'pending' }))
-      .mockResolvedValue(jobPlan({ status: 'valid' }));
-    const prepare = vi.spyOn(api, 'prepareJob').mockResolvedValue({
-      planId,
-      versionId: start.expectedVersionId,
-      approvalProof: 'reviewed-proof',
-      name: 'Dana follow-up',
-      description: 'Asks Dana to confirm Friday and stops when she does.',
-      goal: 'Follow up with Dana',
-      completionCriteria: 'Dana confirms',
-      source,
-      focus: { id: start.focusRecordId, label: 'Dana Reed' },
-      member: { id: 'owner', name: 'Ada' },
-      accounts: [{ label: 'ada@example.test', provider: 'gmail' }],
-      permissions: [permissions],
-      access: [
-        {
-          kind: 'tool',
-          registrationId: 'gmail',
-          operation: 'gmail_send_email',
-          label: 'Send Gmail messages',
-          role: 'email_send',
-          account: 'ada@example.test',
-          text: `${permissions} from ada@example.test`,
-        },
-      ],
-      limits: { maxDays: 2, maxRuns: 4, maxSends: 1 },
-      input,
-    });
-    const begin = vi
-      .spyOn(api, 'startJob')
-      .mockResolvedValue({ jobId: 'job-1', receiptId: 'receipt' });
-    await act(async () => {
-      show(<ChatPage />, { session: { jobsAvailable: true } });
-    });
-
-    await waitFor(() => expect(receipt).toHaveBeenCalledWith(planId, requestId, expect.anything()));
-    expect(await screen.findByText('Checking it…')).toBeTruthy();
-    expect(prepare).not.toHaveBeenCalled();
-    await waitFor(() => expect(prepare).toHaveBeenCalledWith(planId, start, expect.anything()), {
-      timeout: 3000,
-    });
-    const submit = await screen.findByRole('button', { name: 'Start' });
-    const card = within(screen.getByRole('region', { name: 'Dana follow-up' }));
-    expect(card.getByText('One-off automation for', { exact: false }).textContent).toBe(
-      'One-off automation for Dana Reed',
-    );
-    expect(
-      card.getByText('Runs once, now. Asks Dana to confirm Friday and stops when she does.'),
-    ).toBeTruthy();
-    const row = (term: string) =>
-      card.getByText(term, { selector: 'dt' }).nextElementSibling?.textContent;
-    expect(row('Contact')).toBe(input.contact);
-    expect(row('Message')).toBe(input.message);
-    expect(row('Uses')).toBe('Ada (ada@example.test)');
-    expect(row('Limits')).toMatch(/^Up to .+ over 2 days\.$/);
-    // The code and the raw permission stay behind Details.
-    expect(card.queryByText(permissions, { exact: false })).toBeNull();
-    const user = userEvent.setup();
-    const reviewLink = (screen.getByRole('link', { name: 'Details' }) as HTMLAnchorElement).href;
-    expect(new URL(reviewLink).searchParams.get('version')).toBe(start.expectedVersionId);
-    expect(begin).not.toHaveBeenCalled();
-    await user.click(submit);
-    expect(begin).toHaveBeenCalledWith(
-      planId,
-      { ...start, approvalProof: 'reviewed-proof' },
-      requestId,
-    );
-    expect((await screen.findByRole('link', { name: 'Open' })).getAttribute('href')).toBe(
-      '/jobs/job-1',
-    );
-    const stop = vi.spyOn(api, 'stopJob').mockResolvedValue({} as never);
-    await user.click(screen.getByRole('button', { name: 'Undo' }));
-    expect(await screen.findByText('Stopped. Anything it already sent stays sent.')).toBeTruthy();
-    expect(stop).toHaveBeenCalledWith('job-1');
-  });
-
-  it('shows compiler diagnostics for the pinned invalid draft without preparing a Start', async () => {
-    await import('../jobs/start-card.js');
-    savedJobDraft({ expectedVersionId: versionId, input: {} });
-    const problem = 'Export a function named main';
-    vi.spyOn(api, 'jobPlan')
-      .mockResolvedValueOnce(jobPlan({ status: 'pending' }))
-      .mockResolvedValue(jobPlan({ status: 'invalid', problems: [problem] }));
-    const prepare = vi.spyOn(api, 'prepareJob');
-    const start = vi.spyOn(api, 'startJob');
-
-    show(<ChatPage />, { session: { jobsAvailable: true } });
-
-    expect(await screen.findByText('Checking it…')).toBeTruthy();
-    expect(await screen.findByText(problem, {}, { timeout: 3000 })).toBeTruthy();
-    expect(screen.getByText('The check found a problem. Ask the agent to fix it.')).toBeTruthy();
-    expect(screen.getByRole('link', { name: 'Details' }).getAttribute('href')).toContain(
-      `version=${versionId}`,
-    );
-    expect(screen.queryByRole('button', { name: 'Start' })).toBeNull();
-    expect(prepare).not.toHaveBeenCalled();
-    expect(start).not.toHaveBeenCalled();
-  });
-
   it('shows saved messages: the question, the steps folded into one line, and the answer', async () => {
     router.params = { id: 'chat-1' };
     chat();
@@ -876,20 +671,15 @@ describe('ChatsPage starters (chat-builds.md §5.2)', () => {
     ['dashboard', {}, /Save the dashboard to keep it/, 'Dashboard'],
     ['view', { object: 'company' }, /Save the view to keep it/, 'View · \u2068Companies\u2069'],
     ['page', {}, /you get a link to share/, 'Page'],
-    ['automation', {}, /It can go live as soon as its checks pass/, 'Automation'],
   ] as const)('opens with the %s skill, creating no chat', async (kind, extra, about, badge) => {
     vi.spyOn(api, 'agentChats').mockResolvedValue({ chats: [] });
     const create = vi.spyOn(api, 'createAgentChat');
     router.search = { new: kind, ...extra };
     show(<ChatsPage />, {
-      session: { voiceAvailable: true, pagesAvailable: true },
+      session: { pagesAvailable: true },
       objects: [companies],
     });
-    if (kind === 'automation') {
-      expect(await screen.findByRole('heading', { name: 'New automation' })).toBeTruthy();
-      expect(screen.queryByText('No chats yet')).toBeNull();
-      expect(screen.queryByRole('button', { name: 'New chat' })).toBeNull();
-    } else expect(await screen.findByText('No chats yet')).toBeTruthy();
+    expect(await screen.findByText('No chats yet')).toBeTruthy();
     // The feature's steps wait behind the title's info button.
     expect(screen.queryByText(about)).toBeNull();
     await userEvent.click(screen.getByRole('button', { name: /^About / }));
@@ -900,35 +690,6 @@ describe('ChatsPage starters (chat-builds.md §5.2)', () => {
       '',
     );
     expect(create).not.toHaveBeenCalled();
-  });
-
-  it('keeps the draft and removes job guidance when the user clears the preset', async () => {
-    const chats = vi.spyOn(api, 'agentChats').mockResolvedValue({ chats: [] });
-    router.search = { new: 'automation' };
-    show(<ChatsPage />, { session: { jobsAvailable: true } });
-    expect(await screen.findByRole('heading', { name: 'New automation' })).toBeTruthy();
-    expect(chats).not.toHaveBeenCalled();
-    const input = screen.getByRole('textbox', { name: 'Message' });
-    await userEvent.type(input, 'Remind me');
-    await userEvent.click(screen.getByRole('button', { name: 'Remove Automation skill' }));
-    expect(await screen.findByText('No chats yet')).toBeTruthy();
-    await userEvent.click(screen.getByRole('button', { name: /^About / }));
-    expect((await screen.findByRole('tooltip')).textContent).toContain(
-      'Only you can see your chats.',
-    );
-    expect(input).toHaveProperty('value', 'Remind me');
-  });
-
-  it('sends only the person’s own words for a new automation', async () => {
-    startChat('chat-automation');
-    router.search = { new: 'automation' };
-    show(<ChatsPage />, { session: { jobsAvailable: true } });
-    const box = await screen.findByRole('textbox', { name: 'Message' });
-    await userEvent.type(box, 'Remind patients a day before their visit{Enter}');
-    await waitFor(() =>
-      expect(firstMessages.get('chat-automation')).toBe('Remind patients a day before their visit'),
-    );
-    firstMessages.delete('chat-automation');
   });
 
   it('sends the typed request with its skill and record type in the first message', async () => {
@@ -964,7 +725,7 @@ describe('ChatsPage starters (chat-builds.md §5.2)', () => {
 describe('Composer skills', () => {
   it('filters skills and selects one with the keyboard without sending', async () => {
     const create = startChat('chat-skill');
-    show(<ChatsPage />, { session: { jobsAvailable: true } });
+    show(<ChatsPage />, { session: { agentsAvailable: true } });
     const box = await screen.findByRole<HTMLTextAreaElement>('textbox', { name: 'Message' });
     const user = userEvent.setup();
     await user.type(box, '/');

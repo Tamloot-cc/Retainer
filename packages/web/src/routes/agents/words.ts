@@ -14,7 +14,7 @@ import {
 import { formatFor, isolate } from '../../locales/format.js';
 import { englishI18n } from '../../locales/i18n.js';
 import type { BadgeTone } from '../../ui/index.js';
-import { type JobObjects, startText, whenText } from '../jobs/plain.js';
+import { type JobObjects, startText, whenText } from '../agents/plain.js';
 
 export const isLiveAssignment = ({ state }: Pick<AssignmentSummary, 'state'>) =>
   state === 'running' || state === 'waiting' || state === 'needs_you';

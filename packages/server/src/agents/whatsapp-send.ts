@@ -1,20 +1,16 @@
 import { type WhatsAppDeliveryStatus, whatsappDeliveryStatus } from '@retainer/shared';
 import { z } from 'zod';
-import type { Sql } from '../db/client.js';
-import { inWorkspace, lockSchemaShared, type Tx } from '../db/tx.js';
-import { AppError } from '../errors.js';
-import { requestHash } from '../idempotency.js';
-import { readAction, resolveJobAction, submitJobAction } from '../job-runtime/actions.js';
-import { lockJobAdmission } from '../job-runtime/authority.js';
+import { readAction, resolveJobAction, submitJobAction } from '../assignment-runtime/actions.js';
+import { lockJobAdmission } from '../assignment-runtime/authority.js';
 import {
   lockJobConfiguration,
   lockPlanRouting,
   routeJobDelivery,
-} from '../job-runtime/delivery.js';
-import { answeringVersion, lockJob } from '../job-runtime/state.js';
-import type { JobAction, JobLease } from '../job-runtime/types.js';
-import { lockWorkspaceTemplates, workspaceTemplates } from '../job-runtime/whatsapp.js';
-import { CustomerSendRefused, type CustomerTypingSender } from '../voice-agent-runtime/provider.js';
+} from '../assignment-runtime/delivery.js';
+import { answeringVersion, lockJob } from '../assignment-runtime/state.js';
+import type { AssignmentLease, JobAction } from '../assignment-runtime/types.js';
+import { lockWorkspaceTemplates, workspaceTemplates } from '../assignment-runtime/whatsapp.js';
+import { CustomerSendRefused, type CustomerTypingSender } from '../channel-runtime/provider.js';
 import {
   deliveryAdvances,
   deliveryFailure,
@@ -22,7 +18,11 @@ import {
   twilioDelivery,
   type WhatsAppProvider,
   type WhatsAppTextSender,
-} from '../voice-agent-runtime/whatsapp-transport.js';
+} from '../channel-runtime/whatsapp-transport.js';
+import type { Sql } from '../db/client.js';
+import { inWorkspace, lockSchemaShared, type Tx } from '../db/tx.js';
+import { AppError } from '../errors.js';
+import { requestHash } from '../idempotency.js';
 import {
   dropEmptyChat,
   keepSending,
@@ -103,18 +103,18 @@ async function lockSend(tx: Tx, workspaceId: string, actionId: string, nonce: st
   await lockSchemaShared(tx, workspaceId);
   await lockJobConfiguration(tx, workspaceId);
   const [ref] = await tx<
-    { job_id: string; plan_id: string; resolved_input: unknown }[]
-  >`select a.job_id,j.plan_id,a.resolved_input from job_actions a
-      join jobs j on j.workspace_id=a.workspace_id and j.id=a.job_id
+    { assignment_id: string; agent_id: string; resolved_input: unknown }[]
+  >`select a.assignment_id,j.agent_id,a.resolved_input from assignment_actions a
+      join assignments j on j.workspace_id=a.workspace_id and j.id=a.assignment_id
     where a.workspace_id=${workspaceId} and a.id=${actionId} and a.kind='whatsapp'
-      and a.dispatch_nonce=${nonce} and j.plan_kind='agent'`;
+      and a.dispatch_nonce=${nonce} `;
   if (!ref) return undefined;
   const envelope = whatsappEnvelope.parse(ref.resolved_input);
   const { address } = await lockConversation(tx, workspaceId, envelope);
-  await lockPlanRouting(tx, workspaceId, ref.plan_id);
-  if (!(await lockJob(tx, workspaceId, ref.job_id))) return undefined;
-  const action = await readAction(tx, workspaceId, ref.job_id, actionId, true);
-  return { jobId: ref.job_id, planId: ref.plan_id, envelope, address, action };
+  await lockPlanRouting(tx, workspaceId, ref.agent_id);
+  if (!(await lockJob(tx, workspaceId, ref.assignment_id))) return undefined;
+  const action = await readAction(tx, workspaceId, ref.assignment_id, actionId, true);
+  return { jobId: ref.assignment_id, planId: ref.agent_id, envelope, address, action };
 }
 
 /**
@@ -123,8 +123,8 @@ async function lockSend(tx: Tx, workspaceId: string, actionId: string, nonce: st
  */
 export async function lockUnknownSend(tx: Tx, ws: string, jobId: string, actionId: string) {
   const [send] = await tx<{ kind: string; resolved_input: unknown }[]>`
-    select kind,resolved_input from job_actions
-    where workspace_id=${ws} and job_id=${jobId} and id=${actionId}
+    select kind,resolved_input from assignment_actions
+    where workspace_id=${ws} and assignment_id=${jobId} and id=${actionId}
       and kind in ('whatsapp','call')`;
   if (send?.kind === 'call')
     return lockAddress(tx, ws, callAddress(phoneEnvelope.parse(send.resolved_input)));
@@ -144,7 +144,7 @@ export async function keepSettledSend(tx: Tx, ws: string, action: JobAction) {
     kind === 'call'
       ? callAddress(phoneEnvelope.parse(input))
       : envelopeAddress(whatsappEnvelope.parse(input));
-  await releaseAddress(tx, ws, address, { jobId: action.job_id, actionId: action.id });
+  await releaseAddress(tx, ws, address, { jobId: action.assignment_id, actionId: action.id });
 }
 
 export class AgentWhatsApp implements OutsideService {
@@ -155,7 +155,7 @@ export class AgentWhatsApp implements OutsideService {
   ) {}
 
   dispatch = async (
-    lease: JobLease,
+    lease: AssignmentLease,
     action: JobAction,
     _until?: number,
     hold?: HoldGrant,
@@ -181,7 +181,7 @@ export class AgentWhatsApp implements OutsideService {
 
   private async grant(
     tx: Tx,
-    lease: JobLease,
+    lease: AssignmentLease,
     action: JobAction,
     envelope: WhatsAppEnvelope,
     approved: unknown,
@@ -198,9 +198,9 @@ export class AgentWhatsApp implements OutsideService {
     // A new version may have left the number since this run began. The answer to what is sent
     // from it would reach nobody.
     const [current] = await tx<{ id: string | null }[]>`
-      select v.definition#>>'{channels,whatsapp,numberId}' as id from jobs j
-        join job_plans p on p.workspace_id=j.workspace_id and p.id=j.plan_id
-        join job_plan_versions v on v.workspace_id=p.workspace_id and v.id=${answeringVersion(tx)}
+      select v.definition#>>'{channels,whatsapp,numberId}' as id from assignments j
+        join agents p on p.workspace_id=j.workspace_id and p.id=j.agent_id
+        join agent_versions v on v.workspace_id=p.workspace_id and v.id=${answeringVersion(tx)}
       where j.workspace_id=${ws} and j.id=${lease.jobId}`;
     if (current?.id !== envelope.numberId)
       throw new SendRefused(
@@ -232,8 +232,8 @@ export class AgentWhatsApp implements OutsideService {
     if (!envelope.template)
       await checkWindow(tx, ws, await textWindow(tx, ws, envelope.from, envelope.to, lease.jobId));
     await takeAddress(tx, ws, address, lease.jobId, action.id);
-    const [author] = await tx<{ name: string }[]>`select v.name from jobs j
-      join job_plan_versions v on v.workspace_id=j.workspace_id and v.id=j.version_id
+    const [author] = await tx<{ name: string }[]>`select v.name from assignments j
+      join agent_versions v on v.workspace_id=j.workspace_id and v.id=j.version_id
       where j.workspace_id=${ws} and j.id=${lease.jobId}`;
     await keepSending(tx, ws, chat.id, {
       key: action.id,
@@ -343,7 +343,7 @@ export class AgentWhatsApp implements OutsideService {
       const result = { sent: true, messageId: messageSid, status, reason };
       let saved = action;
       if (action.status === 'done')
-        [saved = action] = await tx<JobAction[]>`update job_actions
+        [saved = action] = await tx<JobAction[]>`update assignment_actions
           set result=coalesce(result,'{}'::jsonb) || ${tx.json(result)}::jsonb,
             provider_message_id=${messageSid} where id=${actionId} returning *`;
       else
@@ -371,7 +371,7 @@ export class AgentWhatsApp implements OutsideService {
   }
 
   /** Shows typing to whoever wrote what this run is answering. */
-  async typing(lease: JobLease) {
+  async typing(lease: AssignmentLease) {
     const show = this.provider.typing;
     if (!show) return;
     const rows = await inWorkspace(
@@ -379,8 +379,8 @@ export class AgentWhatsApp implements OutsideService {
       lease.workspaceId,
       (tx) => tx<{ id: string }[]>`select distinct on (i.payload->>'from')
           i.payload->>'messageId' as id
-        from job_inbox i join job_runs r on r.workspace_id=i.workspace_id and r.id=i.run_id
-        where i.workspace_id=${lease.workspaceId} and i.job_id=${lease.jobId}
+        from assignment_inbox i join assignment_runs r on r.workspace_id=i.workspace_id and r.id=i.run_id
+        where i.workspace_id=${lease.workspaceId} and i.assignment_id=${lease.jobId}
           and i.run_id=${lease.runId} and r.fence=${lease.fence}::bigint and r.state='leased'
           and i.payload->>'channel'='whatsapp' and i.payload ? 'messageId'
         order by i.payload->>'from',i.seq desc`,

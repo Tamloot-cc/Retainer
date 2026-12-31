@@ -5,10 +5,8 @@ import {
   type ExecutionResult,
   type VerificationResult,
 } from '@retainer/extension';
-import { type ClosedInvocation, closedKind, JOB_RUNTIME_LIMITS } from '@retainer/shared';
+import { AGENT_RUNTIME_LIMITS, type ClosedInvocation, closedKind } from '@retainer/shared';
 import { checkAgentCode, executeAgentFunction } from './agent.js';
-import { checkJobPlan, executeJobPlan } from './job.js';
-import { previewJobPlan } from './job-preview.js';
 import { settle } from './outcome.js';
 import { execute } from './registry.js';
 import { verifyWebhook } from './webhooks.js';
@@ -39,27 +37,18 @@ async function runClosed(
   invocation: ClosedInvocation,
   signal: AbortSignal,
 ): Promise<ExecutionResult> {
-  if (invocation.kind === 'job_plan') return executeJobPlan(invocation, signal);
   if (invocation.kind === 'agent_function') return executeAgentFunction(invocation, signal);
-  if (invocation.kind === 'agent_check')
-    try {
-      return {
-        status: 'succeeded',
-        output: await checkAgentCode(invocation.code, invocation.types, signal),
-      };
-    } catch {
-      return {
-        status: 'failed',
-        code: signal.aborted ? 'execution_timeout' : 'sandbox_unavailable',
-      };
-    }
-  const { source, description, preview: asked } = invocation;
-  const result = await checkJobPlan(source, description, signal);
-  if (asked && result.artifact) {
-    const preview = await previewJobPlan(result.artifact, asked, signal);
-    return { status: 'succeeded', output: { problems: [], preview } };
+  try {
+    return {
+      status: 'succeeded',
+      output: await checkAgentCode(invocation.code, invocation.types, signal),
+    };
+  } catch {
+    return {
+      status: 'failed',
+      code: signal.aborted ? 'execution_timeout' : 'sandbox_unavailable',
+    };
   }
-  return { status: 'succeeded', output: { ...result, problems: result.problems.slice(0, 100) } };
 }
 
 /** All credentials, clients, timers and abort state belong to this invocation only. */
@@ -71,7 +60,7 @@ export async function handle(
     if (process.versions.node.split('.')[0] !== '24')
       return { status: 'failed', code: 'incompatible_runtime' };
     const bytes = Buffer.byteLength(text);
-    if (bytes > JOB_RUNTIME_LIMITS.requestBytes)
+    if (bytes > AGENT_RUNTIME_LIMITS.requestBytes)
       return { status: 'failed', code: 'invalid_invocation' };
     const event: unknown = JSON.parse(text);
     const kind = (event as { kind?: string })?.kind;

@@ -47,22 +47,14 @@ import {
 import type { Fragment } from 'postgres';
 import { z } from 'zod';
 import type { RetainerToolHost } from '../agent-sessions/tools.js';
-import type { Caller } from '../caller.js';
-import { recheckCliDataWrite } from '../db/cli.js';
-import type { Sql } from '../db/client.js';
-import { isUuid } from '../db/ids.js';
-import { after, page } from '../db/pagination.js';
-import { inWorkspace, jsonValue, lockSchemaShared, type Tx } from '../db/tx.js';
-import { AppError, forbidden, notFound } from '../errors.js';
-import { requestHash } from '../idempotency.js';
 import {
   dropFunctionCall,
   isInFlight,
   refuseReserved,
   settleUnknownAction,
-} from '../job-runtime/actions.js';
-import { liveJobMember, lockJobMember } from '../job-runtime/authority.js';
-import { modelSpend } from '../job-runtime/decisions.js';
+} from '../assignment-runtime/actions.js';
+import { liveJobMember, lockJobMember } from '../assignment-runtime/authority.js';
+import { modelSpend } from '../assignment-runtime/decisions.js';
 import {
   appendJobInbox,
   createJob,
@@ -72,13 +64,21 @@ import {
   lockPlanRouting,
   routeJobDelivery,
   saveReceipt,
-} from '../job-runtime/delivery.js';
-import { setPlanPause } from '../job-runtime/pause.js';
-import { agentAuthority } from '../job-runtime/plan-rules.js';
-import { closeJob, isLiveJob, jobClock, lockJob, runsUsed } from '../job-runtime/state.js';
-import type { JobAction, JobView } from '../job-runtime/types.js';
-import { wakeAgents } from '../job-runtime/wake.js';
-import { pendingWakeups } from '../job-runtime/wakeups.js';
+} from '../assignment-runtime/delivery.js';
+import { setPlanPause } from '../assignment-runtime/pause.js';
+import { agentAuthority } from '../assignment-runtime/rules.js';
+import { closeJob, isLiveJob, jobClock, lockJob, runsUsed } from '../assignment-runtime/state.js';
+import type { JobAction, JobView } from '../assignment-runtime/types.js';
+import { wakeAgents } from '../assignment-runtime/wake.js';
+import { pendingWakeups } from '../assignment-runtime/wakeups.js';
+import type { Caller } from '../caller.js';
+import { recheckCliDataWrite } from '../db/cli.js';
+import type { Sql } from '../db/client.js';
+import { isUuid } from '../db/ids.js';
+import { after, page } from '../db/pagination.js';
+import { inWorkspace, jsonValue, lockSchemaShared, type Tx } from '../db/tx.js';
+import { AppError, forbidden, notFound } from '../errors.js';
+import { requestHash } from '../idempotency.js';
 import { withoutPageAddresses, withoutPageKeys } from '../page-address.js';
 import { requireObject } from '../records/service.js';
 import { getSchema } from '../schema/compiled.js';
@@ -184,6 +184,8 @@ const ended = () =>
   refuse(409, 'assignment_ended', 'This assignment has ended. Start a new one to go on.');
 
 export type AgentsOptions = {
+  /** Resolved at startup. Scripted runtimes inject their own dependencies. */
+  execution?: { ready: boolean; code: boolean };
   /** Called after a save left a version to check. */
   wakeCheck?: (workspaceId: string, versionId: string) => Promise<void>;
   extensions?: ExtensionTools;
@@ -208,11 +210,11 @@ const agentRows = (
     coalesce(w.member_user_id,a.member_user_id) as member_id,
     a.member_user_id as active_member_id${columns},
     p.created_at::text as stamp
-  from job_plans p
+  from agents p
     ${counts}
-    left join job_plan_versions a on a.workspace_id=p.workspace_id and a.id=p.active_version_id
-    left join job_plan_versions w on w.workspace_id=p.workspace_id and w.id=p.pending_version_id
-    left join job_plan_versions v on v.workspace_id=p.workspace_id and v.id=coalesce(a.id,w.id)`;
+    left join agent_versions a on a.workspace_id=p.workspace_id and a.id=p.active_version_id
+    left join agent_versions w on w.workspace_id=p.workspace_id and w.id=p.pending_version_id
+    left join agent_versions v on v.workspace_id=p.workspace_id and v.id=coalesce(a.id,w.id)`;
 
 /** The same with its counts, which read every assignment it had: only where they are shown. */
 const countedRows = (tx: Tx, member: string | null) =>
@@ -220,7 +222,7 @@ const countedRows = (tx: Tx, member: string | null) =>
 
 /**
  * Agents and their assignments (agents-rebuild-step-1 §9). An agent is a plan
- * of kind `agent` and an assignment is one of its jobs, until step 5 renames
+ * of kind `agent` and an assignment is one of its assignments, until step 5 renames
  * the tables. Nothing here asks for an approval.
  */
 export class Agents {
@@ -229,6 +231,23 @@ export class Agents {
     private readonly mailboxes: Mailboxes,
     private readonly options: AgentsOptions = {},
   ) {}
+
+  private requireExecution(code = false) {
+    const runtime = this.options.execution;
+    if (!runtime) return;
+    if (!runtime.ready)
+      throw new AppError(
+        503,
+        'agent_runtime_unavailable',
+        'Configure the agent model and assignment worker before starting new work.',
+      );
+    if (code && !runtime.code)
+      throw new AppError(
+        503,
+        'agent_check_unavailable',
+        'Agent code checking needs the isolated runner and its API origin.',
+      );
+  }
 
   private get ports() {
     const { extensions, voices = [] } = this.options;
@@ -324,7 +343,7 @@ export class Agents {
   private async row(tx: Tx, caller: Caller, id: string, lock = false) {
     const { workspaceId } = caller;
     const [row] = await tx<AgentRow[]>`${agentRows(tx)}
-      where p.workspace_id=${workspaceId} and p.id=${uuid.parse(id)} and p.kind='agent'
+      where p.workspace_id=${workspaceId} and p.id=${uuid.parse(id)}
       ${lock ? tx`for update of p` : tx``}`;
     if (!row) throw notFound('agent');
     return row;
@@ -380,7 +399,7 @@ export class Agents {
   private async detail(tx: Tx, caller: Caller, id: string): Promise<AgentDetail> {
     const { workspaceId } = caller;
     const [row] = await tx<CountedAgentRow[]>`${countedRows(tx, reads(caller))}
-      where p.workspace_id=${workspaceId} and p.id=${uuid.parse(id)} and p.kind='agent'`;
+      where p.workspace_id=${workspaceId} and p.id=${uuid.parse(id)} `;
     if (!row) throw notFound('agent');
     const email = row.definition?.channels.email;
     const named = row.definition
@@ -424,7 +443,7 @@ export class Agents {
       const rows = await tx<
         (CountedAgentRow & { stamp: string })[]
       >`${countedRows(tx, reads(caller))}
-        where p.workspace_id=${caller.workspaceId} and p.kind='agent'
+        where p.workspace_id=${caller.workspaceId}
           ${
             type
               ? tx`and p.status='active' and a.definition->'recordAction'->>'objectTypeId'=${type}`
@@ -488,6 +507,13 @@ export class Agents {
 
   private async whatsapp(tx: Tx, workspaceId: string) {
     const numbers = await workspaceNumbers(tx, workspaceId);
+    const answers = await tx<{ number_id: string; agentId: string; name: string }[]>`
+      select t.source_spec->>'numberId' as number_id, a.id as "agentId", v.name
+      from agent_triggers t
+      join agents a on a.workspace_id=t.workspace_id and a.id=t.agent_id
+      join agent_versions v on v.workspace_id=a.workspace_id and v.id=a.active_version_id
+      where t.workspace_id=${workspaceId} and t.source_kind='phone' and t.status='enabled'
+        and a.status in ('active','paused') order by t.enabled_at,t.id`;
     const missing = [
       ...(numbers.some(({ whatsapp }) => whatsapp)
         ? []
@@ -503,7 +529,13 @@ export class Agents {
           ]),
     ];
     return {
-      numbers: numbers.map((number) => ({ ...number })),
+      numbers: numbers.map((number) => {
+        const answer = answers.find((entry) => entry.number_id === number.id);
+        return {
+          ...number,
+          answeredBy: answer ? { agentId: answer.agentId, name: answer.name } : null,
+        };
+      }),
       templates: await templatesOf(tx, workspaceId),
       missing,
     };
@@ -538,12 +570,13 @@ export class Agents {
   /** A new agent is a draft until it is first turned on. */
   async create(caller: Caller, raw: CreateAgentInput): Promise<AgentDetail> {
     const input = createAgentSchema.parse(raw);
+    this.requireExecution(!!input.definition.code);
     const { agent, version } = await this.tx(caller, async (tx) => {
       const member = await this.member(tx, caller, 'create an agent', { drafts: true });
       // Its version may go live in this transaction, which nothing may read half done.
       await lockJobConfiguration(tx, caller.workspaceId, true);
-      const [plan] = await tx<{ id: string }[]>`insert into job_plans(workspace_id,kind,created_by)
-        values(${caller.workspaceId},'agent',${tx.json(jsonValue(caller.actor))}) returning id`;
+      const [plan] = await tx<{ id: string }[]>`insert into agents(workspace_id,created_by)
+        values(${caller.workspaceId},${tx.json(jsonValue(caller.actor))}) returning id`;
       if (!plan) throw new Error('agent insert returned no row');
       const version = await insertVersion(
         tx,
@@ -574,6 +607,7 @@ export class Agents {
     raw: SaveAgentVersionInput,
   ): Promise<AgentVersionSaved> {
     const input = saveAgentVersionSchema.parse(raw);
+    this.requireExecution(!!input.definition.code);
     const result = await this.tx(caller, async (tx): Promise<AgentVersionSaved> => {
       const what = 'change an agent';
       const member = await this.member(tx, caller, what, { drafts: true });
@@ -644,8 +678,8 @@ export class Agents {
           validation: unknown;
           created_at: Date;
         }[]
-      >`select id,number,name,description,definition,validation,created_at from job_plan_versions
-        where workspace_id=${ws} and plan_id=${agent.id} and id=${uuid.parse(versionId)}
+      >`select id,number,name,description,definition,validation,created_at from agent_versions
+        where workspace_id=${ws} and agent_id=${agent.id} and id=${uuid.parse(versionId)}
           and definition is not null`;
       if (!version) throw notFound('agent version');
       const manifest = manifestOf(version.validation);
@@ -691,7 +725,7 @@ export class Agents {
           stamp: string;
         }[]
       >`select id,number,name,description,validation,created_at,created_by,created_at::text as stamp
-        from job_plan_versions where workspace_id=${ws} and plan_id=${agent.id}
+        from agent_versions where workspace_id=${ws} and agent_id=${agent.id}
           and definition is not null and ${after(tx, tx`created_at`, tx`id`, cursor, true)}
         order by created_at desc,id desc limit ${limit + 1}`;
       const { items, nextCursor } = page(rows, limit);
@@ -715,6 +749,7 @@ export class Agents {
   /** Turns an agent on, pauses it or archives it. Archiving stops its assignments for good. */
   async setState(caller: Caller, id: string, raw: { state: string }): Promise<AgentDetail> {
     const { state } = agentStateSchema.parse(raw);
+    if (state === 'on') this.requireExecution();
     const ws = caller.workspaceId;
     const agent = await this.tx(caller, async (tx) => {
       await this.member(tx, caller, 'turn an agent on or off', { agentId: id });
@@ -724,12 +759,12 @@ export class Agents {
       if (row.status === 'archived') {
         if (state !== 'archived') throw archived();
       } else if (state === 'archived') {
-        const live = await tx<JobView[]>`select * from jobs where workspace_id=${ws}
-          and plan_id=${row.id} and state in ('running','waiting','needs_you') order by id for update`;
+        const live = await tx<JobView[]>`select * from assignments where workspace_id=${ws}
+          and agent_id=${row.id} and state in ('running','waiting','needs_you') order by id for update`;
         for (const job of live) await closeJob(tx, job, 'stopped', 'agent_archived');
         await clearPending(tx, ws, row.id);
         await stopTriggers(tx, ws, row.id);
-        await tx`update job_plans set status='archived',stop_on_retirement=true,paused_reason=null,
+        await tx`update agents set status='archived',paused_reason=null,
           updated_at=clock_timestamp() where workspace_id=${ws} and id=${row.id}`;
       } else if (state === 'paused') {
         if (row.status === 'draft')
@@ -747,7 +782,7 @@ export class Agents {
         throw unchecked(row);
       } else if (row.status === 'draft') {
         if (row.definition) await this.checkFits(tx, ws, row.definition);
-        await tx`update job_plans set status='active',updated_at=clock_timestamp()
+        await tx`update agents set status='active',updated_at=clock_timestamp()
           where workspace_id=${ws} and id=${row.id}`;
         // Its triggers start from now: nothing from before starts work.
         if (row.definition) await syncTriggers(tx, ws, row.id, row.definition, caller.actor);
@@ -776,6 +811,7 @@ export class Agents {
    */
   async start(caller: Caller, agentId: string, raw: StartAssignmentInput) {
     const input = startAssignmentSchema.parse(raw);
+    this.requireExecution();
     if (input.key === 'record' && !input.about)
       throw refuse(
         422,
@@ -828,7 +864,6 @@ export class Agents {
       if (!version) throw new Error('missing active agent version');
       const job = await createJob(tx, ws, {
         planId: agent.id,
-        planKind: 'agent',
         versionId: version.id,
         keyMode: input.key === 'record' ? 'record' : 'occurrence',
         focusRecordId: input.about ?? null,
@@ -860,6 +895,7 @@ export class Agents {
    */
   async test(caller: Caller, agentId: string, raw: TestAgentInput): Promise<AgentTestReceipt> {
     const input = testAgentSchema.parse(raw);
+    this.requireExecution();
     const ws = caller.workspaceId;
     return this.tx(caller, async (tx): Promise<AgentTestReceipt> => {
       const what = 'test an agent';
@@ -887,7 +923,7 @@ export class Agents {
         };
       if (prior) {
         const [{ code } = { code: '' }] = await tx<{ code: string }[]>`
-          select ignored_reason as code from job_delivery_receipts where id=${prior.id}`;
+          select ignored_reason as code from assignment_delivery_receipts where id=${prior.id}`;
         return { result: 'not_matched', reason: notMatched(code) };
       }
       if (agent.status === 'archived') throw archived();
@@ -918,7 +954,7 @@ export class Agents {
         input,
       );
       if ('code' in start) {
-        await saveReceipt(tx, ws, key, hash, 'ignored', null, null, null, start.code);
+        await saveReceipt(tx, ws, key, hash, 'ignored', null, null, start.code);
         return { result: 'not_matched', reason: start };
       }
       const job = await createAssignment(tx, ws, {
@@ -964,11 +1000,11 @@ export class Agents {
   }
 
   private async assignment(tx: Tx, workspaceId: string, id: string, lock = false) {
-    const [found] = await tx<JobView[]>`select * from jobs
-      where workspace_id=${workspaceId} and id=${uuid.parse(id)} and plan_kind='agent'`;
+    const [found] = await tx<JobView[]>`select * from assignments
+      where workspace_id=${workspaceId} and id=${uuid.parse(id)} `;
     if (!found) throw notFound('assignment');
     if (!lock) return found;
-    await lockPlanRouting(tx, workspaceId, found.plan_id);
+    await lockPlanRouting(tx, workspaceId, found.agent_id);
     const job = await lockJob(tx, workspaceId, id);
     if (!job) throw notFound('assignment');
     return job;
@@ -977,6 +1013,7 @@ export class Agents {
   /** A member's word to a live assignment. It wakes the assignment as a `note` event. */
   async messageAssignment(caller: Caller, id: string, raw: AgentMessageInput) {
     const { text, idempotencyKey } = agentMessageSchema.parse(raw);
+    this.requireExecution();
     const ws = caller.workspaceId;
     return this.tx(caller, async (tx) => {
       const member = await this.member(tx, caller, 'message an assignment');
@@ -989,7 +1026,7 @@ export class Agents {
           'This is a test, which has one run and takes no messages. Test the agent again with another sample.',
         );
       const receipt = await routeJobDelivery(tx, ws, {
-        planId: job.plan_id,
+        planId: job.agent_id,
         sourceKind: 'note',
         sourceScope: `${job.id}/${member.userId}`,
         sourceId: idempotencyKey,
@@ -1007,6 +1044,7 @@ export class Agents {
 
   async answer(caller: Caller, id: string, questionId: string, raw: AnswerQuestionInput) {
     const answer = answerQuestionSchema.parse(raw);
+    this.requireExecution();
     const ws = caller.workspaceId;
     return this.tx(caller, async (tx) => {
       const member = await this.member(tx, caller, 'answer a question');
@@ -1019,8 +1057,8 @@ export class Agents {
           closed_at: Date | null;
           recipient_user_id: string | null;
         }[]
-      >`select id,options,closed_at,recipient_user_id from job_questions
-        where workspace_id=${ws} and job_id=${job.id} and id=${uuid.parse(questionId)} for update`;
+      >`select id,options,closed_at,recipient_user_id from assignment_questions
+        where workspace_id=${ws} and assignment_id=${job.id} and id=${uuid.parse(questionId)} for update`;
       if (!question) throw notFound('question');
       // A question is answered by the member it was put to, as in Jobs.
       if (question.recipient_user_id && question.recipient_user_id !== member.userId)
@@ -1031,7 +1069,7 @@ export class Agents {
         by: who(caller, member),
       };
       const key = {
-        planId: job.plan_id,
+        planId: job.agent_id,
         sourceKind: 'answer' as const,
         sourceScope: job.id,
         sourceId: questionId,
@@ -1063,7 +1101,7 @@ export class Agents {
             options: question.options ?? [],
           },
         );
-      await tx`update job_questions set answer=${tx.json(jsonValue(answer))},
+      await tx`update assignment_questions set answer=${tx.json(jsonValue(answer))},
         answered_by=${tx.json(jsonValue(caller.actor))},closed_at=clock_timestamp()
         where id=${question.id}`;
       await routeJobDelivery(tx, ws, { ...key, kind: 'answer', payload, jobIds: [job.id] });
@@ -1087,8 +1125,10 @@ export class Agents {
         by: who(caller, member),
         ...(input.note && { note: input.note }),
       };
-      const [action] = await tx<JobAction[]>`select * from job_actions where workspace_id=${ws}
-        and job_id=${job.id} and id=${uuid.parse(actionId)} for update`;
+      const [action] = await tx<
+        JobAction[]
+      >`select * from assignment_actions where workspace_id=${ws}
+        and assignment_id=${job.id} and id=${uuid.parse(actionId)} for update`;
       if (!action) throw notFound('action');
       if (input.outcome === 'dropped' && action.kind === 'function') {
         if (action.status === 'done' || action.status === 'failed')
@@ -1102,7 +1142,7 @@ export class Agents {
             'This call is running now. Try again when its run has ended, or stop the assignment.',
           );
         wakeAgents(ws, job.id);
-        const dropped = await dropFunctionCall(tx, ws, job.plan_id, action);
+        const dropped = await dropFunctionCall(tx, ws, job.agent_id, action);
         return { actionId: dropped.id, status: dropped.status };
       }
       if (input.outcome === 'dropped') {
@@ -1145,7 +1185,7 @@ export class Agents {
         job.state === 'expired' &&
         ['model_budget', 'invalid_stop_rule'].includes(job.state_reason ?? '')
       ) {
-        await tx`update jobs set takeover_needed_at=null where workspace_id=${ws} and id=${job.id}`;
+        await tx`update assignments set takeover_needed_at=null where workspace_id=${ws} and id=${job.id}`;
       } else if (job.state !== 'stopped') {
         if (!isLiveJob(job.state)) throw ended();
         await closeJob(tx, job, 'stopped', 'person_stopped');
@@ -1172,16 +1212,18 @@ export class Agents {
     return this.tx(caller, async (tx) => {
       if (agent) await this.row(tx, caller, agent);
       // The settled call itself is the post. Replaying a decision reuses the same action.
-      const rows = await tx<(AgentUpdate & { stamp: string })[]>`select a.id,j.plan_id as "agentId",
+      const rows = await tx<
+        (AgentUpdate & { stamp: string })[]
+      >`select a.id,j.agent_id as "agentId",
           v.name as "agentName",j.id as "assignmentId",a.request->'input'->>'text' as text,
           a.finished_at::text as stamp
-        from job_actions a join jobs j on j.workspace_id=a.workspace_id and j.id=a.job_id
-        join job_plan_versions v on v.workspace_id=j.workspace_id and v.id=j.version_id
-        where a.workspace_id=${ws} and j.plan_kind='agent' and j.test is null
+        from assignment_actions a join assignments j on j.workspace_id=a.workspace_id and j.id=a.assignment_id
+        join agent_versions v on v.workspace_id=j.workspace_id and v.id=j.version_id
+        where a.workspace_id=${ws}  and j.test is null
           and a.kind='agent_tool' and a.operation='post_update' and a.status='done' and not a.held and a.finished_at is not null
-          ${agent ? tx`and j.plan_id=${agent}` : tx``}
+          ${agent ? tx`and j.agent_id=${agent}` : tx``}
           and ${after(tx, tx`a.finished_at`, tx`a.id`, cursor, true)}
-        -- The order of job_actions_updates_idx, or the index cannot serve it.
+        -- The order of assignment_actions_updates_idx, or the index cannot serve it.
         order by a.finished_at desc nulls last,a.id desc nulls last limit ${limit + 1}`;
       const { items, nextCursor } = page(rows, limit);
       return {
@@ -1225,14 +1267,14 @@ export class Agents {
       const row = await assignmentRow(tx, ws, uuid.parse(id));
       if (!row) throw notFound('assignment');
       const [version] = await tx<{ definition: AgentDefinition | null; runs: number }[]>`
-        select definition, ${runsUsed(tx, row.id)} as runs from job_plan_versions where workspace_id=${ws} and id=${row.version_id}`;
+        select definition, ${runsUsed(tx, row.id)} as runs from agent_versions where workspace_id=${ws} and id=${row.version_id}`;
       const limits = agentDefinitionSchema.shape.limits.parse(version?.definition?.limits);
       const wakeups = await pendingWakeups(tx, ws, row.id);
       const watches = await tx<
         { id: string; record_id: string; label: string | null; reason: string }[]
-      >`select w.id,w.record_id,r.label,w.reason from job_watches w
+      >`select w.id,w.record_id,r.label,w.reason from assignment_watches w
           left join records r on r.workspace_id=w.workspace_id and r.id=w.record_id
-        where w.workspace_id=${ws} and w.job_id=${row.id} and w.cancelled_at is null
+        where w.workspace_id=${ws} and w.assignment_id=${row.id} and w.cancelled_at is null
           and w.fired_at is null order by w.created_at,w.id`;
       const questions = openQuestion(row, reads(caller));
       const unknown = await unknownItems(tx, ws, row.id);
@@ -1240,7 +1282,7 @@ export class Agents {
       const acts = (await this.reach(tx, caller)) === 'all';
       return {
         ...assignmentSummary(row, reads(caller)),
-        url: await this.link(tx, ws, row.plan_id, row.id),
+        url: await this.link(tx, ws, row.agent_id, row.id),
         test: await testResult(tx, ws, row),
         instructions: row.instructions,
         notes: String((row.notes as { text?: unknown }).text ?? ''),
@@ -1345,12 +1387,12 @@ export class Agents {
       >`select r.id,r.kind,r.number,r.state,r.attempt,r.claimed_at,r.finished_at,r.reported_ending,
           r.log_line,r.failure_code,r.model_answers,r.model_usd::text,r.claimed_at::text as stamp,
           v.number as version_number,
-          (select coalesce(i.payload->'routine'->>'name',i.payload->>'routine') from job_inbox i
+          (select coalesce(i.payload->'routine'->>'name',i.payload->>'routine') from assignment_inbox i
             where i.workspace_id=r.workspace_id and i.run_id=r.id and i.payload ? 'routine'
             order by i.seq limit 1) as routine
-        from job_runs r left join job_plan_versions v on v.workspace_id=r.workspace_id
+        from assignment_runs r left join agent_versions v on v.workspace_id=r.workspace_id
           and v.id=r.version_id
-        where r.workspace_id=${ws} and r.job_id=${job.id}
+        where r.workspace_id=${ws} and r.assignment_id=${job.id}
           and ${after(tx, tx`r.claimed_at`, tx`r.id`, cursor, true)}
         order by r.claimed_at desc,r.id desc limit ${limit + 1}`;
       const { items, nextCursor } = page(rows, limit);
@@ -1397,8 +1439,8 @@ export class Agents {
       const job = await this.assignment(tx, ws, id);
       const rows = await tx<
         (JobAction & { created_at: Date; finished_at: Date | null; stamp: string })[]
-      >`select a.*,a.created_at::text as stamp from job_actions a
-        where a.workspace_id=${ws} and a.job_id=${job.id}
+      >`select a.*,a.created_at::text as stamp from assignment_actions a
+        where a.workspace_id=${ws} and a.assignment_id=${job.id}
           and ${after(tx, tx`a.created_at`, tx`a.id`, cursor, true)}
         order by a.created_at desc,a.id desc limit ${limit + 1}`;
       const { items, nextCursor } = page(rows, limit);

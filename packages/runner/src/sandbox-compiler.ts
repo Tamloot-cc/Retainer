@@ -30,32 +30,6 @@ export type ExportCheck = {
   message: string;
 };
 
-/**
- * Type-checks a job plan against the workspace's types and emits its
- * JavaScript. `check: false` only emits: the code passed against these types.
- */
-export const typeCheck = (
-  types: string,
-  code: string,
-  check: boolean,
-  signal: AbortSignal,
-  contextType = 'never',
-  returnType = 'unknown',
-): Promise<Checked> =>
-  compileCode(
-    types,
-    code,
-    signal,
-    // The exported `main` must take the context this plan is called with,
-    // as Macro checks a step's `main` against its `StepContext`.
-    check && {
-      source: (module) =>
-        `import { main } from '${module}';\nexport const planMain: (context: ${contextType}) => ${returnType} = main;\n`,
-      code: 'missing_main',
-      message: 'export a function named main',
-    },
-  );
-
 /** Compiles one file of sandbox code. Without `exports` it only emits, checking nothing. */
 export async function compileCode(
   types: string,

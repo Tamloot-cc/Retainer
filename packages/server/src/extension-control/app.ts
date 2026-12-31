@@ -4,7 +4,6 @@ import { acknowledgeFencedCalendarCopy } from '../api/routes/calendars.js';
 import { extensionDataRoutes } from '../api/routes/extension-data.js';
 import { runtimeRoutes } from '../api/routes/extension-runtime.js';
 import { extensionRoutes } from '../api/routes/extensions.js';
-import { jobRuntimeRoutes } from '../api/routes/job-runtime.js';
 import { webhookIngress, webhookRuntime } from '../api/routes/webhooks.js';
 import { authenticateV1 } from '../auth/v1.js';
 import { AppError } from '../errors.js';
@@ -31,8 +30,6 @@ export function createExtensionControlApp(deps: AppDeps) {
   });
   webhookIngress(app, deps.webhooks, deps.clientIp);
   mountModelRoutes(app, deps);
-  if (deps.jobRuntime && deps.runTokens && !deps.restricted)
-    jobRuntimeRoutes(app, deps.runTokens, deps.jobRuntime);
   const v1 = new Hono<AppEnv>();
   if (deps.runTokens)
     v1.use('/extensions/calendar/copies', acknowledgeFencedCalendarCopy(deps.sql, deps.runTokens));

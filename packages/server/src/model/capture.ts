@@ -31,7 +31,7 @@ export const ownerOf = (claims: ModelClaims) =>
   claims.kind === 'notes'
     ? { kind: 'notes' as const, id: claims.recordingId ?? claims.workspaceId }
     : claims.kind === 'job'
-      ? { kind: 'job' as const, id: claims.runId }
+      ? { kind: 'assignment' as const, id: claims.runId }
       : { kind: 'extension' as const, id: claims.jobId };
 
 const credentialText =

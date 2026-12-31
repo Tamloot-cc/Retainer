@@ -1,4 +1,4 @@
-import type { VoiceNumber, WorkspaceRole } from '@retainer/shared';
+import type { AgentCapabilities, WorkspaceRole } from '@retainer/shared';
 import { WORKSPACE_BINDING_REQUIREMENTS } from '@retainer/shared';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, screen, within } from '@testing-library/react';
@@ -36,7 +36,7 @@ function openSettings(
   role: WorkspaceRole,
   tab: string,
   whatsapp: AgentWhatsAppStatus,
-  numbers: VoiceNumber[] = [],
+  numbers: AgentCapabilities['numbers'] = [],
 ) {
   router.search = { tab };
   const user = { id: 'dana', name: 'Dana', email: 'dana@example.test', uiLanguage: null };
@@ -50,7 +50,15 @@ function openSettings(
     },
   };
   vi.spyOn(api, 'agentWhatsApp').mockResolvedValue(whatsapp);
-  vi.spyOn(api, 'voiceNumbers').mockResolvedValue({ numbers });
+  vi.spyOn(api, 'agentCapabilities').mockResolvedValue({
+    numbers,
+    voices: [],
+    recordTypes: [],
+    extensionTools: [],
+    templates: [],
+    missing: [],
+    types: '',
+  });
   vi.spyOn(api, 'agentWhatsAppMembers').mockResolvedValue({ links: [], blocked: [] });
   vi.spyOn(account, 'members').mockResolvedValue({
     role,
@@ -252,5 +260,5 @@ it('does not read the numbers for an editor', async () => {
   openSettings('editor', 'connections', available);
   await screen.findByRole('button', { name: 'Connect WhatsApp' });
   expect(screen.queryByRole('heading', { name: 'Phone numbers' })).toBeNull();
-  expect(api.voiceNumbers).not.toHaveBeenCalled();
+  expect(api.agentCapabilities).not.toHaveBeenCalled();
 });

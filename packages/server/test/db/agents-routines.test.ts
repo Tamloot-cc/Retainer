@@ -2,9 +2,9 @@ import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import type { AgentTrigger } from '@retainer/shared';
 import { describe, expect, it, vi } from 'vitest';
+import { resolveJobAction } from '../../src/assignment-runtime/actions.js';
+import { lockPlanRouting } from '../../src/assignment-runtime/delivery.js';
 import { inWorkspace } from '../../src/db/tx.js';
-import { resolveJobAction } from '../../src/job-runtime/actions.js';
-import { lockPlanRouting } from '../../src/job-runtime/delivery.js';
 import { createRecord, patchRecord } from '../../src/records/service.js';
 import { getSchema } from '../../src/schema/compiled.js';
 import { codeWorld } from '../helpers/agent-code.js';
@@ -56,7 +56,9 @@ async function world(options: Parameters<typeof codeWorld>[1] = {}) {
     for (const jobTitle of ['Patient', 'Booked'])
       await patchRecord(w.sql, w.caller, dana, { values: { jobTitle } });
     await w.triggers.process(w.workspaceId);
-    const [job] = await w.owner<{ id: string }[]>`select id from jobs where plan_id=${planId}
+    const [job] = await w.owner<
+      { id: string }[]
+    >`select id from assignments where agent_id=${planId}
       order by started_at desc limit 1`;
     return required(job).id;
   }
@@ -70,7 +72,7 @@ async function world(options: Parameters<typeof codeWorld>[1] = {}) {
       (
         await w.owner<
           { state: string; failure_code: string | null; model_answers: number }[]
-        >`select state,failure_code,model_answers from job_runs where job_id=${id}
+        >`select state,failure_code,model_answers from assignment_runs where assignment_id=${id}
           order by number desc limit 1`
       )[0],
     );
@@ -114,10 +116,10 @@ describe.concurrent('a routine', () => {
     await w.runs(id);
     expect(await w.job(id)).toMatchObject({ state: 'waiting' });
     expect(await w.claim(id)).toBeUndefined();
-    await w.owner`update job_wakeups set at=clock_timestamp()-interval '1 second'
-      where job_id=${id}`;
-    await w.owner`update jobs set timer_at=clock_timestamp()-interval '1 second' where id=${id}`;
-    await w.engine.tick(w.workspaceId, 50, 'agent');
+    await w.owner`update assignment_wakeups set at=clock_timestamp()-interval '1 second'
+      where assignment_id=${id}`;
+    await w.owner`update assignments set timer_at=clock_timestamp()-interval '1 second' where id=${id}`;
+    await w.engine.tick(w.workspaceId, 50);
     await w.runs(id);
     expect(await w.agents.getAssignment(w.caller, id)).toMatchObject({
       state: 'done',
@@ -218,7 +220,7 @@ describe.concurrent('a routine', () => {
             where ${required(me).pid}=any(pg_blocking_pids(pid))`,
         ).not.toHaveLength(0),
       );
-      await tx`select 1 from jobs where id=${id} for update`;
+      await tx`select 1 from assignments where id=${id} for update`;
     });
     expect(await settled).toMatchObject({ output: { resolved: true } });
   }, 60_000);
@@ -306,7 +308,8 @@ describe.concurrent('a routine', () => {
     w.work();
     await repeated(() => w.runtime.load(first.lease)).catch(() => {});
     await w.waitFor(async () => {
-      const [run] = await w.owner`select 1 from job_runs where job_id=${id} and state='leased'
+      const [run] =
+        await w.owner`select 1 from assignment_runs where assignment_id=${id} and state='leased'
         and lease_until>clock_timestamp()`;
       expect(run).toBeUndefined();
     });
@@ -357,10 +360,10 @@ describe.concurrent('a routine', () => {
     const id = await w.book(agent.id);
     await w.runs(id);
     expect(await w.job(id)).toMatchObject({ state: 'waiting' });
-    await w.owner`update job_wakeups set at=clock_timestamp()-interval '1 second'
-      where job_id=${id}`;
-    await w.owner`update jobs set timer_at=clock_timestamp()-interval '1 second' where id=${id}`;
-    await w.engine.tick(w.workspaceId, 50, 'agent');
+    await w.owner`update assignment_wakeups set at=clock_timestamp()-interval '1 second'
+      where assignment_id=${id}`;
+    await w.owner`update assignments set timer_at=clock_timestamp()-interval '1 second' where id=${id}`;
+    await w.engine.tick(w.workspaceId, 50);
     await w.runs(id);
     expect(await w.agents.getAssignment(w.caller, id)).toMatchObject({
       state: 'done',
@@ -422,12 +425,14 @@ describe.concurrent('a routine', () => {
     w.work();
     const ids = new Set<string>();
     for (let tick = 0; tick < 3; tick++) {
-      await w.owner`update job_delivery_receipts set source_id='past/'||source_id
-        where plan_id=${agent.id} and source_kind='schedule'`;
-      await w.owner`update job_triggers set next_tick_at=next_tick_at-interval '1 day',
-        due_at=clock_timestamp()-interval '1 second' where plan_id=${agent.id}`;
+      await w.owner`update assignment_delivery_receipts set source_id='past/'||source_id
+        where agent_id=${agent.id} and source_kind='schedule'`;
+      await w.owner`update agent_triggers set next_tick_at=next_tick_at-interval '1 day',
+        due_at=clock_timestamp()-interval '1 second' where agent_id=${agent.id}`;
       await w.triggers.process(w.workspaceId);
-      const [job] = await w.owner<{ id: string }[]>`select id from jobs where plan_id=${agent.id}
+      const [job] = await w.owner<
+        { id: string }[]
+      >`select id from assignments where agent_id=${agent.id}
         order by started_at desc limit 1`;
       ids.add(required(job).id);
       await w.runs(required(job).id);
@@ -449,10 +454,10 @@ describe.concurrent('a routine', () => {
     });
     w.work();
     const tick = async () => {
-      await w.owner`update job_triggers set next_tick_at=next_tick_at-interval '1 day',
-        due_at=clock_timestamp()-interval '1 second' where plan_id=${agent.id} and status='enabled'`;
+      await w.owner`update agent_triggers set next_tick_at=next_tick_at-interval '1 day',
+        due_at=clock_timestamp()-interval '1 second' where agent_id=${agent.id} and status='enabled'`;
       await w.triggers.process(w.workspaceId);
-      return w.owner<{ id: string }[]>`select id from jobs where plan_id=${agent.id}
+      return w.owner<{ id: string }[]>`select id from assignments where agent_id=${agent.id}
         order by started_at desc`;
     };
     const [standing] = await tick();
@@ -466,8 +471,8 @@ describe.concurrent('a routine', () => {
     expect(await w.job(id)).toMatchObject({ state: 'waiting' });
     // Nothing asks the model again. The next tick is the routine's, on the same assignment.
     expect(await w.claim(id)).toBeUndefined();
-    await w.owner`update job_delivery_receipts set source_id='past/'||source_id
-      where plan_id=${agent.id} and source_kind='schedule'`;
+    await w.owner`update assignment_delivery_receipts set source_id='past/'||source_id
+      where agent_id=${agent.id} and source_kind='schedule'`;
     expect(await tick()).toHaveLength(1);
     await w.runs(id);
     expect(await w.lastRun(id)).toMatchObject({ model_answers: 0, failure_code: null });
@@ -477,9 +482,9 @@ describe.concurrent('a routine', () => {
   const again = routine(`if (event.wakeup) return { outcome: 'done' };
     return { wait: { at: new Date(Date.now() + 3_600_000).toISOString(), reason: 'later' } };`);
   const wake = async (w: World, id: string) => {
-    await w.owner`update job_wakeups set at=clock_timestamp()-interval '1 second' where job_id=${id}`;
-    await w.owner`update jobs set timer_at=clock_timestamp()-interval '1 second' where id=${id}`;
-    await w.engine.tick(w.workspaceId, 50, 'agent');
+    await w.owner`update assignment_wakeups set at=clock_timestamp()-interval '1 second' where assignment_id=${id}`;
+    await w.owner`update assignments set timer_at=clock_timestamp()-interval '1 second' where id=${id}`;
+    await w.engine.tick(w.workspaceId, 50);
   };
   const say = (w: World, id: string) =>
     w.agents.messageAssignment(w.caller, id, { text: 'A word.', idempotencyKey: randomUUID() });
@@ -529,7 +534,7 @@ describe.concurrent('a routine', () => {
     await session.answer(finish());
     expect(await w.job(id)).toMatchObject({ state: 'running' });
     expect(
-      await w.owner`select 1 from job_wakeups where job_id=${id} and cancelled_at is null`,
+      await w.owner`select 1 from assignment_wakeups where assignment_id=${id} and cancelled_at is null`,
     ).toEqual([]);
     expect(await w.runs(id)).toMatchObject({ state: 'done' });
     expect(await w.calls(id)).toMatchObject([{ status: 'done' }]);
@@ -586,7 +591,7 @@ describe.concurrent('a routine', () => {
     for (let attempt = 2; attempt <= 3; attempt++)
       await w.engine.fail(required(await w.claim(id)).lease, 'worker_lost');
     return async () => {
-      await w.owner`update jobs set next_run_at=clock_timestamp(),retry_after=null where id=${id}`;
+      await w.owner`update assignments set next_run_at=clock_timestamp(),retry_after=null where id=${id}`;
       await required(await w.claim(id)).open();
     };
   };
@@ -674,10 +679,10 @@ describe.concurrent('a routine', () => {
     await first.answer(finish());
     expect(await w.runs(id)).toMatchObject({ state: 'waiting' });
     expect(
-      (await w.owner`select model_finish from jobs where id=${id}`)[0]?.model_finish,
+      (await w.owner`select model_finish from assignments where id=${id}`)[0]?.model_finish,
     ).toMatchObject({ outcome: expect.any(String) });
     // The same assignment across a deploy, after the model settled and before the routine finishes.
-    await w.owner`update jobs set model_finish=null where id=${id}`;
+    await w.owner`update assignments set model_finish=null where id=${id}`;
     await w.owner.unsafe(
       await readFile(
         new URL('../../drizzle/0345_backfill_assignment_finish.sql', import.meta.url),
@@ -685,7 +690,7 @@ describe.concurrent('a routine', () => {
       ),
     );
     expect(
-      (await w.owner`select model_finish from jobs where id=${id}`)[0]?.model_finish,
+      (await w.owner`select model_finish from assignments where id=${id}`)[0]?.model_finish,
     ).toMatchObject({ outcome: expect.any(String) });
     // The routine is called again in an hour. Until then a member takes it up once more.
     await say(w, id);
@@ -695,12 +700,12 @@ describe.concurrent('a routine', () => {
       call('email_send', { to: [DANA], subject: 'Your visit', text: 'Shall we book again?' }),
     );
     // As if it had been sent before the finish, so only the newer wait keeps the assignment.
-    await w.owner`update job_actions set created_at=created_at-interval '1 day'
-      where job_id=${id} and effect_class='send'`;
-    await w.owner`update job_threads set created_at=created_at-interval '1 day' where job_id=${id}`;
+    await w.owner`update assignment_actions set created_at=created_at-interval '1 day'
+      where assignment_id=${id} and effect_class='send'`;
+    await w.owner`update assignment_threads set created_at=created_at-interval '1 day' where assignment_id=${id}`;
     await (await endsLater(w, session, id, call('wait', { for: 'reply', note: 'For Dana.' })))();
     expect(
-      (await w.owner`select model_finish from jobs where id=${id}`)[0]?.model_finish,
+      (await w.owner`select model_finish from assignments where id=${id}`)[0]?.model_finish,
     ).toBeNull();
     await wake(w, id);
     expect(await w.runs(id)).toMatchObject({ state: 'waiting' });
@@ -767,7 +772,7 @@ describe.concurrent('a routine', () => {
     // As when this request found another one still sending the step, which now has its result.
     const spy = vi.spyOn(w.engine, 'settle').mockImplementationOnce(async (lease, report) => {
       const step = required((await w.actions(id)).find((a) => a.effect_class === 'send'));
-      await w.owner`update job_actions set status='pending',finished_at=null where id=${step.id}`;
+      await w.owner`update assignment_actions set status='pending',finished_at=null where id=${step.id}`;
       await inWorkspace(w.sql, w.workspaceId, (tx) =>
         resolveJobAction(tx, w.workspaceId, step.id, required(step.dispatch_nonce), {
           status: 'done',
@@ -789,12 +794,14 @@ describe.concurrent('a routine', () => {
       ],
     });
     w.work();
-    await w.owner`update job_triggers set next_tick_at=clock_timestamp()-interval '1 minute',
-      due_at=clock_timestamp()-interval '1 second' where plan_id=${agent.id}`;
+    await w.owner`update agent_triggers set next_tick_at=clock_timestamp()-interval '1 minute',
+      due_at=clock_timestamp()-interval '1 second' where agent_id=${agent.id}`;
     await w.triggers.process(w.workspaceId);
-    await w.owner`update job_triggers set next_tick_at=clock_timestamp()+interval '200 days',
-      due_at=clock_timestamp()+interval '200 days' where plan_id=${agent.id}`;
-    const [job] = await w.owner<{ id: string }[]>`select id from jobs where plan_id=${agent.id}`;
+    await w.owner`update agent_triggers set next_tick_at=clock_timestamp()+interval '200 days',
+      due_at=clock_timestamp()+interval '200 days' where agent_id=${agent.id}`;
+    const [job] = await w.owner<
+      { id: string }[]
+    >`select id from assignments where agent_id=${agent.id}`;
     expect(await w.runs(required(job).id)).toMatchObject({ state: 'done' });
   }, 60_000);
 
@@ -808,10 +815,12 @@ describe.concurrent('a routine', () => {
     );
     w.work();
     const id = await w.book(agent.id);
-    await w.owner`update jobs set notes=${w.owner.json({ text: 'n'.repeat(62_000) })}
+    await w.owner`update assignments set notes=${w.owner.json({ text: 'n'.repeat(62_000) })}
       where id=${id}`;
     await w.runs(id);
     expect(await w.lastRun(id)).toMatchObject({ failure_code: 'routine_failed' });
-    expect(await w.owner`select 1 from job_wakeups where job_id=${id}`).toHaveLength(0);
+    expect(await w.owner`select 1 from assignment_wakeups where assignment_id=${id}`).toHaveLength(
+      0,
+    );
   }, 60_000);
 });

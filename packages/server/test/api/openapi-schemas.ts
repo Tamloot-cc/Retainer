@@ -1,20 +1,8 @@
 import { writeFileSync } from 'node:fs';
 import {
-  automationChangeDecision,
-  automationChangeInput,
-  automationPrepareInput,
-  automationPreviewInput,
-  automationSetupDecision,
   calendarRestQuerySchema,
   createPageSchema,
   EVENT_QUERY_COLUMNS,
-  jobAuthoringInput,
-  jobDraftInput,
-  jobDraftTriggerInput,
-  jobPlanVersionInput,
-  jobPrepareInput,
-  jobPreviewInput,
-  jobRecordFilter,
   nameSpeakersSchema,
   pageVersionSchema,
   previewPageSchema,
@@ -55,25 +43,7 @@ import { buildResponseSchemas } from './openapi-responses.js';
 function jsonSchema(validator: z.ZodType) {
   const { $schema: _, ...schema } = z.toJSONSchema(validator, {
     io: 'input',
-    override({ zodSchema, jsonSchema }) {
-      if (zodSchema === jobPlanVersionInput) {
-        for (const key of Object.keys(jsonSchema)) delete jsonSchema[key];
-        jsonSchema.$ref = '#/components/schemas/JobPlanVersionInput';
-      } else if (zodSchema === jobDraftInput.options[1].shape.triggers.unwrap().element) {
-        for (const key of Object.keys(jsonSchema)) delete jsonSchema[key];
-        jsonSchema.$ref = '#/components/schemas/JobProposedTrigger';
-      } else if (zodSchema === jobPrepareInput.shape.input || zodSchema === jobRecordFilter) {
-        jsonSchema.additionalProperties = true;
-      }
-    },
   });
-  // JSON payloads are unrestricted values in these object maps; the override removes their recursive reference.
-  if (
-    [jobAuthoringInput, jobPreviewInput, automationPrepareInput, automationPreviewInput].some(
-      (item) => validator === item,
-    )
-  )
-    delete schema.$defs;
   return schema;
 }
 
@@ -105,14 +75,6 @@ const batchRecordInput = upsertRecordInput.extend({ match: uniqueMatch }).meta({
 
 export const requestValidators = {
   'accept-merge': mergeSuggestionInput,
-  'activate-job-draft-trigger': jobDraftTriggerInput,
-  'approve-job-draft': z.strictObject({}),
-  'publish-job-draft': z.strictObject({
-    allowAccess: z.string().optional(),
-    pendingWork: z.enum(['drain', 'discard']).optional(),
-  }),
-  'decide-job-draft-access': z.strictObject({ action: z.enum(['request', 'decline']) }),
-  'restore-job-plan-version': z.strictObject({ baseVersionId: z.uuid() }),
   'aggregate-records': viewAggregateSchema,
   'check-view': viewDraftSchema,
   'check-view-on-object': viewDraftSchema,
@@ -143,13 +105,6 @@ export const requestValidators = {
   'name-recording-speakers': nameSpeakersSchema,
   'recording-part': recordingPartSchema,
   'query-events': eventQueryInput,
-  'prepare-automation': automationPrepareInput,
-  'request-automation-change': automationChangeInput,
-  'decide-automation-change': automationChangeDecision,
-  'decide-automation-setup': automationSetupDecision,
-  'preview-automation': automationPreviewInput,
-  'prepare-job-draft': jobAuthoringInput,
-  'preview-job-version': jobPreviewInput,
   'query-calendar': calendarRestQuerySchema,
   'query-records': viewQuerySchema,
   'remember-fact': rememberInputSchema,

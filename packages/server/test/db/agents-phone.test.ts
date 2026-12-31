@@ -1,12 +1,12 @@
 import { randomUUID } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import { recordingOptions } from '../../src/api/app.js';
+import { routeJobDelivery } from '../../src/assignment-runtime/delivery.js';
+import { lockPhoneBudget } from '../../src/channel-runtime/phone-lock.js';
 import { inWorkspace, type Tx } from '../../src/db/tx.js';
-import { routeJobDelivery } from '../../src/job-runtime/delivery.js';
 import { storeLateTranscript } from '../../src/recordings/log.js';
 import type { RecordingRow } from '../../src/recordings/types.js';
 import { readRecord } from '../../src/records/service.js';
-import { lockPhoneBudget } from '../../src/voice-agent-runtime/phone-lock.js';
 import { RecordingMaintenance } from '../../src/worker/recordings.js';
 import { callTo, phoneWorld } from '../helpers/agent-calls.js';
 import { newCallSid, newPhone } from '../helpers/agent-whatsapp.js';
@@ -259,7 +259,7 @@ describe('a call an agent places', () => {
     };
     void w.runtime.carry(session.lease, required(saved.calls[0]).actionId).catch(() => {});
     await dead;
-    await w.owner`update job_runs set lease_until=clock_timestamp()-interval '1 second',
+    await w.owner`update assignment_runs set lease_until=clock_timestamp()-interval '1 second',
       effects_until=clock_timestamp()-interval '1 second' where id=${session.lease.runId}`;
     expect(await w.claim(id)).toBeUndefined();
     await (await w.pickUp().claim()).finish();
@@ -348,7 +348,7 @@ describe('a call that comes in', () => {
       id: speaker.id,
       admission: speaker.admission,
     });
-    const [job] = await w.jobs(agent.id);
+    const [job] = await w.assignments(agent.id);
     const id = required(job).id;
     expect(await w.claim(id)).toBeUndefined();
     await speaker.claim();
@@ -362,7 +362,7 @@ describe('a call that comes in', () => {
     expect(next.turns[0]?.context).toContain(`A phone call from ${from}`);
     // They call again, and it is the same assignment.
     await required(await w.ring(from)).claim();
-    expect(await w.jobs(agent.id)).toHaveLength(1);
+    expect(await w.assignments(agent.id)).toHaveLength(1);
     expect(await w.onCall(id)).toBe(true);
   });
 
@@ -398,7 +398,7 @@ describe('a call that comes in', () => {
         }),
       );
     }
-    await w.owner`update jobs set conversation_summary=${w.owner.json({
+    await w.owner`update assignments set conversation_summary=${w.owner.json({
       text: 'Only morning appointments.',
       count: 3,
       digest: 'a'.repeat(64),
@@ -435,7 +435,7 @@ describe('a call that comes in', () => {
     const agent = await w.agent(w.answers());
     const speaker = await required(await w.ring('anonymous')).claim();
     await speaker.finish();
-    const [job] = await w.jobs(agent.id);
+    const [job] = await w.assignments(agent.id);
     const id = required(job).id;
     expect(await w.callEvents(id)).toMatchObject([{ from: null, outcome: 'answered' }]);
     expect((await w.agents.getAssignment(w.caller, id)).addresses).toEqual([]);
@@ -456,7 +456,7 @@ describe('a call that comes in', () => {
       locked = resolve;
     });
     const holding = w.owner.begin(async (tx) => {
-      await tx`lock table job_questions in access exclusive mode`;
+      await tx`lock table assignment_questions in access exclusive mode`;
       locked();
       await held;
     });
@@ -475,10 +475,11 @@ describe('a call that comes in', () => {
     await w.agent(w.calling());
     const from = newPhone();
     expect(await w.ring(from)).toBeNull();
-    const calls = await w.owner`select status,outcome,job_id,event_id from customer_conversations
+    const calls =
+      await w.owner`select status,outcome,assignment_id,event_id from customer_conversations
       where caller_number=${from}`;
     expect(calls).toMatchObject([
-      { status: 'ended', outcome: 'missed', job_id: null, event_id: expect.any(String) },
+      { status: 'ended', outcome: 'missed', assignment_id: null, event_id: expect.any(String) },
     ]);
   });
 
@@ -499,20 +500,20 @@ describe('a call that comes in', () => {
     const agent = await w.agent(w.answers());
     const known = newPhone();
     await (await required(await w.ring(known)).claim()).finish();
-    const [first] = await w.jobs(agent.id);
+    const [first] = await w.assignments(agent.id);
     await w.run(required(first).id, [waits]);
     await w.agents.setState(w.caller, agent.id, { state: 'paused' });
     expect(await w.ring(known)).toBeNull();
     const stranger = newPhone();
     expect(await w.ring(stranger)).toBeNull();
-    const jobs = await w.jobs(agent.id);
-    expect(jobs).toHaveLength(2);
-    for (const { id } of jobs) {
+    const assignments = await w.assignments(agent.id);
+    expect(assignments).toHaveLength(2);
+    for (const { id } of assignments) {
       expect((await w.callEvents(id)).at(-1)).toMatchObject({ outcome: 'missed' });
       expect(await w.claim(id)).toBeUndefined();
     }
     await w.agents.setState(w.caller, agent.id, { state: 'on' });
-    for (const { id } of jobs) await w.run(id, [waits]);
+    for (const { id } of assignments) await w.run(id, [waits]);
   });
 
   it('that nobody picked up ends as missed when its admission does', async () => {
@@ -521,7 +522,7 @@ describe('a call that comes in', () => {
     const speaker = required(await w.ring(newPhone()));
     await w.lapse(speaker.id);
     await w.sweep();
-    const id = required((await w.jobs(agent.id))[0]).id;
+    const id = required((await w.assignments(agent.id))[0]).id;
     expect(await w.callEvents(id)).toMatchObject([{ outcome: 'missed' }]);
     expect((await speaker.tryClaim()).status).toBe(401);
   });
@@ -568,7 +569,7 @@ describe('a call that comes in', () => {
     const [a, b] = [newPhone(), newPhone()];
     const rings = await Promise.all([w.ring(a), w.ring(a), w.ring(b)]);
     expect(rings.filter(Boolean)).toHaveLength(2);
-    expect(await w.jobs(agent.id)).toHaveLength(2);
+    expect(await w.assignments(agent.id)).toHaveLength(2);
   });
 });
 
@@ -579,20 +580,20 @@ describe('a call to an assignment that is there already', () => {
     const agent = await w.agent(definition);
     const from = newPhone();
     await (await required(await w.ring(from)).claim()).finish();
-    const id = required((await w.jobs(agent.id))[0]).id;
+    const id = required((await w.assignments(agent.id))[0]).id;
     await w.agents.saveVersion(w.callerOf(w.eve), agent.id, {
       definition: w.definition(definition),
     });
     await w.owner`delete from workspace_members where workspace_id=${w.workspaceId}
       and user_id=${w.ada.id}`;
     const speaker = await required(await w.ring(from)).claim();
-    expect(await w.jobs(agent.id)).toHaveLength(1);
+    expect(await w.assignments(agent.id)).toHaveLength(1);
     expect(
       await speaker.act('upsert_record', { object: 'task', values: { title: 'Call back' } }),
     ).toMatchObject({ outcome: 'done' });
     const [line] = await w.owner<{ member: string }[]>`
-      select authority->>'principalUserId' as member from job_runs
-      where job_id=${id} and kind='call' order by number desc limit 1`;
+      select authority->>'principalUserId' as member from assignment_runs
+      where assignment_id=${id} and kind='call' order by number desc limit 1`;
     expect(line?.member).toBe(w.eve.id);
     await speaker.finish();
   });
@@ -602,7 +603,7 @@ describe('a call to an assignment that is there already', () => {
     const agent = await w.agent(w.answers());
     const from = newPhone();
     await (await required(await w.ring(from)).claim()).finish();
-    const id = required((await w.jobs(agent.id))[0]).id;
+    const id = required((await w.assignments(agent.id))[0]).id;
     await w.owner`delete from workspace_members where workspace_id=${w.workspaceId}
       and user_id=${w.ada.id}`;
     expect(await w.ring(from)).toBeNull();
@@ -627,7 +628,7 @@ describe('a call to an assignment that is there already', () => {
       },
     ]);
     expect(
-      await w.owner`select provider from job_threads where job_id=${id}
+      await w.owner`select provider from assignment_threads where assignment_id=${id}
       and provider_thread_id=${to}`,
     ).toEqual([{ provider: 'phone' }]);
   });
@@ -667,7 +668,7 @@ describe('the gap between messages', () => {
     const from = newPhone();
     await w.person(from);
     await (await required(await w.ring(from)).claim()).finish();
-    const id = required((await w.jobs(agent.id))[0]).id;
+    const id = required((await w.assignments(agent.id))[0]).id;
     await w.run(id, [callTo(from)]);
     expect(w.twilio.placed).toHaveLength(1);
     await (await w.pickUp().claim()).finish();
@@ -736,7 +737,9 @@ describe('a call during a run', () => {
     await expect(
       w.engine.settle(session.lease, { ending, notes: {}, log: 'Over.', changed: true }),
     ).rejects.toMatchObject({ code: 'call_in_progress' });
-    expect(await w.owner`select 1 from job_questions where job_id=${id}`).toHaveLength(0);
+    expect(
+      await w.owner`select 1 from assignment_questions where assignment_id=${id}`,
+    ).toHaveLength(0);
     expect(await session.answer(onCall)).toMatchObject({ state: 'waiting' });
     await speaker.finish();
   });
@@ -745,7 +748,7 @@ describe('a call during a run', () => {
     const { w, id, to, session } = await during({
       limits: { days: 30, runs: 20, sends: 5, modelUsd: 0.005 },
     });
-    await w.owner`update job_runs set model_usd=0.006 where id=${session.lease.runId}`;
+    await w.owner`update assignment_runs set model_usd=0.006 where id=${session.lease.runId}`;
     expect(await session.answer(call('notes_update', { text: 'Take over' }))).toBeUndefined();
     const speaker = await required(await w.ring(to)).claim();
     expect(await w.engine.fail(session.lease, 'model_failed')).toMatchObject({
@@ -761,7 +764,7 @@ describe('a call during a run', () => {
   it('puts off the retry of a run that failed', async () => {
     const { w, id, to, session } = await during();
     await w.engine.fail(session.lease, 'agent_failed', 'the model did not answer');
-    await w.owner`update job_runs set available_at=now() where id=${session.lease.runId}`;
+    await w.owner`update assignment_runs set available_at=now() where id=${session.lease.runId}`;
     const speaker = await required(await w.ring(to)).claim();
     expect(await w.claim(id)).toBeUndefined();
     await speaker.finish();
@@ -787,7 +790,7 @@ describe('a call during a run', () => {
     const definition = { ...w.calling(), limits: { ...w.definition().limits, runs: 20 } };
     const { id, to } = await w.dialed({ definition });
     await (await w.pickUp().claim()).finish();
-    await w.owner`update jobs set expires_at=now()-interval '1 minute' where id=${id}`;
+    await w.owner`update assignments set expires_at=now()-interval '1 minute' where id=${id}`;
     // Its last run calls again, and so does the one that reads that call.
     for (let last = 1; last <= 2; last++) {
       await w.engine.tick(w.workspaceId);
@@ -822,7 +825,7 @@ describe('a call during a run', () => {
         definition: { limits: { ...w.definition().limits, runs: last === 'runs' ? 2 : 5 } },
       });
       if (last === 'days') {
-        await w.owner`update jobs set expires_at=now()-interval '1 minute' where id=${id}`;
+        await w.owner`update assignments set expires_at=now()-interval '1 minute' where id=${id}`;
         await w.engine.tick(w.workspaceId);
       }
       const session = required(await w.claim(id));
@@ -859,13 +862,13 @@ describe('a call during a run', () => {
   it.each([1, 3])('outlasts a failed last run, at try %i, which then goes on', async (attempt) => {
     const w = await phoneWorld(db);
     const { id, to } = await owned(w);
-    await w.owner`update jobs set expires_at=now()-interval '1 minute' where id=${id}`;
+    await w.owner`update assignments set expires_at=now()-interval '1 minute' where id=${id}`;
     await w.engine.tick(w.workspaceId);
     const session = required(await w.claim(id));
     await session.open();
     const speaker = await required(await w.ring(to)).claim();
     // Its worker died, and the call goes on for longer than the run may be retried.
-    await w.owner`update job_runs set attempt=${attempt},lease_until=now()-interval '2 minutes',
+    await w.owner`update assignment_runs set attempt=${attempt},lease_until=now()-interval '2 minutes',
       retry_until=now()-interval '1 minute' where id=${session.lease.runId}`;
     await w.engine.tick(w.workspaceId);
     await speaker.finish();
@@ -879,7 +882,7 @@ describe('a call during a run', () => {
     const w = await phoneWorld(db);
     const { id } = await w.dialed();
     const speaker = await w.pickUp().claim();
-    await w.owner`update jobs set expires_at=now()-interval '1 minute' where id=${id}`;
+    await w.owner`update assignments set expires_at=now()-interval '1 minute' where id=${id}`;
     await w.engine.tick(w.workspaceId);
     expect(await w.claim(id)).toBeUndefined();
     expect((await w.inbox(id)).map(({ kind }) => kind)).not.toContain('expiry');
@@ -893,7 +896,7 @@ describe('a call during a run', () => {
   it('that comes in during the last run gives the assignment another', async () => {
     const w = await phoneWorld(db);
     const { id, to } = await owned(w);
-    await w.owner`update jobs set expires_at=now()-interval '1 minute' where id=${id}`;
+    await w.owner`update assignments set expires_at=now()-interval '1 minute' where id=${id}`;
     await w.engine.tick(w.workspaceId);
     const session = required(await w.claim(id));
     await session.open();

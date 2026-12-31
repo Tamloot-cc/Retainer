@@ -5,8 +5,8 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { CalendarDays, Check } from 'lucide-react';
 import { useState } from 'react';
 import { api, canMutate, useWorkspace } from '../../api/client.js';
+import { OperationFailure } from '../../ui/failure.js';
 import { Button, Checkbox, Muted, Notice, Table, Td, Tr } from '../../ui/index.js';
-import { OperationFailure } from '../automations/failure.js';
 import { QueryError } from '../state.js';
 
 type Modes = Record<string, CalendarSourceMode>;

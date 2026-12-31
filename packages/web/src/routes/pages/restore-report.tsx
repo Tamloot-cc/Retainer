@@ -1,8 +1,8 @@
 import { Trans } from '@lingui/react/macro';
 import { useMutation } from '@tanstack/react-query';
 import type { ReactNode } from 'react';
+import { OperationFailure } from '../../ui/failure.js';
 import { Button } from '../../ui/index.js';
-import { OperationFailure } from '../automations/failure.js';
 
 /** News of a deletion, with the way back. */
 export function RestoreReport({

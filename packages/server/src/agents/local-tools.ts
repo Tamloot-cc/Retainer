@@ -12,25 +12,30 @@ import {
 } from '@retainer/shared';
 import type { z } from 'zod';
 import type { RetainerToolHost } from '../agent-sessions/tools.js';
+import {
+  holdAction,
+  readAction,
+  resolveJobAction,
+  settleUnknownAction,
+} from '../assignment-runtime/actions.js';
+import { admitJob, lockJobAdmission } from '../assignment-runtime/authority.js';
+import { endsRun } from '../assignment-runtime/decisions.js';
+import { lockPlanRouting, routeJobDelivery } from '../assignment-runtime/delivery.js';
+import { lockJob, testOf } from '../assignment-runtime/state.js';
+import type {
+  AssignmentLease,
+  JobAction,
+  JobActionOutcome,
+  Json,
+} from '../assignment-runtime/types.js';
+import { cancelWakeup, setWakeup } from '../assignment-runtime/wakeups.js';
+import { cancelWatch, feedPosition, markSeen, setWatch } from '../assignment-runtime/watches.js';
 import { bookingFits, touchesTime } from '../calendars/booking.js';
 import type { Caller } from '../caller.js';
 import type { Sql } from '../db/client.js';
 import { isUuid } from '../db/ids.js';
 import { inWorkspace, type Tx } from '../db/tx.js';
 import { AppError } from '../errors.js';
-import {
-  holdAction,
-  readAction,
-  resolveJobAction,
-  settleUnknownAction,
-} from '../job-runtime/actions.js';
-import { admitJob, lockJobAdmission } from '../job-runtime/authority.js';
-import { endsRun } from '../job-runtime/decisions.js';
-import { lockPlanRouting, routeJobDelivery } from '../job-runtime/delivery.js';
-import { lockJob, testOf } from '../job-runtime/state.js';
-import type { JobAction, JobActionOutcome, JobLease, Json } from '../job-runtime/types.js';
-import { cancelWakeup, setWakeup } from '../job-runtime/wakeups.js';
-import { cancelWatch, feedPosition, markSeen, setWatch } from '../job-runtime/watches.js';
 import { recordMatchesFilter } from '../records/filter-match.js';
 import { getSchema } from '../schema/compiled.js';
 import { readCall, readHistory } from './context.js';
@@ -128,7 +133,7 @@ export type LocalToolPorts = {
   /** Retainer's own tools, as `/mcp` serves them. */
   host?: RetainerToolHost | undefined;
   /** The agent's caller for one call: its assignment is set for a write. */
-  caller(lease: JobLease, assignment?: Caller['assignment']): Promise<Caller>;
+  caller(lease: AssignmentLease, assignment?: Caller['assignment']): Promise<Caller>;
   mailboxes: Mailboxes;
   pages: AgentPages;
 };
@@ -162,7 +167,7 @@ export function localTools(ports: LocalToolPorts) {
    * A test holds the effect of every tool but those that stay on its own assignment.
    */
   async function settle(
-    lease: JobLease,
+    lease: AssignmentLease,
     action: JobAction,
     effect: (tx: Tx) => Promise<Json>,
     before?: (tx: Tx) => Promise<void>,
@@ -194,7 +199,11 @@ export function localTools(ports: LocalToolPorts) {
     }
   }
 
-  async function assignmentTool(lease: JobLease, action: JobAction, tool: AgentAssignmentTool) {
+  async function assignmentTool(
+    lease: AssignmentLease,
+    action: JobAction,
+    tool: AgentAssignmentTool,
+  ) {
     const ws = lease.workspaceId;
     const raw = (action.request as { input: unknown }).input;
     switch (tool) {
@@ -211,7 +220,7 @@ export function localTools(ports: LocalToolPorts) {
               'invalid_input',
               `The notes are ${bytes} bytes and the limit is ${NOTES_MAX_BYTES}. Shorten them.`,
             );
-          await tx`update jobs set notes=${tx.json({ text: notes })} where workspace_id=${ws}
+          await tx`update assignments set notes=${tx.json({ text: notes })} where workspace_id=${ws}
             and id=${lease.jobId}`;
           return { saved: true };
         });
@@ -219,7 +228,7 @@ export function localTools(ports: LocalToolPorts) {
       case 'call_brief_update': {
         const { text } = raw as Input<'call_brief_update'>;
         return settle(lease, action, async (tx) => {
-          await tx`update jobs set call_brief=${text} where workspace_id=${ws}
+          await tx`update assignments set call_brief=${text} where workspace_id=${ws}
             and id=${lease.jobId}`;
           return { saved: true };
         });
@@ -232,7 +241,7 @@ export function localTools(ports: LocalToolPorts) {
           // Code reads the time its call first started at, however late it is carried on.
           const [call] = action.parent_id
             ? await tx<{ started: string | null }[]>`select request->'inputs'->>'now' as started
-                from job_actions where workspace_id=${ws} and id=${action.parent_id}`
+                from assignment_actions where workspace_id=${ws} and id=${action.parent_id}`
             : [];
           const started = call?.started ? new Date(call.started) : undefined;
           let at =
@@ -325,11 +334,13 @@ export function localTools(ports: LocalToolPorts) {
           action,
           async (tx) => {
             const [me] = await tx<{ agent: string; goal: string | null }[]>`
-              select v.name as agent,j.input->>'goal' as goal from jobs j
-                join job_plan_versions v on v.workspace_id=j.workspace_id and v.id=j.version_id
+              select v.name as agent,j.input->>'goal' as goal from assignments j
+                join agent_versions v on v.workspace_id=j.workspace_id and v.id=j.version_id
               where j.workspace_id=${ws} and j.id=${lease.jobId}`;
-            const [other] = await tx<{ id: string; plan_id: string }[]>`select id,plan_id from jobs
-              where workspace_id=${ws} and id=${input.assignmentId} and plan_kind='agent'
+            const [other] = await tx<
+              { id: string; agent_id: string }[]
+            >`select id,agent_id from assignments
+              where workspace_id=${ws} and id=${input.assignmentId}
                 and id<>${lease.jobId} and test is null
                 and state in ('running','waiting','needs_you')`;
             if (!me || !other)
@@ -339,7 +350,7 @@ export function localTools(ports: LocalToolPorts) {
                 'There is no other live assignment in this workspace with this ID.',
               );
             const receipt = await routeJobDelivery(tx, ws, {
-              planId: other.plan_id,
+              planId: other.agent_id,
               sourceKind: 'peer',
               sourceScope: lease.jobId,
               sourceId: action.id,
@@ -360,10 +371,10 @@ export function localTools(ports: LocalToolPorts) {
           // lock of either assignment.
           async (tx) => {
             await lockJobAdmission(tx, lease);
-            const plans = await tx<{ plan_id: string }[]>`select distinct plan_id from jobs
+            const plans = await tx<{ agent_id: string }[]>`select distinct agent_id from assignments
               where workspace_id=${ws} and id in (${lease.jobId},${input.assignmentId})
-              order by plan_id`;
-            for (const { plan_id } of plans) await lockPlanRouting(tx, ws, plan_id);
+              order by agent_id`;
+            for (const { agent_id } of plans) await lockPlanRouting(tx, ws, agent_id);
           },
         );
       }
@@ -401,7 +412,7 @@ export function localTools(ports: LocalToolPorts) {
     }
   }
 
-  function startAssignment(lease: JobLease, action: JobAction) {
+  function startAssignment(lease: AssignmentLease, action: JobAction) {
     const { input } = action.request as { input: AssignmentStartInput };
     return settle(
       lease,
@@ -415,7 +426,7 @@ export function localTools(ports: LocalToolPorts) {
     );
   }
 
-  function pageLink(lease: JobLease, action: JobAction) {
+  function pageLink(lease: AssignmentLease, action: JobAction) {
     const input = pageLinkInputSchema.parse((action.request as { input: unknown }).input);
     return settle(
       lease,
@@ -428,12 +439,14 @@ export function localTools(ports: LocalToolPorts) {
     );
   }
 
-  const whatsApp = (lease: JobLease, action: JobAction) =>
+  const whatsApp = (lease: AssignmentLease, action: JobAction) =>
     settle(lease, action, async (tx) => {
-      const [version] = await tx<{ definition: AgentDefinition }[]>`select v.definition from jobs j
-        left join job_runs line on line.workspace_id=j.workspace_id and line.id=${lease.runId}
+      const [version] = await tx<
+        { definition: AgentDefinition }[]
+      >`select v.definition from assignments j
+        left join assignment_runs line on line.workspace_id=j.workspace_id and line.id=${lease.runId}
           and line.kind='call'
-        join job_plan_versions v on v.workspace_id=j.workspace_id
+        join agent_versions v on v.workspace_id=j.workspace_id
           and v.id=coalesce(line.version_id,j.version_id)
         where j.workspace_id=${lease.workspaceId} and j.id=${lease.jobId}`;
       if (!version) throw new AppError(409, 'stale_lease', 'the assignment is gone');
@@ -444,7 +457,7 @@ export function localTools(ports: LocalToolPorts) {
       );
     });
 
-  async function retainerTool(lease: JobLease, action: JobAction) {
+  async function retainerTool(lease: AssignmentLease, action: JobAction) {
     const host = ports.host;
     const nonce = action.dispatch_nonce;
     if (!host || !nonce)
@@ -548,7 +561,7 @@ export function localTools(ports: LocalToolPorts) {
     });
   }
 
-  return (lease: JobLease, action: JobAction): Promise<JobAction> =>
+  return (lease: AssignmentLease, action: JobAction): Promise<JobAction> =>
     isAssignmentTool(action.operation)
       ? assignmentTool(lease, action, action.operation)
       : action.operation === 'assignment_start'

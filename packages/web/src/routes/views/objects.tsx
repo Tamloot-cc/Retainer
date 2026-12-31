@@ -15,6 +15,7 @@ import { primaryCopyValue } from '../../fields/copy-value.js';
 import { fields } from '../../fields/index.js';
 import { membersQuery, useMemberNames } from '../../fields/member/member.js';
 import { isolate } from '../../locales/format.js';
+import { operationFailure } from '../../ui/failure.js';
 import {
   Button,
   CopyableCell,
@@ -43,7 +44,6 @@ import { usePhoneLayout } from '../../ui/phone-layout.js';
 import { type ShortcutEntry, usePageShortcuts } from '../../ui/shortcut-page.js';
 import { canStart } from '../agent/chats-search.js';
 import { newChat } from '../agent/first-message.js';
-import { operationFailure } from '../automations/failure.js';
 import { useRememberCommand } from '../command-recents.js';
 import {
   DEFAULT_EVENT_SORT,

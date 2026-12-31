@@ -15,6 +15,10 @@ import { codeSurface } from '../agents/surface.js';
 import { AgentTriggers } from '../agents/triggers.js';
 import { AgentChecks } from '../agents/versions.js';
 import { AgentWhatsApp, type AgentWhatsAppProvider } from '../agents/whatsapp-send.js';
+import { AssignmentEngine, discoverJobWorkspaces } from '../assignment-runtime/engine.js';
+import type { CustomerDialer } from '../channel-runtime/provider.js';
+import { twilioDialer, twilioTyping } from '../channel-runtime/twilio.js';
+import { twilioTemplates, twilioTexts } from '../channel-runtime/whatsapp-provider.js';
 import {
   accountsMode,
   accountsOrigin,
@@ -27,12 +31,8 @@ import { createSql, type Sql } from '../db/client.js';
 import type { RuntimeCatalog } from '../extension-runtime/availability.js';
 import { ExtensionQueue } from '../extension-runtime/queue.js';
 import type { RunTokens } from '../extension-runtime/tokens.js';
-import { discoverJobWorkspaces, JobEngine } from '../job-runtime/engine.js';
 import { log } from '../log.js';
 import { agentToolHost } from '../mcp/agent-tools.js';
-import type { CustomerDialer } from '../voice-agent-runtime/provider.js';
-import { twilioDialer, twilioTyping } from '../voice-agent-runtime/twilio.js';
-import { twilioTemplates, twilioTexts } from '../voice-agent-runtime/whatsapp-provider.js';
 import { AgentCodeWorker } from '../worker/agent-code.js';
 import {
   type AgentRunDriver,
@@ -40,14 +40,14 @@ import {
   HttpAgentRunDriver,
   LambdaAgentRunDriver,
 } from '../worker/agents.js';
-import { registerAgentWake } from './agent-wake.js';
 import {
   jobExecutable,
   jobRunnerDriver,
   reachesRunner,
   runnerApiOrigin,
   runnerModelOrigin,
-} from './job-runner.js';
+} from './agent-runner.js';
+import { registerAgentWake } from './agent-wake.js';
 
 /** What reaches Twilio: messages, and calls. */
 type AgentPhoneProvider = AgentWhatsAppProvider & { dialer: CustomerDialer };
@@ -75,10 +75,6 @@ export function jobDiscoverySql(config: Config) {
       });
 }
 
-/**
- * Agents of the rebuild, behind `RETAINER_AGENTS` (agents-rebuild-step-1).
- * Nothing of them exists with the flag off.
- */
 export function agentsFrom(
   config: Config,
   sql: Sql,
@@ -88,14 +84,12 @@ export function agentsFrom(
   /** Hosted, what reaches Twilio for a function that cannot. */
   provider: AgentPhoneProvider | undefined = directTwilio(config),
 ) {
-  const secret = config.RETAINER_JOB_ENDING_SECRET;
-  if (!config.RETAINER_AGENTS || !secret) return undefined;
   const queue = new ExtensionQueue(sql, catalog);
   const mailboxes = extensionMailboxes(sql, catalog, queue, wakeTools);
   const extensions = new ExtensionTools(sql, catalog, queue, wakeTools);
   const bind = bindAgentAccounts(mailboxes, extensions);
-  const engine = new JobEngine(sql, secret, {
-    concurrency: config.RETAINER_JOBS_CONCURRENCY,
+  const engine = new AssignmentEngine(sql, {
+    concurrency: config.RETAINER_AGENTS_CONCURRENCY,
     bindMailbox: bind,
     rules: jobRules,
   });
@@ -124,11 +118,17 @@ export function agentsFrom(
       : undefined;
   return {
     engine,
+    twilio,
     whatsapp,
     calls,
     mailboxes,
     extensions,
     service: new Agents(sql, mailboxes, {
+      execution: {
+        ready:
+          !!agentRunDriver(config) && (config.RETAINER_EXTENSION_DRIVER !== 'lambda' || !!target),
+        code: !!runnerApiOrigin(config) && reachesRunner(config) && !!jobExecutable(config),
+      },
       extensions,
       ...(origin && { web: { origin, slugs: accountsMode(config) } }),
       host: agentToolHost(sql),
@@ -236,8 +236,8 @@ export function agentCodeWorkerFrom(
       sql,
       tokens,
       origin: runnerModelOrigin(config),
-      model: config.RETAINER_JOB_MODEL,
-      dailyLimit: config.RETAINER_JOB_MODEL_CALLS_PER_DAY,
+      model: config.RETAINER_AGENTS_CODE_MODEL,
+      dailyLimit: config.RETAINER_AGENTS_CODE_MODEL_CALLS_PER_DAY,
       price: (usage, model) =>
         modelUsd(
           {
@@ -249,7 +249,7 @@ export function agentCodeWorkerFrom(
           model,
         ),
     }),
-    concurrency: config.RETAINER_JOBS_CONCURRENCY,
+    concurrency: config.RETAINER_AGENTS_CONCURRENCY,
     onError: (error) => log.error('Running an agent’s code failed.', error),
   });
 }

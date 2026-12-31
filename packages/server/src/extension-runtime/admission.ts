@@ -1,11 +1,14 @@
 import { admitAgentTurn } from '../agent-runtime/turns.js';
+import {
+  admitCalendarCopyReceipt,
+  admitExtensionJob,
+} from '../assignment-runtime/extension-tools.js';
 import type { Caller, InstallationBinding, RunBinding } from '../caller.js';
 import { recheckCliDataWrite } from '../db/cli.js';
 import { admitStaff } from '../db/platform-admin.js';
 import type { Tx } from '../db/tx.js';
 import { lockExtension } from '../db/tx.js';
 import { AppError } from '../errors.js';
-import { admitCalendarCopyReceipt, admitExtensionJob } from '../job-runtime/extension-tools.js';
 import { isPartialReleaseJob } from './lifecycle.js';
 
 /**

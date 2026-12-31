@@ -1,35 +1,34 @@
 import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
-import type { Tx } from '../db/tx.js';
-import { AppError } from '../errors.js';
-import type { RuntimeCatalog } from '../extension-runtime/availability.js';
-import type { ExtensionQueue } from '../extension-runtime/queue.js';
-import { installedTools } from '../extensions/tools.js';
 import {
   actionOperation,
   claimJobThread,
   readAction,
   reserveJobAction,
-} from '../job-runtime/actions.js';
-import { accessLost, admitJob, lockJobAdmission } from '../job-runtime/authority.js';
-import { lockJobThread } from '../job-runtime/delivery.js';
-import { checkFamilyTool } from '../job-runtime/family-fence.js';
+} from '../assignment-runtime/actions.js';
+import { accessLost, admitJob, lockJobAdmission } from '../assignment-runtime/authority.js';
+import { lockJobThread } from '../assignment-runtime/delivery.js';
 import {
+  type AssignmentLease,
   type JobAction,
   type JobAuthority,
   type JobEffect,
-  type JobLease,
   type JobRun,
   jobThreadAccount,
   sameJobAccount,
-} from '../job-runtime/types.js';
-import { threadMessages } from '../sources/job-messages.js';
+} from '../assignment-runtime/types.js';
+import type { Tx } from '../db/tx.js';
+import { AppError } from '../errors.js';
+import type { RuntimeCatalog } from '../extension-runtime/availability.js';
+import type { ExtensionQueue } from '../extension-runtime/queue.js';
+import { installedTools } from '../extensions/tools.js';
+import { threadMessages } from '../sources/assignment-messages.js';
 import { jobRules } from './rules.js';
 import { jobToolReady, matchesJobTool } from './tool-contracts.js';
 
 /** Calls installed extension tools as actions, through the extension queue. */
 export function extensionToolQueue(catalog: RuntimeCatalog, queue: ExtensionQueue) {
-  async function enqueueReserved(tx: Tx, lease: JobLease, reserved: JobAction) {
+  async function enqueueReserved(tx: Tx, lease: AssignmentLease, reserved: JobAction) {
     let action = reserved;
     if (action.status !== 'pending' || action.dispatch_state !== 'reserved') return action;
 
@@ -53,11 +52,10 @@ export function extensionToolQueue(catalog: RuntimeCatalog, queue: ExtensionQueu
         matchesJobTool(candidate, grant),
     );
     if (!account || !tool) throw accessLost('the approved extension tool is unavailable');
-    await checkFamilyTool(tx, lease, action);
 
     const [run] = await tx<
-      (Pick<JobRun, 'effects_until' | 'cause' | 'cause_depth'> & { plan_id: string })[]
-    >`select r.effects_until,r.cause,r.cause_depth,j.plan_id from job_runs r join jobs j on j.id=r.job_id
+      (Pick<JobRun, 'effects_until' | 'cause' | 'cause_depth'> & { agent_id: string })[]
+    >`select r.effects_until,r.cause,r.cause_depth,j.agent_id from assignment_runs r join assignments j on j.id=r.assignment_id
       where r.id=${lease.runId} and j.id=${lease.jobId}`;
     if (!run?.effects_until) throw new AppError(409, 'stale_lease', 'the job has no effect window');
     const extensionJob =
@@ -69,7 +67,7 @@ export function extensionToolQueue(catalog: RuntimeCatalog, queue: ExtensionQueu
         input: action.resolved_input,
         // A read that was lost is asked again as a job of its own, also by the same attempt.
         dedupeKey: `job-action:${action.id}${action.effect_class === 'read' ? `:${randomUUID()}` : ''}`,
-        cause: [...new Set([...run.cause, run.plan_id])],
+        cause: [...new Set([...run.cause, run.agent_id])],
         depth: run.cause_depth + 1,
         expiresAt: run.effects_until,
         callerUserId: account.ownerId,
@@ -81,16 +79,18 @@ export function extensionToolQueue(catalog: RuntimeCatalog, queue: ExtensionQueu
     )
       await tx`update extension_jobs set expires_at=${run.effects_until},available_at=clock_timestamp(),
         status='queued',code=null where id=${extensionJob} and attempt=0 and status in ('queued','failed','cancelled')`;
-    const [saved] = await tx<JobAction[]>`update job_actions set extension_job_id=${extensionJob},
+    const [saved] = await tx<
+      JobAction[]
+    >`update assignment_actions set extension_job_id=${extensionJob},
       dispatch_run_id=${lease.runId},dispatch_fence=${lease.fence}::bigint where id=${action.id} returning *`;
     if (!saved) throw new Error('reserved extension tool action disappeared');
     return saved;
   }
 
   /** The thread a call replies in, when its tool names the message it replies to. */
-  async function replyThread(tx: Tx, lease: JobLease, request: JobEffect) {
+  async function replyThread(tx: Tx, lease: AssignmentLease, request: JobEffect) {
     const [job] = await tx<{ authority: JobAuthority }[]>`
-      select authority from jobs where workspace_id=${lease.workspaceId} and id=${lease.jobId}`;
+      select authority from assignments where workspace_id=${lease.workspaceId} and id=${lease.jobId}`;
     const allowed = request.capability ?? job?.authority;
     const grant = allowed?.tools.find(({ operation }) => operation === request.operation);
     if (grant?.effectClass !== 'send') return;
@@ -123,7 +123,12 @@ export function extensionToolQueue(catalog: RuntimeCatalog, queue: ExtensionQueu
   }
 
   return {
-    async enqueue(tx: Tx, lease: JobLease, request: JobEffect, guard?: (tx: Tx) => Promise<void>) {
+    async enqueue(
+      tx: Tx,
+      lease: AssignmentLease,
+      request: JobEffect,
+      guard?: (tx: Tx) => Promise<void>,
+    ) {
       const operation = {
         kind: 'tool',
         operation: request.operation,

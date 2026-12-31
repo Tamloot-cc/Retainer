@@ -1,8 +1,8 @@
 import { randomUUID } from 'node:crypto';
 import type { AgentDefinition, AgentTestReceipt, TestAgentInput } from '@retainer/shared';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { setAgentWake } from '../../src/assignment-runtime/wake.js';
 import { inWorkspace } from '../../src/db/tx.js';
-import { setAgentWake } from '../../src/job-runtime/wake.js';
 import { createRecord, patchRecord } from '../../src/records/service.js';
 import { getSchema } from '../../src/schema/compiled.js';
 import { phoneWorld } from '../helpers/agent-calls.js';
@@ -45,12 +45,12 @@ function tests<W extends World>(w: W) {
       (select count(*)::int from records where workspace_id=${w.workspaceId}) as records,
       (select max(updated_at) from records where workspace_id=${w.workspaceId}) as changed,
       (select count(*)::int from field_assertions where workspace_id=${w.workspaceId}) as claims,
-      (select count(*)::int from job_questions where workspace_id=${w.workspaceId}) as questions,
-      (select count(*)::int from job_threads where workspace_id=${w.workspaceId}) as threads,
+      (select count(*)::int from assignment_questions where workspace_id=${w.workspaceId}) as questions,
+      (select count(*)::int from assignment_threads where workspace_id=${w.workspaceId}) as threads,
       (select count(*)::int from whatsapp_number_messages where workspace_id=${w.workspaceId}) as messages,
       (select count(*)::int from customer_conversations where workspace_id=${w.workspaceId}) as calls,
       (select count(*)::int from extension_jobs where workspace_id=${w.workspaceId}) as queued,
-      (select count(*)::int from jobs where workspace_id=${w.workspaceId} and test is null) as assignments`;
+      (select count(*)::int from assignments where workspace_id=${w.workspaceId} and test is null) as assignments`;
     return row;
   };
   const read = (id: string) => w.agents.getAssignment(w.caller, id);
@@ -183,7 +183,7 @@ describe.concurrent('a test', () => {
     // The same key starts the real one, which meets no gap, owner or count of the test.
     const live = await w.agents.setState(w.caller, agent.id, { state: 'on' });
     const [{ key = '' } = {}] = await w.owner<{ key: string }[]>`select source_id as key
-      from job_delivery_receipts where source_kind='test' and plan_id=${agent.id}`;
+      from assignment_delivery_receipts where source_kind='test' and agent_id=${agent.id}`;
     const receipt = await w.agents.start(w.caller, live.id, {
       goal: 'Follow up.',
       about: dana,
@@ -395,9 +395,9 @@ describe.concurrent('a test', () => {
     ]);
     expect(quiet.detail.test).toMatchObject({ ending: { kind: 'wait', for: 'reply' } });
     expect(w.mail.requests).toEqual([]);
-    expect(await w.owner`select 1 from job_threads where workspace_id=${w.workspaceId}`).toEqual(
-      [],
-    );
+    expect(
+      await w.owner`select 1 from assignment_threads where workspace_id=${w.workspaceId}`,
+    ).toEqual([]);
     await expect(
       w.test(agent, { incoming: { channel: 'email', eventId: randomUUID() } }),
     ).rejects.toMatchObject({ code: 'invalid_input' });
@@ -524,7 +524,9 @@ describe.concurrent('a test', () => {
     expect(await w.test(agent, { trigger: 'sweep', about: dana })).toMatchObject({
       reason: { code: 'filter_mismatch' },
     });
-    expect(await w.owner`select 1 from jobs where workspace_id=${w.workspaceId}`).toEqual([]);
+    expect(await w.owner`select 1 from assignments where workspace_id=${w.workspaceId}`).toEqual(
+      [],
+    );
 
     await patchRecord(w.sql, w.caller, dana, { values: { jobTitle: 'Booked' } });
     // A retry says what the first said. A new key looks again.
@@ -550,12 +552,12 @@ describe.concurrent('a test', () => {
     }
     // The tests are no memory for the sweep, which starts Dana's assignment the first time.
     await w.agents.setState(w.caller, agent.id, { state: 'on' });
-    await w.owner`update job_triggers set next_tick_at=now()-interval '1 minute',
-      due_at=now()-interval '1 minute' where plan_id=${agent.id} and name='sweep'`;
+    await w.owner`update agent_triggers set next_tick_at=now()-interval '1 minute',
+      due_at=now()-interval '1 minute' where agent_id=${agent.id} and name='sweep'`;
     for (let pass = 0; pass < 2; pass++) await w.triggers.process(w.workspaceId);
     expect(
-      await w.owner`select focus_record_id from jobs where plan_id=${agent.id} and test is null`,
-    ).toEqual([{ focus_record_id: dana }]);
+      await w.owner`select about_id from assignments where agent_id=${agent.id} and test is null`,
+    ).toEqual([{ about_id: dana }]);
     for (const [sample, code] of [
       [{ trigger: 'nobody' }, 'invalid_input'],
       [{ trigger: 'booked' }, 'invalid_input'],
@@ -569,9 +571,9 @@ describe.concurrent('a test', () => {
     const w = tests(await agentWorld(db));
     const agent = await w.agent();
     await w.agents.setState(w.caller, agent.id, { state: 'paused' });
-    await w.owner`update job_plans set failed_streak=3 where id=${agent.id}`;
+    await w.owner`update agents set failed_streak=3 where id=${agent.id}`;
     const streak = async () =>
-      (await w.owner`select failed_streak as n from job_plans where id=${agent.id}`)[0]?.n;
+      (await w.owner`select failed_streak as n from agents where id=${agent.id}`)[0]?.n;
 
     const key = randomUUID();
     const receipts = await Promise.all(
@@ -591,9 +593,9 @@ describe.concurrent('a test', () => {
     const lost = started(await w.test(agent, { goal: 'Lose it.' }));
     const session = required(await w.claim(lost));
     await session.open();
-    await w.owner`update job_runs set lease_until=clock_timestamp()-interval '1 second',
-      effects_until=clock_timestamp()-interval '1 second' where job_id=${lost}`;
-    await w.engine.tick(w.workspaceId, 50, 'agent');
+    await w.owner`update assignment_runs set lease_until=clock_timestamp()-interval '1 second',
+      effects_until=clock_timestamp()-interval '1 second' where assignment_id=${lost}`;
+    await w.engine.tick(w.workspaceId, 50);
     expect(await w.claim(lost)).toBeUndefined();
     expect(await w.read(lost)).toMatchObject({
       state: 'stopped',

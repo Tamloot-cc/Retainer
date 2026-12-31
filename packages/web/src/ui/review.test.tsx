@@ -9,9 +9,9 @@ describe('Review inbox explanations', () => {
     const onChange = vi.fn();
     render(
       <ReviewQueueFilter
-        jobsAvailable
+        agentsAvailable
         value="all"
-        counts={{ pendingAssertions: 2, schema: 0, mergeSuggestions: 1, jobQuestions: 1 }}
+        counts={{ pendingAssertions: 2, schema: 0, mergeSuggestions: 1, agentQuestions: 1 }}
         onChange={onChange}
       />,
     );
@@ -22,8 +22,8 @@ describe('Review inbox explanations', () => {
       'Possible duplicates (1)',
       'Questions (1)',
     ]);
-    await userEvent.selectOptions(filter, 'jobQuestions');
-    expect(onChange).toHaveBeenCalledWith('jobQuestions');
+    await userEvent.selectOptions(filter, 'agentQuestions');
+    expect(onChange).toHaveBeenCalledWith('agentQuestions');
   });
 
   it('keeps a selected category after its last item is handled and hides the filter for an empty All view', () => {

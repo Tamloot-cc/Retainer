@@ -36,14 +36,14 @@ export async function recordTrace(sql: Sql, claims: ModelClaims, report: ModelTr
   const terminal = report.outcome === 'started' ? null : report;
   try {
     await inWorkspace(sql, claims.workspaceId, async (tx) => {
-      // A job run or extension job removed for good (jobs/purge.ts) takes its
+      // A job run or extension job removed for good (assignments/purge.ts) takes its
       // traces with it, so a late report records nothing. The key share lock
       // holds off that removal until this trace commits. The purge locks the
       // owner rows before removing the traces and then removes the owners.
-      if (owner.kind === 'job' || owner.kind === 'extension') {
+      if (owner.kind === 'assignment' || owner.kind === 'extension') {
         const [live] =
-          owner.kind === 'job'
-            ? await tx`select 1 from job_runs where workspace_id = ${claims.workspaceId}
+          owner.kind === 'assignment'
+            ? await tx`select 1 from assignment_runs where workspace_id = ${claims.workspaceId}
                 and id = ${owner.id} for key share`
             : await tx`select 1 from extension_jobs where workspace_id = ${claims.workspaceId}
                 and id = ${owner.id} for key share`;

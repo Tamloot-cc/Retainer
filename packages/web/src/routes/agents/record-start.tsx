@@ -9,10 +9,10 @@ import { skipToken, useMutation, useQuery } from '@tanstack/react-query';
 import { useNavigate } from '@tanstack/react-router';
 import { useState } from 'react';
 import { api, canMutate, useWorkspace } from '../../api/client.js';
+import { ActionDialog } from '../../ui/action-dialog.js';
+import { OperationFailure } from '../../ui/failure.js';
 import { ActionGroup, Button, Notice, Textarea } from '../../ui/index.js';
 import { submitOnShortcut } from '../../ui/keyboard.js';
-import { OperationFailure } from '../automations/failure.js';
-import { JobDialog } from '../jobs/dialog.js';
 import { recordTitle } from '../state.js';
 import { agentsKey, everyPage, useRefreshAgents } from './state.js';
 
@@ -85,7 +85,7 @@ export function AgentRecordStart({
   const ready = !pending && !!goal.trim();
   const error = message.error ?? begin.error;
   return (
-    <JobDialog title={action.label} pending={pending} onClose={onClose}>
+    <ActionDialog title={action.label} pending={pending} onClose={onClose}>
       <form
         className="flex flex-col gap-4"
         onSubmit={(event) => {
@@ -138,6 +138,6 @@ export function AgentRecordStart({
           </Button>
         </ActionGroup>
       </form>
-    </JobDialog>
+    </ActionDialog>
   );
 }

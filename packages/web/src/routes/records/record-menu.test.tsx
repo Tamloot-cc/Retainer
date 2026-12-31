@@ -71,10 +71,7 @@ function List({ initial = [] as string[], selectable = true }) {
   );
 }
 
-function mount(
-  ui: React.ReactNode,
-  { write = true, jobsAvailable = false, report = vi.fn() } = {},
-) {
+function mount(ui: React.ReactNode, { write = true, report = vi.fn() } = {}) {
   render(
     <ViewContext.Provider value={{ level: 'off', set: () => {} }}>
       <QueryClientProvider
@@ -86,7 +83,6 @@ function mount(
               actor: { type: 'user', id: 'u' },
               scopes: write ? ['read', 'write'] : ['read'],
               workspace: { id: 'w' },
-              jobsAvailable,
             } as unknown as Session,
             schema: { objects: [person] } as unknown as SchemaDescription,
           }}
@@ -290,60 +286,5 @@ it('keeps the first record button visible and offers remaining actions without r
   );
   expect(Array.from(notices.container.querySelectorAll('p'), (p) => p.textContent)).toContain(
     '“בדיקת פרטים” finished.',
-  );
-});
-
-it('keeps watching an extension run when a late Job moves its button into More', async () => {
-  const buttons = ['Enrich', 'Check company'].map((label, i) => ({
-    label,
-    functionId: String(i),
-    installationId: 'i',
-  }));
-  let resolveJobs: (data: Awaited<ReturnType<typeof api.jobRecordActions>>) => void = () => {};
-  const jobs = new Promise<Awaited<ReturnType<typeof api.jobRecordActions>>>((resolve) => {
-    resolveJobs = resolve;
-  });
-  let finishRun: (data: Awaited<ReturnType<typeof api.extensionRecordButtonRun>>) => void =
-    () => {};
-  const result = new Promise<Awaited<ReturnType<typeof api.extensionRecordButtonRun>>>(
-    (resolve) => {
-      finishRun = resolve;
-    },
-  );
-  vi.spyOn(api, 'extensionRecordButtons').mockResolvedValue({ buttons });
-  vi.spyOn(api, 'jobCapabilities').mockResolvedValue({
-    objects: [{ id: 'people', name: 'person' }],
-  } as never);
-  vi.spyOn(api, 'jobRecordActions').mockReturnValue(jobs);
-  const start = vi.spyOn(api, 'runExtensionRecordButton').mockResolvedValue({ id: 'run' });
-  const status = vi.spyOn(api, 'extensionRecordButtonRun').mockReturnValue(result);
-  const report = mount(<RecordRunButtons record={records[0] as PresentedRecord} />, {
-    jobsAvailable: true,
-  });
-
-  const enrich = await screen.findByRole('button', { name: 'Enrich' });
-  await userEvent.click(enrich);
-  await vi.waitFor(() => expect(status).toHaveBeenCalled());
-  expect(enrich.getAttribute('aria-busy')).toBe('true');
-  resolveJobs({ items: [{ planId: 'job', versionId: 'v1', label: 'Follow up' }] } as never);
-  expect(await screen.findByRole('button', { name: 'Follow up' })).toBeTruthy();
-  expect(screen.queryByRole('button', { name: 'Enrich' })).toBeNull();
-  await userEvent.click(screen.getByRole('button', { name: 'More' }));
-  expect(screen.getByRole('menuitem', { name: 'Enrich' }).getAttribute('aria-disabled')).toBe(
-    'true',
-  );
-  expect(start).toHaveBeenCalledTimes(1);
-
-  finishRun({ id: 'run', status: 'succeeded', code: null });
-  await vi.waitFor(() => expect(report).toHaveBeenCalledTimes(2));
-  const notices = render(
-    <>
-      {report.mock.calls.map(([message], index) => (
-        <p key={String(index)}>{message}</p>
-      ))}
-    </>,
-  );
-  expect(Array.from(notices.container.querySelectorAll('p'), (p) => p.textContent)).toContain(
-    '“Enrich” finished.',
   );
 });

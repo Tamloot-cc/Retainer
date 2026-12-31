@@ -1,9 +1,7 @@
 import type { Sql } from '../db/client.js';
 import { log as serverLog } from '../log.js';
-import type { CustomerLines } from '../voice-agents/lines.js';
 import { sweepAgentCalls } from './agent-calls.js';
 import { consolidateWorkspace } from './consolidate.js';
-import { sweepVoiceAgents } from './voice-agents.js';
 
 /**
  * Background workers: the scheduled consolidator (4.2). Retainer never
@@ -25,7 +23,6 @@ export type WorkerOptions = {
   /** Where progress and failures go; the server log by default. */
   log?: Pick<typeof serverLog, 'info' | 'error'>;
   /** WhatsApp message maintenance for voice agents, when configured. */
-  lines?: CustomerLines | undefined;
 };
 
 export type Worker = {
@@ -34,10 +31,7 @@ export type Worker = {
   stop: () => Promise<void>;
 };
 
-export type ConsolidateDueOptions = Pick<
-  WorkerOptions,
-  'sql' | 'intervalMinutes' | 'log' | 'lines'
-> & {
+export type ConsolidateDueOptions = Pick<WorkerOptions, 'sql' | 'intervalMinutes' | 'log'> & {
   /** Checked before each workspace; returning true ends the pass early. */
   stopped?: () => boolean;
 };
@@ -46,16 +40,11 @@ export type ConsolidateDueOptions = Pick<
 export async function sweepCalls(
   sql: Sql,
   stopped?: () => boolean,
-  lines?: ConsolidateDueOptions['lines'],
   log: Pick<typeof serverLog, 'error'> = serverLog,
 ) {
-  for (const sweep of [
-    () => sweepAgentCalls(sql, stopped),
-    () => sweepVoiceAgents(sql, stopped, lines),
-  ])
-    await sweep().catch((error: unknown) => {
-      log.error(`Customer conversation maintenance failed: ${(error as Error).message}`);
-    });
+  await sweepAgentCalls(sql, stopped).catch((error: unknown) => {
+    log.error(`Call maintenance failed: ${(error as Error).message}`);
+  });
 }
 
 /** What one pass did: workspaces consolidated, and those that failed. */
@@ -70,7 +59,7 @@ export type ConsolidatePass = { consolidated: number; failed: number };
 export async function consolidateDue(options: ConsolidateDueOptions): Promise<ConsolidatePass> {
   const { sql } = options;
   const log = options.log ?? serverLog;
-  await sweepCalls(sql, options.stopped, options.lines, log);
+  await sweepCalls(sql, options.stopped, log);
   const interval = `${options.intervalMinutes} minutes`;
   const pass: ConsolidatePass = { consolidated: 0, failed: 0 };
   const due = await sql<{ id: string }[]>`
@@ -107,7 +96,6 @@ export async function startWorker(options: WorkerOptions): Promise<Worker> {
       sql,
       intervalMinutes,
       log,
-      lines: options.lines,
       stopped: () => stopped,
     });
   }

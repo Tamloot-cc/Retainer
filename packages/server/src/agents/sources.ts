@@ -1,7 +1,7 @@
 import { type Actor, JOB_PLAN_LIVE_JOBS_MAX } from '@retainer/shared';
+import { liveJobStates, type TriggerSource } from '../assignment-runtime/types.js';
 import type { Tx } from '../db/tx.js';
 import { AppError } from '../errors.js';
-import { liveJobStates, type TriggerSource } from '../job-runtime/types.js';
 import { type CompiledSchema, getSchema } from '../schema/compiled.js';
 import { invalidJobFilter, jobFilterClause, jobFilterObject } from './rules.js';
 
@@ -45,11 +45,13 @@ export async function lockJobFocus(tx: Tx, workspaceId: string, recordId: string
   return null;
 }
 
-/** Live jobs of a plan. A trigger starts no job past JOB_PLAN_LIVE_JOBS_MAX. */
+/** Live assignments of a plan. A trigger starts no job past JOB_PLAN_LIVE_JOBS_MAX. */
 export async function liveJobCount(tx: Tx, workspaceId: string, planId: string) {
   // Counting stops at the cap: past it, the exact number changes nothing.
-  const [row] = await tx<{ n: number }[]>`select count(*)::integer as n from (select 1 from jobs
-    where workspace_id=${workspaceId} and plan_id=${planId} and test is null
+  const [row] = await tx<
+    { n: number }[]
+  >`select count(*)::integer as n from (select 1 from assignments
+    where workspace_id=${workspaceId} and agent_id=${planId} and test is null
       and state=any(${[...liveJobStates]}::text[]) limit ${JOB_PLAN_LIVE_JOBS_MAX}) live`;
   return row?.n ?? 0;
 }

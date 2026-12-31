@@ -1,15 +1,14 @@
 import { parseArgs } from 'node:util';
 import { createApiKey, listApiKeys, parseActor, parseScopes, revokeApiKey } from '../auth/keys.js';
+import type { WhatsAppProvider } from '../channel-runtime/whatsapp-provider.js';
 import type { Sql } from '../db/client.js';
 import { isUuid } from '../db/ids.js';
 import { listOrganizations } from '../db/organizations.js';
 import { getWorkspace, listWorkspaces } from '../db/workspaces.js';
 import { AppError } from '../errors.js';
 import { connectionMeasures } from '../extensions/measures.js';
-import { describeContents, purgeJobPlan } from '../jobs/purge.js';
 import { dailyUsage } from '../model/usage.js';
 import { TEMPLATE_NAMES } from '../templates/index.js';
-import type { WhatsAppProvider } from '../voice-agent-runtime/whatsapp-provider.js';
 import { purgeAfter, purgeDeletedWorkspaces, restoreWorkspace } from '../workspaces/deletion.js';
 import {
   createOrganization,
@@ -25,7 +24,6 @@ import {
   setCustomerNumberWhatsApp,
   unassignCustomerNumber,
 } from './customer-numbers.js';
-import { pauseForIncident } from './job-plan.js';
 import { releaseDeletedRecord } from './records.js';
 import { changeWhatsAppTemplate, listWhatsAppTemplates } from './whatsapp-templates.js';
 
@@ -58,15 +56,9 @@ Records
   retainer-ops record release <record-id> --workspace <slug|id>
                                            Free a deleted record's unique values, such as its email
 
-Jobs
-  retainer-ops job-plan pause <plan-id> --workspace <slug|id> --confirm-workspace <id> --reason <text>
-  retainer-ops job-plan purge <plan-id> --workspace <slug|id> --confirm-workspace <id>
-                                           Remove an archived or never-approved plan for good,
-                                           with its versions, drafts, triggers and jobs
-
 
 Customer phone numbers (set up the number and webhook in Twilio first)
-  retainer-ops number assign <+E.164> --provider-id <PN…> --workspace <slug|id> [--agent <id>] --confirm-workspace <id>
+  retainer-ops number assign <+E.164> --provider-id <PN…> --workspace <slug|id> --confirm-workspace <id>
   retainer-ops number list
   retainer-ops number unassign <+E.164>
   retainer-ops number whatsapp <+E.164> --on|--off   After Twilio and Meta approve the number as a WhatsApp sender
@@ -386,33 +378,6 @@ export async function runCli(argv: string[], io: CliIo): Promise<number> {
         );
         return 0;
       }
-      case 'job-plan pause': {
-        if (rest.length !== 1 || !isUuid(rest[0] ?? ''))
-          throw new AppError(400, 'invalid_request', 'Give one plan ID.');
-        const workspace = await getWorkspace(io.sql, required(values.workspace, 'workspace'));
-        if (workspace.id !== required(values['confirm-workspace'], 'confirm-workspace'))
-          throw new AppError(400, 'wrong_workspace', 'Confirm the workspace ID.');
-        const reason = required(values.reason?.trim(), 'reason');
-        const planId = rest[0] as string;
-        const result = await pauseForIncident(io.sql, workspace, planId, reason, io.mailOrigin);
-        print(`Plan ${planId} is paused in ${workspace.slug}.`, result);
-        return 0;
-      }
-      case 'job-plan purge': {
-        if (rest.length > 1) throw new AppError(400, 'invalid_request', 'purge one plan at a time');
-        const result = await purgeJobPlan(io.sql, {
-          workspace: required(values.workspace, 'workspace'),
-          plan: required(rest[0] ?? values.id, 'id'),
-          confirmWorkspace: values['confirm-workspace'],
-        });
-        const removed = describeContents(result.removed);
-        print(
-          `Removed job plan ${result.plan.id} from ${result.workspace.slug} for good` +
-            (removed ? `, with ${removed}.` : '.'),
-          result,
-        );
-        return 0;
-      }
       case 'whatsapp template': {
         const [verb, sid, ...extra] = rest;
         if (verb === 'list' && !sid) {
@@ -452,17 +417,11 @@ export async function runCli(argv: string[], io: CliIo): Promise<number> {
         const assigned = await assignCustomerNumber(io.sql, {
           number: required(rest[0], 'number'),
           workspace: required(values.workspace, 'workspace'),
-          ...(values.agent && { agent: values.agent }),
           providerId: required(values['provider-id'], 'provider-id'),
           confirmWorkspace: values['confirm-workspace'],
           hosted: io.hosted,
         });
-        print(
-          assigned.agent
-            ? `Assigned ${assigned.number} to "${assigned.agent.name}" in "${assigned.workspace.name}".`
-            : `Assigned ${assigned.number} to "${assigned.workspace.name}". No voice agent answers it yet.`,
-          assigned,
-        );
+        print(`Assigned ${assigned.number} to "${assigned.workspace.name}".`, assigned);
         return 0;
       }
       case 'number list': {
@@ -471,7 +430,7 @@ export async function runCli(argv: string[], io: CliIo): Promise<number> {
           numbers
             .map(
               (row) =>
-                `${row.number}\t${row.workspace}\t${row.workspace_id}\t${row.agent_id ?? 'no agent'}${row.whatsapp ? '\twhatsapp' : ''}`,
+                `${row.number}\t${row.workspace}\t${row.workspace_id}${row.whatsapp ? '\twhatsapp' : ''}`,
             )
             .join('\n') || 'No assigned phone numbers.',
           numbers,
@@ -582,7 +541,6 @@ function parse(argv: string[]) {
       slug: { type: 'string' },
       template: { type: 'string' },
       workspace: { type: 'string' },
-      agent: { type: 'string' },
       'provider-id': { type: 'string' },
       'confirm-workspace': { type: 'string' },
       org: { type: 'string' },

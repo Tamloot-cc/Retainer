@@ -36,7 +36,7 @@ export const REVIEW_CATEGORIES = [
   },
 ] as const;
 const JOB_QUESTIONS = {
-  value: 'jobQuestions',
+  value: 'agentQuestions',
   label: msg`Questions`,
   explanation: msg`The automation uses your answer on its next run.`,
 } as const;
@@ -48,7 +48,7 @@ export const reviewCategories = (questions = false, i18n?: I18n) =>
     label: i18n ? i18n._(item.label) : (item.label.message ?? ''),
     explanation: i18n ? i18n._(item.explanation) : (item.explanation.message ?? ''),
   }));
-export type ReviewCategory = (typeof REVIEW_CATEGORIES)[number]['value'] | 'jobQuestions';
+export type ReviewCategory = (typeof REVIEW_CATEGORIES)[number]['value'] | 'agentQuestions';
 
 export type ReviewFilter = 'all' | ReviewCategory;
 
@@ -56,15 +56,15 @@ export function ReviewQueueFilter({
   value,
   counts,
   onChange,
-  jobsAvailable = false,
+  agentsAvailable = false,
 }: {
   value: ReviewFilter;
   counts: Partial<Record<ReviewCategory, number>>;
   onChange: (value: ReviewFilter) => void;
-  jobsAvailable?: boolean;
+  agentsAvailable?: boolean;
 }) {
   const { t, i18n } = useLingui();
-  const categories = reviewCategories(jobsAvailable, i18n);
+  const categories = reviewCategories(agentsAvailable, i18n);
   const total = categories.reduce((sum, item) => sum + (counts[item.value] ?? 0), 0);
   const options = categories.filter(
     (item) => item.value === value || (counts[item.value] ?? 0) > 0,
@@ -123,10 +123,10 @@ export function ReviewIntroduction({
 }) {
   const { i18n, t } = useLingui();
   const item =
-    category === 'jobQuestions'
+    category === 'agentQuestions'
       ? JOB_QUESTIONS
       : (REVIEW_CATEGORIES.find((item) => item.value === category) ?? REVIEW_CATEGORIES[0]);
-  const question = category === 'jobQuestions';
+  const question = category === 'agentQuestions';
   return (
     <div
       className={cn(

@@ -8,9 +8,9 @@ import {
   type ExtensionManifest,
   mergeBindingChoices,
 } from '@retainer/extension';
+import { checkJobAccount } from '../../src/assignment-runtime/authority.js';
 import type { Sql } from '../../src/db/client.js';
 import { inWorkspace } from '../../src/db/tx.js';
-import { checkJobAccount } from '../../src/job-runtime/authority.js';
 import { VERSION } from '../../src/version.js';
 
 export function extensionFixture(overrides: Partial<ExtensionManifest> = {}) {

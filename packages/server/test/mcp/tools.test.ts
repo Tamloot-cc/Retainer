@@ -1,13 +1,6 @@
 import { readFileSync } from 'node:fs';
 import type { GetPromptResult } from '@modelcontextprotocol/client';
-import {
-  AUTOMATION_TOOLS,
-  automationControlAction,
-  CUSTOMER_UNANSWERED,
-  customerAction,
-  FIELD_TYPES,
-  FIELD_VALUE_FORMATS,
-} from '@retainer/shared';
+import { CUSTOMER_UNANSWERED, FIELD_TYPES, FIELD_VALUE_FORMATS } from '@retainer/shared';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { GUIDE_NAMES, GUIDES } from '../../src/mcp/guides.js';
 import { schemaOperationSchema } from '../../src/schema-engine/operations.js';
@@ -32,18 +25,6 @@ let salesAgentKey: string;
 let salesUserKey: string;
 const clients: McpTestClient[] = [];
 
-const JOB_GUIDE_TOOLS = [
-  'list_job_plans',
-  'get_job_plan',
-  'get_job_plan_for_edit',
-  'get_job_capabilities',
-  'prepare_job',
-  'get_job_draft_status',
-  'preview_job_plan',
-  'get_job_preview',
-  'list_job_record_actions',
-  'prepare_job_bulk_start',
-];
 const PAGE_TOOLS = [
   'list_pages',
   'get_page',
@@ -67,7 +48,6 @@ const TOOLS = [
   'change_extension',
   'check_dashboard',
   'check_view',
-  'check_voice_agent',
   'correct_synced_event',
   'create_file_upload',
   'check_inbox_address',
@@ -77,8 +57,6 @@ const TOOLS = [
   'describe_schema',
   'download_file',
   'finalize_file',
-  'get_automation',
-  'get_automation_capabilities',
   'get_build_status',
   'get_calendar',
   'get_change',
@@ -91,12 +69,7 @@ const TOOLS = [
   'get_record',
   'get_timeline',
   'get_view',
-  'get_voice_agent',
-  'get_voice_agent_capabilities',
-  'get_voice_conversation',
   'install_extension',
-  'list_automation_conversations',
-  'list_automations',
   'list_changes',
   'list_comments',
   'list_dashboards',
@@ -123,7 +96,6 @@ const TOOLS = [
   'save_view',
   'search',
   'undo_change',
-  'set_voice_line',
   'upsert_record',
   'upsert_records',
 ].sort();
@@ -434,40 +406,19 @@ describe('the discover_schema guide', () => {
       const cardinalities = ['many_to_one', 'many_to_many', 'one_to_many'];
       const known = new Set<string>([
         ...TOOLS,
-        ...AUTOMATION_TOOLS,
         ...operations,
         ...FIELD_TYPES,
         ...GUIDE_NAMES,
         ...cardinalities,
         'this_quarter',
-        'voice_agent',
         // An error code the pages guide explains.
         'pages_not_configured',
         'page_changed',
         // The guide's action names.
         'use_version',
         'stop_link',
-        ...customerAction.options.map((action) => action.shape.kind.value),
-        ...(name === 'automations'
+        ...(name === 'agents'
           ? [
-              'inbound_call',
-              'one_off',
-              'voice_agent',
-              ...automationControlAction.options,
-              'get_job_capabilities',
-              'set_voice_line',
-              'phone_number',
-              'choice_required',
-              // The error of a job whose member has not approved the plan's change.
-              'job_version_refused',
-              'channel_off',
-            ]
-          : []),
-        ...(name === 'jobs'
-          ? [
-              ...JOB_GUIDE_TOOLS,
-              'one_off',
-              'record_change',
               'record_event',
               'send_gap',
               // Phone calls: the agent's tool, the outcomes and the refusals.
@@ -486,8 +437,6 @@ describe('the discover_schema guide', () => {
               'call_prompt_too_long',
               'call_no_number',
               'call_number_ambiguous',
-              // The fence refusal and first-party operations covered by the guide.
-              'job_family_fence',
               'inbox_send_email',
               'inbox_reply',
               'gmail_send_email',
@@ -497,22 +446,10 @@ describe('the discover_schema guide', () => {
       ]);
       const named = new Set(res.body.match(/\b[a-z]+(?:_[a-z]+)+\b/g));
       const entry: Record<string, string[]> = {
-        automations: [
-          'list_automations',
-          'get_automation_capabilities',
-          'get_automation',
-          'get_automation_status',
-          'prepare_automation',
-          'preview_automation',
-          'request_automation_change',
-          'inbound_call',
-        ],
         dashboards: ['check_dashboard'],
         views: ['check_view'],
         members: ['list_members'],
         pages: ['save_page', 'publish_page', 'share_page', 'change_page', 'list_page_answers'],
-        jobs: JOB_GUIDE_TOOLS,
-        voice_agents: ['check_voice_agent'],
         whatsapp_chats: [
           'list_whatsapp_chats',
           'get_whatsapp_chat',

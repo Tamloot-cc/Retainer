@@ -25,8 +25,13 @@ const UNANSWERED: Partial<Record<CustomerOutcome, string>> = {
 };
 
 /** Who a call's records are from: the assignment, under its agent's name. */
-export const callActor = ({ job_id }: Pick<AgentCallRow, 'job_id'>, name = 'Agent'): Actor =>
-  job_id ? { type: 'agent', id: job_id, name } : { type: 'system', id: 'agents', name: 'Agents' };
+export const callActor = (
+  { assignment_id }: Pick<AgentCallRow, 'assignment_id'>,
+  name = 'Agent',
+): Actor =>
+  assignment_id
+    ? { type: 'agent', id: assignment_id, name }
+    : { type: 'system', id: 'agents', name: 'Agents' };
 
 /**
  * The caller holds the call, and no assignment yet. Null when the workspace logs
@@ -38,8 +43,8 @@ export async function logCall(tx: Tx, row: AgentCallRow): Promise<string | null>
   if (!type || !row.finish || !row.outcome) return null;
   const { outcome } = row;
   const schema = await getSchema(tx, ws);
-  const [agent] = await tx<{ name: string }[]>`select name from job_plan_versions
-    where workspace_id=${ws} and id=${row.plan_version_id}`;
+  const [agent] = await tx<{ name: string }[]>`select name from agent_versions
+    where workspace_id=${ws} and id=${row.agent_version_id}`;
   const actor = callActor(row, agent?.name);
   const phone = row.caller_number;
   const people = phone ? ((await matchPeople(tx, ws, schema, [phone])).get(phone) ?? []) : [];

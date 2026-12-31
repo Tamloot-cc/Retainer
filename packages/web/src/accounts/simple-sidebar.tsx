@@ -25,7 +25,7 @@ const toolLabels = {
   calendar: msg`Calendar`,
   dashboards: msg`Dashboards`,
   pages: msg`Pages`,
-  automations: msg`Automations`,
+  agents: msg`Agents`,
   record: msg`Recordings`,
 };
 
@@ -45,6 +45,7 @@ export function SimpleSidebarSetting() {
   const tools = SIMPLE_SIDEBAR_TOOLS.filter((tool) => {
     if (tool === 'chat' || tool === 'dashboards') return session.agentAvailable;
     if (tool === 'whatsapp') return whatsappOn;
+    if (tool === 'agents') return session.agentsAvailable;
     if (tool === 'pages') return session.pagesAvailable;
     if (tool === 'record') return recordingOn(recording.data);
     return true;
@@ -101,12 +102,7 @@ export function SimpleSidebarSetting() {
               {tools.map((tool) => (
                 <Checkbox
                   key={tool}
-                  label={
-                    // Agents take the place of Automations, under the same choice.
-                    tool === 'automations' && session.agentsAvailable
-                      ? t`Agents`
-                      : i18n._(toolLabels[tool])
-                  }
+                  label={i18n._(toolLabels[tool])}
                   checked={selection.tools.includes(tool)}
                   onChange={(event) =>
                     setDraft({

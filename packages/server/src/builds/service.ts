@@ -1,11 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import {
-  type Actor,
-  sameActor,
-  type VoiceAgentDefinition,
-  voiceAgentDefinition,
-  WORKSPACE_ROLE_SCOPES,
-} from '@retainer/shared';
+import { type Actor, sameActor } from '@retainer/shared';
 import { z } from 'zod';
 import { agentAccessOf } from '../agent-runtime/access.js';
 import { turnCancelled } from '../agent-runtime/turns.js';
@@ -20,14 +14,11 @@ import {
   updateDashboardInTransaction,
 } from '../dashboards/service.js';
 import { translateDashboard } from '../dashboards/translate.js';
-import { automationDecisionAudience, recordLiveParts } from '../db/automation-decisions.js';
-import { currentCliRole } from '../db/cli.js';
 import type { Sql } from '../db/client.js';
 import { admitStaff, staffOwner, staffReviewScope } from '../db/platform-admin.js';
 import { inWorkspace, jsonValue, lockSchemaShared, type Tx } from '../db/tx.js';
 import { AppError, forbidden, notFound } from '../errors.js';
 import { admitCaller } from '../extension-runtime/admission.js';
-import { lockJobConfiguration } from '../job-runtime/delivery.js';
 import { lockPerson, recheckBrowserWrite } from '../memory/profiles.js';
 import { getSchema } from '../schema/compiled.js';
 import {
@@ -42,20 +33,12 @@ import {
   updateViewInTransaction,
   viewBuildSettings,
 } from '../views/service.js';
-import {
-  requireVoiceImpact,
-  type VoiceEditTarget,
-  voiceAutomationImpact,
-} from '../voice-agents/automation-impact.js';
-import { requireDefinition } from '../voice-agents/definition.js';
-import { requireCustomerWrite, type VoiceAgents } from '../voice-agents/service.js';
 
 const revision = z.strictObject({
   id: z.uuid(),
   expectedUpdatedAt: z.iso.datetime(),
 });
 const dashboardDefinition = createDashboardSchema.pick({ name: true, program: true });
-const voiceAgentTarget = z.strictObject({ id: z.uuid(), expectedVersionId: z.uuid().nullable() });
 const draftLink = { revisesDraftId: z.uuid().optional() };
 
 const dashboardBuild = z.strictObject({
@@ -71,34 +54,14 @@ const viewBuild = z.strictObject({
   ...draftLink,
 });
 
-const voiceAgentBuild = z.strictObject({
-  feature: z.literal('voice_agent'),
-  definition: voiceAgentDefinition,
-  target: voiceAgentTarget.optional(),
-  ...draftLink,
-});
-
-export const prepareBuildSchema = z.discriminatedUnion('feature', [
-  dashboardBuild,
-  viewBuild,
-  voiceAgentBuild,
-]);
+export const prepareBuildSchema = z.discriminatedUnion('feature', [dashboardBuild, viewBuild]);
 
 type Prepare = z.infer<typeof prepareBuildSchema>;
-type Target = z.infer<typeof revision> | VoiceEditTarget;
-type Definition =
-  z.infer<typeof dashboardDefinition> | StoredViewBuild | z.infer<typeof voiceAgentDefinition>;
+type Target = z.infer<typeof revision>;
+type Definition = z.infer<typeof dashboardDefinition> | StoredViewBuild;
 type Feature = Prepare['feature'];
 
-export const buildAction = z.enum([
-  'pin',
-  'save_view',
-  'update',
-  'save_as_new',
-  'propose',
-  'publish',
-  'request_access',
-]);
+export const buildAction = z.enum(['pin', 'save_view', 'update', 'save_as_new']);
 type Action = z.infer<typeof buildAction>;
 export type BuildReceipt = {
   draftId: string;
@@ -133,8 +96,7 @@ type Draft = {
 export type BuildSurface = 'chat' | 'mcp' | 'rest';
 type Access = { reviewScope: string; chatId: string | null };
 
-const targetRevision = (target: Target) =>
-  'expectedVersionId' in target ? target.expectedVersionId : target.expectedUpdatedAt;
+const targetRevision = (target: Target) => target.expectedUpdatedAt;
 
 const canRead = ({ scopes }: Caller) => scopes.includes('read') || scopes.includes('admin');
 const canWrite = ({ scopes }: Caller) => scopes.includes('write') || scopes.includes('admin');
@@ -301,14 +263,7 @@ export class FeatureBuilds {
     private sql: Sql,
     private accounts: boolean,
     private publicOrigin?: string,
-    private voiceAgents?: VoiceAgents,
   ) {}
-
-  private customerService() {
-    if (!this.voiceAgents)
-      throw new AppError(503, 'voice_agents_unavailable', 'Voice agents are unavailable');
-    return this.voiceAgents;
-  }
 
   private async targetDetails(
     tx: Tx,
@@ -317,7 +272,6 @@ export class FeatureBuilds {
     id: string,
     delegated: boolean,
   ): Promise<TargetDetails> {
-    if (feature === 'voice_agent') return this.customerService().target(tx, id);
     if (feature === 'dashboard') {
       const dashboard = await readDashboardInTransaction(tx, caller, id, delegated);
       return { ...dashboard, revision: dashboard.updatedAt };
@@ -412,21 +366,6 @@ export class FeatureBuilds {
               program: await storedDashboardProgram(tx, input.definition.program, schema),
             };
             summary = dashboard ? { queries: dashboard.queries, warnings: dashboard.problems } : {};
-          } else if (input.feature === 'voice_agent') {
-            // A CLI login holds only `read`. Storing a draft changes nothing until a person
-            // keeps it, so its person's current role decides and no elevation is needed.
-            const role =
-              surface === 'rest' && caller.cli
-                ? await currentCliRole(tx, caller.workspaceId, caller.cli)
-                : undefined;
-            requireCustomerWrite(
-              role ? { ...caller, scopes: WORKSPACE_ROLE_SCOPES[role] } : caller,
-            );
-            definition = input.definition;
-            const checked = requireDefinition(
-              await this.customerService().checkInTransaction(tx, caller.workspaceId, definition),
-            );
-            summary = { warnings: checked.warnings, disclosure: checked.disclosure };
           } else {
             if (!input.target && !('object' in input.definition))
               throw new AppError(
@@ -440,15 +379,7 @@ export class FeatureBuilds {
           }
           // Recheck the deadline after validation and any wait on the series lock.
           await prepareAccess(tx, caller, surface, this.accounts);
-          const target =
-            input.feature === 'voice_agent' && input.target
-              ? {
-                  ...input.target,
-                  expectedImpact: (
-                    await voiceAutomationImpact(tx, caller.workspaceId, input.target.id)
-                  ).revision,
-                }
-              : input.target;
+          const target = input.target;
           const row = await this.insertDraft(
             tx,
             caller,
@@ -515,112 +446,12 @@ export class FeatureBuilds {
     return row;
   }
 
-  /** Durable review belongs to the member and can survive deletion of the Chat. */
-  async prepareAutomationVoice(
-    tx: Tx,
-    caller: Caller,
-    ownerId: string,
-    definition: VoiceAgentDefinition,
-    target?: VoiceEditTarget,
-  ) {
-    requireDefinition(
-      await this.customerService().checkInTransaction(tx, caller.workspaceId, definition),
-    );
-    const id = randomUUID();
-    await this.insertDraft(
-      tx,
-      caller,
-      { chatId: null, reviewScope: `user:${ownerId}` },
-      id,
-      id,
-      'voice_agent',
-      definition,
-      target,
-    );
-    return id;
-  }
-
-  /** Saves a request's voice draft as a proposal, ready to publish. Nothing goes live here. */
-  async stageAutomationVoice(tx: Tx, person: Caller, id: string, userId: string) {
-    await lockSeries(tx, id);
-    const draft = await visibleDraft(tx, id, `user:${userId}`, person);
-    if (draft.receipt) return draft.receipt;
-    if (draft.expired || !draft.definition || !('voice' in draft.definition))
-      throw new AppError(
-        409,
-        'automation_step_closed',
-        'The voice agent draft expired. Prepare it again.',
-      );
-    const saved = await this.customerService().propose(
-      tx,
-      person,
-      draft.definition,
-      draft.target && 'expectedVersionId' in draft.target ? draft.target : undefined,
-    );
-    const receipt: BuildReceipt = {
-      draftId: id,
-      action: 'propose',
-      savedId: saved.id,
-      revision: saved.updatedAt,
-      reviewer: person.actor,
-      keptAt: new Date().toISOString(),
-      staged: true,
-    };
-    await tx`update feature_build_drafts set receipt=${tx.json(receipt)} where id=${draft.series_id}`;
-    return receipt;
-  }
-
-  async retireAutomationVoice(
-    tx: Tx,
-    workspaceId: string,
-    id: string,
-    cancel: boolean,
-    savedReceipt?: BuildReceipt | null,
-  ) {
-    await lockSeries(tx, id);
-    const [draft] = await tx<{ receipt: BuildReceipt | null }[]>`
-      select receipt from feature_build_drafts where workspace_id=${workspaceId} and id=${id}`;
-    const receipt = savedReceipt ?? draft?.receipt;
-    if (receipt) {
-      if (!cancel && !receipt.staged)
-        throw new AppError(409, 'build_kept', 'Continue from this proposal or its publication.');
-      const [withdrawn] =
-        await tx`update voice_agent_proposals set withdrawn_at=coalesce(withdrawn_at,clock_timestamp())
-        where workspace_id=${workspaceId} and id=${receipt.revision} and published_version_id is null returning id`;
-      if (!cancel && !withdrawn)
-        throw new AppError(409, 'build_kept', 'Continue from this proposal or its publication.');
-    } else if (draft) {
-      await tx`update feature_build_drafts set expires_at=clock_timestamp(),definition=null
-        where workspace_id=${workspaceId} and id=${id}`;
-    }
-  }
-
   private async receipt(tx: Tx, caller: Caller, draft: Draft, delegated: boolean) {
     const receipt = draft.receipt;
     if (!receipt) return null;
     if (!canRead(caller)) return receiptWithoutSavedItem(receipt);
     const exists = !!(await this.readTarget(tx, caller, draft.feature, receipt.savedId, delegated));
     return exists ? receipt : receiptWithoutSavedItem(receipt);
-  }
-
-  private async publication(tx: Tx, draft: Draft, receipt: Partial<BuildReceipt>) {
-    if (draft.feature !== 'voice_agent' || !receipt.savedId || !receipt.revision) return {};
-    const [proposal] = await tx<
-      { published_version_id: string | null; active_version_id: string | null; current: boolean }[]
-    >`
-      select p.published_version_id,a.active_version_id,p.base_version_id is not distinct from a.active_version_id as current
-      from voice_agent_proposals p join voice_agents a on a.workspace_id=p.workspace_id and a.id=p.agent_id
-      where p.id=${receipt.revision} and a.id=${receipt.savedId} and p.withdrawn_at is null`;
-    const voicePublication =
-      proposal?.published_version_id && proposal.published_version_id === proposal.active_version_id
-        ? { state: 'published' as const, versionId: proposal.published_version_id }
-        : {
-            state:
-              proposal && !proposal.published_version_id && proposal.current
-                ? ('awaiting_publication' as const)
-                : ('changed' as const),
-          };
-    return { voicePublication };
   }
 
   status(caller: Caller, surface: BuildSurface, id: string) {
@@ -634,7 +465,6 @@ export class FeatureBuilds {
         return {
           status: 'kept',
           receipt,
-          ...(await this.publication(tx, draft, receipt)),
         };
       return { status: draft.expired ? 'expired' : 'pending' };
     });
@@ -652,16 +482,7 @@ export class FeatureBuilds {
         await admitStaff(tx, caller, false);
         if (person) await lockPerson(tx, caller);
         const draft = await visibleDraft(tx, id, scope, caller);
-        const [journey] =
-          draft.feature === 'voice_agent'
-            ? await tx<
-                { id: string }[]
-              >`select a.id from automation_requests a where a.workspace_id=${caller.workspaceId}
-              and a.voice_draft_id=${id} and a.cancelled_at is null
-              and ${automationDecisionAudience(tx, caller.staff || caller.apiKey ? null : (caller.person?.id ?? null), caller.scopes.includes('admin'))}`
-            : [];
         const base = {
-          ...(journey && { automationRequestId: journey.id }),
           draftId: id,
           title: draft.title,
           feature: draft.feature,
@@ -669,25 +490,10 @@ export class FeatureBuilds {
         };
         const receipt = await this.receipt(tx, caller, draft, false);
         if (receipt) {
-          const publicationReview =
-            draft.feature === 'voice_agent' &&
-            'savedId' in receipt &&
-            'revision' in receipt &&
-            typeof receipt.savedId === 'string' &&
-            typeof receipt.revision === 'string'
-              ? await this.customerService().proposalReview(
-                  tx,
-                  caller,
-                  receipt.savedId,
-                  receipt.revision,
-                )
-              : undefined;
           return {
             ...base,
             status: 'kept' as const,
             receipt,
-            ...(await this.publication(tx, draft, receipt)),
-            ...(publicationReview && { publicationReview }),
           };
         }
         if (!draft.definition || (draft.expired && !draft.chat_id))
@@ -699,12 +505,7 @@ export class FeatureBuilds {
         const target = draft.target && {
           name: saved?.name,
           visibility: saved?.visibility,
-          stale:
-            saved?.revision !== targetRevision(draft.target) ||
-            ('expectedVersionId' in draft.target &&
-              !!draft.target.expectedImpact &&
-              draft.target.expectedImpact !==
-                (await voiceAutomationImpact(tx, caller.workspaceId, draft.target.id)).revision),
+          stale: saved?.revision !== targetRevision(draft.target),
         };
         const editable =
           saved &&
@@ -712,9 +513,7 @@ export class FeatureBuilds {
             (saved.createdBy && sameActor(saved.createdBy, caller.actor)));
         const actions: Action[] = [];
         if (canWrite(caller) && !draft.expired) {
-          if (draft.feature === 'voice_agent') {
-            if (!target?.stale) actions.push('publish');
-          } else if (target) {
+          if (target) {
             if (!target.stale && editable) actions.push('update');
             actions.push('save_as_new');
           } else actions.push(draft.feature === 'dashboard' ? 'pin' : 'save_view');
@@ -724,38 +523,6 @@ export class FeatureBuilds {
           status: draft.expired ? ('expired' as const) : ('pending' as const),
           target,
         };
-        if ('voice' in draft.definition) {
-          const checked = await this.customerService().checkInTransaction(
-            tx,
-            caller.workspaceId,
-            draft.definition,
-          );
-          const publicationReview = await this.customerService().publicationReview(
-            tx,
-            caller,
-            draft.definition,
-            draft.target?.id,
-            {
-              target:
-                draft.target && 'expectedVersionId' in draft.target ? draft.target : undefined,
-              requestId: journey?.id,
-              unavailable: draft.expired
-                ? 'build_expired'
-                : target?.stale
-                  ? 'build_target_changed'
-                  : undefined,
-            },
-          );
-          return {
-            ...previewBase,
-            voiceAgent: draft.definition,
-            disclosure: checked.disclosure,
-            warnings: checked.warnings,
-            publicationReview,
-            problems: checked.problems,
-            actions: checked.problems.length ? [] : actions,
-          };
-        }
         if ('program' in draft.definition) {
           const resolved = await translateDashboard(tx, draft.definition.program, schema, 'read');
           const issues = [
@@ -791,27 +558,7 @@ export class FeatureBuilds {
     return result;
   }
 
-  customerPreview(caller: Caller, id: string, browser: boolean) {
-    const scope = reviewScope(caller, this.accounts, browser);
-    requireCustomerWrite(caller);
-    return inWorkspace(this.sql, caller.workspaceId, async (tx) => {
-      if (caller.staff) await admitStaff(tx, caller, false);
-      else if (this.accounts) await lockPerson(tx, caller);
-      const draft = await visibleDraft(tx, id, scope, caller);
-      if (draft.expired || draft.receipt || !draft.definition || !('voice' in draft.definition))
-        throw notFound('voice agent draft');
-      return draft.definition;
-    });
-  }
-
-  keep(
-    caller: Caller,
-    id: string,
-    action: Action,
-    browser: boolean,
-    allowAccess?: string,
-    reviewImpact?: string,
-  ) {
+  keep(caller: Caller, id: string, action: Action, browser: boolean) {
     const scope = reviewScope(caller, this.accounts, browser);
     return inWorkspace(this.sql, caller.workspaceId, async (tx) => {
       await lockSchemaShared(tx, caller.workspaceId);
@@ -819,8 +566,6 @@ export class FeatureBuilds {
       if (caller.staff) await admitStaff(tx, caller);
       else if (this.accounts) await lockPerson(tx, caller);
       const before = await visibleDraft(tx, id, scope, caller);
-      if (before.feature === 'voice_agent')
-        await lockJobConfiguration(tx, caller.workspaceId, true);
       if (before.chat_id)
         await tx`select id from agent_sessions where id = ${before.chat_id} for share`;
       await lockSeries(tx, before.series_id);
@@ -838,55 +583,15 @@ export class FeatureBuilds {
         action === 'update' && draft.target && 'expectedUpdatedAt' in draft.target
           ? draft.target
           : null;
-      const allowed =
-        draft.feature === 'voice_agent'
-          ? action === 'propose' || action === 'publish' || action === 'request_access'
-          : draft.target
-            ? action === 'save_as_new' || !!target
-            : action === (draft.feature === 'dashboard' ? 'pin' : 'save_view');
+      const allowed = draft.target
+        ? action === 'save_as_new' || !!target
+        : action === (draft.feature === 'dashboard' ? 'pin' : 'save_view');
       if (!allowed)
         throw new AppError(422, 'invalid_build_action', 'This action is unavailable for the draft');
       const schema = await getSchema(tx, caller.workspaceId);
       let saved: { id: string; updatedAt: string; undo?: { id: string } };
       const build = draft.chat_id ? { chatId: draft.chat_id, draftKey: `${id}:0:0` } : undefined;
-      if ('voice' in draft.definition) {
-        if (draft.target && 'expectedVersionId' in draft.target && action !== 'propose') {
-          if (!draft.target.expectedImpact && !reviewImpact)
-            throw new AppError(
-              409,
-              'voice_uses_changed',
-              'Refresh the Voice review before publishing.',
-            );
-          await requireVoiceImpact(tx, caller.workspaceId, draft.target.id, reviewImpact);
-        }
-        saved = await this.customerService().propose(
-          tx,
-          caller,
-          draft.definition,
-          draft.target && 'expectedVersionId' in draft.target ? draft.target : undefined,
-        );
-        if (action === 'publish') {
-          const [journey] = await tx<
-            { note: string | null }[]
-          >`select note from automation_requests where workspace_id=${caller.workspaceId} and voice_draft_id=${id} and journey and cancelled_at is null`;
-          await this.customerService().publishInTransaction(
-            tx,
-            caller,
-            saved.id,
-            saved.updatedAt,
-            allowAccess,
-            undefined,
-            journey?.note,
-          );
-        } else if (action === 'request_access')
-          await this.customerService().requestAccessInTransaction(
-            tx,
-            caller,
-            saved.id,
-            saved.updatedAt,
-            allowAccess,
-          );
-      } else if ('program' in draft.definition) {
+      if ('program' in draft.definition) {
         const { program, issues } = await translateDashboard(
           tx,
           draft.definition.program,
@@ -948,15 +653,6 @@ export class FeatureBuilds {
         keptAt: new Date().toISOString(),
       };
       await tx`update feature_build_drafts set receipt = ${tx.json(receipt)} where id = ${draft.series_id}`;
-      if (draft.feature === 'voice_agent') {
-        await tx`update automation_requests set voice_receipt=${tx.json(receipt)} where workspace_id=${caller.workspaceId} and voice_draft_id=${id} and journey and cancelled_at is null`;
-        // Published above, before the request knew this receipt.
-        await recordLiveParts(tx, caller.workspaceId, { proposalId: saved.updatedAt });
-        await tx`update voice_agents v set chat_id=a.chat_id from automation_requests a where v.workspace_id=${caller.workspaceId} and v.id=${saved.id} and v.chat_id is null and a.workspace_id=v.workspace_id and a.voice_draft_id=${id} and a.journey and a.cancelled_at is null`;
-        await tx`update agent_sessions s set automation_voice_ids=array_append(s.automation_voice_ids,${saved.id}::uuid)
-          from automation_requests a where s.workspace_id=${caller.workspaceId} and a.workspace_id=s.workspace_id and a.voice_draft_id=${id} and a.journey and a.cancelled_at is null
-          and s.id=a.chat_id and not (${saved.id}::uuid=any(s.automation_voice_ids))`;
-      }
       return canRead(caller) ? receipt : receiptWithoutSavedItem(receipt);
     });
   }

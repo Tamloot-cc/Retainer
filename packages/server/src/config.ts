@@ -229,26 +229,18 @@ const configSchema = z
         .optional(),
     ),
     RETAINER_TWILIO_AUTH_TOKEN: z.preprocess(emptyToUndefined, z.string().min(16).optional()),
-    /** Cloudflare Turnstile keys for voice agents' public web links. */
     /**
      * Reverse proxies in front of a self-hosted server that append to
      * X-Forwarded-For. With N, the client address is the Nth entry from the
      * right; 0 (the default) uses the connection's address.
      */
     RETAINER_TRUSTED_PROXY_HOPS: z.coerce.number().int().min(0).max(5).default(0),
-    RETAINER_TURNSTILE_SITE_KEY: z.preprocess(emptyToUndefined, z.string().min(1).optional()),
-    RETAINER_TURNSTILE_SECRET: z.preprocess(emptyToUndefined, z.string().min(1).optional()),
     RETAINER_CUSTOMER_DEPLOYMENT_CALL_MINUTES: z.coerce.number().int().positive().default(1200),
-    /** WhatsApp replies a UTC day, across every workspace (spec §12). */
-    RETAINER_CUSTOMER_DEPLOYMENT_REPLIES: z.coerce.number().int().positive().default(5000),
     RETAINER_CUSTOMER_CALL_MINUTES: z.coerce.number().int().positive().default(120),
     RETAINER_CUSTOMER_SIMULTANEOUS_CALLS: z.coerce.number().int().positive().default(3),
     /** Calls agents place (outbound spec §9): the ring time, and who listens for mailboxes. */
     RETAINER_CUSTOMER_OUTBOUND_RING_SECONDS: z.coerce.number().int().min(5).max(120).default(30),
     RETAINER_CUSTOMER_OUTBOUND_DETECTION: z.enum(['twilio', 'off']).default('twilio'),
-    RETAINER_CUSTOMER_REPLIES: z.coerce.number().int().positive().default(500),
-    RETAINER_CUSTOMER_WRITES: z.coerce.number().int().positive().default(10),
-    RETAINER_CUSTOMER_CREATES: z.coerce.number().int().positive().default(3),
     RETAINER_AGENT_ORIGIN: z.preprocess(emptyToUndefined, publicOriginSchema.optional()),
     /** Self-hosted: the agent container the server forwards a chat's stream to (agent spec §13). */
     RETAINER_AGENT_UPSTREAM: z.preprocess(emptyToUndefined, z.url().optional()),
@@ -295,7 +287,7 @@ const configSchema = z
         )
         .optional(),
     ),
-    /** Hosted Twilio and Turnstile egress for voice agents (lambda/customer-egress.ts). */
+    /** Hosted Twilio egress for calls and WhatsApp (lambda/customer-egress.ts). */
     RETAINER_CUSTOMER_EGRESS_FUNCTION: z.preprocess(
       emptyToUndefined,
       z
@@ -336,16 +328,7 @@ const configSchema = z
     RETAINER_AGENT_PERSON_DAILY_STEPS: z.coerce.number().int().min(1).default(2000),
     RETAINER_AGENT_WORKSPACE_DAILY_STEPS: z.coerce.number().int().min(1).default(20000),
     RETAINER_EXECUTOR_CONCURRENCY: z.coerce.number().int().min(1).max(32).default(8),
-    RETAINER_JOB_ENDING_SECRET: z.preprocess(emptyToUndefined, z.string().min(32).optional()),
-    /**
-     * Agents of the rebuild (docs/specs/agents-rebuild-step-1.md). Off by
-     * default: with it off no route, worker or tool of theirs exists.
-     */
-    RETAINER_AGENTS: z
-      .preprocess(emptyToUndefined, z.enum(['true', 'false']).default('false'))
-      .transform((value) => value === 'true'),
-    /** Live job runs at a time in one workspace (jobs-upgrade §11.4). Raise it only on a measurement. */
-    RETAINER_JOBS_CONCURRENCY: z.coerce.number().int().min(1).max(32).default(4),
+    RETAINER_AGENTS_CONCURRENCY: z.coerce.number().int().min(1).max(32).default(4),
     RETAINER_EXTENSION_DRIVER: z.enum(['launcher', 'lambda']).default('launcher'),
     RETAINER_EXTENSION_LAMBDA_PREFIX: z.preprocess(
       emptyToUndefined,
@@ -494,11 +477,11 @@ const configSchema = z
     /** Hosted notes setup model credentials. The API signs; the proxy and usage route verify. */
     RETAINER_NOTES_SETUP_MODEL_PRIVATE_KEY: z.preprocess(emptyToUndefined, z.string().optional()),
     RETAINER_NOTES_SETUP_MODEL_PUBLIC_KEY: z.preprocess(emptyToUndefined, z.string().optional()),
-    RETAINER_JOB_MODEL: z.preprocess(
+    RETAINER_AGENTS_CODE_MODEL: z.preprocess(
       emptyToUndefined,
       z.string().min(1).max(200).default('claude-opus-5-6'),
     ),
-    RETAINER_JOB_MODEL_CALLS_PER_DAY: z.preprocess(
+    RETAINER_AGENTS_CODE_MODEL_CALLS_PER_DAY: z.preprocess(
       emptyToUndefined,
       z.coerce.number().int().min(0).max(1000000).default(1000),
     ),
@@ -632,13 +615,7 @@ const configSchema = z
 export type Config = z.infer<typeof configSchema>;
 
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
-  // Jobs used the same model settings as Routines before the upgrade.
-  const parsed = configSchema.safeParse({
-    ...env,
-    RETAINER_JOB_MODEL: env.RETAINER_JOB_MODEL || env.RETAINER_ROUTINE_MODEL,
-    RETAINER_JOB_MODEL_CALLS_PER_DAY:
-      env.RETAINER_JOB_MODEL_CALLS_PER_DAY || env.RETAINER_ROUTINE_MODEL_CALLS_PER_DAY,
-  });
+  const parsed = configSchema.safeParse(env);
   if (!parsed.success) {
     const problems = parsed.error.issues
       .map((issue) => `  ${issue.path.join('.')}: ${issue.message}`)
@@ -779,21 +756,7 @@ export function agentApiConfig(config: Config) {
 }
 
 /** Customer runtimes share the agent's configured text host and its credential. */
-export type VerifyCustomerChallenge = (
-  token: string,
-  remoteIp: string | undefined,
-) => Promise<boolean>;
-
-export function customerApiConfig(config: Config, verify?: VerifyCustomerChallenge) {
-  const siteKey = config.RETAINER_TURNSTILE_SITE_KEY;
-  const secret = config.RETAINER_TURNSTILE_SECRET;
-  const turnstile = siteKey
-    ? verify
-      ? { siteKey, verify }
-      : secret
-        ? { siteKey, secret }
-        : undefined
-    : undefined;
+export function customerApiConfig(config: Config) {
   const voice =
     config.RETAINER_VOICE_RUNTIME_SECRET &&
     config.RETAINER_VOICE_PUBLIC_ORIGIN &&
@@ -821,7 +784,6 @@ export function customerApiConfig(config: Config, verify?: VerifyCustomerChallen
           authToken: config.RETAINER_TWILIO_AUTH_TOKEN,
         },
       }),
-    ...(turnstile && { turnstile }),
     outbound: {
       ringSeconds: config.RETAINER_CUSTOMER_OUTBOUND_RING_SECONDS,
       detection: config.RETAINER_CUSTOMER_OUTBOUND_DETECTION === 'twilio',
@@ -829,11 +791,7 @@ export function customerApiConfig(config: Config, verify?: VerifyCustomerChallen
     limits: {
       callMinutes: config.RETAINER_CUSTOMER_CALL_MINUTES,
       deploymentCallMinutes: config.RETAINER_CUSTOMER_DEPLOYMENT_CALL_MINUTES,
-      deploymentReplies: config.RETAINER_CUSTOMER_DEPLOYMENT_REPLIES,
       simultaneousCalls: config.RETAINER_CUSTOMER_SIMULTANEOUS_CALLS,
-      replies: config.RETAINER_CUSTOMER_REPLIES,
-      writes: config.RETAINER_CUSTOMER_WRITES,
-      creates: config.RETAINER_CUSTOMER_CREATES,
     },
     speechAvailable: !!(config.RETAINER_SPEECH_API_KEY || config.RETAINER_SPEECH_ORIGIN),
   };

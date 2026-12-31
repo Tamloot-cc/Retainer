@@ -1,7 +1,7 @@
 import { isMemberSet, type JobRecordFilter } from '@retainer/shared';
+import type { AgentRules, TriggerSource } from '../assignment-runtime/types.js';
 import type { Tx } from '../db/tx.js';
 import { AppError } from '../errors.js';
-import type { JobRules, TriggerSource } from '../job-runtime/types.js';
 import {
   invalidJobFilter,
   isInvalidFilter,
@@ -19,7 +19,7 @@ type FilteredSource = TriggerSource | { objectId: string };
 
 /** A trigger whose filter no longer fits the schema stops until an admin fixes it. */
 export async function blockTrigger(tx: Tx, workspaceId: string, triggerId: string) {
-  await tx`update job_triggers set status='blocked',blocked_code='invalid_filter',updated_at=clock_timestamp()
+  await tx`update agent_triggers set status='blocked',blocked_code='invalid_filter',updated_at=clock_timestamp()
     where workspace_id=${workspaceId} and id=${triggerId}`;
 }
 
@@ -127,7 +127,7 @@ export async function recordMatches(
  * schema (§10.1). `stopMatches` counts it as a match. An agent asks
  * `invalidStop` first, and holds its work until the rule is fixed.
  */
-export const jobRules: JobRules = {
+export const jobRules: AgentRules = {
   async invalidStop(tx, workspaceId, rules, focusRecordId) {
     const stop = rules?.stopWhen;
     if (!stop || !focusRecordId) return false;

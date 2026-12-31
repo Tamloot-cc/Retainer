@@ -53,23 +53,4 @@ describe('the chat context', () => {
     expect(text).toContain('before drafting one or suggesting ideas for one.');
     expect(chatContext({ ...base, client: 'cli' })).not.toContain('suggesting ideas');
   });
-
-  it('mentions bulk review only for chats that pinned the tool', () => {
-    const base = {
-      ownerName: 'Maya',
-      personal: true,
-      workspaceName: 'Acme',
-      objects: [],
-      eventTypes: [],
-      date: workspaceDate(new Date('2026-11-26T10:00:00Z'), 'UTC'),
-      client: 'web' as const,
-      jobs: true,
-    };
-    expect(chatContext(base)).toContain('prepare_job');
-    expect(chatContext(base)).not.toContain('prepare_job_bulk_start');
-    expect(chatContext({ ...base, jobBatchReview: true })).toContain('prepare_job_bulk_start');
-    const automationContext = chatContext({ ...base, jobBatchReview: true, automations: true });
-    expect(automationContext).toContain('prepare_automation with intent start');
-    expect(automationContext).not.toContain('prepare_job_bulk_start');
-  });
 });

@@ -163,14 +163,15 @@ export async function phoneWorld<W extends World = World>(
         direction: string;
       }[]
     >`select id,status,outcome,run_id,event_id,direction from customer_conversations
-      where job_id=${jobId} order by created_at,id`;
+      where assignment_id=${jobId} order by created_at,id`;
   const callEvents = async (jobId: string) =>
     (await w.inbox(jobId))
       .filter(({ kind }) => kind === 'call')
       .map(({ payload }) => payload as CallEvent);
   const onCall = async (jobId: string) =>
-    (await owner`select 1 from job_runs where job_id=${jobId} and kind='call' and state='leased'`)
-      .length === 1;
+    (
+      await owner`select 1 from assignment_runs where assignment_id=${jobId} and kind='call' and state='leased'`
+    ).length === 1;
   /** Time passes until a ring is over, or a stream is lost for good. */
   const lapse = (id: string) => owner`update customer_conversations set
       admission_expires_at=case when status='ringing' then now()-interval '1 second' else admission_expires_at end,

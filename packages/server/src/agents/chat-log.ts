@@ -1,8 +1,8 @@
 import { type Actor, cutText } from '@retainer/shared';
+import { lockJobConfiguration } from '../assignment-runtime/delivery.js';
 import { ChangeCollector } from '../changes/collect.js';
 import type { Sql } from '../db/client.js';
 import { inWorkspace, lockSchemaShared, type Tx } from '../db/tx.js';
-import { lockJobConfiguration } from '../job-runtime/delivery.js';
 import { log } from '../log.js';
 import { storeEventBody } from '../memory/event-bodies.js';
 import { logEvent, mediumFields } from '../memory/events.js';

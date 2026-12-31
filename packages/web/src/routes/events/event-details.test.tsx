@@ -233,8 +233,7 @@ describe('EventDetailsView', () => {
     expect(remove).toHaveBeenCalledWith('e1', 'l2');
   });
 
-  it('offers what a voice agent did, loaded from its conversation when opened', async () => {
-    const read = vi.spyOn(api, 'customerConversation').mockReturnValue(new Promise(() => {}));
+  it('keeps the saved outcome of an earlier call', async () => {
     const conversation = {
       id: 'call-1',
       outcome: 'answered',
@@ -242,9 +241,7 @@ describe('EventDetailsView', () => {
       actions: [],
     } as unknown as NonNullable<EventDetails['conversation']>;
     renderIn(<EventDetailsView id="e1" event={{ ...event, conversation }} editable />);
-    expect(read).not.toHaveBeenCalled();
-    await userEvent.click(screen.getByRole('button', { name: 'What the agent did' }));
-    expect(read).toHaveBeenCalledWith('call-1', expect.anything());
+    expect(screen.getByText('answered')).toBeTruthy();
   });
 
   it('adds a participant by handle and role', async () => {

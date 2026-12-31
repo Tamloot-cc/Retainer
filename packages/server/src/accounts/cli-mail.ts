@@ -1,5 +1,4 @@
 import { z } from 'zod';
-import { automationDecisionAudience } from '../db/automation-decisions.js';
 import type { CliIdentity } from '../db/cli.js';
 import { enqueueMail } from '../db/mail.js';
 import type { Tx } from '../db/tx.js';
@@ -73,13 +72,7 @@ export const remoteScreen = z.discriminatedUnion('screen', [
     target,
   }),
   z.strictObject({
-    screen: z.enum(['job-plan approve', 'job-plan withdraw']),
-    target,
-    version: z.uuid(),
-  }),
-  z.strictObject({ screen: z.literal('job bulk-prepare'), target, review: z.uuid() }),
-  z.strictObject({
-    screen: z.enum(['review', 'build prepare', 'record delete', 'automation decide']),
+    screen: z.enum(['build prepare', 'record delete']),
     target,
   }),
   z.strictObject({ screen: z.literal('record merge'), target, merged: z.uuid() }),
@@ -96,21 +89,12 @@ export function screenPath(screen: RemoteScreen, workspaceId: string, slug: stri
       return `${prefix}extensions/${screen.target}/bindings`;
     case 'extension upgrade':
       return `${prefix}extensions/${screen.target}/upgrade`;
-    case 'job-plan approve':
-    case 'job-plan withdraw':
-      return `${prefix}jobs/plans/${screen.target}?version=${screen.version}`;
-    case 'job bulk-prepare':
-      return `${prefix}jobs/plans/${screen.target}?bulkReview=${screen.review}`;
     case 'record delete':
       return `/app/deletion-requests/${workspaceId}/${screen.target}`;
     case 'record merge':
       return `/app/record-actions/${workspaceId}/${screen.target}/merge/${screen.merged}`;
     case 'build prepare':
       return `/app/builds/${workspaceId}/${screen.target}`;
-    case 'automation decide':
-      return `${prefix}automations/decide/${screen.target}`;
-    case 'review':
-      return `${prefix}jobs/${screen.target}`;
   }
 }
 
@@ -121,7 +105,7 @@ export function screenPath(screen: RemoteScreen, workspaceId: string, slug: stri
 export async function screenExpiry(
   tx: Tx,
   screen: RemoteScreen,
-  personId: string,
+  _personId: string,
   scoped: <T>(read: () => Promise<T>) => Promise<T>,
 ) {
   const expiry = async (read: () => Promise<{ expires_at: Date }[]>) => {
@@ -130,21 +114,6 @@ export async function screenExpiry(
     return row.expires_at;
   };
   switch (screen.screen) {
-    case 'job bulk-prepare':
-      return expiry(
-        () =>
-          tx`select expires_at from job_bulk_reviews where id=${screen.review} and plan_id=${screen.target} and requester_id=${personId}`,
-      );
-    case 'automation decide': {
-      const [request] = await scoped(
-        () =>
-          tx`select a.id from automation_requests a where a.id=${screen.target}
-            and a.owner_id=${personId} and a.cancelled_at is null
-            and ${automationDecisionAudience(tx, personId, false)}`,
-      );
-      if (!request) throw notFound('automation decision');
-      return undefined;
-    }
     case 'build prepare':
       return expiry(
         () => tx`select expires_at from feature_build_drafts where id=${screen.target}`,

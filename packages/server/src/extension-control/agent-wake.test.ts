@@ -1,6 +1,6 @@
 import { afterEach, expect, it, vi } from 'vitest';
+import { setAgentWake, wakeNow, wakesAgents } from '../assignment-runtime/wake.js';
 import type { Config } from '../config.js';
-import { setAgentWake, wakeNow, wakesAgents } from '../job-runtime/wake.js';
 import { registerAgentWake } from './agent-wake.js';
 
 afterEach(() => setAgentWake(undefined));
@@ -12,10 +12,7 @@ const sent = (call: unknown[] | undefined) =>
 
 it('wakes the hosted function for one assignment, or for a workspace', async () => {
   const fake = invoke();
-  registerAgentWake(
-    config({ RETAINER_AGENTS: true, RETAINER_AGENTS_FUNCTION: 'retainer-agents' }),
-    fake,
-  );
+  registerAgentWake(config({ RETAINER_AGENTS_FUNCTION: 'retainer-agents' }), fake);
   await wakeNow('w1', 'a1');
   await wakeNow('w1');
   expect(fake.mock.calls.map(([target]) => target)).toEqual(['retainer-agents', 'retainer-agents']);
@@ -27,8 +24,7 @@ it('wakes the hosted function for one assignment, or for a workspace', async () 
   expect(sent(fake.mock.calls[1])).toEqual({ task: 'run-workspace', workspaceId: 'w1' });
 });
 
-it('leaves the work to the schedule while agents are off or there is no function', () => {
-  registerAgentWake(config({ RETAINER_AGENTS_FUNCTION: 'retainer-agents' }), invoke());
-  registerAgentWake(config({ RETAINER_AGENTS: true }), invoke());
+it('leaves the work to the schedule when there is no function', () => {
+  registerAgentWake(config({}), invoke());
   expect(wakesAgents()).toBe(false);
 });

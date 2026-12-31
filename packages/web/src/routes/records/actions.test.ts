@@ -38,7 +38,6 @@ function setup(context: Partial<ActionContext> = {}, openRecord = true) {
   };
   const ctx: ActionContext = {
     canWrite: true,
-    jobButtons: [],
     agentStarts: [],
     extensionButtons: [],
     pageAddress: (r, isEvent) => `http://x/app/${isEvent ? 'e' : 'r'}/${r.id}`,
@@ -52,24 +51,6 @@ const email = field('email');
 const ids = (list: { id: string }[]) => list.map((a) => a.id);
 
 describe('recordActions', () => {
-  it('opens one approval for the selected records and pinned job version', () => {
-    const action = {
-      planId: 'plan',
-      versionId: 'v2',
-      objectTypeId: 'person-type',
-      label: 'Send quote',
-    };
-    const { host, ctx } = setup({ jobButtons: [action] });
-    const target = { records: [record('a'), record('b')], object: person };
-    const button = recordActions(target, host, ctx).find(({ id }) => id === 'job:plan');
-    expect(button?.label).toBe(`Send quote on 2 ${isolatedName('People')}`);
-    button?.run();
-    expect(host.open).toHaveBeenCalledWith({ kind: 'jobStart', action, recordIds: ['a', 'b'] });
-    expect(recordActions(target, host, { ...ctx, canWrite: false })).not.toContainEqual(
-      expect.objectContaining({ id: 'job:plan' }),
-    );
-  });
-
   it('shows an agent’s button on one record, to people who can write', () => {
     const start = {
       agentId: 'agent',

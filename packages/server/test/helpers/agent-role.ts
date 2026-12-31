@@ -46,7 +46,8 @@ export async function deployedAgents(db: TestDatabase, timeout = 20_000) {
   const ended = (assignmentId: string, runs: number) =>
     vi.waitFor(
       async () => {
-        const rows = await w.owner`select state from job_runs where job_id=${assignmentId}
+        const rows =
+          await w.owner`select state from assignment_runs where assignment_id=${assignmentId}
           and state in ('settled','failed') order by number`;
         expect(rows).toHaveLength(runs);
       },

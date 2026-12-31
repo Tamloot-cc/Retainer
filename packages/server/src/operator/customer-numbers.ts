@@ -1,11 +1,9 @@
-import { wakeNumberWaits } from '../db/automation-decisions.js';
+import { lockJobConfiguration } from '../assignment-runtime/delivery.js';
+import { lockPhoneIngress } from '../channel-runtime/phone-lock.js';
 import type { Sql } from '../db/client.js';
 import { isUuid } from '../db/ids.js';
 import type { Tx } from '../db/tx.js';
 import { AppError, notFound } from '../errors.js';
-import { lockJobConfiguration } from '../job-runtime/delivery.js';
-import { lockPhoneIngress } from '../voice-agent-runtime/phone-lock.js';
-import { attachNumber, detachLine, numberLine } from '../voice-agents/numbers.js';
 import { OPERATOR } from './actor.js';
 
 function phoneNumber(value: string) {
@@ -23,14 +21,12 @@ export function listCustomerNumbers(sql: Sql) {
       number: string;
       workspace_id: string;
       workspace: string;
-      agent_id: string | null;
       whatsapp: boolean;
     }[]
   >`
-    select n.number, n.workspace_id, w.name as workspace, l.agent_id, n.whatsapp
+    select n.number, n.workspace_id, w.name as workspace, n.whatsapp
     from customer_numbers n
     join workspaces w on w.id = n.workspace_id
-    left join voice_agent_lines l on l.workspace_id = n.workspace_id and l.number_id = n.id
       and l.detached_at is null
     where n.provider = 'twilio' and n.unassigned_at is null
     order by n.number`;
@@ -41,8 +37,6 @@ export async function assignCustomerNumber(
   input: {
     number: string;
     workspace: string;
-    /** Who answers it. Without one, a workspace Admin or their agent decides. */
-    agent?: string;
     providerId: string;
     confirmWorkspace?: string;
     hosted?: boolean;
@@ -54,8 +48,6 @@ export async function assignCustomerNumber(
   if (!/^PN[a-fA-F0-9]{32}$/.test(input.providerId))
     throw new AppError(400, 'invalid_request', 'Use the incoming phone number SID from Twilio');
   const providerId = `PN${input.providerId.slice(2).toLowerCase()}`;
-  if (input.agent !== undefined && !isUuid(input.agent))
-    throw new AppError(400, 'invalid_request', 'Use the agent UUID');
 
   return sql.begin(async (transaction) => {
     const tx = transaction as unknown as Tx;
@@ -69,16 +61,11 @@ export async function assignCustomerNumber(
       where id=${candidate.id} and deletion_scheduled_at is null for share`;
     if (!workspace) throw notFound('workspace');
     await lockPhoneIngress(tx);
-    const [agent] = input.agent
-      ? await tx<{ id: string; name: string }[]>`
-        select id, name from voice_agents where workspace_id = ${workspace.id} and id = ${input.agent}`
-      : [];
-    if (input.agent && !agent) throw notFound('voice agent in that workspace');
     if (input.confirmWorkspace !== workspace.id) {
       throw new AppError(
         400,
         'customer_number_confirmation_required',
-        `Confirm that ${number} belongs to "${workspace.name}"${agent ? ` and reaches "${agent.name}"` : ''}. Re-run with --confirm-workspace ${workspace.id}.`,
+        `Confirm that ${number} belongs to "${workspace.name}". Re-run with --confirm-workspace ${workspace.id}.`,
       );
     }
 
@@ -104,19 +91,7 @@ export async function assignCustomerNumber(
       if (!row) throw new Error('Number insertion returned no id');
       numberId = row.id;
     }
-    if (agent) {
-      const answers = await numberLine(tx, workspace.id, numberId);
-      // Moving a number is the workspace's own decision.
-      if (answers && answers.agent_id !== agent.id) throw taken();
-      await attachNumber(tx, {
-        workspaceId: workspace.id,
-        agentId: agent.id,
-        numberId,
-        actor: OPERATOR,
-      });
-    }
-    await wakeNumberWaits(tx, workspace.id);
-    return { number, workspace, agent: agent ?? null };
+    return { number, workspace };
   });
 }
 
@@ -132,10 +107,6 @@ export async function unassignCustomerNumber(sql: Sql, raw: string) {
     const [removed] = await tx`
       update customer_numbers set unassigned_at = now(), unassigned_by = ${tx.json(OPERATOR)}
       where id=${assignment.id} and unassigned_at is null returning id`;
-    if (removed) {
-      const line = await numberLine(tx, assignment.workspace_id, assignment.id);
-      if (line) await detachLine(tx, assignment.workspace_id, line.id, OPERATOR);
-    }
     return { number, unassigned: !!removed };
   });
 }

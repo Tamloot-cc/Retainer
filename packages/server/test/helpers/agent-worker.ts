@@ -5,22 +5,24 @@
  * survives this process, and the test can SIGKILL it instead of answering.
  */
 
+import { localTools } from '../../src/agents/local-tools.js';
 import type { OutsideService } from '../../src/agents/mail.js';
+import { AgentPages } from '../../src/agents/page-links.js';
 import { jobRules } from '../../src/agents/rules.js';
 import { AgentRun } from '../../src/agents/run.js';
-import { createSql, RUNTIME_ROLE } from '../../src/db/client.js';
-import { AppError } from '../../src/errors.js';
-import { requestHash } from '../../src/idempotency.js';
-import { claimJobThread } from '../../src/job-runtime/actions.js';
-import type { DecidedCall, SavedDecision } from '../../src/job-runtime/decisions.js';
-import { JobEngine } from '../../src/job-runtime/engine.js';
+import { claimJobThread } from '../../src/assignment-runtime/actions.js';
+import type { DecidedCall, SavedDecision } from '../../src/assignment-runtime/decisions.js';
+import { AssignmentEngine } from '../../src/assignment-runtime/engine.js';
 import type {
   JobAction,
   JobActionOutcome,
   JobDelivery,
   JobReport,
-} from '../../src/job-runtime/types.js';
-import { jobRecordActions } from '../../src/jobs/record-actions.js';
+} from '../../src/assignment-runtime/types.js';
+import { createSql, RUNTIME_ROLE } from '../../src/db/client.js';
+import { AppError } from '../../src/errors.js';
+import { requestHash } from '../../src/idempotency.js';
+import { agentToolHost } from '../../src/mcp/agent-tools.js';
 
 /** What the model is asked with: the deliveries, and everything decided and done about them. */
 export type AgentTurn = {
@@ -52,7 +54,7 @@ function ask<T>(kind: string, payload: unknown = null): Promise<T> {
 
 async function work(start: WorkerStart) {
   const sql = createSql(start.url, { role: RUNTIME_ROLE, max: 3 });
-  const engine = new JobEngine(sql, 'agent-crash-test', { rules: jobRules });
+  const engine = new AssignmentEngine(sql, { rules: jobRules });
   const claimed = await engine.claim(start.workspaceId, start.jobId);
   if (!claimed) return { claimed: false };
   await ask('claimed', { runId: claimed.run.id, attempt: claimed.run.attempt });
@@ -68,7 +70,7 @@ async function work(start: WorkerStart) {
           accountId: start.connectionId,
           providerThreadId: 'thread',
         });
-        return { providerDraftId: `draft-${action.id}` };
+        return { providerIdempotencyKey: `draft-${action.id}` };
       },
       perform: (action) => ask<JobActionOutcome>('mail', request(action)),
       ...(start.mail === 'receipt' && {
@@ -86,7 +88,18 @@ async function work(start: WorkerStart) {
       sql,
       engine,
       service: (action) => services[action.operation],
-      recordWrite: jobRecordActions(sql),
+      local: localTools({
+        sql,
+        host: agentToolHost(sql),
+        pages: new AgentPages(sql, undefined),
+        mailboxes: {},
+        caller: async (lease, assignment) => ({
+          workspaceId: lease.workspaceId,
+          actor: { type: 'agent', id: lease.jobId, name: 'Coordinator' },
+          scopes: ['read', 'write'],
+          ...(assignment && { assignment }),
+        }),
+      }),
       // The scripted model ends a run with a whole report, kept as the decision's ending.
       report: async (_lease, decision) => ({ report: decision.ending as unknown as JobReport }),
       passed: (boundary, action) =>

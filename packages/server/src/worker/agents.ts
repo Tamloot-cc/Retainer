@@ -1,10 +1,10 @@
 import { setTimeout as delay } from 'node:timers/promises';
 import type { AgentRunDelivery } from '@retainer/shared';
 import { invokeEvent, type LambdaEventInvoke } from '../agent-sessions/dispatch.js';
+import type { AssignmentEngine } from '../assignment-runtime/engine.js';
+import { wakeNow, withoutWakes } from '../assignment-runtime/wake.js';
 import { AppError } from '../errors.js';
 import type { RunTokens } from '../extension-runtime/tokens.js';
-import type { JobEngine } from '../job-runtime/engine.js';
-import { wakeNow, withoutWakes } from '../job-runtime/wake.js';
 
 /**
  * Hands a claimed run to the agent role (agents-rebuild-step-1 §10, §13), as
@@ -58,7 +58,7 @@ const ROLE_DOWN_PAUSE_MS = 15_000;
 type Options = {
   /** Workspaces with due work, after the given one. */
   discover(limit: number, after: string | null): Promise<string[]>;
-  engine: Pick<JobEngine, 'claim' | 'tick' | 'fail' | 'pause'>;
+  engine: Pick<AssignmentEngine, 'claim' | 'tick' | 'fail' | 'pause'>;
   /** Starts what the agents' triggers caught. */
   triggers?: { process(workspaceId: string): Promise<number> };
   /** Logs the chats that went quiet on the timeline. */
@@ -81,7 +81,7 @@ export class AgentWorker {
     const { engine, tokens, driver } = this.options;
     let started = 0;
     while (Date.now() < deadline) {
-      const claimed = await engine.claim(workspaceId, assignmentId, 'agent');
+      const claimed = await engine.claim(workspaceId, assignmentId);
       if (!claimed) break;
       // Until the lease ends, not only the time for effects: a run that used all of that time
       // still reports its failure. `admitJob` refuses an effect after `effects_until`.
@@ -144,7 +144,7 @@ export class AgentWorker {
     const { engine, triggers, logChats, onError } = this.options;
     // What these leave due is started right below.
     await withoutWakes(async () => {
-      await engine.tick(workspaceId, 50, 'agent');
+      await engine.tick(workspaceId);
       // A trigger that cannot start its work leaves the runs that are due to go on.
       await triggers?.process(workspaceId).catch(onError);
       await logChats?.(workspaceId).catch(onError);

@@ -8,14 +8,14 @@ import {
   type AgentManifest,
   agentDefinitionSchema,
 } from '@retainer/shared';
+import { liveJobMember, lockJobMember } from '../assignment-runtime/authority.js';
+import { lockJobConfiguration, lockPlanRouting } from '../assignment-runtime/delivery.js';
+import { wakeFailingJobs } from '../assignment-runtime/state.js';
 import type { Sql } from '../db/client.js';
 import { inWorkspace, jsonValue, lockSchemaShared, type Tx } from '../db/tx.js';
 import { AppError } from '../errors.js';
-import { liveJobMember, lockJobMember } from '../job-runtime/authority.js';
-import { lockJobConfiguration, lockPlanRouting } from '../job-runtime/delivery.js';
-import { wakeFailingJobs } from '../job-runtime/state.js';
 import { type AgentValidation, codeDigest, exportProblems, hasPassed } from './code.js';
-import { PLAN_ERA, type VersionPorts, versionColumns } from './definition.js';
+import { type VersionPorts, versionColumns } from './definition.js';
 import { checkEmailTrigger, checkTriggers, syncTriggers } from './triggers.js';
 
 /**
@@ -30,16 +30,16 @@ const MAX_CHECK_ATTEMPTS = 3;
 type Saved = { id: string; number: number; live: boolean };
 
 const setValidation = (tx: Tx, workspaceId: string, id: string, validation: AgentValidation) =>
-  tx`update job_plan_versions set validation=${tx.json(jsonValue(validation))}
+  tx`update agent_versions set validation=${tx.json(jsonValue(validation))}
     where workspace_id=${workspaceId} and id=${id}`;
 
 /** A check nobody waits for any more ends here. The version stays, and can be restored. */
 export async function clearPending(tx: Tx, workspaceId: string, planId: string, except?: string) {
-  await tx`update job_plan_versions v set validation='{"status":"replaced"}'::jsonb
-    from job_plans p where p.workspace_id=${workspaceId} and p.id=${planId}
+  await tx`update agent_versions v set validation='{"status":"replaced"}'::jsonb
+    from agents p where p.workspace_id=${workspaceId} and p.id=${planId}
       and v.workspace_id=p.workspace_id and v.id=p.pending_version_id
       and v.validation->>'status'='pending' and v.id is distinct from ${except ?? null}::uuid`;
-  await tx`update job_plans set pending_version_id=${except ?? null}
+  await tx`update agents set pending_version_id=${except ?? null}
     where workspace_id=${workspaceId} and id=${planId}`;
 }
 
@@ -47,15 +47,12 @@ export async function clearPending(tx: Tx, workspaceId: string, planId: string, 
 async function activate(tx: Tx, workspaceId: string, planId: string, versionId: string) {
   const [version] = await tx<
     { definition: AgentDefinition; created_by: Actor; status: string }[]
-  >`select v.definition,v.created_by,p.status from job_plan_versions v
-      join job_plans p on p.workspace_id=v.workspace_id and p.id=v.plan_id
-    where v.workspace_id=${workspaceId} and v.plan_id=${planId} and v.id=${versionId}`;
+  >`select v.definition,v.created_by,p.status from agent_versions v
+      join agents p on p.workspace_id=v.workspace_id and p.id=v.agent_id
+    where v.workspace_id=${workspaceId} and v.agent_id=${planId} and v.id=${versionId}`;
   if (!version) throw new Error('missing agent version');
   await clearPending(tx, workspaceId, planId);
-  await tx`update job_plan_versions set approved_at=coalesce(approved_at,clock_timestamp()),
-      approved_by=coalesce(approved_by,${tx.json(jsonValue(version.created_by))})
-    where workspace_id=${workspaceId} and id=${versionId}`;
-  await tx`update job_plans set active_version_id=${versionId},updated_at=clock_timestamp()
+  await tx`update agents set active_version_id=${versionId},updated_at=clock_timestamp()
     where workspace_id=${workspaceId} and id=${planId}`;
   if (version.status !== 'draft')
     await syncTriggers(tx, workspaceId, planId, version.definition, version.created_by);
@@ -72,7 +69,7 @@ export async function insertVersion(
   const ws = by.workspaceId;
   const definition = await checkTriggers(tx, ws, input.definition);
   const [live] = await tx<{ definition: AgentDefinition | null; status: string }[]>`
-    select v.definition,p.status from job_plans p left join job_plan_versions v on v.workspace_id=p.workspace_id
+    select v.definition,p.status from agents p left join agent_versions v on v.workspace_id=p.workspace_id
       and v.id=p.active_version_id
     where p.workspace_id=${ws} and p.id=${planId}`;
   await ports.extensions?.check(tx, ws, by.userId, definition, live?.definition ?? null);
@@ -81,17 +78,15 @@ export async function insertVersion(
   if (live && live.status !== 'draft') await checkEmailTrigger(tx, ws, planId, definition);
   // The core runs only an approved version. Going live is the approval: there is no step for it.
   const [version] = await tx<{ id: string; number: number }[]>`
-    insert into job_plan_versions(workspace_id,plan_id,number,name,description,goal,
-      completion_criteria,input_schema,definition,grant_ceiling,limits,rules,validation,
+    insert into agent_versions(workspace_id,agent_id,number,name,description,definition,limits,rules,validation,
       member_user_id,created_by)
     select ${ws},${planId},coalesce(max(number),0)+1,${input.name},${input.description},
-      ${PLAN_ERA.goal},${PLAN_ERA.completionCriteria},${tx.json(PLAN_ERA.inputSchema)},
-      ${tx.json(jsonValue(definition))},${tx.json(jsonValue(columns.grant))},
+      ${tx.json(jsonValue(definition))},
       ${tx.json(jsonValue(columns.limits))},
       ${columns.rules ? tx.json(jsonValue(columns.rules)) : null},
       ${tx.json({ status: definition.code ? 'pending' : 'valid' })},${by.userId},
       ${tx.json(jsonValue(by.actor))}
-    from job_plan_versions where workspace_id=${ws} and plan_id=${planId} returning id,number`;
+    from agent_versions where workspace_id=${ws} and agent_id=${planId} returning id,number`;
   if (!version) throw new Error('agent version insert returned no row');
   if (definition.code) await clearPending(tx, ws, planId, version.id);
   else await activate(tx, ws, planId, version.id);
@@ -119,14 +114,14 @@ export async function restoreVersion(
       live: AgentDefinition | null;
     }[]
   >`select v.number,v.definition,v.validation,a.definition as live
-    from job_plan_versions v join job_plans p on p.workspace_id=v.workspace_id and p.id=v.plan_id
-      left join job_plan_versions a on a.workspace_id=p.workspace_id and a.id=p.active_version_id
-    where v.workspace_id=${ws} and v.plan_id=${planId} and v.id=${versionId}`;
+    from agent_versions v join agents p on p.workspace_id=v.workspace_id and p.id=v.agent_id
+      left join agent_versions a on a.workspace_id=p.workspace_id and a.id=p.active_version_id
+    where v.workspace_id=${ws} and v.agent_id=${planId} and v.id=${versionId}`;
   if (!version?.definition) return;
   // What it needs may be gone since it was saved.
   await ports.extensions?.check(tx, ws, by.userId, version.definition, version.live);
   await versionColumns(tx, ws, ports, version.definition);
-  await tx`update job_plan_versions set member_user_id=${by.userId}
+  await tx`update agent_versions set member_user_id=${by.userId}
     where workspace_id=${ws} and id=${versionId}`;
   const live = hasPassed(version.validation);
   if (live) await activate(tx, ws, planId, versionId);
@@ -159,25 +154,25 @@ export class AgentChecks {
     const checkId = randomUUID();
     return inWorkspace(this.sql, workspaceId, async (tx) => {
       const [row] = await tx<
-        { id: string; plan_id: string; definition: unknown; attempt: number }[]
+        { id: string; agent_id: string; definition: unknown; attempt: number }[]
       >`with candidate as (
-          select v.id from job_plans p join job_plan_versions v on v.workspace_id=p.workspace_id
+          select v.id from agents p join agent_versions v on v.workspace_id=p.workspace_id
             and v.id=p.pending_version_id
-          where p.workspace_id=${workspaceId} and p.kind='agent' and p.status<>'archived'
+          where p.workspace_id=${workspaceId}  and p.status<>'archived'
             and v.validation->>'status'='pending'
             and (${versionId ?? null}::uuid is null or v.id=${versionId ?? null})
             and coalesce((v.validation->>'nextCheckAt')::timestamptz,'-infinity')<=clock_timestamp()
           order by v.created_at,v.id limit 1 for update of v skip locked
-        ) update job_plan_versions v set validation=jsonb_build_object('status','pending',
+        ) update agent_versions v set validation=jsonb_build_object('status','pending',
           'checkId',${checkId}::text,'attempt',coalesce((v.validation->>'attempt')::int,0)+1,
           'nextCheckAt',clock_timestamp()+interval '1 minute')
         from candidate where v.id=candidate.id
-        returning v.id,v.plan_id,v.definition,(v.validation->>'attempt')::int as attempt`;
+        returning v.id,v.agent_id,v.definition,(v.validation->>'attempt')::int as attempt`;
       if (!row) return null;
       const definition = agentDefinitionSchema.parse(row.definition);
       return {
         workspaceId,
-        planId: row.plan_id,
+        planId: row.agent_id,
         versionId: row.id,
         definition,
         code: definition.code ?? '',
@@ -197,7 +192,7 @@ export class AgentChecks {
           problems: [{ code: 'check_unavailable', message }],
         });
       else
-        await tx`update job_plan_versions set validation=validation
+        await tx`update agent_versions set validation=validation
             || jsonb_build_object('nextCheckAt',clock_timestamp()+interval '5 seconds')
           where workspace_id=${claimed.workspaceId} and id=${claimed.versionId}
             and validation->>'status'='pending'
@@ -207,7 +202,7 @@ export class AgentChecks {
 
   /** Only for the check that is current, so a slow worker overwrites nothing. */
   private async settle(tx: Tx, claimed: ClaimedCheck, validation: AgentValidation) {
-    const [row] = await tx`update job_plan_versions set validation=${tx.json(jsonValue(validation))}
+    const [row] = await tx`update agent_versions set validation=${tx.json(jsonValue(validation))}
       where workspace_id=${claimed.workspaceId} and id=${claimed.versionId}
         and validation->>'status'='pending' and validation->>'checkId'=${claimed.checkId}
       returning id`;
@@ -236,11 +231,11 @@ export class AgentChecks {
       return await inWorkspace(this.sql, workspaceId, async (tx) => {
         await lockSchemaShared(tx, workspaceId);
         const [saved] = await tx<{ member: string | null }[]>`select member_user_id as member
-          from job_plan_versions where workspace_id=${workspaceId} and id=${versionId}`;
+          from agent_versions where workspace_id=${workspaceId} and id=${versionId}`;
         if (saved?.member) await lockJobMember(tx, workspaceId, saved.member);
         await lockJobConfiguration(tx, workspaceId, true);
         await lockPlanRouting(tx, workspaceId, planId);
-        const [plan] = await tx`select 1 from job_plans where workspace_id=${workspaceId}
+        const [plan] = await tx`select 1 from agents where workspace_id=${workspaceId}
           and id=${planId} and pending_version_id=${versionId} and status<>'archived' for update`;
         if (!plan) return null;
         const passed = { status: 'valid', artifact, manifest } as const;
@@ -274,7 +269,7 @@ export class AgentChecks {
       workspaceId,
       (
         tx,
-      ) => tx`update job_plan_versions set validation=validation || ${tx.json(jsonValue(result))}::jsonb
+      ) => tx`update agent_versions set validation=validation || ${tx.json(jsonValue(result))}::jsonb
         where workspace_id=${workspaceId} and id=${versionId} and validation->>'status'='valid'`,
     );
   }

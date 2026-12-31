@@ -7,7 +7,7 @@ import {
 import { type GmailComposeResult, isoDateTimeSchema } from '@retainer/shared';
 import type { Hono } from 'hono';
 import { z } from 'zod';
-import { jobRules } from '../../agents/rules.js';
+import { findJobThreadOwner } from '../../assignment-runtime/delivery.js';
 import { requireScope } from '../../auth/middleware.js';
 import type { Caller } from '../../caller.js';
 import type { Sql } from '../../db/client.js';
@@ -25,15 +25,6 @@ import {
 import type { ExtensionCatalog } from '../../extensions/catalog.js';
 import { idParam, readBody } from '../../http/request.js';
 import type { AppEnv } from '../../http/response.js';
-import {
-  claimJobThread,
-  isRuleRefusal,
-  resolveJobAction,
-  submitJobAction,
-} from '../../job-runtime/actions.js';
-import { admitJob, lockJobAdmission } from '../../job-runtime/authority.js';
-import { findJobThreadOwner } from '../../job-runtime/delivery.js';
-import { jobGmailEnvelope } from '../../jobs/gmail-actions.js';
 import { withRead, withWrite } from '../../records/service.js';
 import { getSchema } from '../../schema/compiled.js';
 import {
@@ -501,8 +492,6 @@ export function gmailRuntimeRoutes(app: Hono<AppEnv>, sql: Sql, catalog: Extensi
     const input = await readBody(c, gmailComposeSchema);
     const prepared = await inWorkspace(sql, caller.workspaceId, async (tx) => {
       await lockSchemaShared(tx, caller.workspaceId);
-      const job = await jobGmailEnvelope(tx, caller.workspaceId, run.jobId);
-      if (job) await lockJobAdmission(tx, job.lease);
       await admitRun(tx, caller.workspaceId, run, true, 'runtime');
       const binding = await gmailRun(tx, catalog, caller, id, 'compose');
       if (!binding.compose)
@@ -515,22 +504,7 @@ export function gmailRuntimeRoutes(app: Hono<AppEnv>, sql: Sql, catalog: Extensi
         select * from gmail_outbox where workspace_id=${caller.workspaceId} and job_id=${run.jobId}`;
       if (done && (done.connection_id !== binding.connectionId || done.action !== input.action))
         throw forbidden('this tool call already made a different message');
-      if (job) {
-        if (
-          input.action !== 'send' ||
-          job.action.account_binding?.connectionId !== binding.connectionId
-        )
-          throw forbidden('this job action is bound to a different mailbox or operation');
-        if (job.action.status !== 'pending' && job.action.status !== 'done')
-          throw new AppError(
-            409,
-            'gmail_send_unconfirmed',
-            'inspect the job action before trying another send',
-          );
-        if (done) return { binding, done, job };
-        return { binding, message: job.envelope, job };
-      }
-      if (done) return { binding, done, job };
+      if (done) return { binding, done };
       const schema = await getSchema(tx, caller.workspaceId);
       const [to, cc] = await Promise.all([
         resolveGmailRecipients(tx, caller.workspaceId, schema, binding.plan, input.to),
@@ -546,7 +520,7 @@ export function gmailRuntimeRoutes(app: Hono<AppEnv>, sql: Sql, catalog: Extensi
             input.replyTo,
           )
         : null;
-      return { binding, message: { to, cc, reply, body: input.body, subject: input.subject }, job };
+      return { binding, message: { to, cc, reply, body: input.body, subject: input.subject } };
     });
     const { binding } = prepared;
     const signal = AbortSignal.any([c.req.raw.signal, AbortSignal.timeout(20000)]);
@@ -575,18 +549,10 @@ export function gmailRuntimeRoutes(app: Hono<AppEnv>, sql: Sql, catalog: Extensi
     });
     const save = (change: (tx: Tx) => Promise<Outbox[]>) =>
       inWorkspace(sql, caller.workspaceId, async (tx) => {
-        if (prepared.job) await lockJobAdmission(tx, prepared.job.lease);
         await admitRun(tx, caller.workspaceId, run, true, 'runtime');
         const [row] = await change(tx);
         return row;
       });
-    const job = prepared.job;
-    const threadIdentity = (providerThreadId: string) => ({
-      provider: 'gmail',
-      accountId: binding.connectionId,
-      providerThreadId,
-    });
-    let dispatchNonce: string | null = null;
     try {
       let outbox: Outbox | undefined;
       if ('done' in prepared) outbox = prepared.done;
@@ -613,20 +579,6 @@ export function gmailRuntimeRoutes(app: Hono<AppEnv>, sql: Sql, catalog: Extensi
           if (!message.subject) subject = replySubject(header('Subject') ?? '');
           headers = { inReplyTo: header('Message-ID'), references: header('References') };
         }
-        if (job) {
-          await inWorkspace(sql, caller.workspaceId, async (tx) => {
-            await lockJobAdmission(tx, job.lease);
-            await admitRun(tx, caller.workspaceId, run, true, 'runtime');
-            if (message.reply)
-              await claimJobThread(
-                tx,
-                job.lease,
-                job.action.id,
-                threadIdentity(message.reply.threadId),
-              );
-            else await admitJob(tx, job.lease, { kind: 'tool', operation: 'gmail_send_email' });
-          });
-        }
         const draft = await gmail('drafts', gmailDraft, {
           message: {
             raw: buildGmailMessage({
@@ -644,20 +596,6 @@ export function gmailRuntimeRoutes(app: Hono<AppEnv>, sql: Sql, catalog: Extensi
         // draft. A racing attempt of the same call may have saved its draft
         // first; that one wins, and this attempt's draft stays behind unsent.
         outbox = await save(async (tx) => {
-          if (job) {
-            if (message.reply && message.reply.threadId !== draft.message.threadId)
-              throw new AppError(
-                409,
-                'gmail_draft_thread_mismatch',
-                'Gmail returned a draft in a different thread',
-              );
-            await claimJobThread(
-              tx,
-              job.lease,
-              job.action.id,
-              threadIdentity(draft.message.threadId),
-            );
-          }
           return tx<Outbox[]>`
           insert into gmail_outbox(workspace_id,job_id,installation_id,connection_id,action,state,
             draft_id,provider_message_id,provider_thread_id)
@@ -670,34 +608,6 @@ export function gmailRuntimeRoutes(app: Hono<AppEnv>, sql: Sql, catalog: Extensi
       }
       if (!outbox) throw new Error('Gmail outbox row missing');
       if (outbox.action === 'draft' || outbox.state === 'sent') return c.json(record(outbox));
-      if (job) {
-        const { draft_id, provider_thread_id } = outbox;
-        const dispatch = await inWorkspace(sql, caller.workspaceId, async (tx) => {
-          await lockJobAdmission(tx, job.lease);
-          await admitRun(tx, caller.workspaceId, run, true, 'runtime');
-          await claimJobThread(tx, job.lease, job.action.id, threadIdentity(provider_thread_id));
-          return submitJobAction(
-            tx,
-            job.lease,
-            job.action.id,
-            { providerDraftId: draft_id },
-            jobRules,
-          );
-        });
-        if (isRuleRefusal(dispatch))
-          throw new AppError(
-            409,
-            dispatch.error_code ?? 'send_refused',
-            'The automation’s stop rule or email setting prevented this send.',
-          );
-        if (!dispatch.dispatchGranted || !dispatch.dispatch_nonce)
-          throw new AppError(
-            409,
-            'gmail_send_unconfirmed',
-            'this job action already reached the send boundary',
-          );
-        dispatchNonce = dispatch.dispatch_nonce;
-      }
       // A draft sends at most once: Gmail removes it as it sends, so sending
       // it again finds nothing rather than sending a second copy.
       const sent = await gmail('drafts/send', gmailSent, { id: outbox.draft_id });
@@ -711,46 +621,10 @@ export function gmailRuntimeRoutes(app: Hono<AppEnv>, sql: Sql, catalog: Extensi
         update gmail_outbox set state='sent',provider_message_id=${sent.id},
           provider_thread_id=${sent.threadId},updated_at=clock_timestamp()
         where workspace_id=${caller.workspaceId} and job_id=${run.jobId} returning *`;
-      const nonce = dispatchNonce;
-      const final =
-        job && nonce
-          ? await inWorkspace(sql, caller.workspaceId, async (tx) => {
-              // A trusted provider result can settle the ledger after either lease is fenced.
-              const sentRecord = record({
-                ...outbox,
-                state: 'sent',
-                provider_message_id: sent.id,
-                provider_thread_id: sent.threadId,
-              });
-              await resolveJobAction(tx, caller.workspaceId, job.action.id, nonce, {
-                status: 'done',
-                result: sentRecord,
-                providerMessageId: sent.id,
-                providerThreadId: sent.threadId,
-              });
-              const [saved] = await recordSent(tx);
-              return saved;
-            })
-          : await save(recordSent);
+      const final = await save(recordSent);
       if (!final) throw new Error('Gmail outbox row missing');
       return c.json(record(final));
     } catch (error) {
-      const nonce = dispatchNonce;
-      if (job && nonce) {
-        const refused =
-          error instanceof GmailProviderError &&
-          [
-            'provider_unauthorized',
-            'provider_forbidden',
-            'provider_connection_unavailable',
-          ].includes(error.code);
-        await inWorkspace(sql, caller.workspaceId, (tx) =>
-          resolveJobAction(tx, caller.workspaceId, job.action.id, nonce, {
-            status: refused ? 'failed' : 'unknown',
-            errorCode: refused ? 'gmail_send_not_allowed' : 'gmail_send_unconfirmed',
-          }),
-        );
-      }
       if (!(error instanceof GmailProviderError)) throw error;
       if (
         ['provider_unauthorized', 'provider_forbidden', 'provider_connection_unavailable'].includes(

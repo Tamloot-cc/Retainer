@@ -19,6 +19,19 @@ import {
   parseTaskRequest,
   publishTask,
 } from '../agent-runtime/tasks.js';
+import {
+  actionOperation,
+  resolveJobAction,
+  submitJobAction,
+} from '../assignment-runtime/actions.js';
+import { admitJob } from '../assignment-runtime/authority.js';
+import {
+  admitExtensionJob,
+  extensionJobAction,
+  extensionJobFenced,
+  lockExtensionJobParent,
+} from '../assignment-runtime/extension-tools.js';
+import type { AgentRules } from '../assignment-runtime/types.js';
 import { type Caller, canApproveDestructive } from '../caller.js';
 import { overtaken, retainedFloor } from '../db/change-cursor.js';
 import type { Sql } from '../db/client.js';
@@ -27,15 +40,6 @@ import { admitStaff, type StaffBinding } from '../db/platform-admin.js';
 import { inWorkspace, jsonValue, lockExtension, lockSchemaShared, type Tx } from '../db/tx.js';
 import { AppError, notFound } from '../errors.js';
 import { requestHash } from '../idempotency.js';
-import { actionOperation, resolveJobAction, submitJobAction } from '../job-runtime/actions.js';
-import { admitJob } from '../job-runtime/authority.js';
-import {
-  admitExtensionJob,
-  extensionJobAction,
-  extensionJobFenced,
-  lockExtensionJobParent,
-} from '../job-runtime/extension-tools.js';
-import type { JobRules } from '../job-runtime/types.js';
 import { getSchema } from '../schema/compiled.js';
 import { stableJson } from '../stable-json.js';
 import {
@@ -166,7 +170,7 @@ type DispatchedChange = {
 };
 /** Field-level operations; lifecycle changes (create, delete, merge…) always keep their own job. */
 const COALESCED_OPERATIONS = ['update', 'review'];
-/** Default cap on new change-trigger jobs per installation per minute (R9). */
+/** Default cap on new change-trigger assignments per installation per minute (R9). */
 export const CHANGE_ENQUEUES_PER_MINUTE = 500;
 export type QueueLimits = { queued: number; kvBytes: number; changesPerMinute?: number };
 const unavailable = () =>
@@ -249,7 +253,7 @@ export function validateInput(schema: InputSchema, value: unknown, depth = 0): v
 
 /**
  * Lifecycle input is server-defined, not the function's `inputSchema`: setup gets
- * `{previousVersion}` (jobs queued before it existed carry `{}`); cleanup gets `{}`.
+ * `{previousVersion}` (assignments queued before it existed carry `{}`); cleanup gets `{}`.
  */
 export function validateLifecycleInput(
   kind: 'install' | 'uninstall' | 'connect' | 'disconnect',
@@ -288,7 +292,7 @@ export class ExtensionQueue {
      * them (the executor). Without it every resolvable release counts as runnable.
      */
     private readonly activation?: ReadonlySet<string>,
-    private readonly rules?: JobRules,
+    private readonly rules?: AgentRules,
   ) {
     this.runnable = runnableReleases(catalog, activation);
     this.runnableKeys = new Set(
@@ -390,7 +394,7 @@ export class ExtensionQueue {
       throw new AppError(
         422,
         'connection_required',
-        'member jobs require a connection inherited from their parent',
+        'member assignments require a connection inherited from their parent',
       );
     const fn = manifest.functions.find((f) => f.universalId === input.functionId);
     const system =
@@ -532,7 +536,7 @@ export class ExtensionQueue {
       >`select count(*)::int as count from extension_jobs
         where workspace_id=${workspace} and installation_id=${installation.id} and created_at>clock_timestamp()-interval '1 minute'
           and trigger_kind='change'`;
-      // Twenty drops trigger jobs past its per-app cap; here the change waits
+      // Twenty drops trigger assignments past its per-app cap; here the change waits
       // behind the dispatch cursor instead, so nothing is lost (R9).
       if ((recent?.count ?? 0) >= perMinute)
         throw new AppError(429, 'trigger_throttled', 'change trigger enqueue rate exceeded', {
@@ -742,7 +746,7 @@ export class ExtensionQueue {
     );
   }
 
-  /** Trusted dispatcher only. Matching jobs and their cursor commit in the same transaction. */
+  /** Trusted dispatcher only. Matching assignments and their cursor commit in the same transaction. */
   async dispatchChanges(workspace: string, id: string, limit = 100) {
     if (!Number.isInteger(limit) || limit < 1 || limit > 1000)
       throw new Error('invalid change batch limit');
@@ -834,7 +838,7 @@ export class ExtensionQueue {
           dispatched: string | undefined,
           deferred: 'quota_exceeded' | 'trigger_throttled' | undefined;
         for (const row of rows) {
-          // Each change commits with all its jobs or none. At the queued-job
+          // Each change commits with all its assignments or none. At the queued-job
           // quota or the enqueue throttle the batch stops before that change
           // and keeps what it accepted, so the cursor resumes there later.
           const counts = { queued: 0, blocked: 0, coalesced: 0, cycles: 0 };
@@ -1283,7 +1287,7 @@ export class ExtensionQueue {
         return null;
       }
       // Calendar reads and writes share an observation order. Other extensions
-      // keep separate lanes for tools and background jobs.
+      // keep separate lanes for tools and background assignments.
       const shareLane = installation.registration_id === GOOGLE_CALENDAR_REGISTRATION_ID;
       const [other] =
         await tx`select id from extension_jobs where installation_id=${installation.id} and connection_id is not distinct from ${installation.connection_id ?? null}::uuid and status='running' and id<>${id}
@@ -1884,7 +1888,7 @@ export class ExtensionQueue {
     },
   ) {
     if (input.children.length > 1000)
-      throw new AppError(413, 'quota_exceeded', 'checkpoint has too many child jobs');
+      throw new AppError(413, 'quota_exceeded', 'checkpoint has too many child assignments');
     return this.withLease(lease, async (tx, installation, job) => {
       if (input.children.length && (await extensionJobAction(tx, lease.workspaceId, job.id)))
         throw new AppError(
@@ -1899,7 +1903,7 @@ export class ExtensionQueue {
         throw new AppError(
           403,
           'forbidden',
-          'configure cannot modify runtime state or create child jobs',
+          'configure cannot modify runtime state or create child assignments',
         );
       if (['uninstall', 'disconnect'].includes(job.trigger_kind))
         throw new AppError(403, 'forbidden', 'cleanup runs cannot modify runtime state');

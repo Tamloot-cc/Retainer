@@ -9,19 +9,15 @@ const id = '[0-9a-fA-F-]{36}';
 const object = '[A-Za-z][A-Za-z0-9_]*';
 const record = `(?:${id}|me|workspace)`;
 const v1Reads = new RegExp(
-  `^/v1/(automations(?:/capabilities|/${id}(?:/conversations)?|/agent-changes|/(?:job|plan|voice_agent|question)/${id}|/requests/${id}/status)?|agent-briefing|templates|review|assigned|members(?:/${id}/assignments)?|deletion-requests/${id}|assertions/${id}|schema(?:/changes(?:/${id})?)?|extensions(?:/catalog|/${id})?|voice-numbers|voice-agents(?:/${id})?|records/(?:${id}(?:/(?:assertions|events|linked|delete-impact))?|${record}/(?:context|timeline|facts))|builds/${id}/status|dashboards(?:/${id})?|pages(?:/${id}(?:/links|/files/[^/]+)?)?|page-submissions(?:/${id})?|whatsapp-chats(?:/page|/${id})?|views/${id}|objects/${object}/views|events/${id}(?:/content)?)$`,
+  `^/v1/(agent-changes|agent-briefing|templates|review|assigned|members(?:/${id}/assignments)?|deletion-requests/${id}|assertions/${id}|schema(?:/changes(?:/${id})?)?|extensions(?:/catalog|/${id})?|records/(?:${id}(?:/(?:assertions|events|linked|delete-impact))?|${record}/(?:context|timeline|facts))|builds/${id}/status|dashboards(?:/${id})?|pages(?:/${id}(?:/links|/files/[^/]+)?)?|page-submissions(?:/${id})?|whatsapp-chats(?:/page|/${id})?|views/${id}|objects/${object}/views|events/${id}(?:/content)?)$`,
 );
-/** Agents and assignments (agents-rebuild-step-1 §9). The routes exist only with RETAINER_AGENTS on. */
+/** Agents and assignments (agents-rebuild-step-1 §9). The routes exist when the model and worker are configured. */
 const agentReads = new RegExp(
   `^/v1/(?:agent-updates|agents(?:/capabilities|/${id}(?:/versions(?:/${id})?|/triggers/activity|/conversations(?:/[a-z0-9.-]+)?)?)?|assignments(?:/${id}(?:/(?:runs|actions))?)?)$`,
 );
 const agentWrites = new RegExp(
   `^/v1/(?:agents(?:/${id}/(?:versions(?:/${id}/restore)?|state|test|assignments|messages))?|assignments/${id}/(?:messages|stop|questions/${id}/answer|actions/${id}/resolve))$`,
 );
-const jobReads = new RegExp(
-  `^/v1/(job-record-actions|job-drafts/${id}|job-plans(?:/${id}(?:/authoring|/stats|/sweeps|/versions/${id}/preview/${id})?)?|jobs(?:/capabilities|/${id}(?:/(?:runs|actions))?)?)$`,
-);
-const jobReadPosts = new RegExp(`^/v1/job-plans/${id}/(?:jobs/bulk-reviews|triggers/preview)$`);
 const v1ReadPosts = new RegExp(
   `^/v1/(builds|record-actions|deletion-requests|search|events/query|calendar/query|pages/${id}/preview|records/delete-impact|objects/${object}/(?:query|aggregate|views/check)|views/check)$`,
 );
@@ -29,12 +25,8 @@ const v1Decisions = new RegExp(
   `^/v1/(assertions/${id}/(?:accept|reject)|review/merges/${id}/(?:merge|dismiss)|schema/changes/${id}/(?:approve|reject)|extensions(?:/${id}/(?:disable|uninstall|enable|upgrade))?|events/${id}/correction)$`,
 );
 // Browser-session review routes stay outside CLI decision admission.
-const jobDecisions = new RegExp(
-  `^/v1/(job-plans/${id}/(?:archive|held|run-now|jobs/stop|jobs/retry))$`,
-);
-const unattendedJobs = new RegExp(`^/v1/job-plans/${id}/jobs/bulk-reviews/${id}/start$`);
 const v1WritePosts = new RegExp(
-  `^/v1/(automations/(?:prepare|changes|voice-test|requests/${id}/preview)|undo/${id}|dashboards|pages(?:/${id}/(?:publish|unpublish|restore|share|use-version))?|page-links/${id}/stop|page-submissions/${id}/restore|job-drafts|job-plans/${id}/(?:versions/${id}/preview|pause|resume)|jobs/${id}/(?:stop|retry|deliveries)|objects/${object}/(?:records|upsert|views)|records/(?:upsert|${record}/facts)|events(?:/${id}/links)?)$`,
+  `^/v1/(undo/${id}|dashboards|pages(?:/${id}/(?:publish|unpublish|restore|share|use-version))?|page-links/${id}/stop|page-submissions/${id}/restore|objects/${object}/(?:records|upsert|views)|records/(?:upsert|${record}/facts)|events(?:/${id}/links)?)$`,
 );
 /** Uploading a file, for a page or a record to use. */
 const uploadPosts = new RegExp(`^/v1/files/(?:intents|${id}/finalize)$`);
@@ -70,10 +62,6 @@ const writeKinds: Record<WriteNoticeType, string> = {
   remembered_facts: 'Remembered facts',
   linked_events: 'Linked events',
   created_events: 'Created events',
-  prepared_automation_work: 'Prepared automation work',
-  changed_job_plans: 'Changed job plans',
-  changed_jobs: 'Changed jobs',
-  prepared_job_plans: 'Prepared job plans',
   changed_agents: 'Changed agents',
   changed_assignments: 'Changed assignments',
   changed_views: 'Changed views',
@@ -103,18 +91,10 @@ function writeNoticeType(method: string, area: string | undefined, action: strin
       return action === 'facts' ? 'remembered_facts' : 'upserted_records';
     case 'events':
       return action === 'links' ? 'linked_events' : 'created_events';
-    case 'automations':
-      return 'prepared_automation_work';
-    case 'job-plans':
-      return 'changed_job_plans';
-    case 'jobs':
-      return 'changed_jobs';
     case 'agents':
       return 'changed_agents';
     case 'assignments':
       return 'changed_assignments';
-    case 'job-drafts':
-      return 'prepared_job_plans';
     default:
       throw new Error('The CLI write route needs an unattended notice.');
   }
@@ -138,9 +118,8 @@ export function admitCliRoutes() {
     if (!caller.cli) return next();
     const { method, path } = c.req;
     const cli = caller.cli;
-    if (method === 'GET' && (v1Reads.test(path) || jobReads.test(path) || agentReads.test(path)))
-      return next();
-    if (method === 'POST' && (v1ReadPosts.test(path) || jobReadPosts.test(path))) return next();
+    if (method === 'GET' && (v1Reads.test(path) || agentReads.test(path))) return next();
+    if (method === 'POST' && v1ReadPosts.test(path)) return next();
     // Reads nothing of the workspace, but only its admins choose the address.
     if (method === 'GET' && path === '/v1/extensions/resend-inbox/address') {
       if (cli.role !== 'admin') throw forbidden('Only a workspace admin can check an address');
@@ -172,12 +151,9 @@ export function admitCliRoutes() {
     }
     if (agentChatRoute(method, path)) return next();
     if (
-      !(method === 'PUT' && ['/v1/voice-lines', '/v1/whatsapp-chats/page'].includes(path)) &&
+      !(method === 'PUT' && path === '/v1/whatsapp-chats/page') &&
       !(method === 'PATCH' && v1DecisionPatches.test(path)) &&
-      (method !== 'POST' ||
-        (!(cli.windowId && unattendedJobs.test(path)) &&
-          !v1Decisions.test(path) &&
-          !jobDecisions.test(path)))
+      (method !== 'POST' || !v1Decisions.test(path))
     ) {
       throw forbidden('The Retainer CLI cannot call this route.');
     }

@@ -1,5 +1,6 @@
 import { gmailRegistrationId } from '@retainer/extension/gmail-provider';
 import { type Actor, type ActorType, isProfileAlias } from '@retainer/shared';
+import { stopJobsForRecords } from '../assignment-runtime/delivery.js';
 import { projectCalendarEntry, refuseManagedEntry } from '../calendars/entry.js';
 import {
   type CallerPerson,
@@ -17,7 +18,6 @@ import { jsonValue, lockCalendarParticipants, type Tx } from '../db/tx.js';
 import { AppError, notFound, profileNotSupported } from '../errors.js';
 import { readOnlyFieldsFor, refuseOwnedWrite } from '../extension-runtime/owned-fields.js';
 import { attachFileReferences, validateFileReferences } from '../files/references.js';
-import { stopJobsForRecords } from '../job-runtime/delivery.js';
 import { lockLinkedInThreadsOf, retractLinkedInThreadsOf } from '../memory/linkedin-threads.js';
 import type { CompiledObject, CompiledSchema } from '../schema/compiled.js';
 import { type FieldState, relationTargetIds } from '../schema/types.js';

@@ -1,6 +1,6 @@
 import { invokeEvent, type LambdaEventInvoke, wakeFunction } from '../agent-sessions/dispatch.js';
+import { setAgentWake } from '../assignment-runtime/wake.js';
 import type { Config } from '../config.js';
-import { setAgentWake } from '../job-runtime/wake.js';
 
 /**
  * Hosted, whatever delivers an event invokes the agents function once it has
@@ -9,7 +9,7 @@ import { setAgentWake } from '../job-runtime/wake.js';
  */
 export function registerAgentWake(config: Config, invoke: LambdaEventInvoke = invokeEvent) {
   const target = config.RETAINER_AGENTS_FUNCTION;
-  if (!config.RETAINER_AGENTS || !target) return;
+  if (!target) return;
   setAgentWake((workspaceId, assignmentId) =>
     wakeFunction(
       'an agent',

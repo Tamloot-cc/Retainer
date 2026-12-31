@@ -4,19 +4,19 @@ import { localTools } from '../../src/agents/local-tools.js';
 import { jobModelWorker } from '../../src/agents/model-actions.js';
 import { jobRules } from '../../src/agents/rules.js';
 import { RUN_ANSWERS } from '../../src/agents/run.js';
-import type { Caller } from '../../src/caller.js';
-import type { Sql } from '../../src/db/client.js';
-import { inWorkspace } from '../../src/db/tx.js';
-import { AppError } from '../../src/errors.js';
 import {
   reserveJobAction,
   resolveJobAction,
   submitJobAction,
-} from '../../src/job-runtime/actions.js';
-import { lockJobConfiguration, lockPlanRouting } from '../../src/job-runtime/delivery.js';
-import { abandonDispatches, lockJob } from '../../src/job-runtime/state.js';
-import type { JobRun } from '../../src/job-runtime/types.js';
-import { cancelWatch } from '../../src/job-runtime/watches.js';
+} from '../../src/assignment-runtime/actions.js';
+import { lockJobConfiguration, lockPlanRouting } from '../../src/assignment-runtime/delivery.js';
+import { abandonDispatches, lockJob } from '../../src/assignment-runtime/state.js';
+import type { JobRun } from '../../src/assignment-runtime/types.js';
+import { cancelWatch } from '../../src/assignment-runtime/watches.js';
+import type { Caller } from '../../src/caller.js';
+import type { Sql } from '../../src/db/client.js';
+import { inWorkspace } from '../../src/db/tx.js';
+import { AppError } from '../../src/errors.js';
 import { createRecord, deleteRecord, mergeRecord, patchRecord } from '../../src/records/service.js';
 import { getSchema } from '../../src/schema/compiled.js';
 import {
@@ -56,7 +56,7 @@ const code = (error: unknown) => (error instanceof AppError ? error.code : Strin
 
 /** A worker that died: its lease is over, and the assignment is due again. */
 const loseWorker = (w: AgentWorld, runId: string) =>
-  w.owner`update job_runs set lease_until=clock_timestamp()-interval '1 second',
+  w.owner`update assignment_runs set lease_until=clock_timestamp()-interval '1 second',
     effects_until=clock_timestamp()-interval '1 second' where id=${runId}`;
 
 it('reads a settled report once across retries and filters by agent', async () => {
@@ -173,7 +173,7 @@ describe.each(MAIL_PROVIDERS)('sends, replies, addresses and recovery (%s)', (pr
 
     expect(await w.actions(id)).toHaveLength(1);
     expect((await w.job(id)).send_count).toBe(1);
-    const [run] = await w.owner`select model_answers,model_usd::float8 as usd from job_runs
+    const [run] = await w.owner`select model_answers,model_usd::float8 as usd from assignment_runs
       where id=${session.lease.runId}`;
     expect(run?.model_answers).toBe(1);
     // 1,000 input and 100 output tokens of Sonnet, counted once.
@@ -451,11 +451,9 @@ describe('one at a time', () => {
     const w = await agentWorld(db);
     const id = await w.start((await w.agent()).id);
     const claims = await Promise.all(
-      Array.from({ length: 6 }, () => w.engine.claim(w.workspaceId, id, 'agent')),
+      Array.from({ length: 6 }, () => w.engine.claim(w.workspaceId, id)),
     );
     expect(claims.filter(Boolean)).toHaveLength(1);
-    // A job's worker never takes it.
-    expect(await w.engine.claim(w.workspaceId, id, 'plan')).toBeNull();
   });
 
   it('keeps one live assignment per record when two start at once', async () => {
@@ -474,7 +472,7 @@ describe('one at a time', () => {
     );
     expect(new Set(starts.map((receipt) => receipt.assignment.id)).size).toBe(1);
     expect(starts.filter((receipt) => receipt.created)).toHaveLength(1);
-    const live = await w.owner`select id from jobs where plan_id=${agent.id}`;
+    const live = await w.owner`select id from assignments where agent_id=${agent.id}`;
     expect(live).toHaveLength(1);
 
     // Without the key every start is a new assignment, and a repeated key is the same start.
@@ -572,8 +570,8 @@ describe('endings', () => {
     // Not due until the wake-up, which is the assignment's timer.
     const job = await w.job(id);
     expect(job.next_run_at).toBeNull();
-    const [timer] = await w.owner`select timer_at from jobs where id=${id}`;
-    const [row] = await w.owner`select at from job_wakeups where id=${wakeup}`;
+    const [timer] = await w.owner`select timer_at from assignments where id=${id}`;
+    const [row] = await w.owner`select at from assignment_wakeups where id=${wakeup}`;
     expect(timer?.timer_at).toEqual(row?.at);
   });
 
@@ -587,12 +585,12 @@ describe('endings', () => {
       retrying: true,
     });
     const [failed] =
-      await w.owner`select failure_code from job_runs where id=${silent.lease.runId}`;
+      await w.owner`select failure_code from assignment_runs where id=${silent.lease.runId}`;
     expect(failed?.failure_code).toBe('run_no_ending');
 
     // A run has a most, and the model is told when it comes near. The retry has what the
     // failed attempt decided.
-    await w.owner`update job_runs set available_at=clock_timestamp() where id=${silent.lease.runId}`;
+    await w.owner`update assignment_runs set available_at=clock_timestamp() where id=${silent.lease.runId}`;
     const busy = required(await w.claim(id));
     await busy.open();
     expect(required(busy.turns[0]).context).toContain('I am done.');
@@ -604,7 +602,8 @@ describe('endings', () => {
     } while (!ended && answers < 2 * RUN_ANSWERS);
     // It would only spend them again, so the run is over at once and the next one starts later.
     expect(ended).toMatchObject({ retrying: false });
-    const runs = await w.owner`select state,failure_code from job_runs where job_id=${id}`;
+    const runs =
+      await w.owner`select state,failure_code from assignment_runs where assignment_id=${id}`;
     expect(runs).toEqual([{ state: 'failed', failure_code: 'run_no_ending' }]);
     // The silent attempt's answer counts too.
     expect(answers).toBe(RUN_ANSWERS - 1);
@@ -619,7 +618,7 @@ describe('endings', () => {
     ]);
     // The same when the last answer calls nothing at all.
     const again = async () => {
-      await w.owner`update jobs set next_run_at=clock_timestamp() where id=${id}`;
+      await w.owner`update assignments set next_run_at=clock_timestamp() where id=${id}`;
     };
     await again();
     const quiet = required(await w.claim(id));
@@ -649,7 +648,7 @@ describe('watches and wake-ups', () => {
     const fired = result(required(session.turns.at(-1)));
     expect(fired).toMatchObject({ fired: true, change: { operation: expect.any(String) } });
     expect(
-      await w.owner`select 1 from job_watches where job_id=${id} and fired_at is null
+      await w.owner`select 1 from assignment_watches where assignment_id=${id} and fired_at is null
       and cancelled_at is null`,
     ).toHaveLength(0);
     expect((await w.inbox(id)).filter((event) => event.kind === 'watch')).toHaveLength(0);
@@ -734,9 +733,9 @@ describe('watches and wake-ups', () => {
     const agent = await w.agent();
     const person = await dana(w);
     const due = (id: string) =>
-      w.owner`with due as (update job_wakeups set at=clock_timestamp()-interval '1 minute'
-          where job_id=${id} and fired_at is null and cancelled_at is null returning at)
-        update jobs set timer_at=(select min(at) from due) where id=${id} and exists(select 1 from due)`;
+      w.owner`with due as (update assignment_wakeups set at=clock_timestamp()-interval '1 minute'
+          where assignment_id=${id} and fired_at is null and cancelled_at is null returning at)
+        update assignments set timer_at=(select min(at) from due) where id=${id} and exists(select 1 from due)`;
     const both = async () => {
       const id = await w.start(agent.id, { about: person });
       const ids = { wakeup: '', watch: '' };
@@ -870,7 +869,7 @@ describe('limits', () => {
     const id = await w.start(agent.id);
     await w.run(id, [call('ask', { question: 'Anything?' })]);
     // Thirty days pass.
-    await w.owner`update jobs set expires_at=clock_timestamp()-interval '1 minute' where id=${id}`;
+    await w.owner`update assignments set expires_at=clock_timestamp()-interval '1 minute' where id=${id}`;
     await w.engine.tick(w.workspaceId);
     expect((await w.inbox(id)).map((event) => event.kind)).toContain('expiry');
     const last = await w.run(id, [
@@ -885,9 +884,9 @@ describe('limits', () => {
     // One that is never picked up expires when its last run's window closes.
     const other = await w.start(agent.id);
     await w.run(other, [call('ask', { question: 'Anything?' })]);
-    await w.owner`update jobs set expires_at=clock_timestamp()-interval '1 minute' where id=${other}`;
+    await w.owner`update assignments set expires_at=clock_timestamp()-interval '1 minute' where id=${other}`;
     await w.engine.tick(w.workspaceId);
-    await w.owner`update jobs set final_due_at=clock_timestamp()-interval '1 hour' where id=${other}`;
+    await w.owner`update assignments set final_due_at=clock_timestamp()-interval '1 hour' where id=${other}`;
     await w.engine.tick(w.workspaceId);
     expect((await w.agents.getAssignment(w.caller, other)).state).toBe('expired');
   });
@@ -902,7 +901,7 @@ describe('limits', () => {
     });
     const agent = await w.agent(definition);
     const id = await w.start(agent.id, { about: await dana(w) });
-    await w.owner`update job_plan_versions set rules=jsonb_set(rules,'{stopWhen,filter}','{"retired":{"eq":"x"}}') where plan_id=${agent.id}`;
+    await w.owner`update agent_versions set rules=jsonb_set(rules,'{stopWhen,filter}','{"retired":{"eq":"x"}}') where agent_id=${agent.id}`;
     expect(await w.claim(id)).toBeUndefined();
     expect(await w.agents.getAssignment(w.caller, id)).toMatchObject({
       state: 'waiting',
@@ -923,7 +922,7 @@ describe('limits', () => {
       await session.open();
       await session.answer(call('notes_update', { notes: 'One' }));
       if (mode === 'answer cap')
-        await w.owner`update job_runs set model_answers=${RUN_ANSWERS - 1} where id=${session.lease.runId}`;
+        await w.owner`update assignment_runs set model_answers=${RUN_ANSWERS - 1} where id=${session.lease.runId}`;
       else await session.answer(call('notes_update', { notes: 'Two' }));
       const save = async () => {
         const saved = await session.save(call('ask', { question: 'Take over?' }));
@@ -1001,7 +1000,7 @@ describe('limits', () => {
     await session.answer(call('notes_update', { notes: 'One' }));
     await session.answer(call('notes_update', { notes: 'Two' }));
     await session.save(finish('Reached a conclusion'));
-    await w.owner`update job_runs set lease_until=clock_timestamp()-interval '1 minute',effects_until=clock_timestamp()-interval '2 minutes' where id=${session.lease.runId}`;
+    await w.owner`update assignment_runs set lease_until=clock_timestamp()-interval '1 minute',effects_until=clock_timestamp()-interval '2 minutes' where id=${session.lease.runId}`;
     expect((await w.run(id, [])).ended.state).toBe('done');
     expect((await w.agents.getAssignment(w.caller, id)).outcome).toBe('Reached a conclusion');
   });
@@ -1036,7 +1035,7 @@ describe('limits', () => {
     const id = await w.start(agent.id);
     const session = required(await w.claim(id));
     await session.open();
-    await w.owner`update job_runs set model_answers=${RUN_ANSWERS - 1},model_usd=0.003 where id=${session.lease.runId}`;
+    await w.owner`update assignment_runs set model_answers=${RUN_ANSWERS - 1},model_usd=0.003 where id=${session.lease.runId}`;
     expect(await session.answer(call('notes_update', { notes: 'Last answer' }))).toMatchObject({
       state: 'expired',
     });
@@ -1310,7 +1309,7 @@ describe('continuity', () => {
       };
       await Promise.all([w.runtime.save(session.lease, step), w.runtime.save(session.lease, step)]);
       const [charge] =
-        await w.owner`select count(*)::int as n,sum(model_usd) as cost from job_decisions where run_id=${session.lease.runId}`;
+        await w.owner`select count(*)::int as n,sum(model_usd) as cost from assignment_decisions where run_id=${session.lease.runId}`;
       expect(charge?.n).toBe(1);
       expect(Number(charge?.cost)).toBeGreaterThan(0);
       await session.open();
@@ -1365,12 +1364,18 @@ describe('continuity', () => {
       await w.deliver({ threadId, from: DANA, text: `Day ${day} report. ${filler}` });
       await w.run(id, [waitFor('reply')]);
     }
-    for (const table of ['job_runs', 'job_inbox', 'job_actions', 'job_decisions'])
+    for (const table of [
+      'assignment_runs',
+      'assignment_inbox',
+      'assignment_actions',
+      'assignment_decisions',
+    ])
       for (const column of ['started_at', 'finished_at', 'received_at', 'created_at'])
         await w.owner
-          .unsafe(`update ${table} set ${column}=${column}-interval '90 days' where job_id=$1`, [
-            id,
-          ])
+          .unsafe(
+            `update ${table} set ${column}=${column}-interval '90 days' where assignment_id=$1`,
+            [id],
+          )
           .catch(() => undefined);
     const DAY = 86_400_000;
     const from = Date.now() - 90 * DAY;
@@ -1536,8 +1541,8 @@ describe('what a retry, a race or a late change must not break', () => {
       waitFor('watch'),
     ]);
     // As after the field it names was retired.
-    await w.owner`update job_watches set condition='{"gone_field":{"eq":"Booked"}}'::jsonb
-      where job_id=${id}`;
+    await w.owner`update assignment_watches set condition='{"gone_field":{"eq":"Booked"}}'::jsonb
+      where assignment_id=${id}`;
     await updateRecord(w.sql, w.caller, person, { jobTitle: 'Thinking' });
     const [event] = (await w.inbox(id)).filter((one) => one.kind === 'watch');
     expect(event?.payload).toMatchObject({ recordId: person, conditionInvalid: true });
@@ -1554,7 +1559,7 @@ describe('what a retry, a race or a late change must not break', () => {
     if (saved.ended) throw new Error('the answer was not saved');
     const actionId = required(saved.calls[0]).actionId;
     // The worker was granted the call and died before its effect.
-    await w.owner`update job_actions set dispatch_state='submitted',dispatch_nonce=${randomUUID()},
+    await w.owner`update assignment_actions set dispatch_state='submitted',dispatch_nonce=${randomUUID()},
       dispatch_run_id=${first.lease.runId},dispatch_fence=${first.lease.fence}::bigint,
       dispatch_at=clock_timestamp() where id=${actionId}`;
     await loseWorker(w, first.lease.runId);
@@ -1858,12 +1863,10 @@ it('returns the exact gap opening after an unprompted wake', async () => {
   ]);
   const [sent] = await w.owner<
     { created_at: Date }[]
-  >`select created_at from job_actions where job_id=${id} and effect_class='send'`;
-  await w.owner`update job_wakeups set at=now()-interval '1 minute' where job_id=${id}`;
-  await w.owner`update jobs set timer_at=now()-interval '1 minute' where id=${id}`;
-  await w.engine.tick(w.workspaceId, 50, 'plan');
-  expect(await w.claim(id)).toBeUndefined();
-  await w.engine.tick(w.workspaceId, 50, 'agent');
+  >`select created_at from assignment_actions where assignment_id=${id} and effect_class='send'`;
+  await w.owner`update assignment_wakeups set at=now()-interval '1 minute' where assignment_id=${id}`;
+  await w.owner`update assignments set timer_at=now()-interval '1 minute' where id=${id}`;
+  await w.engine.tick(w.workspaceId, 50);
   await w.run(id, [
     send('Second'),
     (turn) => {
@@ -1906,7 +1909,7 @@ it.each([false, true])(
     ]);
     const [watch] = await w.owner<
       { id: string }[]
-    >`select id from job_watches where job_id=${id} and reason='Booked'`;
+    >`select id from assignment_watches where assignment_id=${id} and reason='Booked'`;
     const [cancelled] = await Promise.all([
       cancel &&
         inWorkspace(w.sql, w.workspaceId, async (tx) => {
@@ -1978,7 +1981,7 @@ it('wakes once when competing receipts wait for abandonment to commit', async ()
   let receipts: Promise<unknown> | undefined;
   await inWorkspace(w.sql, w.workspaceId, async (tx) => {
     await lockJob(tx, w.workspaceId, id);
-    const [run] = await tx<JobRun[]>`select * from job_runs where id=${session.lease.runId}`;
+    const [run] = await tx<JobRun[]>`select * from assignment_runs where id=${session.lease.runId}`;
     await abandonDispatches(tx, required(run));
     receipts = Promise.all([receipt(), receipt()]);
     const [pid] = await tx<{ pid: number }[]>`select pg_backend_pid() as pid`;
@@ -2062,7 +2065,7 @@ it.each(['a refused write', 'a model step over its quota'])(
           operation: { kind: 'model', operation: 'model.generate' },
           input: { instructions: 'Sort.', output: {} },
         });
-        await tx`update job_actions set dispatch_run_id=${session.lease.runId},
+        await tx`update assignment_actions set dispatch_run_id=${session.lease.runId},
           dispatch_fence=${session.lease.fence}::bigint where id=${asked}`;
       });
       const model = jobModelWorker({
@@ -2091,7 +2094,7 @@ it.each(['a refused write', 'a model step over its quota'])(
           ).not.toHaveLength(0),
         { timeout: 10_000, interval: 25 },
       );
-      await tx`select 1 from jobs where id=${id} for update`;
+      await tx`select 1 from assignments where id=${id} for update`;
     });
     await vi.waitFor(async () => expect((await w.actions(id)).at(-1)?.status).toBe('failed'), {
       timeout: 10_000,

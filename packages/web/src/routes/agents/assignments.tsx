@@ -4,7 +4,7 @@ import { Link } from '@tanstack/react-router';
 import { api } from '../../api/client.js';
 import { useTimeZone } from '../../api/time-zone.js';
 import { Badge, Empty, Loading, RelativeTime } from '../../ui/index.js';
-import { Segments } from '../automations/segments.js';
+import { Segments } from '../../ui/segments.js';
 import { ReadMore } from '../state.js';
 import { PagesError } from './parts.js';
 import { type AgentSearch, LIST_POLL_MS, useAgentPages } from './state.js';

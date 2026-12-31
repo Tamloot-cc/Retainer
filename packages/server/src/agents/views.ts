@@ -10,12 +10,12 @@ import type {
   AssignmentTest,
 } from '@retainer/shared';
 import type { Fragment } from 'postgres';
+import { isUnknown, unknownActions } from '../assignment-runtime/decisions.js';
+import type { JobAction, JobInput, JobTest } from '../assignment-runtime/types.js';
+import { liveJobStates } from '../assignment-runtime/types.js';
 import { isUuid } from '../db/ids.js';
 import { after, page } from '../db/pagination.js';
 import type { Tx } from '../db/tx.js';
-import { isUnknown, unknownActions } from '../job-runtime/decisions.js';
-import type { JobAction, JobInput, JobTest } from '../job-runtime/types.js';
-import { liveJobStates } from '../job-runtime/types.js';
 import { withoutPageKeys } from '../page-address.js';
 import { isAgentCall } from './call-view.js';
 import { checkState } from './code.js';
@@ -31,14 +31,16 @@ import { whatsappEnvelope } from './whatsapp.js';
 const isLive = (tx: Tx) => tx`j.state=any(${[...liveJobStates]}::text[])`;
 
 /** Whether the assignment `j` began for a routine: what its first start says stays true. */
-const isRoutine = (tx: Tx) => tx`coalesce((select first.payload ? 'routine' from job_inbox first
-  where first.workspace_id=j.workspace_id and first.job_id=j.id order by first.seq limit 1),false)`;
+const isRoutine = (
+  tx: Tx,
+) => tx`coalesce((select first.payload ? 'routine' from assignment_inbox first
+  where first.workspace_id=j.workspace_id and first.assignment_id=j.id order by first.seq limit 1),false)`;
 
-const hasUnknown = (tx: Tx) => tx`exists(select 1 from job_actions a
-  where a.workspace_id=j.workspace_id and a.job_id=j.id and ${isUnknown(tx)})`;
+const hasUnknown = (tx: Tx) => tx`exists(select 1 from assignment_actions a
+  where a.workspace_id=j.workspace_id and a.assignment_id=j.id and ${isUnknown(tx)})`;
 
-const asks = (tx: Tx, member: string | null) => tx`exists(select 1 from job_questions q
-  where q.workspace_id=j.workspace_id and q.job_id=j.id and q.closed_at is null
+const asks = (tx: Tx, member: string | null) => tx`exists(select 1 from assignment_questions q
+  where q.workspace_id=j.workspace_id and q.assignment_id=j.id and q.closed_at is null
     and q.recipient_user_id=${member})`;
 
 /** Whether the member has something to do: an open question, or work only a person can go on with. */
@@ -61,20 +63,20 @@ export type AgentCounts = {
   blocked: number;
 };
 
-/** What a list says of an agent beside its name, to join to `job_plans p` as `counts`. */
+/** What a list says of an agent beside its name, to join to `agents p` as `counts`. */
 export const agentCounts = (tx: Tx, member: string | null) => tx`left join lateral (
     select count(*) filter (where x.live and not x.routine)::int as work,
       count(*) filter (where x.live and x.routine)::int as routines,
       count(*) filter (where x.failing)::int as failing,
       count(*) filter (where x.asks)::int as questions,
       count(*) filter (where x.lost)::int as unknown,
-      (select count(*)::int from job_triggers t where t.workspace_id=p.workspace_id
-        and t.plan_id=p.id and t.status='blocked') as blocked
+      (select count(*)::int from agent_triggers t where t.workspace_id=p.workspace_id
+        and t.agent_id=p.id and t.status='blocked') as blocked
     from (select ${isLive(tx)} as live,${isFailing(tx)} as failing,
         case when ${isLive(tx)} then ${isRoutine(tx)} else false end as routine,
         ${needsAttention(tx, member)} as asks,
         ${hasUnknown(tx)} as lost
-      from jobs j where j.workspace_id=p.workspace_id and j.plan_id=p.id and j.test is null) x
+      from assignments j where j.workspace_id=p.workspace_id and j.agent_id=p.id and j.test is null) x
   ) counts on true`;
 
 export const pendingCheck = (id: string | null, validation: unknown): AgentCheckState | null =>
@@ -82,11 +84,11 @@ export const pendingCheck = (id: string | null, validation: unknown): AgentCheck
 
 export type AssignmentRow = {
   id: string;
-  plan_id: string;
+  agent_id: string;
   agent_name: string | null;
   goal: string | null;
   instructions: string | null;
-  focus_record_id: string | null;
+  about_id: string | null;
   about_label: string | null;
   state: AssignmentSummary['state'];
   state_reason: string | null;
@@ -134,53 +136,53 @@ const questionView = (row: QuestionRow, member: string | null): AssignmentQuesti
 function rows(tx: Tx, workspaceId: string, where: Fragment, limit: number) {
   // The page is cut first, and only its rows are described.
   return tx<AssignmentRow[]>`with page as materialized (
-      select j.*,j.started_at::text as stamp from jobs j
-      where j.workspace_id=${workspaceId} and j.plan_kind='agent' and ${where}
+      select j.*,j.started_at::text as stamp from assignments j
+      where j.workspace_id=${workspaceId}  and ${where}
       order by j.started_at desc,j.id desc limit ${limit})
-    select j.id,j.plan_id,v.name as agent_name,j.input->>'goal' as goal,
-      j.input->>'instructions' as instructions,j.focus_record_id,r.label as about_label,j.state,
+    select j.id,j.agent_id,v.name as agent_name,j.input->>'goal' as goal,
+      j.input->>'instructions' as instructions,j.about_id,r.label as about_label,j.state,
       j.state_reason,j.takeover_needed_at,j.outcome,j.started_by,j.started_at,j.ended_at,j.expires_at,
       j.notes,j.conversation_summary,j.call_brief,j.send_count,j.version_id,own.number as version_number,j.stamp,j.test,
       ${isFailing(tx)} as failing,${isRoutine(tx)} as routine,
       ${hasUnknown(tx)} as unknown,question.row as question,last.row as last,
       wake.at as wake_at,wake.reason as wake_reason,line.row as on_call
-    from page j join job_plans p on p.workspace_id=j.workspace_id and p.id=j.plan_id
-      left join job_plan_versions v on v.workspace_id=p.workspace_id
+    from page j join agents p on p.workspace_id=j.workspace_id and p.id=j.agent_id
+      left join agent_versions v on v.workspace_id=p.workspace_id
         and v.id=coalesce(p.active_version_id,j.version_id)
-      left join job_plan_versions own on own.workspace_id=j.workspace_id and own.id=j.version_id
-      left join records r on r.workspace_id=j.workspace_id and r.id=j.focus_record_id
+      left join agent_versions own on own.workspace_id=j.workspace_id and own.id=j.version_id
+      left join records r on r.workspace_id=j.workspace_id and r.id=j.about_id
       left join lateral (select jsonb_build_object('id',q.id,'question',q.question,'options',
           q.options,'askedAt',q.created_at,'recipientId',q.recipient_user_id,
           'recipientName',u.name) as row
-        from job_questions q left join retainer_workspace_members() u
+        from assignment_questions q left join retainer_workspace_members() u
           on u.user_id=q.recipient_user_id
-        where q.workspace_id=j.workspace_id and q.job_id=j.id and q.closed_at is null limit 1
+        where q.workspace_id=j.workspace_id and q.assignment_id=j.id and q.closed_at is null limit 1
       ) question on true
       left join lateral (select jsonb_build_object('kind',coalesce(said.ending->>'kind',
           run.reported_ending->>'kind'),'text',run.log_line,'waitsFor',said.ending->>'for',
           'at',run.finished_at) as row
-        from job_runs run left join lateral (select d.ending from job_decisions d
+        from assignment_runs run left join lateral (select d.ending from assignment_decisions d
           where d.workspace_id=run.workspace_id and d.run_id=run.id
           order by d.number desc limit 1) said on true
-        where run.workspace_id=j.workspace_id and run.job_id=j.id and run.kind='run'
+        where run.workspace_id=j.workspace_id and run.assignment_id=j.id and run.kind='run'
           and run.state='settled' and run.reported_ending is not null
         order by run.number desc limit 1) last on true
       left join lateral (select next.at,next.reason from (
-          select w.at,w.reason from job_wakeups w where w.workspace_id=j.workspace_id
-            and w.job_id=j.id and w.cancelled_at is null and w.fired_at is null
+          select w.at,w.reason from assignment_wakeups w where w.workspace_id=j.workspace_id
+            and w.assignment_id=j.id and w.cancelled_at is null and w.fired_at is null
           union all
-          select t.next_tick_at,null from job_triggers began join job_triggers t
-            on t.workspace_id=began.workspace_id and t.plan_id=began.plan_id and t.name=began.name
+          select t.next_tick_at,null from agent_triggers began join agent_triggers t
+            on t.workspace_id=began.workspace_id and t.agent_id=began.agent_id and t.name=began.name
               and t.source_kind='schedule' and t.status='enabled' and t.action->>'key'='trigger'
-          where began.workspace_id=j.workspace_id and began.plan_id=j.plan_id
+          where began.workspace_id=j.workspace_id and began.agent_id=j.agent_id
             and began.id::text=j.input->>'triggerId' and began.source_kind='schedule'
             and t.due_at<j.expires_at
         ) next where j.ended_at is null order by next.at limit 1) wake on true
       left join lateral (select jsonb_build_object('person',c.caller_number,
           'since',coalesce(c.started_at,c.created_at)) as row
-        from customer_conversations c join job_runs lease on lease.id=c.run_id
+        from customer_conversations c join assignment_runs lease on lease.id=c.run_id
           and lease.state='leased'
-        where c.workspace_id=j.workspace_id and c.job_id=j.id and ${isAgentCall(tx, tx`c.`)}
+        where c.workspace_id=j.workspace_id and c.assignment_id=j.id and ${isAgentCall(tx, tx`c.`)}
         limit 1) line on true
     order by j.started_at desc,j.id desc`;
 }
@@ -204,8 +206,8 @@ export async function assignmentPage(
     tx,
     workspaceId,
     tx`j.test is null
-      and ${agent ? tx`j.plan_id=${agent}` : all}
-      and ${about ? tx`j.focus_record_id=${about}` : all}
+      and ${agent ? tx`j.agent_id=${agent}` : all}
+      and ${about ? tx`j.about_id=${about}` : all}
       and ${state ? (state === 'live' ? isLive(tx) : tx`not ${isLive(tx)}`) : all}
       and ${attention === 'mine' ? needsAttention(tx, member) : all}
       and ${attention === 'failed' ? isFailing(tx) : all}
@@ -222,12 +224,12 @@ export function assignmentSummary(row: AssignmentRow, member: string | null): As
   const question = row.question && questionView(row.question, member);
   return {
     id: row.id,
-    agentId: row.plan_id,
+    agentId: row.agent_id,
     agentName: row.agent_name ?? '',
     kind: row.routine ? 'routine' : 'work',
     versionNumber: row.version_number,
     goal: row.goal ?? '',
-    about: row.focus_record_id ? { id: row.focus_record_id, label: row.about_label } : null,
+    about: row.about_id ? { id: row.about_id, label: row.about_label } : null,
     state: row.state,
     reason: row.state_reason,
     outcome: row.outcome,
@@ -369,7 +371,7 @@ export async function memberMessages(
   const found = await tx<
     { id: string; payload: JobInput; received_at: Date; read: boolean }[]
   >`select id,payload,received_at,handled_at is not null or run_id is not null as read
-    from job_inbox where workspace_id=${workspaceId} and job_id=${jobId} and kind='note'
+    from assignment_inbox where workspace_id=${workspaceId} and assignment_id=${jobId} and kind='note'
     order by seq desc limit 20`;
   return found.map(({ id, payload, received_at: at, read }) => ({
     id,
@@ -397,8 +399,8 @@ export async function closedQuestions(
       closed_at: Date;
     }[]
   >`select q.id,q.question,q.answer,q.recipient_user_id,u.name,q.created_at,q.closed_at
-    from job_questions q left join retainer_workspace_members() u on u.user_id=q.recipient_user_id
-    where q.workspace_id=${workspaceId} and q.job_id=${jobId} and q.closed_at is not null
+    from assignment_questions q left join retainer_workspace_members() u on u.user_id=q.recipient_user_id
+    where q.workspace_id=${workspaceId} and q.assignment_id=${jobId} and q.closed_at is not null
     order by q.closed_at desc,q.id desc limit 20`;
   return found.map((row) => ({
     id: row.id,
@@ -432,8 +434,8 @@ export async function testResult(
   const ending = row.test.ending as Record<string, unknown> | undefined;
   if (row.state !== 'done' || !ending) {
     const code = row.state_reason ?? 'run_failed';
-    const [run] = await tx<{ log_line: string | null }[]>`select log_line from job_runs
-      where workspace_id=${workspaceId} and job_id=${row.id} order by number desc limit 1`;
+    const [run] = await tx<{ log_line: string | null }[]>`select log_line from assignment_runs
+      where workspace_id=${workspaceId} and assignment_id=${row.id} order by number desc limit 1`;
     return {
       ending: null,
       failure: { code, message: run?.log_line ?? FAILURES[code] ?? 'The run failed.' },
@@ -443,7 +445,7 @@ export async function testResult(
     const to = String(ending.to ?? '');
     const [recipient] = await tx<{ id: string; name: string | null }[]>`
       select j.id,u.name from (select coalesce(nullif(${to},''),
-          authority->>'questionRecipientUserId') as id from jobs
+          authority->>'questionRecipientUserId') as id from assignments
         where workspace_id=${workspaceId} and id=${row.id}) j
         left join retainer_workspace_members() u on u.user_id::text=j.id`;
     return {

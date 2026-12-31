@@ -1,17 +1,17 @@
 import type { CustomerFinish, CustomerOutcome, CustomerTranscript } from '@retainer/shared';
-import type { Sql } from '../db/client.js';
-import { inWorkspace, jsonValue, lockSchemaShared, type Tx } from '../db/tx.js';
-import { resolveJobAction } from '../job-runtime/actions.js';
-import { endCallLease } from '../job-runtime/call-lease.js';
+import { resolveJobAction } from '../assignment-runtime/actions.js';
+import { endCallLease } from '../assignment-runtime/call-lease.js';
 import {
   lockJobConfiguration,
   lockPlanRouting,
   routeJobDelivery,
-} from '../job-runtime/delivery.js';
-import { lockJob } from '../job-runtime/state.js';
-import type { JobAction, JobInput } from '../job-runtime/types.js';
+} from '../assignment-runtime/delivery.js';
+import { lockJob } from '../assignment-runtime/state.js';
+import type { JobAction, JobInput } from '../assignment-runtime/types.js';
+import { recordUsage } from '../channel-runtime/usage.js';
+import type { Sql } from '../db/client.js';
+import { inWorkspace, jsonValue, lockSchemaShared, type Tx } from '../db/tx.js';
 import { discardCallAudio } from '../recordings/service.js';
-import { recordUsage } from '../voice-agent-runtime/usage.js';
 import { logCall } from './call-log.js';
 import { type AgentCallRow, isAgentCall } from './call-view.js';
 
@@ -44,14 +44,14 @@ export async function settleDial(
   tx: Tx,
   call: Pick<
     AgentCallRow,
-    'id' | 'workspace_id' | 'job_action_id' | 'provider_call_sid' | 'started_at'
+    'id' | 'workspace_id' | 'assignment_action_id' | 'provider_call_sid' | 'started_at'
   >,
 ) {
-  if (!call.job_action_id) return;
+  if (!call.assignment_action_id) return;
   const [action] = await tx<
     Pick<JobAction, 'dispatch_nonce' | 'dispatch_state' | 'status'>[]
-  >`select dispatch_nonce,dispatch_state,status from job_actions
-    where workspace_id=${call.workspace_id} and id=${call.job_action_id}`;
+  >`select dispatch_nonce,dispatch_state,status from assignment_actions
+    where workspace_id=${call.workspace_id} and id=${call.assignment_action_id}`;
   const rang = !!(call.provider_call_sid || call.started_at);
   if (
     !action?.dispatch_nonce ||
@@ -62,7 +62,7 @@ export async function settleDial(
   await resolveJobAction(
     tx,
     call.workspace_id,
-    call.job_action_id,
+    call.assignment_action_id,
     action.dispatch_nonce,
     rang
       ? {
@@ -113,20 +113,20 @@ export async function closeCall(
   ended.event_id = await logCall(tx, ended);
   if (ended.event_id)
     await tx`update customer_conversations set event_id=${ended.event_id} where id=${row.id}`;
-  if (!row.job_id || !row.plan_id) return ended;
-  await lockPlanRouting(tx, ws, row.plan_id);
-  const job = await lockJob(tx, ws, row.job_id);
+  if (!row.assignment_id || !row.agent_id) return ended;
+  await lockPlanRouting(tx, ws, row.agent_id);
+  const job = await lockJob(tx, ws, row.assignment_id);
   if (!job) return ended;
   if (row.run_id) await endCallLease(tx, job, row.run_id);
   await settleDial(tx, ended);
   await routeJobDelivery(tx, ws, {
-    planId: row.plan_id,
+    planId: row.agent_id,
     sourceKind: 'customer_call',
     sourceScope: 'agent',
     sourceId: row.id,
     kind: 'call',
     payload: await callEvent(tx, ended, finish, ending.reason),
-    jobIds: [row.job_id],
+    jobIds: [row.assignment_id],
   });
   return ended;
 }
@@ -142,15 +142,15 @@ async function callEvent(
   const ours = number?.number ?? '';
   const actions = row.run_id
     ? await tx<{ actionId: string; tool: string; status: string }[]>`
-        select id as "actionId",coalesce(tool,operation) as tool,status from job_actions
-        where workspace_id=${row.workspace_id} and job_id=${row.job_id}
+        select id as "actionId",coalesce(tool,operation) as tool,status from assignment_actions
+        where workspace_id=${row.workspace_id} and assignment_id=${row.assignment_id}
           and first_run_id=${row.run_id} and decision_id is not null order by id`
     : [];
   const said = bounded(transcript);
   return jsonValue({
     channel: 'phone',
     callId: row.id,
-    actionId: row.job_action_id,
+    actionId: row.assignment_action_id,
     direction: row.direction,
     from: row.direction === 'inbound' ? row.caller_number : ours,
     to: row.direction === 'inbound' ? ours : row.caller_number,

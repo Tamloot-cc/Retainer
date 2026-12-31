@@ -16,21 +16,6 @@ import {
 } from './config.js';
 import { runtimeConnection } from './db/client.js';
 
-it('enables web links with either a local secret or a hosted verifier', () => {
-  const verify = async () => true;
-  const base = { DATABASE_URL: 'postgres://localhost/test' };
-  const site = { ...base, RETAINER_TURNSTILE_SITE_KEY: 'site' };
-  const local = loadConfig({ ...site, RETAINER_TURNSTILE_SECRET: 'local' });
-  expect(customerApiConfig(loadConfig(base), verify).turnstile).toBeUndefined();
-  expect(customerApiConfig(loadConfig(site)).turnstile).toBeUndefined();
-  expect(customerApiConfig(loadConfig(site), verify).turnstile).toEqual({
-    siteKey: 'site',
-    verify,
-  });
-  expect(customerApiConfig(local).turnstile).toEqual({ siteKey: 'site', secret: 'local' });
-  expect(customerApiConfig(local, verify).turnstile).toEqual({ siteKey: 'site', verify });
-});
-
 describe('immutable operator release files', () => {
   it('refuses a mismatched or missing release configuration before any runtime starts', () => {
     const env = {
@@ -262,26 +247,26 @@ describe('accounts mode', () => {
   });
 });
 
-describe('job model settings', () => {
-  it('keeps a configured model and disabled quota when upgrading', () => {
+describe('agent code model settings', () => {
+  it('uses only the agent code settings', () => {
     const legacy = {
       DATABASE_URL: 'postgres://localhost/test',
       RETAINER_ROUTINE_MODEL: 'claude-sonnet',
       RETAINER_ROUTINE_MODEL_CALLS_PER_DAY: '0',
     };
     expect(loadConfig(legacy)).toMatchObject({
-      RETAINER_JOB_MODEL: 'claude-sonnet',
-      RETAINER_JOB_MODEL_CALLS_PER_DAY: 0,
+      RETAINER_AGENTS_CODE_MODEL: 'claude-opus-5-6',
+      RETAINER_AGENTS_CODE_MODEL_CALLS_PER_DAY: 1000,
     });
     expect(
       loadConfig({
         ...legacy,
-        RETAINER_JOB_MODEL: 'new-model',
-        RETAINER_JOB_MODEL_CALLS_PER_DAY: '5',
+        RETAINER_AGENTS_CODE_MODEL: 'new-model',
+        RETAINER_AGENTS_CODE_MODEL_CALLS_PER_DAY: '5',
       }),
     ).toMatchObject({
-      RETAINER_JOB_MODEL: 'new-model',
-      RETAINER_JOB_MODEL_CALLS_PER_DAY: 5,
+      RETAINER_AGENTS_CODE_MODEL: 'new-model',
+      RETAINER_AGENTS_CODE_MODEL_CALLS_PER_DAY: 5,
     });
   });
 
@@ -292,14 +277,14 @@ describe('job model settings', () => {
         ...env,
         ...(value === undefined
           ? {}
-          : { RETAINER_JOB_MODEL: value, RETAINER_JOB_MODEL_CALLS_PER_DAY: value }),
+          : { RETAINER_AGENTS_CODE_MODEL: value, RETAINER_AGENTS_CODE_MODEL_CALLS_PER_DAY: value }),
       });
-      expect(config.RETAINER_JOB_MODEL).toBe('claude-opus-5-6');
-      expect(config.RETAINER_JOB_MODEL_CALLS_PER_DAY).toBe(1000);
+      expect(config.RETAINER_AGENTS_CODE_MODEL).toBe('claude-opus-5-6');
+      expect(config.RETAINER_AGENTS_CODE_MODEL_CALLS_PER_DAY).toBe(1000);
     }
     expect(
-      loadConfig({ ...env, RETAINER_JOB_MODEL_CALLS_PER_DAY: '5' })
-        .RETAINER_JOB_MODEL_CALLS_PER_DAY,
+      loadConfig({ ...env, RETAINER_AGENTS_CODE_MODEL_CALLS_PER_DAY: '5' })
+        .RETAINER_AGENTS_CODE_MODEL_CALLS_PER_DAY,
     ).toBe(5);
   });
 });

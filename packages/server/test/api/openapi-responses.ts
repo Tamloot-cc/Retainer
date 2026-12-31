@@ -7,14 +7,7 @@ import {
   type AttachedEventPage,
   accessItemSchema,
   actorSchema,
-  automationAccessRequest,
-  automationChangeReceipt,
-  automationDetail,
-  automationPage,
-  automationPreviewResult,
-  automationStatus,
   type BulkDeleteImpact,
-  blockerSchema,
   type CalendarEntryReference,
   type CalendarResult,
   CORE_ROLES,
@@ -36,22 +29,6 @@ import {
   type FactPlace,
   FIELD_TYPES,
   type FieldView,
-  type JobDraftReview,
-  type JobDraftStatus,
-  type JobPlanAuthoring,
-  type JobPreviewReport,
-  jobDraftInput,
-  jobDraftReference,
-  jobGrantCeilingPresentation,
-  jobPlanKind,
-  jobPlanVersionInput,
-  jobPowerChangeSchema,
-  jobPrepareInput,
-  jobPreviewEvidenceSchema,
-  jobRecordFilter,
-  jobStartAt,
-  jobState,
-  jobTriggerInput,
   type LinkedRecordPage,
   type LogEventResult,
   type MatchedParticipant,
@@ -601,7 +578,6 @@ const eventItem = z.object({
   summary: text.nullable(),
   via,
 });
-const activityJob = z.object({ id, name: text });
 const activityEntry = calendarEntry.extend({ kind: z.literal('entry'), at: timestamp });
 const activityChange = z.object({
   kind: z.literal('field_change'),
@@ -670,7 +646,6 @@ const reviewCollection = <T extends z.ZodType>(value: T) =>
     unresolvedParticipants: value,
     mergeSuggestions: value,
     deletionRequests: value,
-    jobQuestions: value.optional(),
   });
 const linkedRecord = z.object({
   id,
@@ -785,7 +760,6 @@ const schemaChange = response<StoredSchemaChange>()(
       .object({
         from: workspaceBindingsInputSchema.nullable(),
         to: workspaceBindingsInputSchema,
-        affectedVoiceAgents: z.array(z.object({ id, name: text })),
       })
       .optional(),
     issues: z
@@ -869,38 +843,6 @@ const aggregateGroup = z.object({
   values: z.array(aggregateValue),
 });
 
-const jobDraftStatus = response<JobDraftStatus>()(
-  jobDraftReference.extend({
-    state: z.enum(['pending', 'superseded', 'withdrawn', 'approved', 'started']),
-    successor: jobDraftReference.optional(),
-    startAt: jobStartAt.optional(),
-  }),
-);
-const jobVersion = jobPlanVersionInput.extend({
-  grantCeiling: jobGrantCeilingPresentation,
-  id,
-  planId: id,
-  number: z.int(),
-  description: text.nullable(),
-  validation: jobDraftReference.shape.validation,
-  permissions: z.array(text),
-  access: z.array(accessItemSchema),
-  approvalDigest: text,
-  reviewDraftId: id.optional(),
-  consent: z
-    .object({
-      bindingDigest: text,
-      member: text,
-      accounts: z.array(text),
-      granted: z.boolean(),
-      canGrant: z.boolean(),
-    })
-    .optional(),
-  approvedAt: timestamp.nullable(),
-  approvedBy: text.nullable().optional(),
-  note: text.nullable().optional(),
-  withdrawnAt: timestamp.nullable(),
-});
 const pageDeletion = z.object({
   deletedAt: timestamp,
   deletedBy: actorSchema,
@@ -1051,108 +993,16 @@ const pagePreview = response<PagePreview>()(
 const pageRemoval = { ...pageDeletion.shape, id, undo: text };
 
 const responses = {
-  AutomationPage: automationPage,
-  AutomationAccessRequests: z.object({ items: z.array(automationAccessRequest) }),
-  AutomationChangeReceipt: automationChangeReceipt,
-  AutomationDetail: automationDetail,
-  AutomationStatus: automationStatus,
   Undone: response<Undone>()(
     z.object({
       undone: z.literal(true),
-      kind: z.enum(['automation', 'view', 'dashboard']),
+      kind: z.enum(['view', 'dashboard']),
       id,
       summary: text,
     }),
   ),
   SavedItemDeleted: response<SavedItemDeleted>()(
     z.object({ id, deleted: z.literal(true), undo: undoReference }),
-  ),
-  AutomationPreviewResult: automationPreviewResult,
-  AutomationCapabilities: z.object({
-    authoring: z.object({ available: z.boolean(), write: z.boolean(), reason: text.optional() }),
-    jobs: z.looseObject({ timeZone: text }).nullable(),
-    voice: z.looseObject({ phone: z.boolean(), web: z.boolean(), text: z.boolean() }).nullable(),
-  }),
-  JobPlanVersionInput: jobPlanVersionInput,
-  JobProposedTrigger: jobDraftInput.options[1].shape.triggers.unwrap().element,
-  JobPlanAuthoring: response<JobPlanAuthoring>()(
-    z.object({
-      planId: id,
-      activeVersionId: id.nullable(),
-      versionId: id,
-      definition: jobPlanVersionInput,
-    }),
-  ),
-  JobDraftReference: jobDraftReference,
-  JobDraftStatus: jobDraftStatus,
-  JobDraftReview: response<JobDraftReview>()(
-    jobDraftStatus.extend({
-      kind: jobPlanKind,
-      version: jobVersion,
-      baseVersionId: id.nullable(),
-      activeVersionId: id.nullable(),
-      stale: z.boolean(),
-      member: z.object({ id, name: text }),
-      accounts: z.array(text),
-      start: z
-        .object({ requestId: id, input: jobPrepareInput, focusLabel: text.nullable() })
-        .nullable(),
-      startedJobId: id.nullable(),
-      triggers: z.array(
-        jobTriggerInput.omit({ expectedVersionId: true }).extend({
-          id,
-          status: z.enum(['enabled', 'disabled', 'blocked']),
-          sourceLabel: text.optional(),
-        }),
-      ),
-      proposals: z.array(
-        z.object({
-          index: z.int(),
-          input: jobDraftInput.options[1].shape.triggers.unwrap().element,
-          triggerId: id.nullable(),
-        }),
-      ),
-      canStart: z.boolean(),
-      canApprove: z.boolean(),
-      canActivate: z.boolean(),
-      canPreview: z.boolean(),
-      canDecline: z.boolean(),
-      canUndo: z.boolean(),
-      liveJobs: z.int().optional(),
-      publisherBlocker: blockerSchema.optional(),
-      separateDecisions: z.boolean().optional(),
-      reusableConsent: z.boolean().optional(),
-      automationRequestId: id.optional(),
-      newPower: z.array(jobPowerChangeSchema).optional(),
-      consentRequest: z.enum(['requested', 'declined']).nullable().optional(),
-      routing: z
-        .object({
-          kind: z.enum(['preserve', 'replace']),
-          pending: z.enum(['drain', 'discard']).optional(),
-          work: z.object({
-            captured: z.int(),
-            sweeps: z.int(),
-            lateCalls: z.int(),
-            unread: z.boolean(),
-          }),
-        })
-        .optional(),
-    }),
-  ),
-  JobPreviewReport: response<JobPreviewReport>()(
-    z.object({
-      id,
-      planId: id,
-      versionId: id,
-      name: text,
-      goal: text,
-      completionCriteria: text,
-      focusRecordId: id.nullable(),
-      permissions: z.array(text),
-      status: z.enum(['queued', 'running', 'complete', 'incomplete', 'failed']),
-      evidence: jobPreviewEvidenceSchema.nullable(),
-      problems: z.array(text),
-    }),
   ),
   Workspace: workspace,
   Actor: actorSchema,
@@ -1162,8 +1012,6 @@ const responses = {
       actor: actorSchema,
       scopes: z.array(z.enum(['read', 'write', 'schema:write', 'admin'])),
       person: z.boolean(),
-      jobsAvailable: z.literal(true).optional(),
-      voiceAvailable: z.literal(true).optional(),
       agentsAvailable: z.literal(true).optional(),
       agentAvailable: z.literal(true).optional(),
       pagesAvailable: z.literal(true).optional(),
@@ -1454,18 +1302,9 @@ const responses = {
             at: timestamp,
             event: eventDetails,
             via,
-            job: activityJob.optional(),
           }),
           activityEntry,
           activityChange,
-          z.object({
-            kind: z.literal('job'),
-            id,
-            at: timestamp,
-            job: activityJob,
-            summary: text,
-            state: jobState,
-          }),
           z.object({
             kind: z.literal('comment'),
             id,
@@ -1521,18 +1360,6 @@ const responses = {
       unresolvedParticipants: z.array(unresolvedParticipant),
       mergeSuggestions: z.array(mergeSuggestion),
       deletionRequests: z.array(deletionRequest),
-      jobQuestions: z
-        .array(
-          z.object({
-            id,
-            job: z.object({ id, name: text, description: text.nullable(), goal: text }).nullable(),
-            record: z.object({ id, label: text.nullable() }).nullable(),
-            question: text,
-            options: z.array(text),
-            createdAt: timestamp,
-          }),
-        )
-        .optional(),
       totals: reviewCollection(z.int()),
       nextCursors: reviewCollection(text.nullable()),
     }),
@@ -1779,20 +1606,12 @@ export function buildResponseSchemas() {
         io: 'input',
         unrepresentable: 'any',
         override({ zodSchema, jsonSchema }) {
-          if (
-            zodSchema === jobPrepareInput.shape.input ||
-            zodSchema === jobPlanVersionInput.shape.inputSchema ||
-            zodSchema === jobRecordFilter
-          )
-            jsonSchema.additionalProperties = true;
           const component = names.get(zodSchema);
           if (!component || zodSchema === validator) return;
           for (const key of Object.keys(jsonSchema)) delete jsonSchema[key];
           jsonSchema.$ref = `#/components/schemas/${component}`;
         },
       });
-      // The Jobs JSON maps use unrestricted JSON values instead of local recursive references.
-      if (name.startsWith('Job') || name.startsWith('Automation')) delete schema.$defs;
       return [name, schema];
     }),
   );

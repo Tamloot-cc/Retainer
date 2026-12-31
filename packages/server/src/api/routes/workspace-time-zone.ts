@@ -1,11 +1,11 @@
 import type { Hono } from 'hono';
 import { z } from 'zod';
+import { validTimeZone } from '../../assignment-runtime/cron.js';
 import { requireScope } from '../../auth/middleware.js';
 import type { Sql } from '../../db/client.js';
 import { AppError } from '../../errors.js';
 import { readBody } from '../../http/request.js';
 import type { AppEnv } from '../../http/response.js';
-import { validTimeZone } from '../../job-runtime/cron.js';
 import { setWorkspaceTimeZone, workspaceTimeZone } from '../../workspaces/time-zone.js';
 
 export function workspaceTimeZoneRoutes(app: Hono<AppEnv>, sql: Sql) {

@@ -1,7 +1,6 @@
 import type { Actor } from './actor.js';
 import type { ObjectCalendar } from './calendars.js';
 import type { FieldType, MoneyValue, TextFieldFormat } from './field-types.js';
-import type { JobQuestion } from './jobs-api.js';
 import type { WorkspaceRole } from './roles.js';
 import type {
   CoreRole,
@@ -27,11 +26,7 @@ export type Session = {
    * created with "This agent works for me".
    */
   person: boolean;
-  /** Present when this deployment can execute Jobs. */
-  jobsAvailable?: true;
-  /** Present when this deployment can publish calling automations. */
-  voiceAvailable?: true;
-  /** Present when this deployment runs agents that work by themselves (`RETAINER_AGENTS`). */
+  /** The assignment runtime and its model are available. */
   agentsAvailable?: true;
   /** Present when this deployment runs the workspace agent's chat (agent spec §6). */
   agentAvailable?: true;
@@ -131,7 +126,7 @@ export const SIMPLE_SIDEBAR_TOOLS = [
   'calendar',
   'dashboards',
   'pages',
-  'automations',
+  'agents',
   'record',
 ] as const;
 export type SimpleSidebarTool = (typeof SIMPLE_SIDEBAR_TOOLS)[number];
@@ -144,7 +139,6 @@ export type SimpleSidebarSettings = {
 export type WorkspaceBindingsDiff = {
   from: WorkspaceBindingsInput | null;
   to: WorkspaceBindingsInput;
-  affectedVoiceAgents: { id: string; name: string }[];
 };
 
 export type SchemaIssue = { path: string; message: string; requirement?: string };
@@ -523,21 +517,14 @@ export type DeletionDecision = {
   deletedRecordIds: string[];
 };
 export type ReviewCollection =
-  | 'pendingAssertions'
-  | 'unresolvedParticipants'
-  | 'mergeSuggestions'
-  | 'deletionRequests'
-  | 'jobQuestions';
+  'pendingAssertions' | 'unresolvedParticipants' | 'mergeSuggestions' | 'deletionRequests';
 export type ReviewQueue = {
   pendingAssertions: AssertionView[];
   unresolvedParticipants: UnresolvedParticipant[];
   mergeSuggestions: MergeSuggestion[];
   deletionRequests: DeletionRequest[];
-  jobQuestions?: JobQuestion[];
-  totals: Record<Exclude<ReviewCollection, 'jobQuestions'>, number> & { jobQuestions?: number };
-  nextCursors: Record<Exclude<ReviewCollection, 'jobQuestions'>, string | null> & {
-    jobQuestions?: string | null;
-  };
+  totals: Record<ReviewCollection, number>;
+  nextCursors: Record<ReviewCollection, string | null>;
 };
 export type Page<T> = { items: T[]; nextCursor: string | null };
 /**
@@ -731,26 +718,16 @@ export type AttachedEventPage = Page<AttachedEvent> & {
   references: Record<string, RecordReference>;
   members?: MemberReferences;
 };
-/** Record page activity is a view for people. Comments and job reports stay outside evidence. */
-export const RECORD_ACTIVITY_KINDS = ['event', 'entry', 'job', 'field_change', 'comment'] as const;
+/** Record page activity is a view for people. Comments stay outside evidence. */
+export const RECORD_ACTIVITY_KINDS = ['event', 'entry', 'field_change', 'comment'] as const;
 export type RecordActivityKind = (typeof RECORD_ACTIVITY_KINDS)[number];
-export type ActivityJob = { id: string; name: string };
 export type RecordActivityItem =
   | (Pick<AttachedEvent, 'id' | 'object' | 'event' | 'via'> & {
       kind: 'event';
       at: string;
-      job?: ActivityJob;
     })
   | Extract<TimelineItem, { kind: 'field_change' | 'entry' }>
-  | { kind: 'comment'; id: string; at: string; body: string; author: Actor }
-  | {
-      kind: 'job';
-      id: string;
-      at: string;
-      job: ActivityJob;
-      state: import('./jobs-api.js').JobState;
-      summary: string;
-    };
+  | { kind: 'comment'; id: string; at: string; body: string; author: Actor };
 export type RecordActivityPage = Page<RecordActivityItem> &
   Pick<AttachedEventPage, 'channels' | 'references'>;
 
