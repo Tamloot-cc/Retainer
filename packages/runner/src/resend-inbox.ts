@@ -16,9 +16,7 @@ export const RESEND_ORIGIN = 'https://api.resend.com';
 /** The most of one Resend answer the runner reads. */
 const ANSWER_BYTES = 16 * 1024 * 1024;
 /**
- * Provider pages (thread lists and email lists) one scheduled poll may read. Every
- * thread active within the overlap is read again, so this is also how many conversations
- * can be busy at once before replies wait for a later poll.
+ * Provider pages (thread lists and email lists) one scheduled poll may read.
  */
 export const POLL_PAGE_BUDGET = 10;
 /** Each completed scan reaches this far below the previous one's upper watermark. */
@@ -77,8 +75,9 @@ const domainList = z.object({
 /** What creating an inbox or draft, sending and replying all answer. */
 const createdId = z.object({ id: resendId });
 const inboxView = z.object({ id: resendId, name: z.string().max(200).nullable().optional() });
+const listedThread = z.object({ id: resendId, received_at: time });
 const threadPage = z.object({
-  data: z.array(z.object({ id: resendId, received_at: time })).max(100),
+  data: z.array(listedThread).max(100),
   has_more: z.boolean(),
 });
 const emailPage = z.object({
@@ -376,6 +375,8 @@ const recoveryState = z.object({
 type RecoveryState = z.infer<typeof recoveryState>;
 const newRecovery = (): RecoveryState => ({ id: randomUUID(), cursor: null, finishedAt: null });
 const scanState = z.object({
+  // 500 UUIDs and timestamps plus one 100-thread page fit the 64 KiB checkpoint.
+  read: z.record(resendId, time).default({}),
   /** The frozen upper bound of the last completed scan, in ms. */
   watermark: z.number().nullable(),
   active: z
@@ -387,7 +388,15 @@ const scanState = z.object({
       listAfter: resendId.nullable(),
       listDone: z.boolean(),
       /** Threads from the current list page still to page through, oldest last. */
-      queue: z.array(resendId).max(100),
+      queue: z
+        .array(
+          z.union([
+            // Checkpoints saved before activity times were kept hold bare IDs.
+            resendId.transform((id) => ({ id, received_at: null })),
+            listedThread.extend({ received_at: time.nullable() }),
+          ]),
+        )
+        .max(100),
       emailAfter: resendId.nullable(),
     })
     .nullable(),
@@ -580,7 +589,9 @@ async function poll(sdk: RetainerClient, id: string, resend: Resend, now: () => 
   ]);
   await recover(sdk, id, recovery, now);
   let revision = stored?.revision ?? null;
-  let state: ScanState = stored ? scanState.parse(stored.value) : { watermark: null, active: null };
+  let state: ScanState = stored
+    ? scanState.parse(stored.value)
+    : { watermark: null, active: null, read: {} };
   const save = async (
     children: Awaited<ReturnType<typeof reserve>>,
     active: NonNullable<ScanState['active']>,
@@ -588,7 +599,15 @@ async function poll(sdk: RetainerClient, id: string, resend: Resend, now: () => 
     // The step that leaves nothing to read also completes the scan.
     const next: ScanState =
       active.listDone && active.queue.length === 0
-        ? { watermark: active.upper, active: null }
+        ? {
+            watermark: active.upper,
+            active: null,
+            read: Object.fromEntries(
+              Object.entries(state.read).filter(
+                ([, at]) => Date.parse(at) >= active.upper - POLL_OVERLAP_MS,
+              ),
+            ),
+          }
         : { ...state, active };
     const saved = await sdk.extensionCheckpoint(id, {
       children,
@@ -613,7 +632,7 @@ async function poll(sdk: RetainerClient, id: string, resend: Resend, now: () => 
     }
     pages++;
     const thread = active.queue[0];
-    if (thread === undefined) {
+    if (!thread) {
       let page: z.infer<typeof threadPage>;
       try {
         page = await client.threads(active.listAfter);
@@ -630,7 +649,9 @@ async function poll(sdk: RetainerClient, id: string, resend: Resend, now: () => 
         floor === null ? -1 : page.data.findIndex((t) => Date.parse(t.received_at) < floor);
       await save([], {
         ...active,
-        queue: (end < 0 ? page.data : page.data.slice(0, end)).map((t) => t.id),
+        queue: (end < 0 ? page.data : page.data.slice(0, end)).filter(
+          (t) => state.read[t.id] !== t.received_at,
+        ),
         listAfter: page.data.at(-1)?.id ?? active.listAfter,
         listDone: end >= 0 || !page.has_more || page.data.length === 0,
       });
@@ -640,7 +661,7 @@ async function poll(sdk: RetainerClient, id: string, resend: Resend, now: () => 
     const nextThread = { ...active, queue: active.queue.slice(1), emailAfter: null };
     let page: z.infer<typeof emailPage>;
     try {
-      page = await client.threadEmails(thread, active.emailAfter);
+      page = await client.threadEmails(thread.id, active.emailAfter);
     } catch (error) {
       if (error instanceof ResendError && error.status === 404) {
         // An invalid email cursor restarts the thread; a vanished thread is skipped.
@@ -654,10 +675,21 @@ async function poll(sdk: RetainerClient, id: string, resend: Resend, now: () => 
       sdk,
       id,
       sourceAccountId,
-      page.data.map((email) => `${thread}:${email.id}`),
+      page.data.map((email) => `${thread.id}:${email.id}`),
       active.scanId,
     );
     const last = page.data.at(-1)?.id;
+    // Commit only the activity observed before paging, with the final children.
+    if (!page.has_more && thread.received_at !== null) {
+      // Forgetting a read only causes another scan. Never let the cache block a checkpoint.
+      if (Object.keys(state.read).length >= 500 && !(thread.id in state.read)) {
+        const [oldest] = Object.entries(state.read).sort(
+          ([, a], [, b]) => Date.parse(a) - Date.parse(b),
+        );
+        if (oldest) delete state.read[oldest[0]];
+      }
+      state.read[thread.id] = thread.received_at;
+    }
     await save(children, page.has_more && last ? { ...active, emailAfter: last } : nextThread);
     if (!state.active) return;
   }

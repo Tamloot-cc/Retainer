@@ -122,12 +122,64 @@ const lastUserText = (index: number) =>
   );
 
 describe('one run of an assignment', () => {
+  it.each(['end_turn', 'max_tokens', 'timeout'])(
+    'charges the summary and reloads after %s',
+    async (stopReason) => {
+      const server = fakeServer({
+        onSave: (step) => (step.summary !== undefined ? { calls: [] } : undefined),
+      });
+      const load = server.api.load;
+      server.api.load = async () => {
+        const base = await load();
+        if (base.ended || base.pending) return base;
+        if (server.steps.length)
+          return {
+            ...base,
+            nextNumber: 2,
+            context: server.steps[0]?.summary?.text ?? 'Missing older messages. Use history_read.',
+          };
+        return {
+          ...base,
+          ...(stopReason === 'timeout' && {
+            deadline: new Date(Date.now() + 15_250).toISOString(),
+          }),
+          compact: {
+            input: 'Use a blue label every time.',
+            cursor: { count: 1, digest: 'd'.repeat(64), through: new Date().toISOString() },
+          },
+        };
+      };
+      anthropic.enqueue(
+        {
+          blocks: [{ type: 'text', text: 'Keep blue labels.' }],
+          stopReason,
+          ...(stopReason === 'timeout' && { delayMs: 800 }),
+        },
+        answer(use('done', 'finish')),
+      );
+      expect(await runAssignment({ api: server.api })).toEqual(DONE);
+      const first = server.steps[0];
+      expect(first?.summary?.text ?? null).toBe(
+        stopReason === 'end_turn' ? 'Keep blue labels.' : null,
+      );
+      if (stopReason === 'timeout')
+        expect(first?.usage?.inputTokens).toBe(
+          Math.ceil('Use a blue label every time.'.length / 4),
+        );
+      else expect(first?.usage?.outputTokens).toBeGreaterThan(0);
+      expect(lastUserText(1)).toContain(
+        stopReason === 'end_turn' ? 'Keep blue labels.' : 'history_read',
+      );
+      expect(server.steps[1]?.number).toBe(2);
+    },
+  );
+
   it('asks again while a function or the load is still at work, and shows the model its result', async () => {
     const waits = { load: 1, carry: 2, next: 1 };
     const { api, log } = fakeServer();
     const { load, carry, next } = api;
     api.load = async () => (waits.load-- > 0 ? { pending: true } : load());
-    api.carry = async (id) => (waits.carry-- > 0 ? { pending: true } : carry(id));
+    api.carry = async (id) => (waits.carry-- > 0 ? { pending: true, output: null } : carry(id));
     api.next = async (after) => (waits.next-- > 0 ? { pending: true } : next(after));
     anthropic.enqueue(answer(use('t1', 'get_record')), answer(use('t2', 'finish')));
     expect(await runAssignment({ api })).toEqual(DONE);

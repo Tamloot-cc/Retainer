@@ -263,7 +263,11 @@ thread's `received_at` is its latest activity.
    a long scan is covered by the next one. Stop after the last page or when
    activity falls below the previous completed watermark minus five minutes.
    The first scan covers the mailbox from creation.
-2. Page through each thread’s emails and reserve `<threadId>:<emailId>` under
+2. Skip a thread when its listed received_at matches the last complete read.
+   Save the timestamp from the listing with the final email page and its
+   children, never the time the read finished. Forget entries below the next
+   overlap floor and keep at most 500 reads to fit the checkpoint. Eviction
+   causes an extra read. Page through each remaining thread’s emails and reserve `<threadId>:<emailId>` under
    the verified local source account in batches of at most 30. Skip live
    imports and deleted/retracted items. A reservation alone does not mean
    the import was queued. Queue outstanding items even when a previous

@@ -377,7 +377,14 @@ describe('a call that comes in', () => {
     ]);
     const [question] = (await w.agents.getAssignment(w.caller, id)).openItems.questions;
     await w.agents.answer(w.caller, id, required(question).id, { option: 'Yes' });
+    await w.owner`update jobs set conversation_summary=${w.owner.json({
+      text: 'Only morning appointments.',
+      count: 3,
+      digest: 'a'.repeat(64),
+      through: new Date().toISOString(),
+    })} where id=${id}`;
     const speaker = await required(await w.ring(to)).claim();
+    expect(speaker.session.instructions).toContain('Only morning appointments.');
     expect(speaker.session.instructions).toContain('Confirm ten in the morning.');
     expect(speaker.session.instructions).toContain('Is Tuesday at ten free?');
     expect(speaker.session.instructions).toMatch(/Yes/);

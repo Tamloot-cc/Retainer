@@ -43,6 +43,7 @@ import { liveCallNote } from './call-view.js';
 import type { AgentCalls } from './calls.js';
 import { manifestOf } from './code.js';
 import {
+  conversationWindow,
   eventBodies,
   gatherContext,
   renderContext,
@@ -504,11 +505,28 @@ export class AgentRuntime {
         decision.calls = await Promise.all(
           decision.calls.map((call) => this.pages.shown(lease, call)),
         );
+      const { summary } = gathered;
+      const window = conversationWindow(
+        gathered.conversation,
+        summary,
+        claimed.timeZone,
+        deliveries,
+      );
+      if (summary && !window.previous) {
+        // A deletion, edit or late import invalidated the saved history. Do not leave
+        // the obsolete version on the page or in the next incoming call.
+        await this.tx(lease, async (tx) => {
+          await admitJob(tx, lease);
+          await tx`update jobs set conversation_summary=null where workspace_id=${lease.workspaceId}
+            and id=${lease.jobId} and conversation_summary->>'digest'=${summary.digest}`;
+        });
+      }
+      const compact = next?.number === 1 ? window.compact : undefined;
       const context = renderContext({
         assignment: gathered.assignment,
         openItems: gathered.openItems,
         records,
-        conversation: gathered.conversation,
+        conversation: window,
         ...(said && { said }),
         steps: decisions.map(renderStep),
         events: await this.events(lease, deliveries, claimed.timeZone, budget.answersLeft, true),
@@ -520,6 +538,7 @@ export class AgentRuntime {
         model: definition.model ?? DEFAULT_AGENT_MODEL,
         system: systemPrompt(name, definition, tools),
         context,
+        ...(compact && { compact }),
         tools,
         seq: deliveries.at(-1)?.seq ?? '0',
         nextNumber: next?.number ?? 1,
@@ -546,6 +565,30 @@ export class AgentRuntime {
     const run = this.run(lease);
     try {
       if (step.number > RUN_ANSWERS) throw noEnding();
+      if (step.summary !== undefined) {
+        if (step.number !== 1 || step.calls.length || step.message !== undefined) throw noEnding();
+        await run.save(
+          {
+            number: step.number,
+            hash: requestHash(step),
+            inboxSeq: '0',
+            ...(step.usage && { usage: step.usage as Json }),
+          },
+          async (tx) => {
+            const { definition } = await this.definition(tx, lease);
+            return {
+              calls: [],
+              modelUsd: modelUsd(step.usage, definition.model ?? DEFAULT_AGENT_MODEL),
+            };
+          },
+          async (tx) => {
+            if (step.summary)
+              await tx`update jobs set conversation_summary=${tx.json(step.summary)}
+            where workspace_id=${lease.workspaceId} and id=${lease.jobId}`;
+          },
+        );
+        return { calls: [] };
+      }
       const decided: Decided[] = [];
       let ending: AgentEnding | null = null;
       const { usage, ...answer } = step;

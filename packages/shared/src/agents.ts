@@ -953,6 +953,8 @@ export type AssignmentDetail = AssignmentSummary & {
   openItems: AssignmentOpenItems;
   /** The people whose messages reach this assignment, for as long as it is live. */
   addresses: AssignmentAddress[];
+  /** Earlier conversation. Use get_agent_conversation for the original messages. */
+  conversationSummary: string | null;
   /** What the speaker is told if the person calls. */
   callBrief: string | null;
   /** The call that is ringing or open now. No run starts before it is over. */
@@ -1116,7 +1118,18 @@ export type AgentVersionSaved = {
 
 // Between the agent role and the server, for one run (§5.1).
 
+const summaryCursor = z.strictObject({
+  count: z.int().positive(),
+  digest: z.string().regex(/^[a-f0-9]{64}$/),
+  through: z.iso.datetime(),
+});
+const conversationSummarySchema = summaryCursor.extend({
+  text: z.string().trim().min(1).max(6000),
+});
+export type ConversationSummary = z.infer<typeof conversationSummarySchema>;
+
 export const agentRunStepSchema = z.strictObject({
+  summary: conversationSummarySchema.nullable().optional(),
   /** The answer's number within the run, from 1. */
   number: z.int().positive().max(1000),
   message: z.string().max(100_000).optional(),
@@ -1163,6 +1176,7 @@ export type AgentRunLoad =
       system: string;
       /** Parts 2 to 7. */
       context: string;
+      compact?: { input: string; cursor: z.infer<typeof summaryCursor> };
       tools: AgentRunTool[];
       /** The last event in the context. */
       seq: string;

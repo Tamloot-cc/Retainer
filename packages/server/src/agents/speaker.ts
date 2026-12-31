@@ -200,15 +200,17 @@ async function personValues(
 
 /**
  * What the voice is told about someone who calls, by importance: the standing
- * brief, what is open and what members said since, then the person's values.
+ * brief, what is open and what members said since, then the earlier summary and the person's values.
  */
 export async function knownOnCall(
   tx: Tx,
   { workspaceId, jobId, person }: { workspaceId: string; jobId: string; person: string | null },
 ): Promise<unknown[]> {
   if (!person) return [];
-  const [job] = await tx<{ brief: string | null; focus: string | null; fresh: boolean }[]>`
-    select call_brief as brief,focus_record_id as focus,not exists(select 1 from job_runs r
+  const [job] = await tx<
+    { summary: string | null; brief: string | null; focus: string | null; fresh: boolean }[]
+  >`
+    select conversation_summary->>'text' as summary,call_brief as brief,focus_record_id as focus,not exists(select 1 from job_runs r
         where r.workspace_id=j.workspace_id and r.job_id=j.id and r.kind='run') as fresh
     from jobs j where workspace_id=${workspaceId} and id=${jobId}`;
   if (!job) return [];
@@ -239,6 +241,7 @@ export async function knownOnCall(
       .filter(({ kind }) => kind === 'wakeup')
       .slice(0, 5)
       .map(({ at, reason }) => ({ planned: reason, at: at && localTime(at, timeZone) })),
+    ...(job.summary ? [{ earlierConversation: job.summary }] : []),
     ...(await values()),
   ];
 }

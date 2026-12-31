@@ -313,7 +313,7 @@ is next and the state. An open assignment shows:
 2. **Send a message** and **Stop**, while it is live;
 3. its conversations;
 4. what happened: runs, what members told it and what they answered;
-5. its notes, closed until opened.
+5. its saved conversation summary and its notes, each closed until opened.
 
 **Conversations**: the list of §6.2. A row opens the thread, chat or call and
 links to its assignment. There is no composer to the customer.

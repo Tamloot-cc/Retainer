@@ -1047,6 +1047,74 @@ describe('continuity', () => {
     ]);
   });
 
+  it.each([true, false])(
+    'remembers a request three months later with compaction success=%s',
+    async (success) => {
+      const w = await agentWorld(db);
+      const { id, threadId } = await withThread(w);
+      const old = 'Please use the reference ORCHID on every future report.';
+      const now = Date.now();
+      for (let day = 0; day < 90; day++) {
+        w.mail.incoming.push({
+          threadId,
+          eventId: randomUUID(),
+          from: 'sender@example.test',
+          at: new Date(now - (90 - day) * 86_400_000),
+          title: 'Report',
+          text: day === 0 ? old : `Report ${day}. ${'All on schedule. '.repeat(100)}`,
+        });
+      }
+      await w.deliver({ threadId, from: DANA, text: 'What reference should appear today?' });
+      const session = required(await w.claim(id));
+      await session.open();
+      if (session.load.pending || session.load.ended) throw new Error('expected open');
+      const compact = required(session.load.compact);
+      expect(compact.input).toContain(old);
+      expect(compact.input).not.toContain('Report 89.');
+      const step = {
+        number: 1,
+        calls: [],
+        seq: '0',
+        summary: success
+          ? { ...compact.cursor, text: 'Standing instruction: use ORCHID for reports.' }
+          : null,
+        usage: { inputTokens: 2000, outputTokens: 100 },
+      };
+      await Promise.all([w.runtime.save(session.lease, step), w.runtime.save(session.lease, step)]);
+      const [charge] =
+        await w.owner`select count(*)::int as n,sum(model_usd) as cost from job_decisions where run_id=${session.lease.runId}`;
+      expect(charge?.n).toBe(1);
+      expect(Number(charge?.cost)).toBeGreaterThan(0);
+      await session.open();
+      if (session.load.pending || session.load.ended) throw new Error('expected reloaded');
+      expect(session.load.compact).toBeUndefined();
+      expect(session.load.context).toContain('Report 89.');
+      expect(session.load.context).not.toContain(old);
+      expect(session.load.context).toContain(success ? 'use ORCHID' : 'history_read');
+      const detail = await w.agents.getAssignment(w.caller, id);
+      expect(detail.conversationSummary).toBe(step.summary?.text ?? null);
+      if (success) {
+        const reference = required(/use (\w+) for reports/.exec(session.load.context)?.[1]);
+        await session.answer(call('notes_update', { notes: `Today's report: ${reference}` }));
+        expect((await w.agents.getAssignment(w.caller, id)).notes).toContain('ORCHID');
+        await session.answer(waitFor('reply'));
+        await w.deliver({ threadId, from: DANA, text: 'Please draft a second report.' });
+        const again = required(await w.claim(id));
+        await again.open();
+        if (again.load.pending || again.load.ended) throw new Error('expected a later run');
+        expect(again.load.compact).toBeUndefined();
+        expect(again.load.context).toContain('Standing instruction: use ORCHID for reports.');
+        expect(again.load.context).toContain('Please draft a second report.');
+        // A late edit to an already summarized email invalidates its digest.
+        required(w.mail.incoming[0]).text = 'The reference has changed.';
+        await again.open();
+        if (again.load.pending || again.load.ended) throw new Error('expected a revised history');
+        expect(again.load.compact?.input).toContain('The reference has changed.');
+        expect((await w.agents.getAssignment(w.caller, id)).conversationSummary).toBeNull();
+      }
+    },
+  );
+
   it('keeps a standing instruction in the prompt ninety days and many emails later', async () => {
     const w = await agentWorld(db);
     const agent = await w.agent({ limits: { days: 365, runs: 200, sends: 50, modelUsd: 50 } });

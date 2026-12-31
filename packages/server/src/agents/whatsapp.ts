@@ -283,7 +283,7 @@ export function messageText(message: {
   return [`[${name}]`, text].filter(Boolean).join(' ');
 }
 
-/** The newest messages of a chat, oldest first. */
+/** Every message of a chat, oldest first: compaction and history need the old ones too. */
 export async function chatMessages(
   tx: Tx,
   workspaceId: string,
@@ -298,8 +298,8 @@ export async function chatMessages(
     where c.workspace_id=${workspaceId} and c.number=${chat.number} and c.contact=${chat.person}
       and (${before ?? null}::timestamptz is null
         or date_trunc('milliseconds',m.sent_at)<=${before ?? null})
-    order by m.sent_at desc,m.id desc limit 300`;
-  return rows.reverse().map(({ kind, media, text, ...row }) => ({
+    order by m.sent_at,m.id`;
+  return rows.map(({ kind, media, text, ...row }) => ({
     ...row,
     text: messageText({ text, attachment: kind === 'attachment' ? { type: media } : null }),
   }));

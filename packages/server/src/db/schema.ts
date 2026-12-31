@@ -5890,6 +5890,8 @@ export const jobs = pgTable(
     finalDueAt: timestamptz('final_due_at'),
     finalRunId: uuid('final_run_id'),
     notes: jsonb('notes').notNull().default({}),
+    /** The saved summary of the conversation's older messages, with the cursor it covers. */
+    conversationSummary: jsonb('conversation_summary'),
     /** What an agent's assignment tells whoever answers if the person calls. */
     callBrief: text('call_brief'),
     timerGeneration: bigint('timer_generation', { mode: 'bigint' }).notNull().default(sql`0`),

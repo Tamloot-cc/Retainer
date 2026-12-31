@@ -1,6 +1,12 @@
 import { assignmentToolInputs } from '@retainer/shared';
 import { describe, expect, it } from 'vitest';
-import { type ContextParts, renderContext, renderEvent, tokens } from './context.js';
+import {
+  type ContextParts,
+  conversationWindow,
+  renderContext,
+  renderEvent,
+  tokens,
+} from './context.js';
 import { modelUsd } from './prices.js';
 
 const at = (day: number) => new Date(Date.UTC(2026, 11, day, 9, 0));
@@ -18,10 +24,14 @@ const parts = (changes: Partial<ContextParts> = {}): ContextParts => ({
     { id: 'r-about', title: 'Dana Levi', text: '{"jobTitle":"Patient"}' },
     { id: 'r-linked', title: 'Acme', text: '{"domain":"acme.com"}' },
   ],
-  conversation: [
-    { at: at(1), from: 'agent', title: 'Your visit', text: 'How did it go?' },
-    { at: at(2), from: 'thread', title: 'Re: your visit', text: 'It went well.' },
-  ],
+  conversation: conversationWindow(
+    [
+      { at: at(1), from: 'agent', title: 'Your visit', text: 'How did it go?' },
+      { at: at(2), from: 'thread', title: 'Re: your visit', text: 'It went well.' },
+    ],
+    null,
+    'UTC',
+  ),
   steps: [],
   events: ['Dana replied on the thread.'],
   now: at(3),
@@ -74,7 +84,7 @@ describe('the context of a run', () => {
         assignment: { ...base.assignment, lastEnding: null, instructions: null, notes: '' },
         openItems: [],
         records: [],
-        conversation: [],
+        conversation: conversationWindow([], null, 'UTC'),
       }),
     );
     expect(text).toContain('This is the first run.');
@@ -92,12 +102,142 @@ describe('the context of a run', () => {
       text: `message ${index + 1} ${'x'.repeat(400)}`,
     }));
     // Each message is about 110 tokens: the conversation's share holds three.
-    const text = renderContext(parts({ conversation }), { total: 100_000, conversation: 350 });
+    const text = renderContext(
+      parts({ conversation: conversationWindow(conversation, null, 'UTC') }),
+      { total: 100_000, conversation: 350 },
+    );
     expect(text).toContain('7 older message(s) left out for size. Read them with history_read.');
     expect(text).not.toContain('message 7 ');
     for (const kept of [8, 9, 10]) expect(text).toContain(`message ${kept} `);
     // Nothing else was cut for it.
     expect(text).toContain('### Acme (r-linked)');
+  });
+
+  it('can advance beyond an oversized first email without silently claiming the whole body', () => {
+    const compact = conversationWindow(
+      [
+        { at: at(1), from: 'thread', title: null, text: 'A'.repeat(256000) },
+        { at: at(2), from: 'thread', title: null, text: 'Newest message.' },
+      ],
+      null,
+      'UTC',
+    ).compact;
+    expect(compact?.cursor.count).toBe(1);
+    expect(compact?.input).toContain('cut for size');
+    expect(compact?.input.length).toBeLessThan(240000);
+  });
+
+  it('keeps a long newest reply word for word even past the target for recent messages', () => {
+    const reply = {
+      at: at(8),
+      from: 'thread' as const,
+      title: null,
+      text: `${'q'.repeat(64_000)} Correction at the end.`,
+    };
+    const messages = [
+      ...Array.from({ length: 6 }, (_, i) => ({
+        ...reply,
+        at: at(i + 1),
+        text: 'x'.repeat(16_000),
+      })),
+      reply,
+    ];
+    const first = conversationWindow(messages, null, 'UTC').compact;
+    if (!first) throw new Error('Expected compaction');
+    expect(first.cursor.count).toBe(6);
+    const saved = { ...first.cursor, text: 'Prior discussion.' };
+    const window = conversationWindow(messages, saved, 'UTC');
+    expect(window.compact).toBeUndefined();
+    expect(renderContext(parts({ conversation: window }))).toContain(reply.text);
+    expect(
+      conversationWindow([{ ...reply, text: 'A'.repeat(256000) }], null, 'UTC').compact,
+    ).toBeUndefined();
+  });
+
+  it('keeps the entire unread batch, including a long email followed by a short reply', () => {
+    const eventId = '11111111-1111-4111-8111-111111111111';
+    const incoming = {
+      at: at(7),
+      from: 'thread' as const,
+      title: null,
+      eventId,
+      text: `${'x'.repeat(64000)} Corrected requirement.`,
+    };
+    const thread = [
+      ...Array.from({ length: 6 }, (_, i) => ({
+        ...incoming,
+        at: at(i + 1),
+        eventId: 'old',
+        text: 'a'.repeat(16000),
+      })),
+      incoming,
+      { ...incoming, at: at(8), eventId: 'follow', text: 'Seen this?' },
+    ];
+    const events = [
+      {
+        kind: 'message' as const,
+        payload: { eventId },
+        seq: '1',
+        id: 'local',
+        received_at: at(7),
+        cause: [],
+        cause_depth: 0,
+      },
+    ];
+    const first = conversationWindow(thread, null, 'UTC', events);
+    if (!first.compact) throw new Error('Expected a long conversation');
+    expect(first.compact.cursor.count).toBe(6);
+    const saved = { ...first.compact.cursor, text: 'Older reports.' };
+    const recent = conversationWindow(thread, saved, 'UTC', events);
+    expect(recent.compact).toBeUndefined();
+    const prompt = renderContext(parts({ conversation: recent }));
+    expect(prompt).toContain(incoming.text);
+    expect(prompt).toContain('Seen this?');
+    const premature = conversationWindow(thread, null, 'UTC').compact;
+    if (!premature) throw new Error('Expected compaction before event delivery');
+    expect(
+      conversationWindow(thread, { ...premature.cursor, text: 'Outdated history.' }, 'UTC', events)
+        .previous,
+    ).toBe('');
+  });
+
+  it('extends a saved summary only on overflow, and notices a late import at a tied timestamp', () => {
+    const thread = Array.from({ length: 310 }, (_, i) => ({
+      at: at(1),
+      from: 'thread' as const,
+      title: null,
+      text: `Report ${i}: ${'x'.repeat(430)}`,
+    }));
+    const first = conversationWindow(thread, null, 'UTC').compact;
+    if (!first) throw new Error('Expected a long conversation');
+    const summary = { ...first.cursor, text: 'Keep the first instruction.' };
+    const reused = conversationWindow(thread, summary, 'UTC');
+    expect(reused.compact).toBeUndefined();
+    expect(reused.recent[0]).toContain(`Report ${summary.count}:`);
+    expect(reused.previous).toContain(summary.text);
+    expect(
+      conversationWindow([...thread, ...thread.slice(0, 1)], summary, 'UTC').previous,
+    ).toContain(summary.text);
+    const next = conversationWindow([...thread, ...thread], summary, 'UTC').compact;
+    expect(next?.input).toContain(summary.text);
+    expect(next?.input).toContain(`Report ${summary.count}:`);
+    expect(next?.cursor.count).toBeGreaterThan(summary.count);
+    const late = conversationWindow(
+      [{ at: at(1), from: 'thread', title: null, text: 'Late arrival.' }, ...thread],
+      summary,
+      'UTC',
+    );
+    const corrected = conversationWindow(
+      thread.map((item, index) =>
+        index === 0 ? { ...item, by: 'You wrote on WhatsApp, not delivered' } : item,
+      ),
+      summary,
+      'UTC',
+    );
+    expect(corrected.previous).toBe('');
+    expect(corrected.compact?.input).toContain('not delivered');
+    expect(late.previous).toBe('');
+    expect(late.compact?.input).toContain('Late arrival.');
   });
 
   it('cuts linked records after the messages, the about record last, and never the rest', () => {
@@ -109,7 +249,9 @@ describe('the context of a run', () => {
         { id: 'r-other', title: 'Globex', text: big },
       ],
     });
-    const fixed = tokens(renderContext(parts({ records: [], conversation: [] })));
+    const fixed = tokens(
+      renderContext(parts({ records: [], conversation: conversationWindow([], null, 'UTC') })),
+    );
     // Room for the fixed parts and one record.
     const text = renderContext(full, { total: fixed + 1100, conversation: 30_000 });
     expect(text).toContain('### Dana Levi (r-about)');

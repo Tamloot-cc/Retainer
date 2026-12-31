@@ -1187,6 +1187,7 @@ export class Agents {
         messages: await memberMessages(tx, ws, row.id),
         answers: await closedQuestions(tx, ws, row.id),
         addresses: live ? await addressViews(tx, ws, row.id) : [],
+        conversationSummary: row.conversation_summary?.text ?? null,
         callBrief: row.call_brief,
         liveCall: (await liveCall(tx, ws, row.id)) ?? null,
         actions: acts

@@ -206,7 +206,7 @@ export function registerAgentTools(server: McpServer, agents: Agents, caller: Ca
     'get_assignment',
     {
       description:
-        'Read an assignment: its state, notes, what it used of its limits, and openItems: the questions it asked, with their IDs and options, what it waits for, and unknownActions, sends whose result nobody knows. addresses lists the WhatsApp conversations it owns, and until when free text can be sent in each. For a test, test has how it ended or why it failed, and both are null while it runs. actions says what can be done next.',
+        'Read an assignment: its state, notes, conversationSummary (the saved history of older messages, or null), what it used of its limits, and openItems: the questions it asked, with their IDs and options, what it waits for, and unknownActions, sends whose result nobody knows. addresses lists the WhatsApp conversations it owns, and until when free text can be sent in each. For a test, test has how it ended or why it failed, and both are null while it runs. actions says what can be done next.',
       inputSchema: assignment,
       annotations: readOnly,
     },

@@ -2,6 +2,7 @@ import {
   type Actor,
   type AGENT_PHONE_CALL,
   type AgentWhatsAppTool,
+  type ConversationSummary,
   type JOB_CALL_OPERATION,
   type JOB_PAGE_LINK_OPERATION,
   JOB_RUNTIME_LIMITS,
@@ -282,6 +283,8 @@ export type JobView = {
   final_due_at: Date | null;
   final_run_id: string | null;
   notes: JobInput;
+  /** The saved summary of an assignment's older messages. */
+  conversation_summary: ConversationSummary | null;
   /** What an agent's voice is told when the assignment's person calls. */
   call_brief: string | null;
   timer_generation: string;

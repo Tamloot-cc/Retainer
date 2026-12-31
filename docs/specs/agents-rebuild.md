@@ -307,12 +307,15 @@ three months ago is still in front of the agent.
 **Long conversations.** The conversation is loaded whole while it fits.
 When it outgrows its share of the prompt, the runtime saves a summary of
 the older part on the assignment, with the last event it covers. Later runs
-reuse that summary and add the newer messages word for word. The summary is
+reuse that summary and add the newer messages word for word. The assignment
+page and `get_assignment` show the summary. Its cost counts against the
+assignment. When summarizing fails the agent sees how many messages are
+missing and how to retrieve them. The summary is
 rewritten only when the newer part grows too long again. Exact old wording
 stays reachable through the history tool. Coding agents call this
 compaction and do it in the harness, around the model. Here the assignment
-is the long session. It is built when the first assignment outgrows the
-prompt. Until then older messages are cut and stay reachable by tool.
+is the long session. The summary preserves preferences and commitments,
+with notes always loaded in full.
 
 **Order and size.** The prompt is put together in this order:
 
@@ -700,7 +703,7 @@ With the step that needs them:
 | 8 | **Events during a call** (step 3) | Built as suggested: they wait, and the run after the call handles them |
 | 9 | **Asking the text agent during a call.** A tool the speech model calls when the brief is not enough | Not built. Later, if real calls show the brief falling short |
 | 10 | **A member messaging over WhatsApp or email** | Not built. Members use the agent's page, the Assistant, MCP, the CLI and the SDK |
-| 11 | **Summary quality** (when compaction is built) | The agent's own model writes it, told to keep commitments and preferences. Notes are the safety net. The three-month case of §13 is the check |
+| 11 | **Summary quality** (built) | The agent's own model writes it, told to keep commitments and preferences. Notes are the safety net. The three-month case of §13 is the check |
 
 Product choices:
 

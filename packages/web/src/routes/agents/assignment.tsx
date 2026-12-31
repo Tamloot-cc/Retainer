@@ -181,6 +181,13 @@ function Contents({ assignment, agent }: { assignment: AssignmentDetail; agent: 
       ) : null}
       {assignment.test ? null : <Said assignment={assignment} timeZone={timeZone} />}
       <Story assignment={assignment} live={live} described={described} />
+      {assignment.conversationSummary ? (
+        <Disclosure summary={t`Conversation summary`}>
+          <p dir="auto" className="w-fit max-w-full whitespace-pre-wrap py-1 wrap-anywhere">
+            {assignment.conversationSummary}
+          </p>
+        </Disclosure>
+      ) : null}
       {assignment.notes ? (
         <Disclosure summary={t`Its notes`}>
           <p dir="auto" className="w-fit max-w-full whitespace-pre-wrap py-1 wrap-anywhere">
