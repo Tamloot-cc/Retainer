@@ -24,11 +24,6 @@ import {
 } from '../agent-runtime/access.js';
 import { eraseAgentContent } from '../agent-runtime/erasure.js';
 import {
-  admitJobAgentParent,
-  jobAgentFenced,
-  jobAgentParentForSession,
-} from '../agent-runtime/job-tasks.js';
-import {
   completeTask,
   leaseTask,
   lockTaskForEnding,
@@ -61,7 +56,6 @@ import {
 import { lockWhatsAppLink } from '../agent-runtime/whatsapp.js';
 import type { AgentBinding, Caller } from '../caller.js';
 import { cancelTurn } from '../db/agent-cancellation.js';
-import { automationDecisionAudience } from '../db/automation-decisions.js';
 import { recheckElevation } from '../db/cli.js';
 import type { Sql } from '../db/client.js';
 import { admitStaff, staffAccessLost, staffIdentity, staffOwner } from '../db/platform-admin.js';
@@ -72,8 +66,6 @@ import type { RuntimeCatalog } from '../extension-runtime/availability.js';
 import type { ExtensionQueue } from '../extension-runtime/queue.js';
 import { installedTools, memberSendTool } from '../extensions/tools.js';
 import { requestHash } from '../idempotency.js';
-import { jobCliIdentity } from '../job-runtime/cli-access.js';
-import { lockPerson, recheckBrowserWrite } from '../memory/profiles.js';
 import { chatPage, lockPage } from '../pages/service.js';
 import { getSchema } from '../schema/compiled.js';
 import { chatContext, datePart, workspaceDate } from './context.js';
@@ -83,9 +75,6 @@ import {
   pinnedTools,
   pinsAgents,
   pinsBuilds,
-  pinsJobAuthoring,
-  pinsJobBatchReview,
-  pinsJobs,
   pinsPages,
   pinsReactions,
   type RetainerToolHost,
@@ -124,7 +113,7 @@ export type AgentConfig = {
   platformAdmin?: boolean;
   /** How long one tool request waits for an extension job; tests shorten it. */
   extensionWaitMs?: number | undefined;
-  jobs?: boolean | undefined;
+  assignments?: boolean | undefined;
   /** Agents of the rebuild are on, so a member's chat can build them. */
   agents?: boolean | undefined;
 };
@@ -235,13 +224,6 @@ export class AgentSessions {
     private readonly extensions: {
       catalog?: RuntimeCatalog | undefined;
       queue?: ExtensionQueue | undefined;
-      jobTool?:
-        | ((
-            binding: AgentBinding,
-            name: string,
-            input: unknown,
-          ) => Promise<RetainerToolResult | { pending: true }>)
-        | undefined;
       react?: ((turn: VerifiedTurn, input: unknown) => Promise<RetainerToolResult>) | undefined;
     } = {},
   ) {}
@@ -318,87 +300,11 @@ export class AgentSessions {
     )
       throw forbidden('An editor must open the chat beside an agent.');
     return inWorkspace(this.sql, caller.workspaceId, async (tx) => {
-      const [agent] = await tx`select 1 from job_plans
-        where workspace_id=${caller.workspaceId} and id=${id} and kind='agent' and status<>'archived'`;
+      const [agent] = await tx`select 1 from agents
+        where workspace_id=${caller.workspaceId} and id=${id} and status<>'archived'`;
       if (!agent) throw notFound('agent');
       const row = await this.insertChat(tx, caller, owned, 'web');
-      await tx`update agent_sessions set automation_plan_ids=array[${id}::uuid] where id=${row.id}`;
-      return { id: row.id, title: row.title, createdAt: row.created_at.toISOString() };
-    });
-  }
-
-  async automationChat(
-    caller: Caller,
-    id: string,
-    kind: 'plan' | 'voice_agent' | 'request' = 'plan',
-  ) {
-    const request = kind === 'request';
-    const owned = this.owner(caller);
-    if (
-      !owned.personId ||
-      caller.staff ||
-      caller.person?.check.kind !== 'session' ||
-      !caller.scopes.some((scope) => scope === 'write' || scope === 'admin')
-    )
-      throw forbidden('An editor must open the automation chat.');
-    return inWorkspace(this.sql, caller.workspaceId, async (tx) => {
-      await lockPerson(tx, caller);
-      const workspace = caller.workspaceId;
-      const [setup] = request
-        ? await tx<
-            { chat_id: string | null; plan_id: string | null; voice_id: string | null }[]
-          >`select a.chat_id,d.plan_id,a.voice_receipt->>'savedId' as voice_id from automation_requests a
-        left join job_drafts d on d.workspace_id=a.workspace_id and d.id=a.job_draft_id
-        where a.workspace_id=${workspace} and a.owner_id=${owned.personId} and a.id=${id} and a.journey and a.cancelled_at is null for update of a`
-        : [];
-      if (request && !setup) throw notFound('automation request');
-      // An agent and its own plan are one automation, edited in one chat.
-      const [pair] = request
-        ? []
-        : await tx<
-            { plan_id: string; agent_id: string }[]
-          >`select id as plan_id,agent_id from job_plans
-            where workspace_id=${workspace} and status<>'archived' and agent_id is not null
-              and ${kind === 'plan' ? tx`id=${id}` : tx`agent_id=${id}`}`;
-      const planId = request ? setup?.plan_id : kind === 'plan' ? id : pair?.plan_id;
-      const voiceId = request ? setup?.voice_id : kind === 'voice_agent' ? id : pair?.agent_id;
-      const [plan] = planId
-        ? await tx<
-            { chat_id: string | null; kind: string }[]
-          >`select chat_id,kind from job_plans where workspace_id=${workspace} and id=${planId} for update`
-        : [];
-      const [voice] = voiceId
-        ? await tx<
-            { chat_id: string | null }[]
-          >`select chat_id from voice_agents where workspace_id=${workspace} and id=${voiceId} for update`
-        : [];
-      if (!request && (kind === 'plan' ? plan?.kind !== 'shared' : !voice))
-        throw notFound('automation');
-      const primaryChat = pair
-        ? (voice?.chat_id ?? plan?.chat_id)
-        : (plan?.chat_id ?? voice?.chat_id ?? setup?.chat_id);
-      const [chat] = await tx<
-        SessionRow[]
-      >`select * from agent_sessions where workspace_id=${workspace}
-        and owner=${owned.owner} and status='open' and (id=${primaryChat ?? null}
-        or ${planId ?? null}::uuid=any(automation_plan_ids) or ${voiceId ?? null}::uuid=any(automation_voice_ids))
-        order by (id=${setup?.chat_id ?? primaryChat ?? null}) desc nulls last,created_at limit 1`;
-      const row = chat ?? (await this.insertChat(tx, caller, owned, 'web'));
-      if (plan && planId) {
-        await tx`update agent_sessions set automation_plan_ids=array_append(automation_plan_ids,${planId}::uuid)
-          where workspace_id=${workspace} and id=${row.id} and not (${planId}::uuid=any(automation_plan_ids))`;
-        await tx`update job_plans set chat_id=${row.id} where workspace_id=${workspace} and id=${planId ?? null}
-          and (chat_id is null or not exists(select 1 from agent_sessions where workspace_id=${workspace} and id=job_plans.chat_id and status='open'))`;
-      }
-      if (voice && voiceId) {
-        await tx`update agent_sessions set automation_voice_ids=array_append(automation_voice_ids,${voiceId}::uuid)
-          where workspace_id=${workspace} and id=${row.id} and not (${voiceId}::uuid=any(automation_voice_ids))`;
-        await tx`update voice_agents set chat_id=${row.id} where workspace_id=${workspace} and id=${voiceId ?? null}
-          and (chat_id is null or not exists(select 1 from agent_sessions where workspace_id=${workspace} and id=voice_agents.chat_id and status='open'))`;
-      }
-      if (request)
-        await tx`update automation_requests set chat_id=${row.id} where workspace_id=${workspace} and id=${id}`;
-      await recheckBrowserWrite(tx, caller);
+      await tx`update agent_sessions set agent_ids=array[${id}::uuid] where id=${row.id}`;
       return { id: row.id, title: row.title, createdAt: row.created_at.toISOString() };
     });
   }
@@ -417,11 +323,6 @@ export class AgentSessions {
       this.extensions.catalog,
       client === 'web' || client === 'whatsapp',
       client === 'cli' && !!caller.cli,
-      this.config.jobs === true &&
-        !this.config.keys &&
-        !caller.staff &&
-        ((client === 'web' && caller.person?.check.kind === 'session') ||
-          (client === 'cli' && !!jobCliIdentity(caller))),
       this.config.agents === true &&
         !!caller.person &&
         !caller.staff &&
@@ -887,7 +788,7 @@ export class AgentSessions {
         addedParts: [],
         channel: undefined,
         task: {
-          extension: task.caller_kind === 'extension',
+          extension: true,
           firstMessage: taskFirstMessage(task.input ?? undefined, day),
           outputSchema: task.output_schema,
           repaired: task.repaired,
@@ -914,51 +815,31 @@ export class AgentSessions {
     const [workspace] = await tx<{ name: string; settings: WorkspaceSettings }[]>`
       select name, settings from workspaces where id = ${session.workspace_id}`;
     const date = workspaceDate(new Date(), workspace?.settings.timeZone);
-    const plans = await tx<
-      { id: string; kind: string; name: string | null; note: string | null }[]
-    >`select p.id,p.kind,v.note,coalesce(v.name,(select l.name from job_plan_versions l
-        where l.workspace_id=p.workspace_id and l.plan_id=p.id order by l.number desc limit 1)) as name
-      from job_plans p
-      left join job_plan_versions v on v.workspace_id=p.workspace_id and v.id=p.active_version_id
-      where p.workspace_id=${session.workspace_id} and (p.chat_id=${session.id} or exists(
-        select 1 from agent_sessions s where s.workspace_id=p.workspace_id and s.id=${session.id} and p.id=any(s.automation_plan_ids)))`;
-    const automationContext = plans.map((plan) =>
-      plan.kind === 'agent'
-        ? `This chat is open beside the agent ${JSON.stringify(plan.name)} (agent ID ${plan.id}). "It" is this agent. Read get_guide("agents") and get_agent before changing it.`
-        : `Automation in this chat: ${plan.name ?? 'Draft'} (plan:${plan.id}). Read get_automation before changing it.${plan.note ? ` Latest version note: ${plan.note}` : ''}`,
+    const plans = await tx<{ id: string; name: string }[]>`select p.id,
+      coalesce(v.name,(select l.name from agent_versions l
+        where l.workspace_id=p.workspace_id and l.agent_id=p.id order by l.number desc limit 1)) as name
+      from agents p left join agent_versions v on v.workspace_id=p.workspace_id and v.id=p.active_version_id
+      join agent_sessions s on s.workspace_id=p.workspace_id and s.id=${session.id}
+      where p.workspace_id=${session.workspace_id} and p.id=any(s.agent_ids)`;
+    const agentContext = plans.map(
+      (agent) =>
+        `This chat is open beside the agent ${JSON.stringify(agent.name)} (agent ID ${agent.id}). Read get_guide("agents") and get_agent before changing it.`,
     );
-    const voices = await tx<
-      { id: string; name: string; note: string | null }[]
-    >`select a.id,a.name,v.note from voice_agents a left join voice_agent_versions v on v.workspace_id=a.workspace_id and v.id=a.active_version_id where a.workspace_id=${session.workspace_id} and (a.chat_id=${session.id} or exists(
-      select 1 from agent_sessions s where s.workspace_id=a.workspace_id and s.id=${session.id} and a.id=any(s.automation_voice_ids)))`;
-    for (const voice of voices)
-      automationContext.push(
-        `Automation in this chat: ${voice.name} (voice_agent:${voice.id}). Read get_automation before changing it.${voice.note ? ` Latest version note: ${voice.note}` : ''}`,
-      );
-    const [setup] = await tx<
-      { id: string; title: string }[]
-    >`select a.id,a.title from automation_requests a where a.workspace_id=${session.workspace_id}
-      and a.chat_id=${session.id} and a.owner_id=${session.person_id} and a.cancelled_at is null
-      and ${automationDecisionAudience(tx, session.person_id, false)} order by a.created_at desc limit 1`;
-    if (setup)
-      automationContext.push(
-        `Automation request ${setup.id} for ${setup.title}. Read get_automation_status before continuing.`,
-      );
     if (session.page_id) {
       const page = await chatPage(tx, session.page_id);
       if (page)
-        automationContext.push(
+        agentContext.push(
           `This chat is open beside the page ${JSON.stringify(page.title)} (page ID ${session.page_id}, draft revision ${page.revision}). The person sees each draft you save at once. Read it with get_page before changing it.`,
         );
     }
-    if (!first && session.last_date === date.day) return automationContext;
-    if (!first) return [datePart(date), ...automationContext];
+    if (!first && session.last_date === date.day) return agentContext;
+    if (!first) return [datePart(date), ...agentContext];
     const tools = session.tools as { name: string }[];
     const schema = await getSchema(tx, session.workspace_id);
     const names = (ids: string[]) =>
       ids.map((id) => schema.objectsById.get(id)?.name).filter((name): name is string => !!name);
     return [
-      ...automationContext,
+      ...agentContext,
       chatContext({
         ownerName:
           caller.person?.name ?? caller.actor.name?.replace(/^Retainer agent for /, '') ?? '',
@@ -968,11 +849,7 @@ export class AgentSessions {
         eventTypes: names(schema.eventTypeIds),
         date,
         client: session.client,
-        jobs: pinsJobs(tools),
-        jobAuthoring: pinsJobAuthoring(tools),
         agents: pinsAgents(tools),
-        automations: tools.some(({ name }) => name === 'prepare_automation'),
-        jobBatchReview: pinsJobBatchReview(tools),
         builds: pinsBuilds(tools),
         pages: pinsPages(tools),
         reactions: pinsReactions(tools),
@@ -1050,7 +927,6 @@ export class AgentSessions {
         agentCaller(tx, workspaceId, verified.access, verified.binding),
       );
     } catch (error) {
-      if (jobAgentFenced(error)) throw turnCancelled();
       if (error instanceof AppError) return toolError(error.code, error.message);
       throw error;
     }
@@ -1059,19 +935,6 @@ export class AgentSessions {
         this.extensions.react?.(verified, input.input) ??
         toolError('tool_unavailable', 'WhatsApp is not connected on this server')
       );
-    if (caller.agent?.task?.kind === 'job') {
-      if (!this.extensions.jobTool)
-        return toolError('tool_unavailable', 'the job tool broker is unavailable');
-      try {
-        return await this.extensions.jobTool(caller.agent, name, input.input ?? {});
-      } catch (error) {
-        if (error instanceof z.ZodError)
-          return toolError('invalid_job_request', 'the input does not match this job tool');
-        if (jobAgentFenced(error)) throw turnCancelled();
-        if (error instanceof AppError) return toolError(error.code, error.message);
-        throw error;
-      }
-    }
     // A dry run's task: its writes are reported,
     // not made, and it calls no extension tool.
     const dry = caller.agent?.task?.mode === 'dry';
@@ -1168,7 +1031,7 @@ export class AgentSessions {
           functionId: tool.functionId,
           input: call.input,
           dedupeKey,
-          // A task's tool jobs keep its parent's chain, so it still stops at
+          // A task's tool assignments keep its parent's chain, so it still stops at
           // 8 hops (§7.2); a chat's start one.
           ...(await toolCause(tx, binding)),
           expiresAt: until,
@@ -1220,20 +1083,6 @@ export class AgentSessions {
     const workspaceId = turnTokenWorkspace(token);
     const input = parse(reportBody, body);
     return inWorkspace(this.sql, workspaceId, async (tx) => {
-      const initial = await verifyTurnToken(tx, token, sessionId);
-      const jobParent =
-        initial.access.kind === 'task' && initial.live
-          ? await jobAgentParentForSession(tx, sessionId)
-          : undefined;
-      let jobFenced = false;
-      if (jobParent) {
-        try {
-          await admitJobAgentParent(tx, jobParent);
-        } catch (error) {
-          if (!jobAgentFenced(error)) throw error;
-          jobFenced = true;
-        }
-      }
       const verified = await verifyTurnToken(tx, token, sessionId, { lock: true });
       const { turn } = verified;
       if (verified.access.kind === 'whatsapp')
@@ -1303,11 +1152,10 @@ export class AgentSessions {
             values (${turn.workspace_id}, (now() at time zone 'utc')::date, ${subject}, 1)
             on conflict (workspace_id, day, subject) do update set steps = agent_days.steps + 1`;
       }
-      if (!verified.live || jobFenced)
+      if (!verified.live)
         return {
           action: 'stop' as const,
-          reason:
-            jobFenced || turn.status === 'cancelled' ? ('cancelled' as const) : ('stale' as const),
+          reason: turn.status === 'cancelled' ? ('cancelled' as const) : ('stale' as const),
         };
       // A task's limits are the whole task's: a job delivered again continues
       // the same session (§10.1).

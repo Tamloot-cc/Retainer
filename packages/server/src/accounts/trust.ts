@@ -122,7 +122,7 @@ export async function mailTrusted(
     recipient: person.email,
     subject: `${agent} can now act for you in Retainer`,
     body:
-      `${agent} can make decisions you ask for in ${where}, such as turning on automations and accepting changes.\n` +
+      `${agent} can make decisions you ask for in ${where}, such as activating agents and accepting changes.\n` +
       'If this was not you, turn it off or disconnect it in Your account.',
     link: `${origin}/app/account`,
   });

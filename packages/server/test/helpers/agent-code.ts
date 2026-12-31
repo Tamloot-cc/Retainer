@@ -142,10 +142,10 @@ export async function codeWorld(db: TestDatabase, options: Options = {}) {
   }
 
   /** As if the lease of a dead worker or role had run out. */
-  const expireLease = (assignmentId: string) => w.owner`update job_runs
+  const expireLease = (assignmentId: string) => w.owner`update assignment_runs
     set lease_until=clock_timestamp()-interval '1 second',
       effects_until=clock_timestamp()-interval '1 second'
-    where job_id=${assignmentId} and state='leased'`;
+    where assignment_id=${assignmentId} and state='leased'`;
   const callOf = async (assignmentId: string) =>
     required((await w.actions(assignmentId)).find((action) => action.kind === 'function'));
   return {

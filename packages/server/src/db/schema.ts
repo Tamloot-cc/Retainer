@@ -5,11 +5,7 @@ import type {
   ExtensionRunFieldStatus,
   FieldSettings,
   FieldType,
-  JobBulkPrepareInput,
-  JobBulkStartReceipt,
   JobPlanRules,
-  JobPreviewEvidence,
-  JobRecordActionConfig,
   ObjectClass,
   OrganizationRole,
   PageAnswer,
@@ -48,7 +44,6 @@ import {
   uniqueIndex,
   uuid,
 } from 'drizzle-orm/pg-core';
-import type { SetupProgress } from './automation-parts.js';
 
 // Constraints Drizzle cannot express live in the custom migration
 // drizzle/0001_security.sql: composite foreign keys that SET NULL a single
@@ -960,23 +955,6 @@ export const schemaChanges = pgTable(
 // Records
 // ---------------------------------------------------------------------------
 
-// Job requests set these transaction-local values from their admitted run.
-// Normal credentials and internal workspace work leave the fence disabled.
-// A scalar subquery lets Postgres parse the transaction's ID list once per query.
-const jobFenceIds = sql`(select string_to_array(current_setting('app.job_fence_ids', true), ',')::uuid[])::uuid[]`;
-const jobFencePolicy = (condition: ReturnType<typeof sql>) => {
-  const rule = sql`coalesce(current_setting('app.job_fence_active', true), '') <> '1' or (${condition})`;
-  return pgPolicy('job_family_fence', {
-    as: 'restrictive',
-    for: 'all',
-    to: 'retainer_app',
-    using: rule,
-    withCheck: rule,
-  });
-};
-const jobFenceRecord = (column: AnyPgColumn) =>
-  jobFencePolicy(sql`${column} = any(${jobFenceIds})`);
-
 export const records = pgTable(
   'records',
   {
@@ -1007,7 +985,6 @@ export const records = pgTable(
     privateToUser: uuid('private_to_user').references(() => users.id, { onDelete: 'cascade' }),
   },
   (t) => [
-    jobFenceRecord(t.id),
     unique('records_workspace_id_uq').on(t.workspaceId, t.id),
     tenantFk(
       'records_object_type_fk',
@@ -1038,7 +1015,7 @@ export const records = pgTable(
       .on(t.privateToUser, t.workspaceId, t.objectTypeId)
       .where(sql`${t.privateToUser} is not null`),
   ],
-);
+).enableRLS();
 
 /** Relations between records, one row per edge, derived from assertions. */
 export const recordLinks = pgTable(
@@ -1060,9 +1037,6 @@ export const recordLinks = pgTable(
     createdAt: createdAt(),
   },
   (t) => [
-    jobFencePolicy(
-      sql`${t.sourceRecordId} = any(${jobFenceIds}) and ${t.targetRecordId} = any(${jobFenceIds})`,
-    ),
     tenantFk('record_links_field_fk', [t.workspaceId, t.fieldId], [fields.workspaceId, fields.id]),
     tenantFk(
       'record_links_source_fk',
@@ -1092,7 +1066,7 @@ export const recordLinks = pgTable(
       t.sourceRecordId,
     ),
   ],
-);
+).enableRLS();
 
 export const IDENTIFIER_KINDS = ['email', 'phone', 'domain', 'value', 'linkedin'] as const;
 export type IdentifierKind = (typeof IDENTIFIER_KINDS)[number];
@@ -1121,7 +1095,6 @@ export const recordIdentifiers = pgTable(
     createdAt: createdAt(),
   },
   (t) => [
-    jobFenceRecord(t.recordId),
     tenantFk(
       'record_identifiers_record_fk',
       [t.workspaceId, t.recordId],
@@ -1142,7 +1115,7 @@ export const recordIdentifiers = pgTable(
       .where(sql`${t.kind} = 'phone'`),
     index('record_identifiers_record_idx').on(t.recordId, t.fieldId),
   ],
-);
+).enableRLS();
 
 // ---------------------------------------------------------------------------
 // Memory
@@ -1175,7 +1148,6 @@ export const eventRecords = pgTable(
     privateToUser: uuid('private_to_user'),
   },
   (t) => [
-    jobFenceRecord(t.recordId),
     primaryKey({ name: 'event_records_pk', columns: [t.recordId] }),
     unique('event_records_workspace_record_uq').on(t.workspaceId, t.recordId),
     tenantFk(
@@ -1192,7 +1164,7 @@ export const eventRecords = pgTable(
     // a record's history reads it once per attached event (7.2).
     index('event_records_record_time_idx').on(t.recordId, t.occurredAt),
   ],
-);
+).enableRLS();
 
 /**
  * Why a participant was not matched to a record (4.1, 6.2). `ambiguous`:
@@ -1235,7 +1207,6 @@ export const eventLinks = pgTable(
     privateToUser: uuid('private_to_user'),
   },
   (t) => [
-    jobFenceRecord(t.eventId),
     tenantFk('event_links_event_fk', [t.workspaceId, t.eventId], [records.workspaceId, records.id]),
     index('event_links_event_idx').on(t.eventId, t.position),
     index('event_links_record_idx').on(t.workspaceId, t.recordId, t.link),
@@ -1263,7 +1234,7 @@ export const eventLinks = pgTable(
       sql`${t.link} = 'participant' or (${t.handle} is null and ${t.role} is null and ${t.unmatchedReason} is null)`,
     ),
   ],
-);
+).enableRLS();
 
 /**
  * `retracted`: the source event was deleted, or an operator released a deleted
@@ -1322,14 +1293,6 @@ export const fieldAssertions = pgTable(
     privateToUser: uuid('private_to_user'),
   },
   (t) => [
-    jobFencePolicy(sql`${t.recordId} = any(${jobFenceIds}) and (
-      not exists (select 1 from fields where fields.id = ${t.fieldId} and fields.type = 'relation')
-      or not exists (
-        select 1 from jsonb_array_elements_text(case when jsonb_typeof(${t.value}) = 'array'
-          then ${t.value} else jsonb_build_array(${t.value}) end) as target(id)
-        where target.id is not null and not (target.id = any((select string_to_array(current_setting('app.job_fence_ids', true), ','))::text[]))
-      )
-    )`),
     unique('field_assertions_ws_id_uq').on(t.workspaceId, t.id),
     tenantFk(
       'field_assertions_record_fk',
@@ -1355,7 +1318,7 @@ export const fieldAssertions = pgTable(
       .on(t.workspaceId, t.createdAt)
       .where(sql`${t.status} = 'pending_review'`),
   ],
-);
+).enableRLS();
 
 /** A plain-language claim about a record. Superseded, never silently deleted. */
 export const facts = pgTable(
@@ -1391,7 +1354,6 @@ export const facts = pgTable(
     privateToUser: uuid('private_to_user'),
   },
   (t) => [
-    jobFenceRecord(t.recordId),
     unique('facts_workspace_id_uq').on(t.workspaceId, t.id),
     tenantFk('facts_record_fk', [t.workspaceId, t.recordId], [records.workspaceId, records.id]),
     // Every fact of a record, for merges and record deletion (4.2, 2.1).
@@ -1404,7 +1366,7 @@ export const facts = pgTable(
     // records_merged_into_idx.
     index('facts_superseded_by_idx').on(t.supersededBy).where(sql`${t.supersededBy} is not null`),
   ],
-);
+).enableRLS();
 
 /** What a fact rests on: an event record (optionally a quote) or other facts. */
 export const factSources = pgTable(
@@ -1425,9 +1387,6 @@ export const factSources = pgTable(
     privateToUser: uuid('private_to_user'),
   },
   (t) => [
-    jobFencePolicy(
-      sql`exists (select 1 from facts where facts.id = ${t.factId}) and (${t.sourceRecordId} is null or ${t.sourceRecordId} = any(${jobFenceIds})) and (${t.premiseFactId} is null or exists (select 1 from facts where facts.id = ${t.premiseFactId}))`,
-    ),
     tenantFk('fact_sources_fact_fk', [t.workspaceId, t.factId], [facts.workspaceId, facts.id]),
     tenantFk(
       'fact_sources_premise_fk',
@@ -1441,7 +1400,7 @@ export const factSources = pgTable(
       .on(t.premiseFactId)
       .where(sql`${t.premiseFactId} is not null`),
   ],
-);
+).enableRLS();
 
 /**
  * What people tell each other about a record (1.3): plain text, outside the
@@ -2767,7 +2726,6 @@ export const sourceRevisions = pgTable(
     providerRevision: text('provider_revision'),
     isCurrent: boolean('is_current').notNull().default(true),
     /** The import delivered this message to its thread's job, or the account sent it: no event trigger sees it. */
-    settledForJobs: boolean('settled_for_jobs').notNull().default(false),
     previousEventId: uuid('previous_event_id'),
     createdAt: createdAt(),
   },
@@ -2818,7 +2776,6 @@ export const eventBodies = pgTable(
     search: tsvector('search').notNull(),
   },
   (t) => [
-    jobFenceRecord(t.eventId),
     unique('event_bodies_ws_id_uq').on(t.workspaceId, t.eventId),
     tenantFk(
       'event_bodies_event_fk',
@@ -3054,7 +3011,7 @@ export const recordChanges = pgTable(
     causeDepth: integer('cause_depth'),
     mergedIntoId: uuid('merged_into_id'),
     /** Server-derived writer for assignment watch delivery and catch-up. */
-    writerJobId: uuid('writer_job_id'),
+    writerAssignmentId: uuid('writer_assignment_id'),
     /** On every change a merge made: the record it merged away. */
     mergedFromId: uuid('merged_from_id'),
     createdAt: timestamptz('created_at').notNull().default(sql`clock_timestamp()`),
@@ -3319,15 +3276,18 @@ export const aiUsage = pgTable(
   (t) => [
     index('ai_usage_installation_idx').on(t.workspaceId, t.installationId, t.createdAt),
     index('ai_usage_created_idx').on(t.createdAt),
-    check('ai_usage_kind', sql`${t.kind} in ('model', 'agent', 'voice_agent', 'notes', 'job')`),
+    check(
+      'ai_usage_kind',
+      sql`${t.kind} in ('model', 'agent', 'conversation', 'notes', 'assignment')`,
+    ),
     check(
       'ai_usage_caller',
       sql`(${t.kind} = 'notes')
-        or (${t.kind} = 'voice_agent' and ${t.customerConversationId} is not null)
+        or (${t.kind} = 'conversation' and ${t.customerConversationId} is not null)
         or (${t.kind} = 'agent' and ${t.agentSessionId} is not null and ${t.agentStepId} is not null)
         or (${t.kind} = 'model' and ${t.installationId} is not null and ${t.registrationId} is not null
           and ${t.releaseDigest} is not null and ${t.functionId} is not null and ${t.jobId} is not null)
-        or (${t.kind} = 'job' and ${t.jobId} is not null
+        or (${t.kind} = 'assignment' and ${t.jobId} is not null
           and num_nonnulls(${t.installationId}, ${t.registrationId}, ${t.releaseDigest}, ${t.functionId},
             ${t.agentSessionId}, ${t.agentTurnId}, ${t.agentStepId},
             ${t.userId}, ${t.customerConversationId}, ${t.recordingId}) = 0)`,
@@ -3382,7 +3342,7 @@ export const modelCalls = pgTable(
     check(
       'model_calls_owner_kind',
       sql`${t.ownerKind} in ('extension', 'notes')
-        or (${t.ownerKind} = 'job' and num_nonnulls(${t.releaseDigest}, ${t.functionId}) = 0)`,
+        or (${t.ownerKind} = 'assignment' and num_nonnulls(${t.releaseDigest}, ${t.functionId}) = 0)`,
     ),
     check(
       'model_calls_outcome',
@@ -3502,8 +3462,8 @@ export const deletionRequests = pgTable(
 ).enableRLS();
 
 /** Job model calls reserved per workspace and UTC day. */
-export const jobModelDays = pgTable(
-  'job_model_days',
+export const assignmentModelDays = pgTable(
+  'assignment_model_days',
   {
     workspaceId: workspaceId(),
     day: date('day').notNull(),
@@ -3511,8 +3471,8 @@ export const jobModelDays = pgTable(
   },
   (t) => [
     primaryKey({ columns: [t.workspaceId, t.day] }),
-    check('job_model_days_count', sql`${t.count} >= 0`),
-    tenantPolicy('job_model_days_workspace', t.workspaceId),
+    check('assignment_model_days_count', sql`${t.count} >= 0`),
+    tenantPolicy('assignment_model_days_workspace', t.workspaceId),
   ],
 ).enableRLS();
 
@@ -3534,8 +3494,7 @@ export const agentSessions = pgTable(
     owner: text('owner').notNull(),
     /** The person a chat works for, whose `me` memory it reaches. Null in key mode. */
     personId: uuid('person_id'),
-    automationPlanIds: uuid('automation_plan_ids').array().notNull().default([]),
-    automationVoiceIds: uuid('automation_voice_ids').array().notNull().default([]),
+    agentIds: uuid('agent_ids').array().notNull().default([]),
     /** The page a chat was opened beside. No foreign key: the chat outlives it. */
     pageId: uuid('page_id'),
     title: text('title').notNull().default(''),
@@ -3753,15 +3712,9 @@ export const agentTasks = pgTable(
     workspaceId: workspaceId(),
     /** Idempotency key scoped to the workspace and derived from the parent. */
     taskKey: text('task_key').notNull(),
-    callerKind: text('caller_kind').notNull(),
     /** An extension caller: the invocation's job, and its installation. */
-    extensionJobId: uuid('extension_job_id'),
-    installationId: uuid('installation_id'),
-    /** A Jobs caller: the action's batch and the dispatch this task can complete. */
-    jobActionId: uuid('job_action_id'),
-    jobRunId: uuid('job_run_id'),
-    jobFence: bigint('job_fence', { mode: 'bigint' }),
-    jobDispatchNonce: uuid('job_dispatch_nonce'),
+    extensionJobId: uuid('extension_job_id').notNull(),
+    installationId: uuid('installation_id').notNull(),
     /** The caller's mode: `run` and `test` write; `dry` reports writes and calls no tool. */
     mode: text('mode').notNull(),
     /** `staged` (an extension's, until its invocation waits), `queued`, `running`, `completed`, `failed`, `cancelled`. */
@@ -3797,29 +3750,8 @@ export const agentTasks = pgTable(
       columns: [t.workspaceId, t.sessionId],
       foreignColumns: [agentSessions.workspaceId, agentSessions.id],
     }).onDelete('cascade'),
-    // Agent calls use batch intents. Their action's first run is immutable across fences.
-    foreignKey({
-      name: 'agent_tasks_job_action_fk',
-      columns: [t.workspaceId, t.jobRunId, t.jobActionId],
-      foreignColumns: [jobActions.workspaceId, jobActions.firstRunId, jobActions.id],
-    }).onDelete('cascade'),
-    unique('agent_tasks_job_dispatch_uq').on(t.workspaceId, t.jobRunId, t.jobActionId, t.jobFence),
     index('agent_tasks_due_idx').on(t.availableAt).where(sql`${t.state} in ('queued', 'running')`),
     index('agent_tasks_job_idx').on(t.workspaceId, t.extensionJobId),
-    check('agent_tasks_caller_kind', sql`${t.callerKind} in ('extension', 'job')`),
-    check(
-      'agent_tasks_caller',
-      sql`(
-        ${t.jobActionId} is null and ${t.jobRunId} is null
-        and ${t.jobFence} is null and ${t.jobDispatchNonce} is null
-          and ((${t.callerKind} = 'extension' and ${t.extensionJobId} is not null and ${t.installationId} is not null))
-      ) or (
-        ${t.callerKind} = 'job' and ${t.mode} = 'run'
-        and ${t.jobActionId} is not null and ${t.jobRunId} is not null
-        and ${t.jobFence} is not null and ${t.jobFence} > 0 and ${t.jobDispatchNonce} is not null
-        and ${t.extensionJobId} is null and ${t.installationId} is null
-      )`,
-    ),
     check('agent_tasks_mode', sql`${t.mode} in ('run', 'test', 'dry')`),
     check(
       'agent_tasks_state',
@@ -3841,7 +3773,7 @@ export const featureBuildDrafts = pgTable(
     reviewScope: text('review_scope').notNull(),
     preparingActor: jsonb('preparing_actor').$type<Actor>().notNull(),
     title: text('title').notNull(),
-    definition: jsonb('definition'),
+    definition: jsonb('definition').notNull(),
     target: jsonb('target'),
     receipt: jsonb('receipt'),
     createdAt: timestamptz('created_at').notNull().default(sql`clock_timestamp()`),
@@ -3878,7 +3810,6 @@ export const calendarEntries = pgTable(
     showAs: text('show_as').notNull(),
   },
   (t) => [
-    jobFenceRecord(t.recordId),
     unique('calendar_entries_tenant_uq').on(t.workspaceId, t.recordId),
     tenantFk(
       'calendar_entries_record_fk',
@@ -4072,7 +4003,6 @@ export const calendarEntryCalendars = pgTable(
     response: text('response'),
   },
   (t) => [
-    jobFenceRecord(t.recordId),
     primaryKey({ columns: [t.calendarId, t.recordId] }),
     tenantFk(
       'calendar_entry_calendars_calendar_fk',
@@ -4720,91 +4650,6 @@ export const recordingNotesDays = pgTable(
   ],
 ).enableRLS();
 
-export const voiceAgents = pgTable(
-  'voice_agents',
-  {
-    id: id(),
-    workspaceId: workspaceId(),
-    chatId: uuid('chat_id'),
-    name: text('name').notNull(),
-    activeVersionId: uuid('active_version_id'),
-    pauseReason: text('pause_reason'),
-    /** Channels a person turned off: no conversation starts and nothing is sent there. */
-    channelsOff: text('channels_off').array().notNull().default(sql`'{}'::text[]`),
-    createdAt: createdAt(),
-    updatedAt: updatedAt(),
-  },
-  (t) => [
-    check(
-      'voice_agents_channels_off',
-      sql`${t.channelsOff} <@ array['email','whatsapp','phone']::text[]`,
-    ),
-    unique('voice_agents_ws_id_uq').on(t.workspaceId, t.id),
-    index('voice_agents_version_idx').on(t.workspaceId, t.id, t.activeVersionId),
-    foreignKey({
-      name: 'voice_agents_active_version_fk',
-      columns: [t.workspaceId, t.id, t.activeVersionId],
-      foreignColumns: [
-        voiceAgentVersions.workspaceId,
-        voiceAgentVersions.agentId,
-        voiceAgentVersions.id,
-      ],
-    }),
-    tenantPolicy('voice_agents_workspace', t.workspaceId),
-  ],
-).enableRLS();
-
-export const voiceAgentVersions = pgTable(
-  'voice_agent_versions',
-  {
-    id: id(),
-    workspaceId: workspaceId(),
-    agentId: uuid('agent_id').notNull(),
-    definition: jsonb('definition').notNull(),
-    note: text('note'),
-    contracts: jsonb('contracts').notNull().default({}),
-    publishedBy: jsonb('published_by').$type<Actor>().notNull(),
-    createdAt: createdAt(),
-  },
-  (t): PgTableExtraConfigValue[] => [
-    unique('voice_agent_versions_ws_agent_id_uq').on(t.workspaceId, t.agentId, t.id),
-    tenantFk(
-      'voice_agent_versions_agent_fk',
-      [t.workspaceId, t.agentId],
-      [voiceAgents.workspaceId, voiceAgents.id],
-    ),
-    tenantPolicy('voice_agent_versions_workspace', t.workspaceId),
-  ],
-).enableRLS();
-
-export const voiceAgentProposals = pgTable(
-  'voice_agent_proposals',
-  {
-    id: id(),
-    workspaceId: workspaceId(),
-    agentId: uuid('agent_id').notNull(),
-    baseVersionId: uuid('base_version_id'),
-    definition: jsonb('definition').notNull(),
-    proposedBy: jsonb('proposed_by').$type<Actor>().notNull(),
-    proposedByStaff: boolean('proposed_by_staff').notNull().default(false),
-    publishedVersionId: uuid('published_version_id'),
-    withdrawnAt: timestamptz('withdrawn_at'),
-    expectedImpact: text('expected_impact'),
-    accessRequestedBy: jsonb('access_requested_by').$type<Actor>(),
-    accountDecisions: jsonb('account_decisions').notNull().default({}),
-    createdAt: createdAt(),
-  },
-  (t) => [
-    tenantFk(
-      'voice_agent_proposals_agent_fk',
-      [t.workspaceId, t.agentId],
-      [voiceAgents.workspaceId, voiceAgents.id],
-    ),
-    index('voice_agent_proposals_agent_idx').on(t.workspaceId, t.agentId, t.createdAt),
-    tenantPolicy('voice_agent_proposals_workspace', t.workspaceId),
-  ],
-).enableRLS();
-
 export const customerNumbers = pgTable(
   'customer_numbers',
   {
@@ -4848,79 +4693,28 @@ export const whatsappTemplates = pgTable(
   ],
 ).enableRLS();
 
-export const voiceAgentLines = pgTable(
-  'voice_agent_lines',
-  {
-    id: id(),
-    workspaceId: workspaceId(),
-    agentId: uuid('agent_id').notNull(),
-    numberId: uuid('number_id'),
-    slug: text('slug'),
-    createdBy: jsonb('created_by').$type<Actor>(),
-    detachedBy: jsonb('detached_by').$type<Actor>(),
-    detachedAt: timestamptz('detached_at'),
-    /** Members whose accounts the agent may use on this line, beyond those its version names. */
-    accountOwners: text('account_owners').array().notNull().default(sql`'{}'::text[]`),
-    createdAt: createdAt(),
-  },
-  (t) => [
-    unique('voice_agent_lines_ws_id_uq').on(t.workspaceId, t.id),
-    unique('voice_agent_lines_slug_uq').on(t.slug),
-    uniqueIndex('voice_agent_lines_number_uq').on(t.numberId).where(sql`${t.detachedAt} is null`),
-    index('voice_agent_lines_agent_idx').on(t.workspaceId, t.agentId),
-    index('voice_agent_lines_number_idx').on(t.workspaceId, t.numberId),
-    check('voice_agent_lines_address', sql`num_nonnulls(${t.numberId}, ${t.slug}) = 1`),
-    tenantFk(
-      'voice_agent_lines_agent_fk',
-      [t.workspaceId, t.agentId],
-      [voiceAgents.workspaceId, voiceAgents.id],
-    ),
-    tenantFk(
-      'voice_agent_lines_number_fk',
-      [t.workspaceId, t.numberId],
-      [customerNumbers.workspaceId, customerNumbers.id],
-    ),
-    tenantPolicy('voice_agent_lines_workspace', t.workspaceId),
-  ],
-).enableRLS();
-
 export const customerConversations = pgTable(
   'customer_conversations',
   {
     id: id(),
     workspaceId: workspaceId(),
-    agentId: uuid('agent_id'),
-    versionId: uuid('version_id'),
-    lineId: uuid('line_id'),
-    lineClosedToIngress: boolean('line_closed_to_ingress').notNull().default(false),
     providerCallSid: text('provider_call_sid'),
-    previewBy: jsonb('preview_by').$type<Actor>(),
-    previewDefinition: jsonb('preview_definition'),
-    testerPersonId: text('tester_person_id'),
-    testerStaff: jsonb('tester_staff').$type<{
-      userId: string;
-      sessionId: string;
-      grantId: string;
-    }>(),
-    channel: text('channel').notNull(),
     direction: text('direction').notNull().default('inbound'),
     /** A call an agent placed (outbound spec §9): whom, from which number, why, and for which job. */
-    calledRecordId: uuid('called_record_id'),
     fromNumberId: uuid('from_number_id'),
     goal: text('goal'),
-    jobId: uuid('job_id'),
-    jobActionId: uuid('job_action_id'),
+    assignmentId: uuid('assignment_id'),
+    assignmentActionId: uuid('assignment_action_id'),
     /**
      * A call of an agent (agents-rebuild-step-3 §6): the agent and version it was admitted on,
-     * and its lease in `job_runs`. `from_number_id` is then the workspace's number both ways.
+     * and its lease in `assignment_runs`. `from_number_id` is then the workspace's number both ways.
      */
-    planId: uuid('plan_id'),
-    planVersionId: uuid('plan_version_id'),
+    agentId: uuid('agent_id'),
+    agentVersionId: uuid('agent_version_id'),
     runId: uuid('run_id'),
     /** Why Retainer hung up: a mailbox answered, or a person stopped the job. */
     hangupReason: text('hangup_reason'),
     /** The call reached its job, so the change feed leaves its event alone. */
-    settledForJobs: boolean('settled_for_jobs').notNull().default(false),
     callerNumber: text('caller_number'),
     status: text('status').notNull(),
     admissionHash: text('admission_hash'),
@@ -4928,12 +4722,7 @@ export const customerConversations = pgTable(
     admissionExpiresAt: timestamptz('admission_expires_at').notNull(),
     deadline: timestamptz('deadline').notNull(),
     model: jsonb('model').notNull(),
-    scope: jsonb('scope'),
-    /** What the agent was told about the customer at its latest claim (voice agents spec §7). */
-    brief: jsonb('brief'),
-    textHistory: jsonb('text_history').notNull().default([]),
     turns: integer('turns').notNull().default(0),
-    slots: jsonb('slots').notNull().default({}),
     startedAt: timestamptz('started_at'),
     endedAt: timestamptz('ended_at'),
     finish: jsonb('finish'),
@@ -4945,38 +4734,21 @@ export const customerConversations = pgTable(
   },
   (t) => [
     unique('customer_conversations_ws_id_uq').on(t.workspaceId, t.id),
-    tenantFk(
-      'customer_conversations_agent_fk',
-      [t.workspaceId, t.agentId],
-      [voiceAgents.workspaceId, voiceAgents.id],
-    ),
-    foreignKey({
-      name: 'customer_conversations_version_fk',
-      columns: [t.workspaceId, t.agentId, t.versionId],
-      foreignColumns: [
-        voiceAgentVersions.workspaceId,
-        voiceAgentVersions.agentId,
-        voiceAgentVersions.id,
-      ],
-    }),
     uniqueIndex('customer_conversations_event_uq')
       .on(t.eventId)
       .where(sql`${t.eventId} is not null`),
-    foreignKey({
-      name: 'customer_conversations_line_fk',
-      columns: [t.workspaceId, t.lineId],
-      foreignColumns: [voiceAgentLines.workspaceId, voiceAgentLines.id],
-    }),
     uniqueIndex('customer_conversations_call_sid_uq')
       .on(t.providerCallSid)
       .where(sql`${t.providerCallSid} is not null`),
-    uniqueIndex('customer_conversations_job_action_uq')
-      .on(t.jobActionId)
-      .where(sql`${t.jobActionId} is not null`),
+    uniqueIndex('customer_conversations_assignment_action_uq')
+      .on(t.assignmentActionId)
+      .where(sql`${t.assignmentActionId} is not null`),
     index('customer_conversations_number_idx')
       .on(t.fromNumberId)
       .where(sql`${t.fromNumberId} is not null`),
-    index('customer_conversations_job_idx').on(t.jobId).where(sql`${t.jobId} is not null`),
+    index('customer_conversations_assignment_idx')
+      .on(t.assignmentId)
+      .where(sql`${t.assignmentId} is not null`),
     index('customer_conversations_outbound_idx')
       .on(t.workspaceId, t.callerNumber, t.createdAt)
       .where(sql`${t.direction} = 'outbound'`),
@@ -4987,149 +4759,27 @@ export const customerConversations = pgTable(
     ),
     check(
       'customer_conversations_outbound',
-      sql`(${t.direction} = 'outbound') = (${t.jobActionId} is not null) and (${t.direction} = 'inbound' or (num_nonnulls(${t.fromNumberId}, ${t.jobId}, ${t.callerNumber}) = 3 and (${t.planId} is not null or num_nonnulls(${t.calledRecordId}, ${t.goal}) = 2)))`,
+      sql`${t.direction} in ('inbound','outbound') and (${t.assignmentActionId} is null or
+        (${t.direction}='outbound' and num_nonnulls(${t.fromNumberId}, ${t.assignmentId}, ${t.callerNumber}, ${t.agentId})=4))`,
     ),
     check('customer_conversations_hangup', sql`${t.hangupReason} in ('machine','stopped')`),
     index('customer_conversations_phone_budget_idx')
       .on(t.createdAt)
       .where(sql`${t.providerCallSid} is not null or ${t.direction} = 'outbound'`),
-    index('customer_conversations_line_idx').on(t.workspaceId, t.lineId),
-    // One message conversation accepts new messages per sender on a line (spec §5.4).
-    uniqueIndex('customer_conversations_line_sender_uq')
-      .on(t.lineId, t.callerNumber)
-      .where(
-        sql`${t.channel} = 'text' and ${t.lineId} is not null and not ${t.lineClosedToIngress} and ${t.status} in ('waiting','ringing','open')`,
-      ),
-    // Message maintenance includes conversations that stopped accepting new messages.
-    index('customer_conversations_live_lines_idx')
-      .on(t.workspaceId, t.createdAt)
-      .where(sql`${t.lineId} is not null and ${t.status} in ('waiting','ringing','open')`),
-    // A sender's history on a line: hourly limits and missed conversations.
-    index('customer_conversations_sender_idx').on(
-      t.workspaceId,
-      t.lineId,
-      t.callerNumber,
-      t.createdAt,
-    ),
-    // The Conversations list, for the workspace and for one agent.
     index('customer_conversations_created_idx').on(t.workspaceId, t.createdAt, t.id),
-    index('customer_conversations_agent_created_idx').on(
-      t.workspaceId,
-      t.agentId,
-      t.createdAt,
-      t.id,
-    ),
-    index('customer_conversations_usage_idx').on(t.workspaceId, t.channel, t.createdAt),
-    index('customer_conversations_version_idx').on(t.workspaceId, t.agentId, t.versionId),
     check(
       'customer_conversations_status',
       sql`${t.status} in ('waiting','ringing','open','ended','logged','log_failed','missed')`,
     ),
-    check('customer_conversations_channel', sql`${t.channel} in ('voice','text')`),
-    check(
-      'customer_conversations_version',
-      sql`(${t.previewBy} is null and ${t.agentId} is not null and ${t.versionId} is not null and ${t.previewDefinition} is null) or (${t.previewBy} is not null and ${t.versionId} is null and ${t.previewDefinition} is not null) or (num_nonnulls(${t.previewBy}, ${t.agentId}, ${t.versionId}, ${t.previewDefinition}, ${t.lineId}) = 0 and ${t.fromNumberId} is not null and ${t.channel} = 'voice')`,
-    ),
-    // Only an assignment's call holds a lease. One nobody answered may have neither.
     check(
       'customer_conversations_lease',
-      sql`${t.runId} is null or num_nonnulls(${t.jobId}, ${t.planId}, ${t.planVersionId}) = 3`,
+      sql`${t.runId} is null or num_nonnulls(${t.assignmentId}, ${t.agentId}, ${t.agentVersionId}) = 3`,
     ),
     uniqueIndex('customer_conversations_run_uq').on(t.runId).where(sql`${t.runId} is not null`),
     tenantPolicy('customer_conversations_workspace', t.workspaceId),
   ],
 ).enableRLS();
 
-export const customerActionCalls = pgTable(
-  'customer_action_calls',
-  {
-    workspaceId: workspaceId(),
-    conversationId: uuid('conversation_id').notNull(),
-    key: text('key').notNull(),
-    name: text('name').notNull(),
-    input: jsonb('input').notNull(),
-    effect: text('effect').notNull(),
-    result: jsonb('result'),
-    jobId: uuid('job_id'),
-    touchedRecords: jsonb('touched_records').$type<string[]>().notNull().default([]),
-    createdAt: createdAt(),
-  },
-  (t) => [
-    primaryKey({ columns: [t.workspaceId, t.conversationId, t.key] }),
-    tenantFk(
-      'customer_action_calls_conversation_fk',
-      [t.workspaceId, t.conversationId],
-      [customerConversations.workspaceId, customerConversations.id],
-    ),
-    // What agents sent lately (`recentSends`). An index on `touched_records`
-    // would go unused: its operator is not leakproof, so row security runs first.
-    index('customer_action_calls_sends_idx')
-      .on(t.workspaceId, t.createdAt)
-      .where(sql`${t.effect}='send'`),
-    tenantPolicy('customer_action_calls_workspace', t.workspaceId),
-  ],
-).enableRLS();
-
-/** The WhatsApp inbox (spec §5.4). Browser previews keep their turns on the conversation. */
-export const customerMessages = pgTable(
-  'customer_messages',
-  {
-    id: id(),
-    workspaceId: workspaceId(),
-    conversationId: uuid('conversation_id').notNull(),
-    provider: text('provider').notNull(),
-    providerMessageId: text('provider_message_id').notNull(),
-    status: text('status').notNull().default('queued'),
-    text: text('text'),
-    reply: text('reply'),
-    attachment: boolean('attachment').notNull().default(false),
-    /** The attached file at the provider, and its MIME type. The file itself is not kept. */
-    mediaId: text('media_id'),
-    mediaType: text('media_type'),
-    /** Why the agent chose not to answer. */
-    noAnswer: text('no_answer'),
-    receivedAt: timestamptz('received_at').notNull().defaultNow(),
-    dueAt: timestamptz('due_at').notNull().defaultNow(),
-    leaseUntil: timestamptz('lease_until'),
-    generation: integer('generation').notNull().default(0),
-    /** When the message was last handed to the runtime, and when the runtime claimed it. */
-    dispatchedAt: timestamptz('dispatched_at'),
-    claimedAt: timestamptz('claimed_at'),
-    responseAttempts: integer('response_attempts').notNull().default(0),
-    deliveryAttempts: integer('delivery_attempts').notNull().default(0),
-  },
-  (t) => [
-    unique('customer_messages_provider_uq').on(t.provider, t.providerMessageId),
-    // Daily reply limits count messages handed out today.
-    index('customer_messages_dispatched_idx')
-      .on(t.workspaceId, t.dispatchedAt)
-      .where(sql`${t.dispatchedAt} is not null`),
-    index('customer_messages_due_idx')
-      .on(t.dueAt)
-      .where(sql`${t.status} in ('queued','processing','reply_ready','sending')`),
-    index('customer_messages_conversation_idx').on(
-      t.workspaceId,
-      t.conversationId,
-      t.receivedAt,
-      t.id,
-    ),
-    tenantFk(
-      'customer_messages_conversation_fk',
-      [t.workspaceId, t.conversationId],
-      [customerConversations.workspaceId, customerConversations.id],
-    ),
-    check(
-      'customer_messages_status',
-      sql`${t.status} in ('queued','processing','reply_ready','sending','sent','no_answer','failed','uncertain','expired')`,
-    ),
-    tenantPolicy('customer_messages_workspace', t.workspaceId),
-  ],
-).enableRLS();
-
-/**
- * One workspace number and one contact, for the WhatsApp page
- * (docs/specs/whatsapp-page-v0.md §3). Only `whatsapp-channel` writes here.
- */
 export const whatsappNumberChats = pgTable(
   'whatsapp_number_chats',
   {
@@ -5371,303 +5021,96 @@ export const agentWhatsAppReceipts = pgTable('agent_whatsapp_receipts', {
 });
 
 // Jobs are a separate lifecycle from extension queue items.
-const jobLiveStates = sql`('running','waiting','needs_you')`;
+const assignmentLiveStates = sql`('running','waiting','needs_you')`;
 
-export const jobPlans = pgTable(
-  'job_plans',
+export const agents = pgTable(
+  'agents',
   {
     id: id(),
     workspaceId: workspaceId(),
-    chatId: uuid('chat_id'),
-    kind: text('kind').notNull(),
     status: text('status').notNull().default('draft'),
-    ownerUserId: uuid('owner_user_id'),
-    /** The agent this plan belongs to: its work between conversations (automation-agents §9.2). */
-    agentId: uuid('agent_id'),
     activeVersionId: uuid('active_version_id'),
     /** An agent's newest version while its code is checked, and after the check refused it. */
     pendingVersionId: uuid('pending_version_id'),
-    feedPosition: bigint('feed_position', { mode: 'bigint' }),
-    feedError: text('feed_error'),
-    /** Jobs that began to fail with no settled run since; five pause the plan (jobs-upgrade §11.2). */
+    /** Jobs that began to fail with no settled run since; five pause the plan (assignments-upgrade §11.2). */
     failedStreak: integer('failed_streak').notNull().default(0),
-    operatorPauses: jsonb('operator_pauses')
-      .$type<{ at: string; actor: Actor; reason: string }[]>()
-      .notNull()
-      .default([]),
     /** Why a paused plan is paused: 'admin' or 'failures'. */
     pausedReason: text('paused_reason'),
-    /** Channels a person turned off. A plan that belongs to an agent follows the agent's. */
-    channelsOff: text('channels_off').array().notNull().default(sql`'{}'::text[]`),
-    stopOnRetirement: boolean('stop_on_retirement').notNull().default(false),
     createdBy: jsonb('created_by').$type<Actor>().notNull(),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },
   (t): PgTableExtraConfigValue[] => [
     unique().on(t.workspaceId, t.id),
-    unique().on(t.workspaceId, t.id, t.kind),
     foreignKey({
-      name: 'job_plans_active_version_fk',
+      name: 'agents_active_version_fk',
       columns: [t.workspaceId, t.id, t.activeVersionId],
-      foreignColumns: [jobPlanVersions.workspaceId, jobPlanVersions.planId, jobPlanVersions.id],
+      foreignColumns: [agentVersions.workspaceId, agentVersions.agentId, agentVersions.id],
     }),
     foreignKey({
-      name: 'job_plans_pending_version_fk',
+      name: 'agents_pending_version_fk',
       columns: [t.workspaceId, t.id, t.pendingVersionId],
-      foreignColumns: [jobPlanVersions.workspaceId, jobPlanVersions.planId, jobPlanVersions.id],
+      foreignColumns: [agentVersions.workspaceId, agentVersions.agentId, agentVersions.id],
     }),
-    tenantFk(
-      'job_plans_agent_fk',
-      [t.workspaceId, t.agentId],
-      [voiceAgents.workspaceId, voiceAgents.id],
-    ),
-    // An agent has one plan at a time. An archived one stays for its history.
-    uniqueIndex('job_plans_agent_uq')
-      .on(t.agentId)
-      .where(sql`${t.agentId} is not null and ${t.status}<>'archived'`),
-    index('job_plans_agent_idx').on(t.agentId).where(sql`${t.agentId} is not null`),
-    check('job_plans_agent_shared', sql`${t.agentId} is null or ${t.kind}='shared'`),
-    index('job_plans_active_version_idx')
+    index('agents_active_version_idx')
       .on(t.activeVersionId)
       .where(sql`${t.activeVersionId} is not null`),
-    index('job_plans_pending_version_idx')
+    index('agents_pending_version_idx')
       .on(t.pendingVersionId)
       .where(sql`${t.pendingVersionId} is not null`),
-    check('job_plans_pending_version', sql`${t.pendingVersionId} is null or ${t.kind}='agent'`),
     check(
-      'job_plans_kind',
-      sql`${t.kind} in ('shared','one_off','agent') and (${t.kind}='one_off')=(${t.ownerUserId} is not null)`,
-    ),
-    check(
-      'job_plans_status',
+      'agents_status',
       sql`${t.status} in ('draft','active','paused','archived')
         and (${t.status} not in ('active','paused') or ${t.activeVersionId} is not null)
-        and (${t.status}<>'paused' or ${t.kind} in ('shared','agent'))`,
+        `,
     ),
     check(
-      'job_plans_paused_reason',
+      'agents_paused_reason',
       sql`${t.pausedReason} is null or ${t.pausedReason} in ('admin','failures')`,
     ),
-    check(
-      'job_plans_channels_off',
-      sql`${t.channelsOff} <@ array['email','whatsapp','phone']::text[]`,
-    ),
-    check('job_plans_failed_streak', sql`${t.failedStreak}>=0`),
-    check('job_plans_retirement_stop', sql`not ${t.stopOnRetirement} or ${t.status}='archived'`),
-    tenantPolicy('job_plans_workspace', t.workspaceId),
+    check('agents_failed_streak', sql`${t.failedStreak}>=0`),
+    tenantPolicy('agents_workspace', t.workspaceId),
   ],
 ).enableRLS();
 
-export const jobPlanVersions = pgTable(
-  'job_plan_versions',
+export const agentVersions = pgTable(
+  'agent_versions',
   {
     id: id(),
     workspaceId: workspaceId(),
-    planId: uuid('plan_id').notNull(),
+    agentId: uuid('agent_id').notNull(),
     number: integer('number').notNull(),
     name: text('name').notNull(),
     description: text('description'),
-    goal: text('goal').notNull(),
-    completionCriteria: text('completion_criteria').notNull(),
-    /** A plan's program, whole or absent: an agent's version has `definition` in its place. */
-    source: text('source'),
-    sourceDigest: text('source_digest'),
-    sdkVersion: text('sdk_version'),
-    inputSchema: jsonb('input_schema').notNull(),
-    intentSteps: jsonb('intent_steps'),
     /** What an agent's version runs: instructions and the names of its functions. */
-    definition: jsonb('definition'),
+    definition: jsonb('definition').notNull(),
     /** The member who saved or last restored an agent's version: its triggers act for them. */
     memberUserId: uuid('member_user_id'),
-    grantCeiling: jsonb('grant_ceiling').notNull(),
     limits: jsonb('limits').notNull(),
-    recordAction: jsonb('record_action').$type<JobRecordActionConfig>(),
-    /** `stopWhen` and `sendGapHours` (jobs-upgrade §10). */
+    /** `stopWhen` and `sendGapHours` (assignments-upgrade §10). */
     rules: jsonb('rules').$type<JobPlanRules>(),
     validation: jsonb('validation').notNull().default({ status: 'pending' }),
-    note: text('note'),
-    consentedBy: uuid('consented_by'),
-    consentDigest: text('consent_digest'),
-    consentScope: jsonb('consent_scope'),
-    consentSourceId: uuid('consent_source_id'),
-    consentRequestedBy: jsonb('consent_requested_by').$type<Actor>(),
-    consentDeclinedAt: timestamptz('consent_declined_at'),
-    consentedAt: timestamptz('consented_at'),
-    consentWithdrawnAt: timestamptz('consent_withdrawn_at'),
-    approvedBy: jsonb('approved_by').$type<Actor>(),
-    approvedAt: timestamptz('approved_at'),
-    withdrawnBy: jsonb('withdrawn_by').$type<Actor>(),
-    withdrawnAt: timestamptz('withdrawn_at'),
     createdBy: jsonb('created_by').$type<Actor>().notNull(),
     createdAt: createdAt(),
   },
   (t) => [
-    unique().on(t.workspaceId, t.planId, t.id),
-    unique().on(t.workspaceId, t.planId, t.number),
+    unique().on(t.workspaceId, t.agentId, t.id),
+    unique().on(t.workspaceId, t.agentId, t.number),
     /** For the workers' poll: reading `validation` of every version would unpack its code. */
-    index('job_versions_pending_idx')
-      .on(t.workspaceId, t.planId)
-      .where(sql`${t.validation}->>'status'='pending' and ${t.withdrawnAt} is null`),
+    index('agent_versions_pending_idx')
+      .on(t.workspaceId, t.agentId)
+      .where(sql`${t.validation}->>'status'='pending'`),
     tenantFk(
-      'job_versions_plan_fk',
-      [t.workspaceId, t.planId],
-      [jobPlans.workspaceId, jobPlans.id],
+      'agent_versions_agent_fk',
+      [t.workspaceId, t.agentId],
+      [agents.workspaceId, agents.id],
     ),
-    check('job_version_number', sql`${t.number}>0`),
-    check(
-      'job_version_runs',
-      sql`num_nonnulls(${t.source},${t.sourceDigest},${t.sdkVersion},${t.intentSteps})
-        =case when ${t.definition} is null then 4 else 0 end`,
-    ),
-    check('job_version_name', sql`char_length(${t.name}) between 1 and 60`),
-    tenantPolicy('job_versions_workspace', t.workspaceId),
+    check('agent_version_number', sql`${t.number}>0`),
+    check('agent_version_name', sql`char_length(${t.name}) between 1 and 60`),
+    tenantPolicy('agent_versions_workspace', t.workspaceId),
   ],
 ).enableRLS();
 
-export const jobBulkReviews = pgTable(
-  'job_bulk_reviews',
-  {
-    id: id(),
-    workspaceId: workspaceId(),
-    planId: uuid('plan_id').notNull(),
-    versionId: uuid('version_id').notNull(),
-    requesterId: uuid('requester_id').notNull(),
-    input: jsonb('input').$type<JobBulkPrepareInput>().notNull(),
-    receipt: jsonb('receipt').$type<JobBulkStartReceipt>(),
-    expiresAt: timestamptz('expires_at')
-      .notNull()
-      .default(sql`clock_timestamp()+interval '30 minutes'`),
-    createdAt: createdAt(),
-  },
-  (t) => [
-    foreignKey({
-      name: 'job_bulk_reviews_version_fk',
-      columns: [t.workspaceId, t.planId, t.versionId],
-      foreignColumns: [jobPlanVersions.workspaceId, jobPlanVersions.planId, jobPlanVersions.id],
-    }).onDelete('cascade'),
-    index('job_bulk_reviews_version_idx').on(t.workspaceId, t.planId, t.versionId),
-    index('job_bulk_reviews_requester_idx')
-      .on(t.workspaceId, t.planId, t.requesterId, t.expiresAt)
-      .where(sql`${t.receipt} is null`),
-    tenantPolicy('job_bulk_reviews_workspace', t.workspaceId),
-  ],
-).enableRLS();
-
-export const jobDrafts = pgTable(
-  'job_drafts',
-  {
-    id: id(),
-    workspaceId: workspaceId(),
-    planId: uuid('plan_id').notNull(),
-    versionId: uuid('version_id').notNull(),
-    preparedBy: jsonb('prepared_by').$type<Actor>().notNull(),
-    memberId: uuid('member_id').notNull(),
-    identity: text('identity').notNull(),
-    authoringCredential: jsonb('authoring_credential'),
-    baseVersionId: uuid('base_version_id'),
-    createsPlan: boolean('creates_plan').notNull(),
-    predecessorId: uuid('predecessor_id'),
-    prepareKey: text('prepare_key'),
-    prepareHash: text('prepare_hash'),
-    startRequestId: uuid('start_request_id'),
-    startInput: jsonb('start_input'),
-    startAt: timestamptz('start_at'),
-    startZone: text('start_zone'),
-    focusRecordId: uuid('focus_record_id'),
-    startedJobId: uuid('started_job_id'),
-    proposedTriggers: jsonb('proposed_triggers').notNull().default([]),
-    appliedTriggers: jsonb('applied_triggers').notNull().default({}),
-    routingReview: jsonb('routing_review'),
-    cancelledAt: timestamptz('cancelled_at'),
-    createdAt: createdAt(),
-  },
-  (t) => [
-    foreignKey({
-      name: 'job_drafts_version_fk',
-      columns: [t.workspaceId, t.planId, t.versionId],
-      foreignColumns: [jobPlanVersions.workspaceId, jobPlanVersions.planId, jobPlanVersions.id],
-    }).onDelete('cascade'),
-    unique().on(t.versionId, t.workspaceId),
-    unique().on(t.workspaceId, t.predecessorId),
-    unique().on(t.workspaceId, t.identity, t.prepareKey),
-    check(
-      'job_drafts_start',
-      sql`(${t.startRequestId} is null)=(${t.startInput} is null) and
-        (${t.startRequestId} is not null or (${t.startedJobId} is null and ${t.focusRecordId} is null))`,
-    ),
-    check('job_drafts_prepare_key', sql`(${t.prepareKey} is null)=(${t.prepareHash} is null)`),
-    check(
-      'job_drafts_start_time',
-      sql`(${t.startAt} is null)=(${t.startZone} is null) and
-        (${t.startAt} is null or ${t.startRequestId} is not null)`,
-    ),
-    tenantPolicy('job_drafts_workspace', t.workspaceId),
-  ],
-).enableRLS();
-
-export const automationRequests = pgTable(
-  'automation_requests',
-  {
-    id: id(),
-    workspaceId: workspaceId(),
-    ownerId: uuid('owner_id').notNull(),
-    origin: jsonb('origin').$type<Actor>().notNull(),
-    title: text('title').notNull(),
-    intent: text('intent').notNull(),
-    revision: uuid('revision').notNull(),
-    target: jsonb('target'),
-    expectedRevision: text('expected_revision'),
-    control: jsonb('control'),
-    note: text('note'),
-    undo: jsonb('undo'),
-    unattendedWindowId: uuid('unattended_window_id'),
-    journey: boolean('journey').notNull().default(false),
-    undoneAt: timestamptz('undone_at'),
-    chatId: uuid('chat_id'),
-    controlPlanId: uuid('control_plan_id'),
-    jobSetup: jsonb('job_setup'),
-    voiceDraftId: uuid('voice_draft_id'),
-    voiceReceipt: jsonb('voice_receipt'),
-    jobDraftId: uuid('job_draft_id'),
-    bulkReviewId: uuid('bulk_review_id'),
-    /** The connection it came from, whose trust can take it live (agent-trust spec 11). */
-    connection: jsonb('connection'),
-    /** A phone number to answer, and a plan that calls with this voice agent, for once it is live. */
-    parts: jsonb('parts'),
-    /** The person's own yes to this revision: it goes live without the connection's trust. */
-    decision: jsonb('decision'),
-    /** What is left to do for each part, and what holds it (db/automation-parts.ts). */
-    progress: jsonb('progress').$type<SetupProgress>().notNull().default({}),
-    /** When the checker next tries to take it live. */
-    advanceAt: timestamptz('advance_at'),
-    advanceAttempts: integer('advance_attempts').notNull().default(0),
-    /** When a trusted connection took it live, and when its person was emailed. */
-    liveAt: timestamptz('live_at'),
-    notifiedAt: timestamptz('notified_at'),
-    cancelledAt: timestamptz('cancelled_at'),
-    createdAt: createdAt(),
-    updatedAt: updatedAt(),
-  },
-  (t) => [
-    unique().on(t.workspaceId, t.id, t.ownerId),
-    index('automation_requests_owner_idx').on(t.workspaceId, t.ownerId, t.updatedAt, t.id),
-    index('automation_requests_advance_idx')
-      .on(t.advanceAt)
-      .where(sql`${t.advanceAt} is not null and ${t.cancelledAt} is null`),
-    index('automation_requests_notify_idx')
-      .on(t.liveAt)
-      .where(sql`${t.liveAt} is not null and ${t.notifiedAt} is null`),
-    tenantPolicy('automation_requests_workspace', t.workspaceId),
-    pgPolicy('automation_requests_control', {
-      for: 'select',
-      to: 'retainer_control',
-      using: sql`${t.liveAt} is not null`,
-    }),
-  ],
-).enableRLS();
-
-/** "Can act for me" for one connected app, person and workspace (agent-trust spec 5). */
 export const agentTrust = pgTable(
   'agent_trust',
   {
@@ -5692,128 +5135,21 @@ export const agentTrust = pgTable(
   ],
 ).enableRLS();
 
-/** A pending access request is emailed once per exact candidate and owner. */
-export const automationAccessNotices = pgTable(
-  'automation_access_notices',
-  {
-    workspaceId: workspaceId(),
-    candidateId: uuid('candidate_id').notNull(),
-    ownerId: uuid('owner_id').notNull(),
-    kind: text('kind').notNull(),
-    createdAt: createdAt(),
-    queuedAt: timestamptz('queued_at'),
-  },
-  (t) => [
-    primaryKey({ columns: [t.workspaceId, t.candidateId, t.ownerId, t.kind] }),
-    check('automation_access_notices_kind_ck', sql`${t.kind} in ('job','voice')`),
-    index('automation_access_notices_due_idx').on(t.createdAt).where(sql`${t.queuedAt} is null`),
-    tenantPolicy('automation_access_notices_workspace', t.workspaceId),
-    pgPolicy('automation_access_notices_control', {
-      for: 'select',
-      to: 'retainer_control',
-      using: sql`true`,
-    }),
-  ],
-).enableRLS();
-
-export const automationRequestSteps = pgTable(
-  'automation_request_steps',
+export const agentTriggers = pgTable(
+  'agent_triggers',
   {
     id: id(),
     workspaceId: workspaceId(),
-    requestId: uuid('request_id').notNull(),
-    ownerId: uuid('owner_id').notNull(),
-    operation: text('operation').notNull(),
-    key: text('key').notNull(),
-    payloadDigest: text('payload_digest').notNull(),
-    revision: uuid('revision').notNull(),
-    actor: jsonb('actor').$type<Actor>().notNull(),
-    result: jsonb('result').notNull(),
-    createdAt: createdAt(),
-  },
-  (t) => [
-    unique().on(t.workspaceId, t.ownerId, t.operation, t.key),
-    foreignKey({
-      name: 'automation_request_steps_request_fk',
-      columns: [t.workspaceId, t.requestId, t.ownerId],
-      foreignColumns: [
-        automationRequests.workspaceId,
-        automationRequests.id,
-        automationRequests.ownerId,
-      ],
-    }).onDelete('cascade'),
-    index('automation_request_steps_revision_idx').on(
-      t.workspaceId,
-      t.requestId,
-      t.ownerId,
-      t.revision,
-      t.createdAt,
-    ),
-    tenantPolicy('automation_request_steps_workspace', t.workspaceId),
-  ],
-).enableRLS();
-
-export const jobPreviews = pgTable(
-  'job_previews',
-  {
-    id: id(),
-    workspaceId: workspaceId(),
-    planId: uuid('plan_id').notNull(),
-    versionId: uuid('version_id').notNull(),
-    requesterId: uuid('requester_id').notNull(),
-    oauthClient: text('oauth_client'),
-    focusRecordId: uuid('focus_record_id'),
-    input: jsonb('input'),
-    callSample: jsonb('call_sample'),
-    permissions: jsonb('permissions').$type<string[]>().notNull(),
-    status: text('status').notNull().default('queued'),
-    evidence: jsonb('evidence').$type<JobPreviewEvidence>(),
-    problems: jsonb('problems').$type<string[]>().notNull().default([]),
-    attemptId: uuid('attempt_id'),
-    attempts: integer('attempts').notNull().default(0),
-    availableAt: timestamptz('available_at').notNull().default(sql`clock_timestamp()`),
-    createdAt: createdAt(),
-  },
-  (t) => [
-    foreignKey({
-      name: 'job_previews_version_fk',
-      columns: [t.workspaceId, t.planId, t.versionId],
-      foreignColumns: [jobPlanVersions.workspaceId, jobPlanVersions.planId, jobPlanVersions.id],
-    }).onDelete('cascade'),
-    index('job_previews_version_idx').on(t.workspaceId, t.planId, t.versionId),
-    index('job_previews_due_idx')
-      .on(t.availableAt, t.workspaceId)
-      .where(sql`${t.status} in ('queued','running')`),
-    check(
-      'job_previews_status',
-      sql`${t.status} in ('queued','running','complete','incomplete','failed')`,
-    ),
-    check(
-      'job_previews_pending',
-      sql`(${t.status} in ('queued','running'))=(${t.input} is not null)`,
-    ),
-    check('job_previews_lease', sql`(${t.status}='running')=(${t.attemptId} is not null)`),
-    tenantPolicy('job_previews_workspace', t.workspaceId),
-  ],
-).enableRLS();
-
-export const jobTriggers = pgTable(
-  'job_triggers',
-  {
-    id: id(),
-    workspaceId: workspaceId(),
-    planId: uuid('plan_id').notNull(),
+    agentId: uuid('agent_id').notNull(),
     status: text('status').notNull().default('enabled'),
-    mode: text('mode').notNull(),
     sourceKind: text('source_kind').notNull(),
     sourceSpec: jsonb('source_spec').notNull(),
-    keyMode: text('key_mode'),
+    keyMode: text('key_mode').notNull(),
     /** An agent's trigger: its name in the definition, and what it does when it fires. */
-    name: text('name'),
-    action: jsonb('action').$type<Pick<AgentTrigger, 'do' | 'key'>>(),
+    name: text('name').notNull(),
+    action: jsonb('action').$type<Pick<AgentTrigger, 'do' | 'key'>>().notNull(),
     /** When an agent's trigger was turned on: nothing from before it starts work. */
     enabledAt: timestamptz('enabled_at').notNull().default(sql`clock_timestamp()`),
-    afterPosition: bigint('after_position', { mode: 'bigint' }),
     nextTickAt: timestamptz('next_tick_at'),
     dueAt: timestamptz('due_at'),
     blockedCode: text('blocked_code'),
@@ -5822,64 +5158,48 @@ export const jobTriggers = pgTable(
     updatedAt: updatedAt(),
   },
   (t) => [
-    unique().on(t.workspaceId, t.planId, t.id),
+    unique().on(t.workspaceId, t.agentId, t.id),
     tenantFk(
-      'job_triggers_plan_fk',
-      [t.workspaceId, t.planId],
-      [jobPlans.workspaceId, jobPlans.id],
+      'agent_triggers_agent_fk',
+      [t.workspaceId, t.agentId],
+      [agents.workspaceId, agents.id],
     ),
-    index('job_triggers_due_idx')
+    index('agent_triggers_due_idx')
       .on(t.workspaceId, t.dueAt)
       .where(sql`${t.status}='enabled' and ${t.dueAt} is not null`),
-    uniqueIndex('job_triggers_inbound_line_uq')
-      .on(t.workspaceId, sql`(${t.sourceSpec}->>'lineId')`)
-      .where(sql`${t.sourceKind}='inbound_call' and ${t.status}='enabled'`),
-    uniqueIndex('job_triggers_inbound_plan_uq')
-      .on(t.workspaceId, t.planId)
-      .where(sql`${t.sourceKind}='inbound_call' and ${t.status}='enabled'`),
-    // One agent in a workspace answers new email.
-    uniqueIndex('job_triggers_email_uq')
+    uniqueIndex('agent_triggers_email_uq')
       .on(t.workspaceId)
       .where(sql`${t.sourceKind}='email' and ${t.status}='enabled'`),
-    uniqueIndex('job_triggers_name_uq')
-      .on(t.workspaceId, t.planId, t.name)
+    uniqueIndex('agent_triggers_name_uq')
+      .on(t.workspaceId, t.agentId, t.name)
       .where(sql`${t.name} is not null and ${t.status}<>'disabled'`),
-    check('job_trigger_named', sql`(${t.name} is null)=(${t.action} is null)`),
-    check('job_trigger_status', sql`${t.status} in ('enabled','disabled','blocked')`),
+    check('agent_trigger_named', sql`(${t.name} is null)=(${t.action} is null)`),
+    check('agent_trigger_status', sql`${t.status} in ('enabled','disabled','blocked')`),
     check(
-      'job_trigger_mode',
-      sql`(${t.action} is not null and ${t.mode}='start' and ${t.keyMode} in ('record','occurrence')
-      and ${t.sourceKind} in ('record_change','schedule','email','whatsapp','phone')
-      and (${t.sourceKind} not in ('email','whatsapp','phone') or ${t.keyMode}='occurrence'))
-    or ${t.action} is null and ((${t.mode}='wake' and ${t.sourceKind}='record_event' and ${t.keyMode} is null)
-    or (${t.mode}='start' and ${t.keyMode} is not null and
-    ((${t.sourceKind}='schedule' and ${t.keyMode}=case when ${t.sourceSpec} ? 'records' then 'record' else 'occurrence' end)
-      or (${t.sourceKind}='record_change' and ${t.keyMode} in ('record','occurrence'))
-      or (${t.sourceKind} in ('record_event','inbound_call') and ${t.keyMode}='record' and ${t.sourceSpec} ? 'focus'))))`,
+      'agent_trigger_source',
+      sql`${t.keyMode} in ('record','occurrence')
+        and ${t.sourceKind} in ('record_change','schedule','email','whatsapp','phone')
+        and (${t.sourceKind} not in ('email','whatsapp','phone') or ${t.keyMode}='occurrence')`,
     ),
-    tenantPolicy('job_triggers_workspace', t.workspaceId),
+    tenantPolicy('agent_triggers_workspace', t.workspaceId),
   ],
 ).enableRLS();
 
-export const jobs = pgTable(
-  'jobs',
+export const assignments = pgTable(
+  'assignments',
   {
     id: id(),
     workspaceId: workspaceId(),
-    planId: uuid('plan_id').notNull(),
-    planKind: text('plan_kind').notNull(),
+    agentId: uuid('agent_id').notNull(),
     versionId: uuid('version_id').notNull(),
     keyMode: text('key_mode').notNull(),
-    focusRecordId: uuid('focus_record_id'),
+    aboutId: uuid('about_id'),
     input: jsonb('input').notNull(),
     state: text('state').notNull(),
     authority: jsonb('authority').notNull(),
     startedBy: jsonb('started_by').$type<Actor>().notNull(),
     startedAt: timestamptz('started_at').notNull().default(sql`clock_timestamp()`),
     expiresAt: timestamptz('expires_at').notNull(),
-    startAt: timestamptz('start_at'),
-    startZone: text('start_zone'),
-    missedStartAcknowledgedAt: timestamptz('missed_start_acknowledged_at'),
     limits: jsonb('limits').notNull(),
     modelFinish: jsonb('model_finish').$type<{ at: string; outcome: string }>(),
     takeoverNeededAt: timestamptz('takeover_needed_at'),
@@ -5913,91 +5233,85 @@ export const jobs = pgTable(
   },
   (t): PgTableExtraConfigValue[] => [
     unique().on(t.workspaceId, t.id),
-    unique().on(t.workspaceId, t.planId, t.id),
+    unique().on(t.workspaceId, t.agentId, t.id),
     foreignKey({
-      name: 'jobs_plan_fk',
-      columns: [t.workspaceId, t.planId, t.planKind],
-      foreignColumns: [jobPlans.workspaceId, jobPlans.id, jobPlans.kind],
+      name: 'assignments_agent_fk',
+      columns: [t.workspaceId, t.agentId],
+      foreignColumns: [agents.workspaceId, agents.id],
     }).onDelete('cascade'),
     foreignKey({
-      name: 'jobs_version_fk',
-      columns: [t.workspaceId, t.planId, t.versionId],
-      foreignColumns: [jobPlanVersions.workspaceId, jobPlanVersions.planId, jobPlanVersions.id],
+      name: 'assignments_version_fk',
+      columns: [t.workspaceId, t.agentId, t.versionId],
+      foreignColumns: [agentVersions.workspaceId, agentVersions.agentId, agentVersions.id],
     }),
     foreignKey({
-      name: 'jobs_focus_fk',
-      columns: [t.workspaceId, t.focusRecordId],
+      name: 'assignments_about_fk',
+      columns: [t.workspaceId, t.aboutId],
       foreignColumns: [records.workspaceId, records.id],
     }),
     foreignKey({
-      name: 'jobs_final_run_fk',
+      name: 'assignments_final_run_fk',
       columns: [t.workspaceId, t.id, t.finalRunId],
-      foreignColumns: [jobRuns.workspaceId, jobRuns.jobId, jobRuns.id],
+      foreignColumns: [assignmentRuns.workspaceId, assignmentRuns.assignmentId, assignmentRuns.id],
     }),
-    index('jobs_plan_idx').on(t.planId),
-    index('jobs_version_idx').on(t.versionId),
-    index('jobs_final_run_idx').on(t.finalRunId).where(sql`${t.finalRunId} is not null`),
-    uniqueIndex('jobs_live_focus_uq')
-      .on(t.workspaceId, t.planId, t.focusRecordId)
-      .where(sql`${t.keyMode}='record' and ${t.state} in ${jobLiveStates}`),
-    uniqueIndex('jobs_one_off_plan_uq')
-      .on(t.workspaceId, t.planId)
-      .where(sql`${t.planKind}='one_off'`),
-    index('jobs_focus_idx').on(t.workspaceId, t.focusRecordId, t.id),
-    index('jobs_ready_idx')
+    index('assignments_agent_idx').on(t.agentId),
+    index('assignments_version_idx').on(t.versionId),
+    index('assignments_final_run_idx').on(t.finalRunId).where(sql`${t.finalRunId} is not null`),
+    uniqueIndex('assignments_live_about_uq')
+      .on(t.workspaceId, t.agentId, t.aboutId)
+      .where(sql`${t.keyMode}='record' and ${t.state} in ${assignmentLiveStates}`),
+    index('assignments_about_idx').on(t.workspaceId, t.aboutId, t.id),
+    index('assignments_ready_idx')
       .on(t.workspaceId, t.nextRunAt, t.id)
       .where(sql`${t.nextRunAt} is not null`),
-    index('jobs_timer_idx').on(t.workspaceId, t.timerAt, t.id).where(sql`${t.timerAt} is not null`),
-    index('jobs_expiry_idx')
+    index('assignments_timer_idx')
+      .on(t.workspaceId, t.timerAt, t.id)
+      .where(sql`${t.timerAt} is not null`),
+    index('assignments_expiry_idx')
       .on(t.workspaceId, t.expiresAt, t.id)
-      .where(sql`${t.state} in ${jobLiveStates}`),
-    index('jobs_first_start_idx')
-      .on(t.startAt, t.workspaceId)
-      .where(
-        sql`${t.startAt} is not null and ${t.runsStarted}=0 and ${t.state} in ${jobLiveStates}`,
-      ),
+      .where(sql`${t.state} in ${assignmentLiveStates}`),
     check(
-      'job_state',
+      'assignment_state',
       sql`${t.state} in ('running','waiting','needs_you','done','stopped','expired')`,
     ),
     check(
-      'job_failing',
+      'assignment_failing',
       sql`(${t.failingSince} is not null)=(${t.endedAt} is null and ${t.stateReason} is not null)`,
     ),
-    check('job_terminal', sql`(${t.state} in ${jobLiveStates})=(${t.endedAt} is null)`),
     check(
-      'job_key_mode',
-      sql`${t.keyMode}='occurrence' or (${t.keyMode}='record' and ${t.focusRecordId} is not null)`,
+      'assignment_terminal',
+      sql`(${t.state} in ${assignmentLiveStates})=(${t.endedAt} is null)`,
     ),
-    check('job_timer_pair', sql`(${t.timerAt} is null)=(${t.timerReason} is null)`),
     check(
-      'jobs_start_time',
-      sql`(${t.startAt} is null)=(${t.startZone} is null) and
-        (${t.startAt} is null or ${t.planKind}='one_off')`,
+      'assignment_key_mode',
+      sql`${t.keyMode}='occurrence' or (${t.keyMode}='record' and ${t.aboutId} is not null)`,
     ),
-    check('job_counters', sql`${t.runsStarted}>=0 and ${t.sendCount}>=0 and ${t.failureStreak}>=0`),
-    tenantPolicy('jobs_workspace', t.workspaceId),
+    check('assignment_timer_pair', sql`(${t.timerAt} is null)=(${t.timerReason} is null)`),
+    check(
+      'assignment_counters',
+      sql`${t.runsStarted}>=0 and ${t.sendCount}>=0 and ${t.failureStreak}>=0`,
+    ),
+    tenantPolicy('assignments_workspace', t.workspaceId),
   ],
 ).enableRLS();
 
-export const jobTriggerOccurrences = pgTable(
-  'job_trigger_occurrences',
+export const agentTriggerOccurrences = pgTable(
+  'agent_trigger_occurrences',
   {
     id: id(),
     workspaceId: workspaceId(),
-    planId: uuid('plan_id').notNull(),
+    agentId: uuid('agent_id').notNull(),
     versionId: uuid('version_id').notNull(),
     triggerId: uuid('trigger_id').notNull(),
     /** Absent for an email, whose sender is looked up when the work starts. */
-    focusRecordId: uuid('focus_record_id'),
+    aboutId: uuid('about_id'),
     keyMode: text('key_mode').notNull(),
-    /** The event that started this occurrence, for an event start (jobs-upgrade §8). */
+    /** The event that started this occurrence, for an event start (assignments-upgrade §8). */
     eventId: uuid('event_id'),
     /**
      * Every enabled start trigger of the plan that could take this record when
      * it was captured, `trigger_id` first. The start path tries only these.
      */
-    triggerIds: uuid('trigger_ids').array().notNull().default(sql`'{}'::uuid[]`),
     cause: jsonb('cause').$type<string[]>().notNull(),
     causeDepth: integer('cause_depth').notNull(),
     capturedAt: timestamptz('captured_at').notNull().default(sql`clock_timestamp()`),
@@ -6005,25 +5319,25 @@ export const jobTriggerOccurrences = pgTable(
   },
   (t) => [
     foreignKey({
-      name: 'job_occurrences_version_fk',
-      columns: [t.workspaceId, t.planId, t.versionId],
-      foreignColumns: [jobPlanVersions.workspaceId, jobPlanVersions.planId, jobPlanVersions.id],
+      name: 'agent_occurrences_version_fk',
+      columns: [t.workspaceId, t.agentId, t.versionId],
+      foreignColumns: [agentVersions.workspaceId, agentVersions.agentId, agentVersions.id],
     }).onDelete('cascade'),
     foreignKey({
-      name: 'job_occurrences_trigger_fk',
-      columns: [t.workspaceId, t.planId, t.triggerId],
-      foreignColumns: [jobTriggers.workspaceId, jobTriggers.planId, jobTriggers.id],
+      name: 'agent_occurrences_trigger_fk',
+      columns: [t.workspaceId, t.agentId, t.triggerId],
+      foreignColumns: [agentTriggers.workspaceId, agentTriggers.agentId, agentTriggers.id],
     }).onDelete('cascade'),
     check(
-      'job_occurrence_subject',
-      sql`${t.focusRecordId} is not null or ${t.eventId} is not null`,
+      'assignment_occurrence_subject',
+      sql`${t.aboutId} is not null or ${t.eventId} is not null`,
     ),
-    index('job_occurrences_trigger_idx').on(t.workspaceId, t.planId, t.triggerId),
-    index('job_occurrences_version_idx').on(t.versionId),
-    index('job_occurrences_due_idx')
+    index('agent_occurrences_trigger_idx').on(t.workspaceId, t.agentId, t.triggerId),
+    index('agent_occurrences_version_idx').on(t.versionId),
+    index('agent_occurrences_due_idx')
       .on(t.workspaceId, t.capturedAt, t.id)
       .where(sql`${t.routedAt} is null`),
-    tenantPolicy('job_occurrences_workspace', t.workspaceId),
+    tenantPolicy('agent_occurrences_workspace', t.workspaceId),
   ],
 ).enableRLS();
 
@@ -6032,12 +5346,12 @@ export const jobTriggerOccurrences = pgTable(
  * per matching record (jobs-upgrade §7.2). The row holds the page cursor and
  * the counts, so a crash resumes from the cursor.
  */
-export const jobSweeps = pgTable(
-  'job_sweeps',
+export const agentTriggerSweeps = pgTable(
+  'agent_trigger_sweeps',
   {
     id: id(),
     workspaceId: workspaceId(),
-    planId: uuid('plan_id').notNull(),
+    agentId: uuid('agent_id').notNull(),
     triggerId: uuid('trigger_id').notNull(),
     tickAt: timestamptz('tick_at').notNull(),
     cursor: uuid('cursor'),
@@ -6052,29 +5366,31 @@ export const jobSweeps = pgTable(
   },
   (t) => [
     // Leads with the trigger foreign key, so a trigger delete finds its sweeps.
-    unique().on(t.workspaceId, t.planId, t.triggerId, t.tickAt),
+    unique().on(t.workspaceId, t.agentId, t.triggerId, t.tickAt),
     foreignKey({
-      name: 'job_sweeps_trigger_fk',
-      columns: [t.workspaceId, t.planId, t.triggerId],
-      foreignColumns: [jobTriggers.workspaceId, jobTriggers.planId, jobTriggers.id],
+      name: 'agent_trigger_sweeps_trigger_fk',
+      columns: [t.workspaceId, t.agentId, t.triggerId],
+      foreignColumns: [agentTriggers.workspaceId, agentTriggers.agentId, agentTriggers.id],
     }).onDelete('cascade'),
-    index('job_sweeps_plan_idx').on(t.workspaceId, t.planId, t.startedAt),
-    index('job_sweeps_open_idx').on(t.workspaceId, t.startedAt).where(sql`${t.finishedAt} is null`),
+    index('agent_trigger_sweeps_agent_idx').on(t.workspaceId, t.agentId, t.startedAt),
+    index('agent_trigger_sweeps_open_idx')
+      .on(t.workspaceId, t.startedAt)
+      .where(sql`${t.finishedAt} is null`),
     check(
-      'job_sweeps_counts',
+      'agent_trigger_sweeps_counts',
       sql`${t.matched}>=0 and ${t.started}>=0 and ${t.skippedLive}>=0 and ${t.skippedStop}>=0
         and ${t.skippedReentry}>=0 and ${t.capped}>=0`,
     ),
-    tenantPolicy('job_sweeps_workspace', t.workspaceId),
+    tenantPolicy('agent_trigger_sweeps_workspace', t.workspaceId),
   ],
 ).enableRLS();
 
-export const jobRuns = pgTable(
-  'job_runs',
+export const assignmentRuns = pgTable(
+  'assignment_runs',
   {
     id: id(),
     workspaceId: workspaceId(),
-    jobId: uuid('job_id').notNull(),
+    assignmentId: uuid('assignment_id').notNull(),
     /** `run` is a turn of the model or a routine. `call` is a phone call's own lease beside it. */
     kind: text('kind').notNull().default('run'),
     number: integer('number').notNull(),
@@ -6082,7 +5398,7 @@ export const jobRuns = pgTable(
     authority: jsonb('authority'),
     /** Whom a call reaches, as sends name them. Nothing is sent to them while it lasts. */
     targets: text('targets').array(),
-    /** The plan version this run used (jobs-upgrade §11.1). */
+    /** The plan version this run used (assignments-upgrade §11.1). */
     versionId: uuid('version_id'),
     state: text('state').notNull(),
     attempt: integer('attempt').notNull().default(1),
@@ -6094,10 +5410,6 @@ export const jobRuns = pgTable(
     claimedAt: timestamptz('claimed_at').notNull(),
     finishedAt: timestamptz('finished_at'),
     finalReason: text('final_reason'),
-    timerAtClaim: timestamptz('timer_at_claim'),
-    timerReasonAtClaim: text('timer_reason_at_claim'),
-    notesAtClaim: jsonb('notes_at_claim').notNull(),
-    focusAtClaim: uuid('focus_at_claim'),
     cause: jsonb('cause').$type<string[]>().notNull().default([]),
     causeDepth: integer('cause_depth').notNull().default(0),
     reportedEnding: jsonb('reported_ending'),
@@ -6114,31 +5426,38 @@ export const jobRuns = pgTable(
     seenChanges: jsonb('seen_changes').$type<Record<string, string>>().notNull().default({}),
   },
   (t) => [
-    unique().on(t.workspaceId, t.jobId, t.id),
-    unique().on(t.workspaceId, t.jobId, t.kind, t.number),
-    tenantFk('job_runs_job_fk', [t.workspaceId, t.jobId], [jobs.workspaceId, jobs.id]),
-    uniqueIndex('job_runs_open_uq')
-      .on(t.workspaceId, t.jobId)
+    unique().on(t.workspaceId, t.assignmentId, t.id),
+    unique().on(t.workspaceId, t.assignmentId, t.kind, t.number),
+    tenantFk(
+      'assignment_runs_assignment_fk',
+      [t.workspaceId, t.assignmentId],
+      [assignments.workspaceId, assignments.id],
+    ),
+    uniqueIndex('assignment_runs_open_uq')
+      .on(t.workspaceId, t.assignmentId)
       .where(sql`${t.kind}='run' and ${t.state} in ('leased','retry_due')`),
     // While it is there, the assignment is on the line and starts no run.
-    uniqueIndex('job_runs_live_call_uq')
-      .on(t.workspaceId, t.jobId)
+    uniqueIndex('assignment_runs_live_call_uq')
+      .on(t.workspaceId, t.assignmentId)
       .where(sql`${t.kind}='call' and ${t.state}='leased'`),
     check(
-      'job_run_kind',
+      'assignment_run_kind',
       sql`${t.kind} in ('run','call') and num_nonnulls(${t.authority}, ${t.targets})=case when ${t.kind}='call' then 2 else 0 end`,
     ),
-    index('job_runs_lease_idx')
-      .on(t.workspaceId, t.leaseUntil, t.jobId)
+    index('assignment_runs_lease_idx')
+      .on(t.workspaceId, t.leaseUntil, t.assignmentId)
       .where(sql`${t.state}='leased'`),
-    check('job_run_state', sql`${t.state} in ('leased','retry_due','settled','failed','fenced')`),
     check(
-      'job_run_lease',
+      'assignment_run_state',
+      sql`${t.state} in ('leased','retry_due','settled','failed','fenced')`,
+    ),
+    check(
+      'assignment_run_lease',
       sql`(${t.state}='leased')=(${t.leaseUntil} is not null and ${t.effectsUntil} is not null)`,
     ),
-    check('job_run_reason', sql`${t.finalReason} in ('time_limit','run_limit')`),
-    check('job_run_model', sql`${t.modelAnswers}>=0 and ${t.modelUsd}>=0`),
-    tenantPolicy('job_runs_workspace', t.workspaceId),
+    check('assignment_run_reason', sql`${t.finalReason} in ('time_limit','run_limit')`),
+    check('assignment_run_model', sql`${t.modelAnswers}>=0 and ${t.modelUsd}>=0`),
+    tenantPolicy('assignment_runs_workspace', t.workspaceId),
   ],
 ).enableRLS();
 
@@ -6147,12 +5466,12 @@ export const jobRuns = pgTable(
  * carried out (agents-rebuild §9). Its tool calls are `job_actions` rows,
  * reserved in the same transaction, so there is no second log of effects.
  */
-export const jobDecisions = pgTable(
-  'job_decisions',
+export const assignmentDecisions = pgTable(
+  'assignment_decisions',
   {
     id: id(),
     workspaceId: workspaceId(),
-    jobId: uuid('job_id').notNull(),
+    assignmentId: uuid('assignment_id').notNull(),
     runId: uuid('run_id').notNull(),
     number: integer('number').notNull(),
     message: text('message'),
@@ -6168,26 +5487,26 @@ export const jobDecisions = pgTable(
     createdAt: createdAt(),
   },
   (t) => [
-    unique().on(t.workspaceId, t.jobId, t.id),
+    unique().on(t.workspaceId, t.assignmentId, t.id),
     // An answer is one of its run: a retried save finds the first by this key.
     unique().on(t.workspaceId, t.runId, t.number),
-    check('job_decision_number', sql`${t.number}>0 and ${t.modelUsd}>=0`),
+    check('assignment_decision_number', sql`${t.number}>0 and ${t.modelUsd}>=0`),
     foreignKey({
-      name: 'job_decisions_run_fk',
-      columns: [t.workspaceId, t.jobId, t.runId],
-      foreignColumns: [jobRuns.workspaceId, jobRuns.jobId, jobRuns.id],
+      name: 'assignment_decisions_run_fk',
+      columns: [t.workspaceId, t.assignmentId, t.runId],
+      foreignColumns: [assignmentRuns.workspaceId, assignmentRuns.assignmentId, assignmentRuns.id],
     }).onDelete('cascade'),
-    index('job_decisions_run_idx').on(t.runId),
-    tenantPolicy('job_decisions_workspace', t.workspaceId),
+    index('assignment_decisions_run_idx').on(t.runId),
+    tenantPolicy('assignment_decisions_workspace', t.workspaceId),
   ],
 ).enableRLS();
 
-export const jobActions = pgTable(
-  'job_actions',
+export const assignmentActions = pgTable(
+  'assignment_actions',
   {
     id: id(),
     workspaceId: workspaceId(),
-    jobId: uuid('job_id').notNull(),
+    assignmentId: uuid('assignment_id').notNull(),
     firstRunId: uuid('first_run_id').notNull(),
     intentKey: text('intent_key').notNull(),
     kind: text('kind').notNull(),
@@ -6209,7 +5528,6 @@ export const jobActions = pgTable(
     pickedUpAt: timestamptz('picked_up_at'),
     extensionJobId: uuid('extension_job_id'),
     providerIdempotencyKey: text('provider_idempotency_key'),
-    providerDraftId: text('provider_draft_id'),
     providerMessageId: text('provider_message_id'),
     providerThreadId: text('provider_thread_id'),
     result: jsonb('result'),
@@ -6231,138 +5549,147 @@ export const jobActions = pgTable(
     finishedAt: timestamptz('finished_at'),
   },
   (t): PgTableExtraConfigValue[] => [
-    unique().on(t.workspaceId, t.jobId, t.id),
-    unique('job_actions_workspace_run_action_uq').on(t.workspaceId, t.firstRunId, t.id),
-    unique().on(t.workspaceId, t.jobId, t.intentKey),
-    unique().on(t.workspaceId, t.jobId, t.retryOf),
+    unique().on(t.workspaceId, t.assignmentId, t.id),
+    unique('assignment_actions_workspace_run_action_uq').on(t.workspaceId, t.firstRunId, t.id),
+    unique().on(t.workspaceId, t.assignmentId, t.intentKey),
+    unique().on(t.workspaceId, t.assignmentId, t.retryOf),
     unique().on(t.extensionJobId),
     foreignKey({
-      name: 'job_actions_run_fk',
-      columns: [t.workspaceId, t.jobId, t.firstRunId],
-      foreignColumns: [jobRuns.workspaceId, jobRuns.jobId, jobRuns.id],
+      name: 'assignment_actions_run_fk',
+      columns: [t.workspaceId, t.assignmentId, t.firstRunId],
+      foreignColumns: [assignmentRuns.workspaceId, assignmentRuns.assignmentId, assignmentRuns.id],
     }).onDelete('cascade'),
     foreignKey({
-      name: 'job_actions_retry_fk',
-      columns: [t.workspaceId, t.jobId, t.retryOf],
-      foreignColumns: [t.workspaceId, t.jobId, t.id],
+      name: 'assignment_actions_retry_fk',
+      columns: [t.workspaceId, t.assignmentId, t.retryOf],
+      foreignColumns: [t.workspaceId, t.assignmentId, t.id],
     }),
     foreignKey({
-      name: 'job_actions_decision_fk',
-      columns: [t.workspaceId, t.jobId, t.decisionId],
-      foreignColumns: [jobDecisions.workspaceId, jobDecisions.jobId, jobDecisions.id],
+      name: 'assignment_actions_decision_fk',
+      columns: [t.workspaceId, t.assignmentId, t.decisionId],
+      foreignColumns: [
+        assignmentDecisions.workspaceId,
+        assignmentDecisions.assignmentId,
+        assignmentDecisions.id,
+      ],
     }).onDelete('cascade'),
     foreignKey({
-      name: 'job_actions_parent_fk',
-      columns: [t.workspaceId, t.jobId, t.parentId],
-      foreignColumns: [t.workspaceId, t.jobId, t.id],
+      name: 'assignment_actions_parent_fk',
+      columns: [t.workspaceId, t.assignmentId, t.parentId],
+      foreignColumns: [t.workspaceId, t.assignmentId, t.id],
     }).onDelete('cascade'),
-    index('job_actions_decision_idx')
+    index('assignment_actions_decision_idx')
       .on(t.decisionId, t.position)
       .where(sql`${t.decisionId} is not null`),
-    index('job_actions_parent_idx').on(t.parentId).where(sql`${t.parentId} is not null`),
+    index('assignment_actions_parent_idx').on(t.parentId).where(sql`${t.parentId} is not null`),
     // What may have a result nobody knows. Lists of assignments look for it in every row.
-    index('job_actions_unsettled_idx')
-      .on(t.workspaceId, t.jobId)
+    index('assignment_actions_unsettled_idx')
+      .on(t.workspaceId, t.assignmentId)
       .where(
         sql`${t.status}='unknown' or (${t.status}='pending' and ${t.dispatchState}='submitted')`,
       ),
     check(
-      'job_action_origin',
+      'assignment_action_origin',
       sql`(${t.decisionId} is null)=(${t.position} is null) and
         (${t.parentId} is null)=(${t.step} is null) and
         num_nonnulls(${t.decisionId},${t.parentId},${t.retryOf})<=1`,
     ),
-    index('job_actions_waiting_function_idx')
+    index('assignment_actions_waiting_function_idx')
       .on(t.workspaceId, t.dispatchAt)
       .where(
         sql`${t.kind}='function' and ${t.status}='pending' and ${t.dispatchState}='submitted' and ${t.pickedUpAt} is null`,
       ),
-    index('job_actions_updates_idx')
+    index('assignment_actions_updates_idx')
       .on(t.workspaceId, t.finishedAt.desc(), t.id.desc())
       .where(
         sql`${t.kind}='agent_tool' and ${t.operation}='post_update' and ${t.status}='done' and not ${t.held} and ${t.finishedAt} is not null`,
       ),
-    index('job_actions_first_run_idx').on(t.firstRunId),
-    index('job_actions_provider_message_idx')
+    index('assignment_actions_first_run_idx').on(t.firstRunId),
+    index('assignment_actions_provider_message_idx')
       .on(t.workspaceId, t.providerMessageId)
       .where(sql`${t.providerMessageId} is not null`),
     check(
-      'job_action_kind',
-      sql`${t.kind} in ('record_write','model','tool','agent_call','call','whatsapp','page_link','function','agent_tool')`,
+      'assignment_action_kind',
+      sql`${t.kind} in ('model','tool','call','whatsapp','page_link','function','agent_tool')`,
     ),
-    check('job_action_status', sql`${t.status} in ('pending','done','failed','unknown')`),
+    check('assignment_action_status', sql`${t.status} in ('pending','done','failed','unknown')`),
     check(
-      'job_action_dispatch',
+      'assignment_action_dispatch',
       sql`(${t.dispatchState}='reserved' and ${t.dispatchNonce} is null) or
     (${t.dispatchState}='submitted' and ${t.dispatchNonce} is not null and ${t.dispatchRunId} is not null and ${t.dispatchFence} is not null)`,
     ),
     check(
-      'job_action_held',
+      'assignment_action_held',
       sql`not ${t.held} or (${t.dispatchState}='reserved' and ${t.status}='done' and
         num_nonnulls(${t.extensionJobId},${t.providerMessageId},${t.providerThreadId})=0)`,
     ),
-    tenantPolicy('job_actions_workspace', t.workspaceId),
+    tenantPolicy('assignment_actions_workspace', t.workspaceId),
   ],
 ).enableRLS();
 
-export const jobDeliveryReceipts = pgTable(
-  'job_delivery_receipts',
+export const assignmentDeliveryReceipts = pgTable(
+  'assignment_delivery_receipts',
   {
     id: id(),
     workspaceId: workspaceId(),
-    planId: uuid('plan_id').notNull(),
+    agentId: uuid('agent_id').notNull(),
     sourceKind: text('source_kind').notNull(),
     sourceScope: text('source_scope').notNull(),
     sourceId: text('source_id').notNull(),
     requestHash: text('request_hash').notNull(),
-    approvalCredentialRef: text('approval_credential_ref'),
     disposition: text('disposition').notNull(),
     ignoredReason: text('ignored_reason'),
-    resultJobId: uuid('result_job_id'),
+    resultAssignmentId: uuid('result_assignment_id'),
     resultActionId: uuid('result_action_id'),
     acceptedAt: timestamptz('accepted_at').notNull().default(sql`clock_timestamp()`),
   },
   (t) => [
-    unique().on(t.workspaceId, t.planId, t.id),
-    unique().on(t.workspaceId, t.planId, t.sourceKind, t.sourceScope, t.sourceId),
+    unique().on(t.workspaceId, t.agentId, t.id),
+    unique().on(t.workspaceId, t.agentId, t.sourceKind, t.sourceScope, t.sourceId),
     tenantFk(
-      'job_receipts_plan_fk',
-      [t.workspaceId, t.planId],
-      [jobPlans.workspaceId, jobPlans.id],
+      'assignment_receipts_agent_fk',
+      [t.workspaceId, t.agentId],
+      [agents.workspaceId, agents.id],
     ),
     foreignKey({
-      name: 'job_receipts_job_fk',
-      columns: [t.workspaceId, t.planId, t.resultJobId],
-      foreignColumns: [jobs.workspaceId, jobs.planId, jobs.id],
+      name: 'assignment_receipts_assignment_fk',
+      columns: [t.workspaceId, t.agentId, t.resultAssignmentId],
+      foreignColumns: [assignments.workspaceId, assignments.agentId, assignments.id],
     }),
     foreignKey({
-      name: 'job_receipts_action_fk',
-      columns: [t.workspaceId, t.resultJobId, t.resultActionId],
-      foreignColumns: [jobActions.workspaceId, jobActions.jobId, jobActions.id],
+      name: 'assignment_receipts_action_fk',
+      columns: [t.workspaceId, t.resultAssignmentId, t.resultActionId],
+      foreignColumns: [
+        assignmentActions.workspaceId,
+        assignmentActions.assignmentId,
+        assignmentActions.id,
+      ],
     }),
-    index('job_receipts_result_job_idx').on(t.resultJobId).where(sql`${t.resultJobId} is not null`),
-    index('job_receipts_result_action_idx')
+    index('assignment_receipts_result_assignment_idx')
+      .on(t.resultAssignmentId)
+      .where(sql`${t.resultAssignmentId} is not null`),
+    index('assignment_receipts_result_action_idx')
       .on(t.resultActionId)
       .where(sql`${t.resultActionId} is not null`),
     check(
-      'job_receipt_disposition',
+      'assignment_receipt_disposition',
       sql`${t.disposition} in ('started','delivered','ignored','active_job_conflict')`,
     ),
     check(
-      'job_receipts_ignored_reason',
+      'assignment_receipts_ignored_reason',
       sql`${t.ignoredReason} is null or ${t.disposition}='ignored'`,
     ),
-    tenantPolicy('job_receipts_workspace', t.workspaceId),
+    tenantPolicy('assignment_receipts_workspace', t.workspaceId),
   ],
 ).enableRLS();
 
-export const jobInbox = pgTable(
-  'job_inbox',
+export const assignmentInbox = pgTable(
+  'assignment_inbox',
   {
     id: id(),
     workspaceId: workspaceId(),
-    planId: uuid('plan_id').notNull(),
-    jobId: uuid('job_id').notNull(),
+    agentId: uuid('agent_id').notNull(),
+    assignmentId: uuid('assignment_id').notNull(),
     receiptId: uuid('receipt_id').notNull(),
     seq: bigint('seq', { mode: 'bigint' }).notNull(),
     kind: text('kind').notNull(),
@@ -6374,47 +5701,47 @@ export const jobInbox = pgTable(
     handledAt: timestamptz('handled_at'),
   },
   (t) => [
-    unique().on(t.workspaceId, t.jobId, t.seq),
-    unique().on(t.workspaceId, t.jobId, t.receiptId),
+    unique().on(t.workspaceId, t.assignmentId, t.seq),
+    unique().on(t.workspaceId, t.assignmentId, t.receiptId),
     foreignKey({
-      name: 'job_inbox_job_fk',
-      columns: [t.workspaceId, t.planId, t.jobId],
-      foreignColumns: [jobs.workspaceId, jobs.planId, jobs.id],
+      name: 'assignment_inbox_assignment_fk',
+      columns: [t.workspaceId, t.agentId, t.assignmentId],
+      foreignColumns: [assignments.workspaceId, assignments.agentId, assignments.id],
     }).onDelete('cascade'),
     foreignKey({
-      name: 'job_inbox_receipt_fk',
-      columns: [t.workspaceId, t.planId, t.receiptId],
+      name: 'assignment_inbox_receipt_fk',
+      columns: [t.workspaceId, t.agentId, t.receiptId],
       foreignColumns: [
-        jobDeliveryReceipts.workspaceId,
-        jobDeliveryReceipts.planId,
-        jobDeliveryReceipts.id,
+        assignmentDeliveryReceipts.workspaceId,
+        assignmentDeliveryReceipts.agentId,
+        assignmentDeliveryReceipts.id,
       ],
     }).onDelete('cascade'),
     foreignKey({
-      name: 'job_inbox_run_fk',
-      columns: [t.workspaceId, t.jobId, t.runId],
-      foreignColumns: [jobRuns.workspaceId, jobRuns.jobId, jobRuns.id],
+      name: 'assignment_inbox_run_fk',
+      columns: [t.workspaceId, t.assignmentId, t.runId],
+      foreignColumns: [assignmentRuns.workspaceId, assignmentRuns.assignmentId, assignmentRuns.id],
     }),
-    index('job_inbox_job_idx').on(t.jobId),
-    index('job_inbox_receipt_idx').on(t.receiptId),
-    index('job_inbox_run_idx').on(t.runId, t.seq).where(sql`${t.runId} is not null`),
-    index('job_inbox_pending_idx')
-      .on(t.workspaceId, t.jobId, t.seq)
+    index('assignment_inbox_assignment_idx').on(t.assignmentId),
+    index('assignment_inbox_receipt_idx').on(t.receiptId),
+    index('assignment_inbox_run_idx').on(t.runId, t.seq).where(sql`${t.runId} is not null`),
+    index('assignment_inbox_pending_idx')
+      .on(t.workspaceId, t.assignmentId, t.seq)
       .where(sql`${t.handledAt} is null and ${t.runId} is null`),
-    check('job_inbox_handled', sql`${t.handledAt} is null or ${t.runId} is not null`),
-    tenantPolicy('job_inbox_workspace', t.workspaceId),
+    check('assignment_inbox_handled', sql`${t.handledAt} is null or ${t.runId} is not null`),
+    tenantPolicy('assignment_inbox_workspace', t.workspaceId),
   ],
 ).enableRLS();
 
-export const jobThreads = pgTable(
-  'job_threads',
+export const assignmentThreads = pgTable(
+  'assignment_threads',
   {
     workspaceId: workspaceId(),
     provider: text('provider').notNull(),
     /** The member's connection, or the installation of a workspace-connected extension. */
     accountId: uuid('account_id').notNull(),
     providerThreadId: text('provider_thread_id').notNull(),
-    jobId: uuid('job_id').notNull(),
+    assignmentId: uuid('assignment_id').notNull(),
     /** The send that started or first answered it. Absent when an incoming email did. */
     firstActionId: uuid('first_action_id'),
     /** The account the thread is on, when no action names it. */
@@ -6424,28 +5751,36 @@ export const jobThreads = pgTable(
   (t) => [
     primaryKey({ columns: [t.workspaceId, t.provider, t.accountId, t.providerThreadId] }),
     foreignKey({
-      name: 'job_threads_action_fk',
-      columns: [t.workspaceId, t.jobId, t.firstActionId],
-      foreignColumns: [jobActions.workspaceId, jobActions.jobId, jobActions.id],
+      name: 'assignment_threads_action_fk',
+      columns: [t.workspaceId, t.assignmentId, t.firstActionId],
+      foreignColumns: [
+        assignmentActions.workspaceId,
+        assignmentActions.assignmentId,
+        assignmentActions.id,
+      ],
     }).onDelete('cascade'),
-    tenantFk('job_threads_job_fk', [t.workspaceId, t.jobId], [jobs.workspaceId, jobs.id]),
-    index('job_threads_first_action_idx').on(t.firstActionId),
-    index('job_threads_job_idx').on(t.jobId),
+    tenantFk(
+      'assignment_threads_assignment_fk',
+      [t.workspaceId, t.assignmentId],
+      [assignments.workspaceId, assignments.id],
+    ),
+    index('assignment_threads_first_action_idx').on(t.firstActionId),
+    index('assignment_threads_assignment_idx').on(t.assignmentId),
     check(
-      'job_thread_origin',
+      'assignment_thread_origin',
       sql`${t.firstActionId} is not null or ${t.accountBinding} is not null`,
     ),
-    tenantPolicy('job_threads_workspace', t.workspaceId),
+    tenantPolicy('assignment_threads_workspace', t.workspaceId),
   ],
 ).enableRLS();
 
 /** A time an assignment asked to be woken at. `jobs.timer_at` is the earliest pending one. */
-export const jobWakeups = pgTable(
-  'job_wakeups',
+export const assignmentWakeups = pgTable(
+  'assignment_wakeups',
   {
     id: id(),
     workspaceId: workspaceId(),
-    jobId: uuid('job_id').notNull(),
+    assignmentId: uuid('assignment_id').notNull(),
     at: timestamptz('at').notNull(),
     reason: text('reason').notNull(),
     /** The call that set it: the same call asked again gets the same wake-up. */
@@ -6455,25 +5790,29 @@ export const jobWakeups = pgTable(
     firedAt: timestamptz('fired_at'),
   },
   (t) => [
-    unique().on(t.workspaceId, t.jobId, t.id),
+    unique().on(t.workspaceId, t.assignmentId, t.id),
     unique().on(t.workspaceId, t.actionId),
-    tenantFk('job_wakeups_job_fk', [t.workspaceId, t.jobId], [jobs.workspaceId, jobs.id]),
-    index('job_wakeups_pending_idx')
-      .on(t.workspaceId, t.jobId, t.at)
+    tenantFk(
+      'assignment_wakeups_assignment_fk',
+      [t.workspaceId, t.assignmentId],
+      [assignments.workspaceId, assignments.id],
+    ),
+    index('assignment_wakeups_pending_idx')
+      .on(t.workspaceId, t.assignmentId, t.at)
       .where(sql`${t.cancelledAt} is null and ${t.firedAt} is null`),
-    check('job_wakeup_end', sql`${t.cancelledAt} is null or ${t.firedAt} is null`),
-    check('job_wakeup_reason', sql`char_length(${t.reason}) between 1 and 4000`),
-    tenantPolicy('job_wakeups_workspace', t.workspaceId),
+    check('assignment_wakeup_end', sql`${t.cancelledAt} is null or ${t.firedAt} is null`),
+    check('assignment_wakeup_reason', sql`char_length(${t.reason}) between 1 and 4000`),
+    tenantPolicy('assignment_wakeups_workspace', t.workspaceId),
   ],
 ).enableRLS();
 
 /** A record an assignment asked to be told about when it changes, or comes to match a condition. */
-export const jobWatches = pgTable(
-  'job_watches',
+export const assignmentWatches = pgTable(
+  'assignment_watches',
   {
     id: id(),
     workspaceId: workspaceId(),
-    jobId: uuid('job_id').notNull(),
+    assignmentId: uuid('assignment_id').notNull(),
     recordId: uuid('record_id').notNull(),
     /** A filter on the record, keyed by field key. Null fires on any change. */
     condition: jsonb('condition'),
@@ -6486,29 +5825,33 @@ export const jobWatches = pgTable(
     firedAt: timestamptz('fired_at'),
   },
   (t) => [
-    unique().on(t.workspaceId, t.jobId, t.id),
+    unique().on(t.workspaceId, t.assignmentId, t.id),
     unique().on(t.workspaceId, t.actionId),
-    tenantFk('job_watches_job_fk', [t.workspaceId, t.jobId], [jobs.workspaceId, jobs.id]),
+    tenantFk(
+      'assignment_watches_assignment_fk',
+      [t.workspaceId, t.assignmentId],
+      [assignments.workspaceId, assignments.id],
+    ),
     foreignKey({
-      name: 'job_watches_record_fk',
+      name: 'assignment_watches_record_fk',
       columns: [t.workspaceId, t.recordId],
       foreignColumns: [records.workspaceId, records.id],
     }).onDelete('cascade'),
-    index('job_watches_job_idx').on(t.workspaceId, t.jobId),
+    index('assignment_watches_assignment_idx').on(t.workspaceId, t.assignmentId),
     // Whole, not only the pending ones: deleting a record looks its watches up here too.
-    index('job_watches_record_idx').on(t.workspaceId, t.recordId),
-    check('job_watch_end', sql`${t.cancelledAt} is null or ${t.firedAt} is null`),
-    check('job_watch_reason', sql`char_length(${t.reason}) between 1 and 4000`),
-    tenantPolicy('job_watches_workspace', t.workspaceId),
+    index('assignment_watches_record_idx').on(t.workspaceId, t.recordId),
+    check('assignment_watch_end', sql`${t.cancelledAt} is null or ${t.firedAt} is null`),
+    check('assignment_watch_reason', sql`char_length(${t.reason}) between 1 and 4000`),
+    tenantPolicy('assignment_watches_workspace', t.workspaceId),
   ],
 ).enableRLS();
 
-export const jobQuestions = pgTable(
-  'job_questions',
+export const assignmentQuestions = pgTable(
+  'assignment_questions',
   {
     id: id(),
     workspaceId: workspaceId(),
-    jobId: uuid('job_id').notNull(),
+    assignmentId: uuid('assignment_id').notNull(),
     recordId: uuid('record_id'),
     recipientUserId: uuid('recipient_user_id').notNull(),
     question: text('question').notNull(),
@@ -6519,21 +5862,25 @@ export const jobQuestions = pgTable(
     closedAt: timestamptz('closed_at'),
   },
   (t) => [
-    tenantFk('job_questions_job_fk', [t.workspaceId, t.jobId], [jobs.workspaceId, jobs.id]),
+    tenantFk(
+      'assignment_questions_assignment_fk',
+      [t.workspaceId, t.assignmentId],
+      [assignments.workspaceId, assignments.id],
+    ),
     foreignKey({
-      name: 'job_questions_record_fk',
+      name: 'assignment_questions_record_fk',
       columns: [t.workspaceId, t.recordId],
       foreignColumns: [records.workspaceId, records.id],
     }),
-    index('job_questions_job_idx').on(t.workspaceId, t.jobId),
-    index('job_questions_record_idx').on(t.recordId).where(sql`${t.recordId} is not null`),
-    uniqueIndex('job_questions_open_uq')
-      .on(t.workspaceId, t.jobId)
+    index('assignment_questions_assignment_idx').on(t.workspaceId, t.assignmentId),
+    index('assignment_questions_record_idx').on(t.recordId).where(sql`${t.recordId} is not null`),
+    uniqueIndex('assignment_questions_open_uq')
+      .on(t.workspaceId, t.assignmentId)
       .where(sql`${t.closedAt} is null`),
-    index('job_questions_recipient_idx')
+    index('assignment_questions_recipient_idx')
       .on(t.workspaceId, t.recipientUserId, t.createdAt, t.id)
       .where(sql`${t.closedAt} is null`),
-    tenantPolicy('job_questions_workspace', t.workspaceId),
+    tenantPolicy('assignment_questions_workspace', t.workspaceId),
   ],
 ).enableRLS();
 

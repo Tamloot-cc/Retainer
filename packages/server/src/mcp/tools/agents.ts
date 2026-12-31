@@ -33,14 +33,14 @@ const assignment = z.strictObject({ assignmentId: z.uuid() });
 /**
  * Agents, assignments and runs (docs/specs/agents-rebuild-step-1.md §9): one
  * tool per operation of the REST routes, on the same service. They exist only
- * where RETAINER_AGENTS is on.
+ * where the worker and model are configured.
  */
 export function registerAgentTools(server: McpServer, agents: Agents, caller: Caller) {
   server.registerTool(
     'list_agents',
     {
       description:
-        'List the workspace’s agents, newest first: name, description, state (draft, on, paused or archived), and what they need: questionsForYou, unknownResults, failing, blockedTriggers and pendingCheck. An agent works on assignments by itself, over email, WhatsApp and the phone, until each one is done. Read get_guide("agents") before you build or change one. Voice agents and Jobs are in list_automations. recordAction is the button an agent shows on records of one type: with objectType you get the active agents that have one for that type, and start_assignment starts one with its goal, the record as about and key "record".',
+        'List the workspace’s agents, newest first: name, description, state (draft, on, paused or archived), and what they need: questionsForYou, unknownResults, failing, blockedTriggers and pendingCheck. An agent works on assignments by itself, over email, WhatsApp and the phone, until each one is done. Read get_guide("agents") before you build or change one. recordAction is the button an agent shows on records of one type: with objectType you get the active agents that have one for that type, and start_assignment starts one with its goal, the record as about and key "record".',
       inputSchema: paging.extend(agentFilterSchema.shape),
       annotations: readOnly,
     },

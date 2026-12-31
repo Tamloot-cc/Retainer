@@ -1,5 +1,4 @@
 import type { Undone } from '@retainer/shared';
-import type { Automations } from '../automations/service.js';
 import type { BuildSurface } from '../builds/service.js';
 import type { Caller } from '../caller.js';
 import { undoDashboardChange } from '../dashboards/service.js';
@@ -8,6 +7,7 @@ import { findSavedUndo } from '../db/saved-undo.js';
 import { inWorkspace } from '../db/tx.js';
 import { AppError } from '../errors.js';
 import { admitCaller } from '../extension-runtime/admission.js';
+import { savedAgentChanges } from '../reads/saved-changes.js';
 import { undoViewChange } from '../views/service.js';
 
 /**
@@ -15,9 +15,9 @@ import { undoViewChange } from '../views/service.js';
  * any result goes here, and the feature that made the change takes it back.
  */
 export async function undoChange(
-  { sql, automations }: { sql: Sql; automations?: Automations | undefined },
+  { sql }: { sql: Sql },
   caller: Caller,
-  surface: BuildSurface,
+  _surface: BuildSurface,
   id: string,
 ): Promise<Undone> {
   const saved = await inWorkspace(sql, caller.workspaceId, async (tx) => {
@@ -46,9 +46,23 @@ export async function undoChange(
       'There is no change to undo with this ID. It may be older than 30 days, or the item was changed again since.',
       { id },
     );
-  if (!automations) throw nothing();
-  const { summary } = await automations.undo(caller, surface, id).catch((error: unknown) => {
-    throw error instanceof AppError && error.status === 404 ? nothing() : error;
+  throw nothing();
+}
+
+export function agentChanges(sql: Sql, caller: Caller, _surface: BuildSurface) {
+  return inWorkspace(sql, caller.workspaceId, async (tx) => {
+    await admitCaller(tx, caller, false);
+    if (
+      !caller.person ||
+      caller.staff ||
+      caller.apiKey ||
+      !caller.scopes.some((scope) => scope === 'write' || scope === 'admin')
+    )
+      throw new AppError(
+        403,
+        'member_required',
+        'Sign in as a workspace editor to list saved changes.',
+      );
+    return { changes: await savedAgentChanges(tx, caller.workspaceId, caller.person.id) };
   });
-  return { undone: true, kind: 'automation', id, summary };
 }

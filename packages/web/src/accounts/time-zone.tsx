@@ -29,7 +29,7 @@ function zones() {
 export function TimeZoneSection() {
   const { t } = useLingui();
   const { session } = useWorkspace();
-  if (!session.jobsAvailable) return null;
+  if (!session.agentsAvailable) return null;
   return (
     <SettingsSection title={t`Time zone`} hint={t`Workspace schedules use this time zone.`}>
       <TimeZoneSetting />

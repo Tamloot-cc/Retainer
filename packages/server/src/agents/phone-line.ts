@@ -5,20 +5,20 @@ import type {
   CustomerFinish,
 } from '@retainer/shared';
 import { isRuntimeCredential } from '../agent-runtime/tokens.js';
-import type { Sql } from '../db/client.js';
-import { inWorkspace, lockSchemaShared, type Tx } from '../db/tx.js';
-import { AppError } from '../errors.js';
-import { extendCallLease } from '../job-runtime/call-lease.js';
-import { lockJobConfiguration } from '../job-runtime/delivery.js';
-import type { JobLease } from '../job-runtime/types.js';
+import { extendCallLease } from '../assignment-runtime/call-lease.js';
+import { lockJobConfiguration } from '../assignment-runtime/delivery.js';
+import type { AssignmentLease } from '../assignment-runtime/types.js';
 import {
   customerUnauthorized,
   mintConversation,
   readAdmission,
   readConversation,
   verifyCustomerSecret,
-} from '../voice-agent-runtime/credentials.js';
-import { workspaceZone } from '../voice-agent-runtime/times.js';
+} from '../channel-runtime/credentials.js';
+import { workspaceZone } from '../channel-runtime/times.js';
+import type { Sql } from '../db/client.js';
+import { inWorkspace, lockSchemaShared, type Tx } from '../db/tx.js';
+import { AppError } from '../errors.js';
 import { closeCall, lockCall, settleDial } from './call-end.js';
 import { callActor } from './call-log.js';
 import { type AgentCallRow, isAgentCall } from './call-view.js';
@@ -79,7 +79,7 @@ export class PhoneLine {
       verifyCustomerSecret(row?.admission_hash ?? null, secret);
       if (
         !row?.run_id ||
-        !row.job_id ||
+        !row.assignment_id ||
         row.status !== 'ringing' ||
         row.hangup_reason ||
         (callSid && row.provider_call_sid && row.provider_call_sid !== callSid) ||
@@ -117,10 +117,10 @@ export class PhoneLine {
         }[]
       >`select v.name,v.definition,j.state='stopped' as stopped,
           a.resolved_input->>'opening' as opening,a.resolved_input->>'brief' as brief
-        from jobs j join job_plan_versions v on v.workspace_id=j.workspace_id
-            and v.id=${row.plan_version_id}
-          left join job_actions a on a.workspace_id=j.workspace_id and a.id=${row.job_action_id}
-        where j.workspace_id=${ws} and j.id=${row.job_id}`;
+        from assignments j join agent_versions v on v.workspace_id=j.workspace_id
+            and v.id=${row.agent_version_id}
+          left join assignment_actions a on a.workspace_id=j.workspace_id and a.id=${row.assignment_action_id}
+        where j.workspace_id=${ws} and j.id=${row.assignment_id}`;
       const phone = version?.definition.channels.phone;
       if (!phone || version.stopped) throw customerUnauthorized();
       const deadline =
@@ -174,7 +174,7 @@ export class PhoneLine {
   }
 
   /** What is known of who calls. Whatever goes wrong, the person on the phone gets an answer. */
-  private async known(lease: JobLease, person: string | null): Promise<unknown[]> {
+  private async known(lease: AssignmentLease, person: string | null): Promise<unknown[]> {
     let timer: NodeJS.Timeout | undefined;
     const late = new Promise<unknown[]>((resolve) => {
       timer = setTimeout(resolve, KNOWN_MS, []);
@@ -251,8 +251,8 @@ export class PhoneLine {
       token,
       async (tx, row) => {
         const [version] = await tx<{ name: string; definition: AgentDefinition }[]>`
-          select name,definition from job_plan_versions where workspace_id=${row.workspace_id}
-            and id=${row.plan_version_id}`;
+          select name,definition from agent_versions where workspace_id=${row.workspace_id}
+            and id=${row.agent_version_id}`;
         const phone = version?.definition.channels.phone;
         if (row.status !== 'open' || !row.started_at || !phone || !this.records(phone))
           throw customerUnauthorized();
@@ -285,13 +285,13 @@ export class PhoneLine {
 }
 
 /** The call's own lease, under which its tools run. */
-async function leaseOf(tx: Tx, row: AgentCallRow): Promise<JobLease> {
-  const [run] = await tx<{ fence: string }[]>`select fence::text as fence from job_runs
+async function leaseOf(tx: Tx, row: AgentCallRow): Promise<AssignmentLease> {
+  const [run] = await tx<{ fence: string }[]>`select fence::text as fence from assignment_runs
     where workspace_id=${row.workspace_id} and id=${row.run_id} and kind='call' and state='leased'`;
-  if (!run || !row.job_id || !row.run_id) throw customerUnauthorized();
+  if (!run || !row.assignment_id || !row.run_id) throw customerUnauthorized();
   return {
     workspaceId: row.workspace_id,
-    jobId: row.job_id,
+    jobId: row.assignment_id,
     runId: row.run_id,
     fence: run.fence,
   };

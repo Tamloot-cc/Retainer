@@ -1,22 +1,22 @@
 import type { AgentEnding, AgentManifest } from '@retainer/shared';
 import { z } from 'zod';
-import type { Tx } from '../db/tx.js';
-import { AppError } from '../errors.js';
-import { requestHash } from '../idempotency.js';
-import { readAction } from '../job-runtime/actions.js';
-import { admitJob } from '../job-runtime/authority.js';
-import { unknownActions } from '../job-runtime/decisions.js';
-import { isOnCall, testOf } from '../job-runtime/state.js';
+import { readAction } from '../assignment-runtime/actions.js';
+import { admitJob } from '../assignment-runtime/authority.js';
+import { unknownActions } from '../assignment-runtime/decisions.js';
+import { isOnCall, testOf } from '../assignment-runtime/state.js';
 import type {
+  AssignmentLease,
   JobAction,
   JobDelivery,
   JobInput,
-  JobLease,
   JobReport,
   JobSettlement,
   Json,
-} from '../job-runtime/types.js';
-import { setWakeup } from '../job-runtime/wakeups.js';
+} from '../assignment-runtime/types.js';
+import { setWakeup } from '../assignment-runtime/wakeups.js';
+import type { Tx } from '../db/tx.js';
+import { AppError } from '../errors.js';
+import { requestHash } from '../idempotency.js';
 import type { AgentRun } from './run.js';
 import { toolFailure } from './tools.js';
 import { answersEmail, comingWakes, heldForReply } from './wakes.js';
@@ -58,13 +58,13 @@ export const routineDelivery = (deliveries: readonly JobDelivery[]) =>
   deliveries.find(({ payload }) => 'routine' in (payload as Record<string, unknown>));
 
 /** The call this delivery carries on, or the one it was already given. */
-async function findCall(tx: Tx, lease: JobLease, delivery: JobDelivery) {
+async function findCall(tx: Tx, lease: AssignmentLease, delivery: JobDelivery) {
   if (delivery.kind === 'resolved') {
     const { routine } = z.object({ routine: nameSchema }).parse(delivery.payload);
     return readAction(tx, lease.workspaceId, lease.jobId, routine.callId);
   }
-  const [saved] = await tx<JobAction[]>`select * from job_actions
-    where workspace_id=${lease.workspaceId} and job_id=${lease.jobId} and kind='function'
+  const [saved] = await tx<JobAction[]>`select * from assignment_actions
+    where workspace_id=${lease.workspaceId} and assignment_id=${lease.jobId} and kind='function'
       and tool_call_id=${callKey(delivery)}`;
   return saved;
 }
@@ -72,7 +72,7 @@ const callKey = (delivery: JobDelivery) => `delivery:${delivery.id}`;
 
 async function inputOf(
   tx: Tx,
-  lease: JobLease,
+  lease: AssignmentLease,
   delivery: JobDelivery,
 ): Promise<{ name: string; input: RoutineInput }> {
   if (delivery.kind === 'wakeup') {
@@ -93,12 +93,12 @@ async function inputOf(
  * message no run has handled. A model's run may have read past the routine's own
  * delivery while that waited its turn.
  */
-async function readUpTo(tx: Tx, { workspaceId, jobId }: JobLease) {
+async function readUpTo(tx: Tx, { workspaceId, jobId }: AssignmentLease) {
   const [row] = await tx<{ seq: string }[]>`select coalesce(
-      (select min(i.seq)-1 from job_inbox i where i.workspace_id=j.workspace_id and i.job_id=j.id
+      (select min(i.seq)-1 from assignment_inbox i where i.workspace_id=j.workspace_id and i.assignment_id=j.id
         and i.kind='message' and i.handled_at is null),
       j.next_inbox_seq)::text as seq
-    from jobs j where j.workspace_id=${workspaceId} and j.id=${jobId}`;
+    from assignments j where j.workspace_id=${workspaceId} and j.id=${jobId}`;
   if (!row) throw new Error('the assignment of a routine is gone');
   return row.seq;
 }
@@ -148,7 +148,7 @@ async function callOf(run: AgentRun, delivery: JobDelivery, manifest: AgentManif
  */
 async function over(
   tx: Tx,
-  { workspaceId, jobId }: JobLease,
+  { workspaceId, jobId }: AssignmentLease,
   outcome: string,
 ): Promise<
   | { kind: 'finish'; outcome: string }
@@ -157,17 +157,17 @@ async function over(
   // The run that reads what was said on the phone decides.
   if (await isOnCall(tx, jobId)) return { kind: 'wait', for: 'call' };
   const [row] = await tx<{ model_finish: { at: string; outcome: string } | null }[]>`
-    select model_finish from jobs where workspace_id=${workspaceId} and id=${jobId}`;
+    select model_finish from assignments where workspace_id=${workspaceId} and id=${jobId}`;
   const finish = row?.model_finish;
   const since = finish ? tx`and created_at>${finish.at}::timestamptz` : tx``;
   const [kept] = await tx<{ watch: boolean; answer: boolean; reply: boolean }[]>`select
-    exists(select 1 from job_watches where workspace_id=${workspaceId} and job_id=${jobId}
+    exists(select 1 from assignment_watches where workspace_id=${workspaceId} and assignment_id=${jobId}
       and cancelled_at is null and fired_at is null) as watch,
-    exists(select 1 from job_questions where workspace_id=${workspaceId} and job_id=${jobId}
+    exists(select 1 from assignment_questions where workspace_id=${workspaceId} and assignment_id=${jobId}
       and closed_at is null) as answer,
-    exists(select 1 from job_threads where workspace_id=${workspaceId} and job_id=${jobId}
+    exists(select 1 from assignment_threads where workspace_id=${workspaceId} and assignment_id=${jobId}
       ${since})
-    or exists(select 1 from job_actions where workspace_id=${workspaceId} and job_id=${jobId}
+    or exists(select 1 from assignment_actions where workspace_id=${workspaceId} and assignment_id=${jobId}
       and effect_class='send' and status='done' ${since}
       and (${heldForReply(tx)} or provider_thread_id is not null or provider_message_id is not null)) as reply`;
   const test = await testOf(tx, workspaceId, jobId);
@@ -199,7 +199,7 @@ type Ended = {
 };
 
 /** How the run ends, from what the routine returned. */
-async function ending(tx: Tx, lease: JobLease, call: JobAction): Promise<Ended> {
+async function ending(tx: Tx, lease: AssignmentLease, call: JobAction): Promise<Ended> {
   await admitJob(tx, lease);
   const parsed = resultSchema.safeParse(call.result);
   if (!parsed.success)
@@ -238,11 +238,11 @@ export async function runRoutine(
   run: AgentRun,
   engine: {
     settle(
-      lease: JobLease,
+      lease: AssignmentLease,
       report: JobReport,
       options?: { routine?: boolean; testEnding?: JobInput },
     ): Promise<JobSettlement>;
-    failHandled(lease: JobLease, code: string, message: string): Promise<JobSettlement>;
+    failHandled(lease: AssignmentLease, code: string, message: string): Promise<JobSettlement>;
   },
   delivery: JobDelivery,
   manifest: AgentManifest | null,
@@ -259,7 +259,7 @@ export async function runRoutine(
   const settle = async (made: (tx: Tx) => Promise<Ended>) => {
     const { whole, testEnding } = await run.tx(async (tx) => {
       const { testEnding, ...report } = await made(tx);
-      const [job] = await tx<{ notes: Record<string, Json> }[]>`select notes from jobs
+      const [job] = await tx<{ notes: Record<string, Json> }[]>`select notes from assignments
         where workspace_id=${lease.workspaceId} and id=${lease.jobId}`;
       const all = { ...report, notes: job?.notes ?? {}, changed: true };
       if (Buffer.byteLength(JSON.stringify(all)) > REPORT_BYTES)
@@ -276,8 +276,8 @@ export async function runRoutine(
     // Several of its steps may have been settled. This run answers for all of them.
     await run.tx(async (tx) => {
       await admitJob(tx, lease);
-      await tx`update job_inbox set run_id=${lease.runId} where workspace_id=${lease.workspaceId}
-        and job_id=${lease.jobId} and handled_at is null and run_id is null
+      await tx`update assignment_inbox set run_id=${lease.runId} where workspace_id=${lease.workspaceId}
+        and assignment_id=${lease.jobId} and handled_at is null and run_id is null
         and kind='resolved' and payload->'routine'->>'callId'=${call.id}`;
     });
   if (call.status === 'done') {

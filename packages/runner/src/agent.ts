@@ -8,6 +8,7 @@ import {
   AGENT_CODE_LIMITS,
   AGENT_CODE_PROTOCOL,
   AGENT_FUNCTION_PREFIX,
+  AGENT_RUNTIME_LIMITS,
   type AgentCheckProblem,
   type AgentCheckResult,
   type AgentFunctionInvocation,
@@ -17,7 +18,6 @@ import {
   agentStepRequestSchema,
   agentStepResultSchema,
   cutText,
-  JOB_RUNTIME_LIMITS,
 } from '@retainer/shared';
 import { z } from 'zod';
 import { AGENT_SANDBOX_PRELUDE } from './agent-sandbox.js';
@@ -25,7 +25,7 @@ import { compileCode } from './sandbox-compiler.js';
 import { startSandbox } from './sandbox-process.js';
 
 const hash = (value: string) => createHash('sha256').update(value).digest('hex');
-const MAX_IPC_BYTES = JOB_RUNTIME_LIMITS.requestBytes + 4096;
+const MAX_IPC_BYTES = AGENT_RUNTIME_LIMITS.requestBytes + 4096;
 /** How often a running call asks whether it may go on (§6.3, Stop). */
 const GO_ON_MS = 2_000;
 const LOAD_MS = 5_000;

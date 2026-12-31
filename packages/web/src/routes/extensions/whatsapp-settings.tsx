@@ -5,8 +5,8 @@ import { WHATSAPP_REGISTRATION_ID } from '@retainer/shared';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { type ReactNode, useEffect, useState } from 'react';
 import { api, canMutate, useWorkspace } from '../../api/client.js';
+import { operationFailure } from '../../ui/failure.js';
 import { Button, Loading, Muted, Notice, Row, Section, Stack } from '../../ui/index.js';
-import { operationFailure } from '../automations/failure.js';
 import { QueryError } from '../state.js';
 import { ExtensionIcon } from './branding.js';
 

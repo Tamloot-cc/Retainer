@@ -57,8 +57,6 @@ export function assertLambdaTarget(target: string, prefix: string) {
 function effectOf(invocation: Invocation | ClosedInvocation) {
   if ('installationId' in invocation) return `extension-run:${invocation.runId}`;
   const digest = (token: string) => createHash('sha256').update(token).digest('hex');
-  if (invocation.kind === 'job_plan')
-    return `job-run:${invocation.runId}:${digest(invocation.runToken)}`;
   if (invocation.kind === 'agent_function')
     return `agent-function:${invocation.actionId}:${digest(invocation.token)}`;
   return undefined;

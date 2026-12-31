@@ -6,17 +6,17 @@ import {
   type AgentExtensionTool,
   RESEND_INBOX_REGISTRATION_ID,
 } from '@retainer/shared';
+import {
+  type JobAccountBinding,
+  type JobGrantCeiling,
+  sameJobAccount,
+} from '../assignment-runtime/types.js';
 import type { Sql } from '../db/client.js';
 import type { Tx } from '../db/tx.js';
 import { AppError } from '../errors.js';
 import type { RuntimeCatalog } from '../extension-runtime/availability.js';
 import { type ExtensionQueue, validateInput } from '../extension-runtime/queue.js';
 import { type InstalledTool, installedTools } from '../extensions/tools.js';
-import {
-  type JobAccountBinding,
-  type JobGrantCeiling,
-  sameJobAccount,
-} from '../job-runtime/types.js';
 import { type OutsideService, queueService } from './mail.js';
 import { jobToolBinding, jobToolGrant, jobToolReady } from './tool-contracts.js';
 

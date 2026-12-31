@@ -45,7 +45,7 @@ describe('phone_call that is not listed', () => {
     const agent = await w.agent({ ...w.answers(), tools: ['query_records', 'upsert_record'] });
     const speaker = await required(await w.ring(newPhone())).claim();
     await speaker.finish();
-    const id = required((await w.jobs(agent.id))[0]).id;
+    const id = required((await w.assignments(agent.id))[0]).id;
     await w.run(id, [
       (turn) => {
         expect(turn.context).toContain('Tuesday works.');

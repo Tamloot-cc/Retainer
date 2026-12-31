@@ -91,10 +91,8 @@ export function startAccountsApp(
     /** Turns the workspace agent's routes on (agent spec §6.1). */
     agent?: AppDeps['agent'];
     agentWhatsApp?: AppDeps['agentWhatsApp'];
-    jobs?: AppDeps['jobs'];
     /** Agents of the rebuild, as RETAINER_AGENTS turns them on. */
     agents?: AppDeps['agents'];
-    voiceAgents?: AppDeps['voiceAgents'];
     runTokens?: AppDeps['runTokens'];
     extensionActivation?: AppDeps['extensionActivation'];
     extensionSecrets?: AppDeps['extensionSecrets'];
@@ -172,9 +170,7 @@ export function startAccountsApp(
     ...(options.recordings ? { recordings: options.recordings } : {}),
     ...(options.agent ? { agent: options.agent } : {}),
     agentWhatsApp: options.agentWhatsApp,
-    ...(options.jobs ? { jobs: options.jobs } : {}),
     ...(options.agents ? { agents: options.agents } : {}),
-    ...(options.voiceAgents ? { voiceAgents: options.voiceAgents } : {}),
     ...(options.extensionActivation ? { extensionActivation: options.extensionActivation } : {}),
     ...(options.extensionSecrets ? { extensionSecrets: options.extensionSecrets } : {}),
     ...(options.webhooks ? { webhooks: options.webhooks } : {}),

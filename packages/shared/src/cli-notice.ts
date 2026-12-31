@@ -8,10 +8,6 @@ export type CliNoticeEvent =
         | 'remembered_facts'
         | 'linked_events'
         | 'created_events'
-        | 'prepared_automation_work'
-        | 'changed_job_plans'
-        | 'changed_jobs'
-        | 'prepared_job_plans'
         | 'changed_agents'
         | 'changed_assignments'
         | 'changed_views'
@@ -38,13 +34,7 @@ export type CliNoticeEvent =
         | 'removed_extension'
         | 'accepted_assertion'
         | 'rejected_assertion'
-        | 'dismissed_duplicate'
-        | 'archived_plan'
-        | 'started_scheduled_jobs'
-        | 'added_job_note'
-        | 'withdrew_job_note'
-        | 'stopped_job'
-        | 'retried_job';
+        | 'dismissed_duplicate';
       id: string;
     }
   | { type: 'merged_records'; from: string; into: string }
@@ -53,35 +43,7 @@ export type CliNoticeEvent =
       outcome: 'proposed' | 'applied' | 'approved' | 'rejected' | 'failed';
       id: string;
       template?: string;
-    }
-  | {
-      type:
-        | 'automation_applied'
-        | 'automation_undone'
-        | 'automation_previewed'
-        | 'automation_prepared'
-        | 'automation_change_applied';
-      name: string;
-    }
-  | {
-      type: 'approved_job_version';
-      name: string;
-      version: number;
-      id: string;
-      goal: string;
-      tools: string[];
-      calls: boolean;
-      messages: boolean;
-      /** Pages the version may link to. Older notices have none. */
-      pages?: { id: string; title: string | null }[];
-      maxSends: number;
-      records: string[];
-    }
-  | { type: 'requested_automation_access'; name: string }
-  | { type: 'paused_plan' | 'resumed_plan'; id: string }
-  | { type: 'decided_held_work'; id: string; action: 'run' | 'discard' }
-  | { type: 'previewed_plan'; id: string; version: string }
-  | { type: 'stopped_plan_jobs' | 'retried_plan_jobs'; id: string };
+    };
 
 export type CliNoticePresentation = {
   event: CliNoticeEvent;

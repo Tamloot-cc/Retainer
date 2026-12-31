@@ -121,10 +121,5 @@ const freezeClock = (timestamp) => {
     },
   });
 };
-const loadMain = async () => {
-  const plan = await import('./plan.mjs');
-  planLoaded = true;
-  if (typeof plan.main !== 'function') throw new Error('the plan does not export main');
-  return plan.main;
-};
+
 `;

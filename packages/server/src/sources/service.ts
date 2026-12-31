@@ -36,6 +36,7 @@ import {
   writeFields,
 } from '../records/write.js';
 import { getSchema } from '../schema/compiled.js';
+import { claimedMessageThread, liveThreadFocus } from './assignment-messages.js';
 import {
   prepareSourceSchema,
   reserveSourceBatchSchema,
@@ -48,7 +49,6 @@ import {
   sourceUnavailableSchema,
 } from './contract.js';
 import { carrySourceEventCorrections } from './corrections.js';
-import { claimedMessageThread, liveThreadFocus } from './job-messages.js';
 import {
   awaitedItems,
   awaitPeople,

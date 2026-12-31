@@ -1,9 +1,9 @@
 import { AGENT_PAGE_LINK, type pageLinkInputSchema } from '@retainer/shared';
 import { z } from 'zod';
+import type { AssignmentLease, JobAction } from '../assignment-runtime/types.js';
 import type { Sql } from '../db/client.js';
 import { inWorkspace, lockSchemaShared, type Tx } from '../db/tx.js';
 import { AppError } from '../errors.js';
-import type { JobAction, JobLease } from '../job-runtime/types.js';
 import { pageAddress } from '../page-address.js';
 import { type AuthorizeRecord, issuePageLink, sharedPageLink } from '../pages/service.js';
 import { followMerges } from '../records/participant-matches.js';
@@ -33,9 +33,9 @@ export class AgentPages {
     private readonly origin: string | undefined,
   ) {}
 
-  private async scope(tx: Tx, lease: JobLease) {
-    const [job] = await tx<{ name: string }[]>`select v.name from jobs j
-      join job_plan_versions v on v.workspace_id=j.workspace_id and v.id=j.version_id
+  private async scope(tx: Tx, lease: AssignmentLease) {
+    const [job] = await tx<{ name: string }[]>`select v.name from assignments j
+      join agent_versions v on v.workspace_id=j.workspace_id and v.id=j.version_id
       where j.workspace_id=${lease.workspaceId} and j.id=${lease.jobId}`;
     return {
       tx,
@@ -65,7 +65,7 @@ export class AgentPages {
     await tx`select 1 from pages where id=${page} for no key update`;
   }
 
-  async issue(tx: Tx, lease: JobLease, input: PageLinkInput) {
+  async issue(tx: Tx, lease: AssignmentLease, input: PageLinkInput) {
     if (!this.origin)
       throw new AppError(
         422,
@@ -83,7 +83,7 @@ export class AgentPages {
   }
 
   /** The same action with its address, for the model or the code that asked for it. */
-  async shown(lease: JobLease, action: JobAction): Promise<JobAction> {
+  async shown(lease: AssignmentLease, action: JobAction): Promise<JobAction> {
     const { origin } = this;
     if (action.operation !== AGENT_PAGE_LINK || action.status !== 'done' || !origin) return action;
     if (action.held)

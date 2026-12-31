@@ -7,20 +7,10 @@ import {
   agentCheckInvocationSchema,
   agentFunctionInvocationSchema,
 } from './agent-code.js';
-import {
-  JOB_CHECK_OUTPUT_BYTES,
-  JOB_CHECK_SECONDS,
-  JOB_RUNTIME_LIMITS,
-  type JobCheckInvocation,
-  type JobInvocation,
-  jobCheckExecutionResultSchema,
-  jobCheckInvocationSchema,
-  jobInvocationSchema,
-} from './job-runtime.js';
+import { AGENT_CHECK_OUTPUT_BYTES, AGENT_CHECK_SECONDS } from './job-runtime.js';
 
 /** What the closed runner takes: code of a workspace, never of an extension release. */
-export type ClosedInvocation =
-  JobCheckInvocation | JobInvocation | AgentCheckInvocation | AgentFunctionInvocation;
+export type ClosedInvocation = AgentCheckInvocation | AgentFunctionInvocation;
 
 type ClosedKind = {
   input: z.ZodType<ClosedInvocation>;
@@ -35,25 +25,12 @@ const RESULT_BYTES = 65_536;
 
 /** The one list of closed kinds, for the launcher and for both drivers. */
 export const CLOSED_INVOCATIONS: Record<ClosedInvocation['kind'], ClosedKind> = {
-  job_check: {
-    input: jobCheckInvocationSchema,
-    maxSeconds: JOB_CHECK_SECONDS,
-    connected: false,
-    result: jobCheckExecutionResultSchema,
-    outputBytes: JOB_CHECK_OUTPUT_BYTES,
-  },
-  job_plan: {
-    input: jobInvocationSchema,
-    maxSeconds: JOB_RUNTIME_LIMITS.maxRunSeconds,
-    connected: true,
-    outputBytes: RESULT_BYTES,
-  },
   agent_check: {
     input: agentCheckInvocationSchema,
-    maxSeconds: JOB_CHECK_SECONDS,
+    maxSeconds: AGENT_CHECK_SECONDS,
     connected: false,
     result: agentCheckExecutionResultSchema,
-    outputBytes: JOB_CHECK_OUTPUT_BYTES,
+    outputBytes: AGENT_CHECK_OUTPUT_BYTES,
   },
   agent_function: {
     input: agentFunctionInvocationSchema,

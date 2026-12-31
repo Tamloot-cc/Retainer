@@ -140,19 +140,10 @@ async function inWorkspaceApp<T>(tx: Tx, workspaceId: string, read: () => Promis
 async function actionTargetName(
   tx: Tx,
   catalog: ExtensionCatalog,
-  operation: 'archive job plan' | 'enable extension' | 'remove extension',
+  operation: 'enable extension' | 'remove extension',
   id: string,
-  personId: string,
-  admin: boolean,
 ): Promise<string | undefined> {
   switch (operation) {
-    case 'archive job plan': {
-      const [plan] = await tx<
-        { name: string }[]
-      >`select coalesce((select v.name from job_plan_versions v where v.plan_id=p.id order by number desc limit 1),'Job plan') as name
-        from job_plans p where id=${id} and (kind='one_off' and owner_user_id=${personId} or ${admin})`;
-      return plan?.name;
-    }
     case 'enable extension':
     case 'remove extension': {
       const [installation] = await tx<
@@ -404,7 +395,7 @@ export function createAccountsApp(deps: AccountsDeps) {
     const { operation, id } = await readBody(
       c,
       z.strictObject({
-        operation: z.enum(['archive job plan', 'enable extension', 'remove extension']),
+        operation: z.enum(['enable extension', 'remove extension']),
         id: z.uuid(),
       }),
     );
@@ -412,11 +403,10 @@ export function createAccountsApp(deps: AccountsDeps) {
       await sql.begin(async (tx) => {
         await lockWorkspaceOrganization(tx, workspaceId);
         const { role } = await people.workspaceAccess(tx, person, workspaceId);
-        if (role !== 'admin' && (role !== 'editor' || operation !== 'archive job plan'))
-          throw forbidden('This action requires workspace admin access.');
+        if (role !== 'admin') throw forbidden('This action requires workspace admin access.');
         await lockCliLogin(tx, cli);
         const name = await inWorkspaceApp(tx, workspaceId, () =>
-          actionTargetName(tx, catalog, operation, id, person.id, role === 'admin'),
+          actionTargetName(tx, catalog, operation, id),
         );
         if (name === undefined) throw notFound('action target');
         return createApproval(

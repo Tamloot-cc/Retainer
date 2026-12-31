@@ -2,7 +2,7 @@ import type { I18n } from '@lingui/core';
 import { t as translate } from '@lingui/core/macro';
 import { Trans, useLingui } from '@lingui/react/macro';
 import type { ExtensionRecordButton } from '@retainer/extension';
-import type { FieldView, JobRecordAction, ObjectView, PresentedRecord } from '@retainer/shared';
+import type { FieldView, ObjectView, PresentedRecord } from '@retainer/shared';
 import { isInverseRelation, primaryCopyValue } from '@retainer/shared';
 import { useQueryClient } from '@tanstack/react-query';
 import { useRouter } from '@tanstack/react-router';
@@ -41,7 +41,6 @@ import {
   startExtensionRun,
   useExtensionButtons,
 } from '../extensions/record-buttons.js';
-import { JobRecordStart, useJobRecordActions } from '../jobs/record-start.js';
 import { objectByName, recordTitle, useReport } from '../state.js';
 import { useSimple } from '../view.js';
 import { MergeDialog, MergePicker } from './merge.js';
@@ -81,7 +80,6 @@ type HostDialog =
   | { kind: 'merge'; ids: [string, string] }
   | { kind: 'delete'; record: PresentedRecord; isEvent: boolean }
   | { kind: 'bulkDelete'; ids: string[]; noun: [string, string] }
-  | { kind: 'jobStart'; action: JobRecordAction; recordIds: string[] }
   | { kind: 'agentStart'; start: AgentStart; record: PresentedRecord }
   | { kind: 'history'; recordId: string; field: FieldView };
 
@@ -100,7 +98,6 @@ const extensionRunKey = (button: ExtensionRecordButton, recordId: string) =>
 /** What the actions depend on besides the target: who is asking, and the buttons. */
 export type ActionContext = {
   canWrite: boolean;
-  jobButtons: JobRecordAction[];
   agentStarts: AgentStart[];
   extensionButtons: ExtensionRecordButton[];
   /** A record's page: its full address. */
@@ -187,16 +184,6 @@ export function recordActions(
 
   if (!context.canWrite) return actions;
 
-  for (const action of context.jobButtons)
-    actions.push({
-      id: `job:${action.planId}`,
-      label: one
-        ? action.label
-        : translate(i18n)`${action.label} on ${count(records.length, object, i18n)}`,
-      icon: Play,
-      group: 'run',
-      run: () => host.open({ kind: 'jobStart', action, recordIds: ids }),
-    });
   // An agent's work is about one record, and an extension's button takes one.
   if (one)
     for (const start of context.agentStarts)
@@ -262,7 +249,6 @@ export function useRecordActions(target: ActionTarget | null, host: ActionHost):
   const router = useRouter();
   const report = useReport();
   const objectName = target?.object?.nameSingular ?? target?.records[0]?.object ?? '';
-  const jobButtons = useJobRecordActions(objectName, !!target).data?.items;
   const agentStarts = useAgentStarts(objectName, !!target);
   const extensionButtons = useExtensionButtons(objectName, !!target);
   return useMemo(() => {
@@ -272,7 +258,6 @@ export function useRecordActions(target: ActionTarget | null, host: ActionHost):
       host,
       {
         canWrite: canMutate(session),
-        jobButtons: jobButtons ?? [],
         agentStarts: agentStarts ?? [],
         extensionButtons,
         pageAddress: (record, isEvent) => {
@@ -297,7 +282,6 @@ export function useRecordActions(target: ActionTarget | null, host: ActionHost):
     target,
     host,
     session,
-    jobButtons,
     agentStarts,
     extensionButtons,
     router,
@@ -405,9 +389,6 @@ export function useActionHost({
       ) : null}
       {dialog?.kind === 'history' ? (
         <FieldHistoryDialog recordId={dialog.recordId} field={dialog.field} onClose={close} />
-      ) : null}
-      {dialog?.kind === 'jobStart' ? (
-        <JobRecordStart action={dialog.action} recordIds={dialog.recordIds} onClose={close} />
       ) : null}
       {dialog?.kind === 'agentStart' ? (
         <AgentRecordStart start={dialog.start} record={dialog.record} onClose={close} />

@@ -70,18 +70,14 @@ async function presentSession(sql: Sql, caller: Caller, waitForSchema = true): P
 }
 /** Which optional parts this deployment runs, for the web app to show or hide. */
 type Availability = {
-  jobsAvailable?: boolean;
   /** Agents of the rebuild, apart from `agentAvailable`, which is the Assistant. */
   agentsAvailable?: boolean;
-  voiceAvailable?: boolean;
   agentAvailable?: boolean;
   pagesAvailable?: boolean;
 };
 function withAvailability<T extends object>(session: T, available: Availability) {
   return {
     ...session,
-    ...(available.voiceAvailable ? { voiceAvailable: true as const } : {}),
-    ...(available.jobsAvailable ? { jobsAvailable: true as const } : {}),
     ...(available.agentsAvailable ? { agentsAvailable: true as const } : {}),
     ...(available.agentAvailable ? { agentAvailable: true as const } : {}),
     ...(available.pagesAvailable ? { pagesAvailable: true as const } : {}),
@@ -130,7 +126,6 @@ export function meRoute(
     return c.json(
       withAvailability(session, {
         ...options,
-        jobsAvailable: !caller.staff && options.jobsAvailable === true,
         agentsAvailable: !caller.staff && options.agentsAvailable === true,
       }),
     );

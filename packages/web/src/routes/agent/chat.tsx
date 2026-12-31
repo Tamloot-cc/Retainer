@@ -24,10 +24,8 @@ import { AgentBreadcrumbs } from '../agents/parts.js';
 import { agentsKey } from '../agents/state.js';
 import { dashboardKey } from '../dashboards/keys.js';
 import { useDraft } from '../draft.js';
-import { jobsKey } from '../jobs/model.js';
 import { failedToLoad, QueryError } from '../state.js';
 import { useSimple } from '../view.js';
-import { AutomationBreadcrumbs } from './automation-breadcrumbs.js';
 import type { ChatsSearch } from './chats-search.js';
 import { type ChatDraft, Composer } from './composer.js';
 import { firstMessages, newChat } from './first-message.js';
@@ -112,9 +110,8 @@ export function ChatsPage() {
   );
   // Removing the preset returns to the normal composer, keeping the typed draft.
   const kind = draft?.value.skill === undefined ? starter?.skill.kind : draft.value.skill?.kind;
-  const creating =
-    kind === starter?.skill.kind && (kind === 'automation' || kind === 'agent') ? kind : undefined;
-  const title = creating === 'agent' ? t`New agent` : creating ? t`New automation` : t`Chat`;
+  const creating = kind === starter?.skill.kind && kind === 'agent' ? kind : undefined;
+  const title = creating ? t`New agent` : t`Chat`;
   const chats = useQuery({
     queryKey: [...agentKey(session.workspace.id), 'chats'],
     queryFn: ({ signal }) => api.agentChats(signal),
@@ -145,14 +142,7 @@ export function ChatsPage() {
   return (
     <Page
       title={title}
-      breadcrumbs={
-        creating === 'agent' ? (
-          <AgentBreadcrumbs />
-        ) : creating ? (
-          <AutomationBreadcrumbs />
-        ) : undefined
-      }
-      hint={(kind === starter?.skill.kind && starter?.about) || i18n._(ABOUT)}
+      breadcrumbs={creating ? <AgentBreadcrumbs /> : undefined}
       actions={
         !creating && (
           <Button touch onClick={() => start.mutate({})} disabled={start.isPending}>
@@ -174,10 +164,7 @@ export function ChatsPage() {
         />
         {creating && !draft?.value.text.trim() && (
           <div className="flex flex-wrap gap-2">
-            {[
-              ...(creating === 'agent' || session.jobsAvailable ? [t`Follow up with someone`] : []),
-              ...(creating === 'agent' || session.voiceAvailable ? [t`Answer customer calls`] : []),
-            ].map((example) => (
+            {[t`Follow up with someone`, t`Answer customer calls`].map((example) => (
               <Button
                 key={example}
                 touch
@@ -419,8 +406,6 @@ function Conversation({
     staleBefore.current = Date.now();
     return Promise.all([
       refresh(),
-      client.invalidateQueries({ queryKey: [...jobsKey(session.workspace.id), 'draft'] }),
-      client.invalidateQueries({ queryKey: [session.workspace.id, 'automations'] }),
       client.invalidateQueries({ queryKey: agentsKey(session.workspace.id) }),
       client.invalidateQueries({ queryKey: [session.workspace.id, 'views'] }),
       client.invalidateQueries({ queryKey: dashboardKey(session.workspace.id) }),

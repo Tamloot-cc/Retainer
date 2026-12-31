@@ -1,34 +1,34 @@
 import { randomUUID } from 'node:crypto';
 import type { AgentDefinition, CustomerModel, CustomerOutcome } from '@retainer/shared';
-import type { Sql } from '../db/client.js';
-import { inWorkspace, jsonValue, lockSchemaShared, type Tx } from '../db/tx.js';
-import { AppError } from '../errors.js';
-import { readAction, resolveJobAction, submitJobAction } from '../job-runtime/actions.js';
-import { checkLiveAuthority, lockJobAdmission } from '../job-runtime/authority.js';
-import { endCallLease, openCallLease } from '../job-runtime/call-lease.js';
-import { lockJobConfiguration, lockPlanRouting } from '../job-runtime/delivery.js';
-import { assignmentAuthority, type EngineOptions } from '../job-runtime/engine.js';
-import { answeringVersion, isLiveJob, isOnCall, lockJob } from '../job-runtime/state.js';
+import { readAction, resolveJobAction, submitJobAction } from '../assignment-runtime/actions.js';
+import { checkLiveAuthority, lockJobAdmission } from '../assignment-runtime/authority.js';
+import { endCallLease, openCallLease } from '../assignment-runtime/call-lease.js';
+import { lockJobConfiguration, lockPlanRouting } from '../assignment-runtime/delivery.js';
+import { assignmentAuthority, type EngineOptions } from '../assignment-runtime/engine.js';
+import { answeringVersion, isLiveJob, isOnCall, lockJob } from '../assignment-runtime/state.js';
 import type {
+  AgentVersionRow,
+  AssignmentLease,
   JobAction,
   JobAuthority,
   JobInput,
-  JobLease,
-  JobVersion,
   JobView,
-} from '../job-runtime/types.js';
-import { log } from '../log.js';
-import { discardCallAudio } from '../recordings/service.js';
-import { customerNumber } from '../records/phone-matches.js';
-import { cutoffs, phoneBudgetLeft, type RuntimeLimits } from '../voice-agent-runtime/budget.js';
-import { mintAdmission, phoneAdmission } from '../voice-agent-runtime/credentials.js';
-import { lockPhoneBudget } from '../voice-agent-runtime/phone-lock.js';
+} from '../assignment-runtime/types.js';
+import { cutoffs, phoneBudgetLeft, type RuntimeLimits } from '../channel-runtime/budget.js';
+import { mintAdmission, phoneAdmission } from '../channel-runtime/credentials.js';
+import { lockPhoneBudget } from '../channel-runtime/phone-lock.js';
 import {
   type CallStatus,
   type CustomerDialer,
   CustomerSendRefused,
   voiceModel,
-} from '../voice-agent-runtime/provider.js';
+} from '../channel-runtime/provider.js';
+import type { Sql } from '../db/client.js';
+import { inWorkspace, jsonValue, lockSchemaShared, type Tx } from '../db/tx.js';
+import { AppError } from '../errors.js';
+import { log } from '../log.js';
+import { discardCallAudio } from '../recordings/service.js';
+import { customerNumber } from '../records/phone-matches.js';
 import {
   type Address,
   addressOwner,
@@ -97,7 +97,7 @@ async function takePlace(
   await lockPhoneBudget(tx);
   if (!(await phoneBudgetLeft(tx, seconds, options))) return false;
   try {
-    await cutoffs(tx, workspaceId, 'voice', seconds, options, direction);
+    await cutoffs(tx, workspaceId, seconds, options, direction);
     return true;
   } catch (error) {
     if (error instanceof AppError && error.code === 'customer_call_limit') return false;
@@ -113,7 +113,7 @@ export class AgentCalls implements OutsideService {
 
   /** Places a call, once (§6.2). The call is live from the grant on, before anybody is dialed. */
   dispatch = async (
-    lease: JobLease,
+    lease: AssignmentLease,
     action: JobAction,
     _until?: number,
     hold?: HoldGrant,
@@ -138,7 +138,7 @@ export class AgentCalls implements OutsideService {
     }
   };
 
-  private async grant(tx: Tx, lease: JobLease, action: JobAction, envelope: PhoneEnvelope) {
+  private async grant(tx: Tx, lease: AssignmentLease, action: JobAction, envelope: PhoneEnvelope) {
     const ws = lease.workspaceId;
     await lockJobAdmission(tx, lease);
     const number = await agentNumber(tx, ws, envelope.numberId);
@@ -146,10 +146,10 @@ export class AgentCalls implements OutsideService {
     const [version] = await tx<
       { name: string; definition: AgentDefinition; now: string | null }[]
     >`select v.name,v.definition,
-        live.definition#>>'{channels,phone,numberId}' as now from jobs j
-      join job_plan_versions v on v.workspace_id=j.workspace_id and v.id=j.version_id
-      join job_plans p on p.workspace_id=j.workspace_id and p.id=j.plan_id
-      left join job_plan_versions live on live.workspace_id=p.workspace_id
+        live.definition#>>'{channels,phone,numberId}' as now from assignments j
+      join agent_versions v on v.workspace_id=j.workspace_id and v.id=j.version_id
+      join agents p on p.workspace_id=j.workspace_id and p.id=j.agent_id
+      left join agent_versions live on live.workspace_id=p.workspace_id
         and live.id=${answeringVersion(tx)}
       where j.workspace_id=${ws} and j.id=${lease.jobId}`;
     const phone = version?.definition.channels.phone;
@@ -173,7 +173,7 @@ export class AgentCalls implements OutsideService {
     const job = await lockJob(tx, ws, lease.jobId);
     if (!job) throw new AppError(409, 'stale_lease', 'the assignment is gone');
     const [run] = await tx<{ cause: string[]; cause_depth: number }[]>`
-      select cause,cause_depth from job_runs where workspace_id=${ws} and id=${lease.runId}`;
+      select cause,cause_depth from assignment_runs where workspace_id=${ws} and id=${lease.runId}`;
     await takeAddress(tx, ws, address, lease.jobId, action.id);
     const maxSeconds = phone.maxSeconds ?? PHONE_SECONDS;
     // Twilio's own ring time, and what it takes to connect.
@@ -192,10 +192,9 @@ export class AgentCalls implements OutsideService {
     });
     const id = randomUUID();
     const admission = mintAdmission(ws, id);
-    await tx`insert into customer_conversations(id,workspace_id,plan_id,plan_version_id,run_id,
-        channel,direction,caller_number,from_number_id,status,admission_hash,admission_expires_at,
-        deadline,model,goal,job_id,job_action_id)
-      values(${id},${ws},${job.plan_id},${job.version_id},${line.runId},'voice','outbound',
+    await tx`insert into customer_conversations(id,workspace_id,agent_id,agent_version_id,run_id, direction,caller_number,from_number_id,status,admission_hash,admission_expires_at,
+        deadline,model,goal,assignment_id,assignment_action_id)
+      values(${id},${ws},${job.agent_id},${job.version_id},${line.runId},'outbound',
         ${envelope.to},${envelope.numberId},'ringing',${admission.hash},
         now()+make_interval(secs=>${ring}),${until},
         ${tx.json(jsonValue(voiceModel(this.options.voice, phone.voice)))},${envelope.brief},${job.id},${action.id})`;
@@ -251,7 +250,7 @@ export class AgentCalls implements OutsideService {
         ? await this.called(tx, ws, call.id, answer.callSid)
         : await this.locked(tx, ws, call.id);
       if (row) await settleDial(tx, row);
-      const [job] = await tx<{ state: string }[]>`select state from jobs
+      const [job] = await tx<{ state: string }[]>`select state from assignments
         where workspace_id=${ws} and id=${call.jobId}`;
       return {
         action: await readAction(tx, ws, call.jobId, actionId),
@@ -274,7 +273,7 @@ export class AgentCalls implements OutsideService {
       const row = await this.locked(tx, ws, call.id);
       const address = callAddress(call.envelope);
       await lockAddress(tx, ws, address);
-      if (row?.plan_id) await lockPlanRouting(tx, ws, row.plan_id);
+      if (row?.agent_id) await lockPlanRouting(tx, ws, row.agent_id);
       const job = await lockJob(tx, ws, call.jobId);
       if (job && row?.run_id) await endCallLease(tx, job, row.run_id);
       await tx`delete from customer_conversations where workspace_id=${ws} and id=${call.id}`;
@@ -359,10 +358,10 @@ export class AgentCalls implements OutsideService {
       this.sql,
       ws,
       (tx) => tx<{ sid: string | null }[]>`update customer_conversations c
-        set hangup_reason=coalesce(c.hangup_reason,'stopped') from jobs j
-        where j.workspace_id=c.workspace_id and j.id=c.job_id and j.state='stopped'
-          and c.workspace_id=${ws} and c.plan_id is not null and c.status in ('ringing','open')
-          and ${'jobId' in stopped ? tx`j.id=${stopped.jobId}` : tx`j.plan_id=${stopped.planId}`}
+        set hangup_reason=coalesce(c.hangup_reason,'stopped') from assignments j
+        where j.workspace_id=c.workspace_id and j.id=c.assignment_id and j.state='stopped'
+          and c.workspace_id=${ws} and c.agent_id is not null and c.status in ('ringing','open')
+          and ${'jobId' in stopped ? tx`j.id=${stopped.jobId}` : tx`j.agent_id=${stopped.planId}`}
         returning c.provider_call_sid as sid`,
     );
     await Promise.all(calls.flatMap(({ sid }) => (sid ? [this.end(sid)] : [])));
@@ -433,9 +432,9 @@ export class AgentCalls implements OutsideService {
       : null;
     const expected = address ? await addressOwner(tx, ws, address) : undefined;
     const answering = expected ? undefined : await answeringTrigger(tx, ws, 'phone', number.id);
-    const planId = expected?.planId ?? answering?.plan_id ?? null;
+    const planId = expected?.planId ?? answering?.agent_id ?? null;
     const [planned] = planId
-      ? await tx<JobVersion[]>`select v.* from job_plans p join job_plan_versions v
+      ? await tx<AgentVersionRow[]>`select v.* from agents p join agent_versions v
           on v.workspace_id=p.workspace_id and v.id=p.active_version_id
           where p.workspace_id=${ws} and p.id=${planId}`
       : [];
@@ -452,10 +451,9 @@ export class AgentCalls implements OutsideService {
     const id = randomUUID();
     const missed = async (jobId: string | null = null) => {
       // One nobody is asked to answer: due at once, it is closed like a ring nobody took.
-      await tx`insert into customer_conversations(id,workspace_id,plan_id,plan_version_id,job_id,
-          channel,direction,caller_number,from_number_id,provider_call_sid,status,
+      await tx`insert into customer_conversations(id,workspace_id,agent_id,agent_version_id,assignment_id, direction,caller_number,from_number_id,provider_call_sid,status,
           admission_expires_at,deadline,model)
-        values(${id},${ws},${jobId && planId},${jobId && (version?.id ?? null)},${jobId},'voice',
+        values(${id},${ws},${jobId && planId},${jobId && (version?.id ?? null)},${jobId},
           'inbound',${person},${number.id},${call.callSid},'ringing',now(),now(),'{}')`;
       return { missed: id };
     };
@@ -516,10 +514,9 @@ export class AgentCalls implements OutsideService {
       until,
     });
     const admission = phoneAdmission(ws, id, call.callSid, this.options.authToken);
-    await tx`insert into customer_conversations(id,workspace_id,plan_id,plan_version_id,run_id,job_id,
-        channel,direction,caller_number,from_number_id,provider_call_sid,status,admission_hash,
+    await tx`insert into customer_conversations(id,workspace_id,agent_id,agent_version_id,run_id,assignment_id, direction,caller_number,from_number_id,provider_call_sid,status,admission_hash,
         admission_expires_at,deadline,model)
-      values(${id},${ws},${planId},${version.id},${line.runId},${job.id},'voice','inbound',${person},
+      values(${id},${ws},${planId},${version.id},${line.runId},${job.id},'inbound',${person},
         ${number.id},${call.callSid},'ringing',${admission.hash},
         now()+make_interval(secs=>${ADMISSION_SECONDS}),${until},
         ${tx.json(jsonValue(voiceModel(this.options.voice, phone.voice)))})`;

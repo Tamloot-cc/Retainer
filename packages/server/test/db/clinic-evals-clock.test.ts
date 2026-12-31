@@ -35,10 +35,10 @@ it('moves the server, stored times and what comes due together', async () => {
   ]);
   expect(JSON.stringify(load)).toContain('10 Jan 2027');
   await clock.set('2027-01-12T08:00:00Z');
-  await w.engine.tick(w.workspaceId, 50, 'agent');
+  await w.engine.tick(w.workspaceId, 50);
   expect(await w.claim(job)).toBeUndefined();
   await clock.set('2027-01-13T08:01:00Z');
-  await w.engine.tick(w.workspaceId, 50, 'agent');
+  await w.engine.tick(w.workspaceId, 50);
   const due = required(await w.claim(job));
   await due.open();
   await due.answer(finish());

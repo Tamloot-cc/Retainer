@@ -32,6 +32,7 @@ import { useCallback, useContext, useState } from 'react';
 import { api, useWorkspace } from '../../api/client.js';
 import { fields } from '../../fields/index.js';
 import { isolate } from '../../locales/format.js';
+import { operationFailure } from '../../ui/failure.js';
 import {
   Button,
   Checkbox,
@@ -58,7 +59,6 @@ import {
   Textarea,
 } from '../../ui/index.js';
 import { SAVE_SHORTCUT } from '../../ui/keyboard.js';
-import { operationFailure } from '../automations/failure.js';
 import { useReport } from '../state.js';
 import { type StripTab, TabStrip } from '../tab-strip.js';
 import { UndoReport } from '../undo-report.js';

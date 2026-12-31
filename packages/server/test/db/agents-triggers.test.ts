@@ -1,10 +1,9 @@
 import type { AgentTrigger } from '@retainer/shared';
 import { describe, expect, it, vi } from 'vitest';
 import { AgentTriggers } from '../../src/agents/triggers.js';
+import { captureJobTransitions } from '../../src/assignment-runtime/delivery.js';
 import type { Caller } from '../../src/caller.js';
 import { inWorkspace } from '../../src/db/tx.js';
-import { captureJobTransitions } from '../../src/job-runtime/delivery.js';
-import { JobSources } from '../../src/jobs/sources.js';
 import { createRecord, patchRecord } from '../../src/records/service.js';
 import { getSchema } from '../../src/schema/compiled.js';
 import { decideSchemaChange, runSchemaChange } from '../../src/schema-engine/engine.js';
@@ -64,32 +63,34 @@ async function world() {
     },
   });
   const process = () => w.triggers.process(w.workspaceId);
-  const jobs = (planId: string) =>
+  const assignments = (planId: string) =>
     w.owner<
       {
         id: string;
-        focus_record_id: string | null;
+        about_id: string | null;
         state: string;
         started_by: unknown;
         principal: string;
         asks: string;
         goal: string;
       }[]
-    >`select id,focus_record_id,state,started_by,authority->>'principalUserId' as principal,
+    >`select id,about_id,state,started_by,authority->>'principalUserId' as principal,
         authority->>'questionRecipientUserId' as asks,input->>'goal' as goal
-      from jobs where plan_id=${planId} order by started_at,id`;
+      from assignments where agent_id=${planId} order by started_at,id`;
   const reasons = async (planId: string) =>
     (
-      await w.owner<{ ignored_reason: string }[]>`select ignored_reason from job_delivery_receipts
-        where plan_id=${planId} and disposition='ignored' order by accepted_at,id`
+      await w.owner<
+        { ignored_reason: string }[]
+      >`select ignored_reason from assignment_delivery_receipts
+        where agent_id=${planId} and disposition='ignored' order by accepted_at,id`
     ).map((row) => row.ignored_reason);
   /** As if the schedule's next time had come. A tick it had before moves back a day. */
   const due = async (planId: string) => {
-    await w.owner`update job_delivery_receipts set source_id='past/'||source_id
-      where plan_id=${planId} and source_kind='schedule'`;
-    await w.owner`update job_sweeps set tick_at=tick_at-interval '1 day' where plan_id=${planId}`;
-    await w.owner`update job_triggers set next_tick_at=next_tick_at-interval '1 day',
-      due_at=clock_timestamp()-interval '1 second' where plan_id=${planId} and status='enabled'`;
+    await w.owner`update assignment_delivery_receipts set source_id='past/'||source_id
+      where agent_id=${planId} and source_kind='schedule'`;
+    await w.owner`update agent_trigger_sweeps set tick_at=tick_at-interval '1 day' where agent_id=${planId}`;
+    await w.owner`update agent_triggers set next_tick_at=next_tick_at-interval '1 day',
+      due_at=clock_timestamp()-interval '1 second' where agent_id=${planId} and status='enabled'`;
   };
   const save = (id: string, triggers: AgentTrigger[], caller = w.caller) =>
     w.agents.saveVersion(caller, id, { definition: w.definition({ triggers }) });
@@ -109,7 +110,7 @@ async function world() {
     daily,
     everyone,
     process,
-    jobs,
+    assignments,
     reasons,
     due,
     save,
@@ -117,7 +118,6 @@ async function world() {
   };
 }
 type World = Awaited<ReturnType<typeof world>>;
-const jobsWorker = (w: AgentWorld) => new JobSources(w.sql);
 
 describe.concurrent('a record change', () => {
   it('starts an assignment about the record, for the member who saved the version', async () => {
@@ -125,13 +125,11 @@ describe.concurrent('a record change', () => {
     const dana = await w.person();
     const agent = await w.agent({ triggers: [w.visited()] });
     await w.set(dana, 'Visited');
-    // The Jobs worker starts no agent work.
-    await jobsWorker(w).process(w.workspaceId);
-    expect(await w.jobs(agent.id)).toEqual([]);
+    expect(await w.assignments(agent.id)).toEqual([]);
     expect(await w.process()).toBe(1);
-    const [job] = await w.jobs(agent.id);
+    const [job] = await w.assignments(agent.id);
     expect(job).toMatchObject({
-      focus_record_id: dana,
+      about_id: dana,
       goal: 'Ask how the visit went.',
       principal: w.ada.id,
       asks: w.ada.id,
@@ -161,7 +159,7 @@ describe.concurrent('a record change', () => {
       await w.set(dana, 'Patient');
       await w.set(dana, 'Visited');
       await w.process();
-      return required((await w.jobs(agent.id)).at(-1)).id;
+      return required((await w.assignments(agent.id)).at(-1)).id;
     };
     const send = call('email_send', { to: ['dana@example.com'], subject: 'Hi', text: 'Hello' });
     const first = await w.run(await visit(), [send, finish()]);
@@ -178,13 +176,13 @@ describe.concurrent('a record change', () => {
     await w.set(dana, 'Visited');
     const other = new AgentTriggers(w.sql, w.mailboxes);
     await Promise.all([w.process(), other.process(w.workspaceId), w.process()]);
-    expect(await w.jobs(agent.id)).toHaveLength(1);
+    expect(await w.assignments(agent.id)).toHaveLength(1);
     // The value stays: another edit of the record is not the same change again.
     await patchRecord(w.sql, w.caller, dana, {
       values: { name: { first: 'Dana', last: 'Cohen' } },
     });
     await w.process();
-    expect(await w.jobs(agent.id)).toHaveLength(1);
+    expect(await w.assignments(agent.id)).toHaveLength(1);
   });
 
   it('checks a proposal again when a new agent uses its field before approval', async () => {
@@ -297,22 +295,22 @@ describe.concurrent('a record change', () => {
     const agent = await w.agents.setState(w.caller, created.id, { state: 'on' });
     expect(agent.triggers).toMatchObject([{ state: 'on', actsFor: { id: w.ada.id } }]);
     await w.process();
-    expect(await w.jobs(agent.id)).toEqual([]);
+    expect(await w.assignments(agent.id)).toEqual([]);
 
     // A pause keeps the change, and it starts on resume.
     await w.agents.setState(w.caller, agent.id, { state: 'paused' });
     await w.set(paused, 'Visited');
     await w.process();
-    expect(await w.jobs(agent.id)).toEqual([]);
+    expect(await w.assignments(agent.id)).toEqual([]);
     await w.agents.setState(w.caller, agent.id, { state: 'on' });
     await w.process();
-    expect((await w.jobs(agent.id)).map((job) => job.focus_record_id)).toEqual([paused]);
+    expect((await w.assignments(agent.id)).map((job) => job.about_id)).toEqual([paused]);
 
     await w.agents.setState(w.caller, agent.id, { state: 'archived' });
     await w.set(before, 'Patient');
     await w.set(before, 'Visited');
-    const captured = await w.owner`select 1 from job_trigger_occurrences
-      where plan_id=${agent.id} and routed_at is null`;
+    const captured = await w.owner`select 1 from agent_trigger_occurrences
+      where agent_id=${agent.id} and routed_at is null`;
     expect(captured).toEqual([]);
   });
 
@@ -327,20 +325,20 @@ describe.concurrent('a record change', () => {
     });
     await w.set(dana, 'Visited');
     await w.process();
-    expect((await w.jobs(agent.id)).map((job) => job.goal).sort()).toEqual([
+    expect((await w.assignments(agent.id)).map((job) => job.goal).sort()).toEqual([
       'Ask how the visit went.',
       'Send the invoice.',
     ]);
     await w.set(dana, 'Patient');
     await w.set(dana, 'Visited');
     await w.process();
-    const jobs = await w.jobs(agent.id);
-    expect(jobs.map((job) => job.goal).sort()).toEqual([
+    const assignments = await w.assignments(agent.id);
+    expect(assignments.map((job) => job.goal).sort()).toEqual([
       'Ask how the visit went.',
       'Send the invoice.',
       'Send the invoice.',
     ]);
-    const keyed = required(jobs.find((job) => job.goal.startsWith('Ask')));
+    const keyed = required(assignments.find((job) => job.goal.startsWith('Ask')));
     expect((await w.inbox(keyed.id)).map((event) => event.kind)).toEqual(['start', 'start']);
   });
 
@@ -358,7 +356,7 @@ describe.concurrent('a record change', () => {
       select data from records where id=${dana}`;
     expect(record?.data[w.title]).toBe('Visited');
     await w.process();
-    expect(await w.jobs(agent.id)).toHaveLength(1);
+    expect(await w.assignments(agent.id)).toHaveLength(1);
   });
 
   it('does not take a record for created with a value it got later', async () => {
@@ -378,7 +376,7 @@ describe.concurrent('a record change', () => {
     await w.set(later, 'Visited');
     const already = await w.person('Visited');
     await w.process();
-    expect((await w.jobs(agent.id)).map((job) => job.focus_record_id)).toEqual([later, already]);
+    expect((await w.assignments(agent.id)).map((job) => job.about_id)).toEqual([later, already]);
   });
 
   it('saves the record when its filter can no longer be checked, and says so', async () => {
@@ -387,8 +385,8 @@ describe.concurrent('a record change', () => {
     const agent = await w.agent({
       triggers: [w.visited({ on: { ...on, filter: { [w.title]: { eq: 'Visited' } } } })],
     });
-    await w.owner`update job_triggers set source_spec=jsonb_set(source_spec,'{filter}',
-      '{"retired":{"eq":"x"}}') where plan_id=${agent.id}`;
+    await w.owner`update agent_triggers set source_spec=jsonb_set(source_spec,'{filter}',
+      '{"retired":{"eq":"x"}}') where agent_id=${agent.id}`;
     const dana = await w.person();
     await w.set(dana, 'Visited');
     const [record] = await w.owner<{ data: Record<string, unknown> }[]>`
@@ -430,7 +428,7 @@ describe.concurrent('a record change', () => {
     // It matches by the time the work would start, which is not what happened when it was created.
     await w.set(dana, 'Visited');
     await w.process();
-    expect(await w.jobs(agent.id)).toEqual([]);
+    expect(await w.assignments(agent.id)).toEqual([]);
     const { items } = await w.agents.triggerActivity(w.caller, agent.id, {});
     expect(items).toMatchObject([
       { result: 'ignored', record: { id: dana }, reason: { code: 'filter_unchecked' } },
@@ -480,7 +478,7 @@ describe.concurrent('a record change', () => {
     await w.save(agent.id, [w.visited()]);
     await w.process();
     expect((await w.reasons(agent.id)).at(-1)).toBe('trigger_changed');
-    expect(await w.jobs(agent.id)).toEqual([]);
+    expect(await w.assignments(agent.id)).toEqual([]);
   });
 
   it('is blocked when its member loses access, until another member saves a version', async () => {
@@ -490,7 +488,7 @@ describe.concurrent('a record change', () => {
     await w.save(agent.id, [w.visited()], w.callerOf(w.eve));
     await w.set(first, 'Visited');
     await w.process();
-    const [live] = await w.jobs(agent.id);
+    const [live] = await w.assignments(agent.id);
     expect(live?.principal).toBe(w.eve.id);
 
     await w.set(second, 'Visited');
@@ -503,15 +501,18 @@ describe.concurrent('a record change', () => {
     ]);
     await w.set(third, 'Visited');
     await w.process();
-    expect(await w.jobs(agent.id)).toHaveLength(1);
+    expect(await w.assignments(agent.id)).toHaveLength(1);
 
     await w.save(agent.id, [w.visited()]);
     expect(await w.statusOf(agent.id)).toEqual([{ name: 'visited', state: 'on', blocked: null }]);
     await w.process();
-    expect(await w.jobs(agent.id)).toHaveLength(1);
+    expect(await w.assignments(agent.id)).toHaveLength(1);
     // The assignment it started before goes on for the member the triggers act for now.
     await w.run(required(live).id, [finish()]);
-    expect((await w.jobs(agent.id))[0]).toMatchObject({ principal: w.ada.id, state: 'done' });
+    expect((await w.assignments(agent.id))[0]).toMatchObject({
+      principal: w.ada.id,
+      state: 'done',
+    });
   });
 
   it.each(['lost access', 'is still an editor'])(
@@ -523,16 +524,16 @@ describe.concurrent('a record change', () => {
       await w.save(agent.id, [w.visited()], w.callerOf(w.eve));
       await w.set(dana, 'Visited');
       await w.process();
-      const id = required((await w.jobs(agent.id))[0]).id;
+      const id = required((await w.assignments(agent.id))[0]).id;
       const version = async () =>
-        (await w.owner`select version_id from jobs where id=${id}`)[0]?.version_id;
+        (await w.owner`select version_id from assignments where id=${id}`)[0]?.version_id;
       const began = await version();
       // The run saves an answer, and its worker is down before the call is carried out.
       const session = required(await w.claim(id));
       await session.open();
       await session.save(call('notes_update', { notes: 'Called.' }));
       const due = () =>
-        w.owner`update jobs set next_run_at=clock_timestamp(),retry_after=null where id=${id}`;
+        w.owner`update assignments set next_run_at=clock_timestamp(),retry_after=null where id=${id}`;
       await w.engine.fail(session.lease, 'agent_runtime_unavailable');
       for (let attempt = 2; attempt <= 3; attempt++) {
         await due();
@@ -544,14 +545,14 @@ describe.concurrent('a record change', () => {
       await w.save(agent.id, [w.visited()]);
       await due();
       const next = required(await w.claim(id));
-      expect((await w.jobs(agent.id))[0]?.principal).toBe(w.ada.id);
+      expect((await w.assignments(agent.id))[0]?.principal).toBe(w.ada.id);
       // The call is still finished on the version that made it.
       expect(await version()).toBe(began);
       await next.open();
       const actions = await w.actions(id);
       expect(actions[0]).toMatchObject({ tool: 'notes_update', status: 'done' });
       await next.answer(finish());
-      expect((await w.jobs(agent.id))[0]?.state).toBe('done');
+      expect((await w.assignments(agent.id))[0]?.state).toBe('done');
     },
   );
 
@@ -564,7 +565,7 @@ describe.concurrent('a record change', () => {
     await w.set(dana, 'Visited');
     await w.process();
     await w.run(id, [finish()]);
-    expect(await w.jobs(agent.id)).toMatchObject([{ id, principal: w.ada.id }]);
+    expect(await w.assignments(agent.id)).toMatchObject([{ id, principal: w.ada.id }]);
   });
 });
 
@@ -577,12 +578,12 @@ describe.concurrent('a schedule', () => {
     await w.due(agent.id);
     const other = new AgentTriggers(w.sql, w.mailboxes);
     await Promise.all([w.process(), other.process(w.workspaceId)]);
-    expect(await w.jobs(agent.id)).toHaveLength(1);
+    expect(await w.assignments(agent.id)).toHaveLength(1);
     await w.process();
-    expect(await w.jobs(agent.id)).toHaveLength(1);
+    expect(await w.assignments(agent.id)).toHaveLength(1);
     await w.due(agent.id);
     await w.process();
-    expect(await w.jobs(agent.id)).toHaveLength(2);
+    expect(await w.assignments(agent.id)).toHaveLength(2);
     const now = await w.agents.get(w.caller, agent.id);
     expect(new Date(required(now.triggers[0]?.nextAt)).getTime()).toBeGreaterThan(Date.now());
     expect(now.triggers[0]?.lastFiredAt).toEqual(expect.any(String));
@@ -597,7 +598,7 @@ describe.concurrent('a schedule', () => {
     };
     await tick();
     await tick();
-    const [standing, ...more] = await w.jobs(agent.id);
+    const [standing, ...more] = await w.assignments(agent.id);
     expect(more).toEqual([]);
     const id = required(standing).id;
     expect((await w.inbox(id)).map((event) => event.kind)).toEqual(['start', 'start']);
@@ -606,11 +607,11 @@ describe.concurrent('a schedule', () => {
       w.daily({ key: 'trigger', on: { kind: 'schedule', cron: '0 10 * * *' } }),
     ]);
     await tick();
-    expect(await w.jobs(agent.id)).toHaveLength(1);
+    expect(await w.assignments(agent.id)).toHaveLength(1);
     expect(await w.inbox(id)).toHaveLength(3);
     await w.run(id, [finish()]);
     await tick();
-    expect(await w.jobs(agent.id)).toHaveLength(2);
+    expect(await w.assignments(agent.id)).toHaveLength(2);
   });
 
   it('lets the model wait for the next tick, as long as there is one', async () => {
@@ -622,7 +623,7 @@ describe.concurrent('a schedule', () => {
     };
     const wait = call('wait', { for: 'wakeup', note: 'Until tomorrow.' });
     await tick();
-    const [standing] = await w.jobs(agent.id);
+    const [standing] = await w.assignments(agent.id);
     const id = required(standing).id;
     await w.run(id, [
       (turn) => {
@@ -632,7 +633,7 @@ describe.concurrent('a schedule', () => {
       wait,
     ]);
     await tick();
-    expect(await w.jobs(agent.id)).toHaveLength(1);
+    expect(await w.assignments(agent.id)).toHaveLength(1);
     expect(await w.agents.getAssignment(w.caller, id)).toMatchObject({ notes: 'Called Dana.' });
     // A version without the schedule leaves nothing to wait for.
     await w.save(agent.id, []);
@@ -650,23 +651,23 @@ describe.concurrent('a schedule', () => {
     const agent = await w.agent({ triggers: [w.daily({ key: 'trigger' })] });
     await w.due(agent.id);
     await w.process();
-    const id = required((await w.jobs(agent.id))[0]).id;
-    await w.owner`update jobs set limits=limits || '{"maxRuns":1}'::jsonb where id=${id}`;
+    const id = required((await w.assignments(agent.id))[0]).id;
+    await w.owner`update assignments set limits=limits || '{"maxRuns":1}'::jsonb where id=${id}`;
     const session = required(await w.claim(id));
     await session.open();
     await w.due(agent.id);
     await w.process();
-    expect(await w.jobs(agent.id)).toHaveLength(2);
+    expect(await w.assignments(agent.id)).toHaveLength(2);
     await session.answer(finish());
-    expect((await w.jobs(agent.id)).map(({ state }) => state)).toEqual(['done', 'running']);
+    expect((await w.assignments(agent.id)).map(({ state }) => state)).toEqual(['done', 'running']);
   });
 
   it('keeps its next time across versions, and skips what a pause missed', async () => {
     const w = await world();
     const agent = await w.agent({ triggers: [w.daily()] });
     const [before] = agent.triggers;
-    await w.owner`update job_triggers set next_tick_at=next_tick_at+interval '1 day'
-      where plan_id=${agent.id}`;
+    await w.owner`update agent_triggers set next_tick_at=next_tick_at+interval '1 day'
+      where agent_id=${agent.id}`;
     const next = required((await w.agents.get(w.caller, agent.id)).triggers[0]).nextAt;
     const { agent: saved } = await w.save(agent.id, [
       w.daily({ do: { start: { goal: 'Another goal.' } } }),
@@ -682,7 +683,7 @@ describe.concurrent('a schedule', () => {
     await w.process();
     await w.agents.setState(w.caller, agent.id, { state: 'on' });
     await w.process();
-    expect(await w.jobs(agent.id)).toEqual([]);
+    expect(await w.assignments(agent.id)).toEqual([]);
   });
 
   it('starts one for each matching record, up to its limit and by its reentry rule', async () => {
@@ -698,14 +699,15 @@ describe.concurrent('a schedule', () => {
       await w.process();
     };
     await tick();
-    const first = await w.jobs(agent.id);
+    const first = await w.assignments(agent.id);
     expect(first).toHaveLength(2);
     // Those it started before are left out, and the third has its turn.
     await tick();
-    const all = await w.jobs(agent.id);
-    expect(all.map((job) => job.focus_record_id).sort()).toEqual([...matching].sort());
-    const sweeps = await w.owner`select matched,started,capped,skipped_reentry from job_sweeps
-      where plan_id=${agent.id} order by started_at`;
+    const all = await w.assignments(agent.id);
+    expect(all.map((job) => job.about_id).sort()).toEqual([...matching].sort());
+    const sweeps =
+      await w.owner`select matched,started,capped,skipped_reentry from agent_trigger_sweeps
+      where agent_id=${agent.id} order by started_at`;
     expect(sweeps).toEqual([
       { matched: 3, started: 2, capped: 1, skipped_reentry: 0 },
       { matched: 3, started: 1, capped: 0, skipped_reentry: 2 },
@@ -721,7 +723,7 @@ describe.concurrent('a schedule', () => {
       await w.due(agent.id);
       await w.process();
       await w.process();
-      return w.jobs(agent.id);
+      return w.assignments(agent.id);
     };
     expect(await tick()).toHaveLength(1);
     const later = { ...daily, on: { ...daily.on, cron: '0 10 * * *' } } as AgentTrigger;
@@ -743,11 +745,11 @@ describe.concurrent('a schedule', () => {
       await w.process();
     };
     await tick();
-    expect(await w.jobs(agent.id)).toHaveLength(2);
+    expect(await w.assignments(agent.id)).toHaveLength(2);
     await tick();
-    const jobs = await w.jobs(agent.id);
-    expect(jobs.map((job) => job.focus_record_id).sort()).toEqual([...matching].sort());
-    for (const { id } of jobs) expect(await w.inbox(id)).toHaveLength(2);
+    const assignments = await w.assignments(agent.id);
+    expect(assignments.map((job) => job.about_id).sort()).toEqual([...matching].sort());
+    for (const { id } of assignments) expect(await w.inbox(id)).toHaveLength(2);
   });
 });
 
@@ -808,31 +810,9 @@ describe.concurrent('a chain of agents', () => {
     await session.answer(call('history_read', {}));
     await session.answer(write('Seen'));
     const [run] = await w.owner<{ cause: string[]; cause_depth: number }[]>`
-      select cause,cause_depth from job_runs where id=${session.lease.runId}`;
+      select cause,cause_depth from assignment_runs where id=${session.lease.runId}`;
     expect(run).toEqual({ cause: [first.id], cause_depth: 1 });
     await w.process();
-    expect(await w.jobs(first.id)).toHaveLength(1);
-  });
-});
-
-/** Alone in the file: the flag is the whole process's. */
-describe('with the flag off', () => {
-  it('lets a schedule pass, and fires its next time once it is on again', async () => {
-    const w = await world();
-    const agent = await w.agent({ triggers: [w.daily()] });
-    await w.due(agent.id);
-    vi.stubEnv('RETAINER_AGENTS', 'false');
-    try {
-      await jobsWorker(w).process(w.workspaceId);
-    } finally {
-      vi.stubEnv('RETAINER_AGENTS', 'true');
-    }
-    await w.process();
-    expect(await w.jobs(agent.id)).toEqual([]);
-    // On, the Jobs worker leaves it alone.
-    await w.due(agent.id);
-    await jobsWorker(w).process(w.workspaceId);
-    await w.process();
-    expect(await w.jobs(agent.id)).toHaveLength(1);
+    expect(await w.assignments(first.id)).toHaveLength(1);
   });
 });

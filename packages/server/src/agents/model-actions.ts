@@ -1,18 +1,18 @@
 import { setTimeout as delay } from 'node:timers/promises';
 import {
+  AGENT_RUNTIME_LIMITS,
   answerProblem,
   fitAnswer,
-  JOB_RUNTIME_LIMITS,
   jobModelRequestSchema,
   providerSchema,
 } from '@retainer/shared';
 import { z } from 'zod';
+import { resolveJobAction, submitJobAction } from '../assignment-runtime/actions.js';
+import { lockJobAdmission } from '../assignment-runtime/authority.js';
+import type { AssignmentLease, JobActionOutcome } from '../assignment-runtime/types.js';
 import type { Sql } from '../db/client.js';
 import { inWorkspace } from '../db/tx.js';
 import type { RunTokens } from '../extension-runtime/tokens.js';
-import { resolveJobAction, submitJobAction } from '../job-runtime/actions.js';
-import { lockJobAdmission } from '../job-runtime/authority.js';
-import type { JobActionOutcome, JobLease } from '../job-runtime/types.js';
 
 type ModelInput = z.infer<typeof jobModelRequestSchema>;
 
@@ -31,7 +31,7 @@ type ModelOptions = {
   price?: (usage: ModelUsage, model: string) => number;
 };
 type ModelUsage = z.infer<typeof modelUsage>;
-type ModelRun = { lease: JobLease; attempt: number; effectsUntil: Date };
+type ModelRun = { lease: AssignmentLease; attempt: number; effectsUntil: Date };
 
 const failed = (errorCode: string): JobActionOutcome => ({ status: 'failed', errorCode });
 const unknown = (): JobActionOutcome => ({ status: 'unknown', errorCode: 'model_result_unknown' });
@@ -67,7 +67,7 @@ async function callModel(
       },
       body: JSON.stringify({
         model: options.model,
-        max_tokens: JOB_RUNTIME_LIMITS.modelOutputTokens,
+        max_tokens: AGENT_RUNTIME_LIMITS.modelOutputTokens,
         // A plan sends the same instructions for every record it runs on.
         system: [{ type: 'text', text: input.instructions, cache_control: { type: 'ephemeral' } }],
         messages: [{ role: 'user', content: JSON.stringify(input.input ?? null) }],
@@ -113,7 +113,7 @@ export function jobModelWorker(options: ModelOptions) {
     while (!signal.aborted) {
       const action = await inWorkspace(options.sql, lease.workspaceId, async (tx) => {
         const [candidate] = await tx<{ id: string }[]>`
-          select id from job_actions where workspace_id=${lease.workspaceId} and job_id=${lease.jobId}
+          select id from assignment_actions where workspace_id=${lease.workspaceId} and assignment_id=${lease.jobId}
             and dispatch_run_id=${lease.runId} and dispatch_fence=${lease.fence}::bigint
             and kind='model' and status='pending' and dispatch_state='reserved'
           order by id limit 1`;
@@ -133,9 +133,9 @@ export function jobModelWorker(options: ModelOptions) {
           return null;
         }
         const [used] = await tx<{ count: number }[]>`
-          select count(*)::int as count from job_actions where workspace_id=${lease.workspaceId}
+          select count(*)::int as count from assignment_actions where workspace_id=${lease.workspaceId}
             and dispatch_run_id=${lease.runId} and kind='model' and dispatch_state='submitted'`;
-        if ((used?.count ?? 0) > JOB_RUNTIME_LIMITS.modelCallsPerRun) {
+        if ((used?.count ?? 0) > AGENT_RUNTIME_LIMITS.modelCallsPerRun) {
           await resolveJobAction(
             tx,
             lease.workspaceId,
@@ -146,11 +146,11 @@ export function jobModelWorker(options: ModelOptions) {
           return null;
         }
         const [quota] = await tx`
-          insert into job_model_days(workspace_id,day,count)
+          insert into assignment_model_days(workspace_id,day,count)
           select ${lease.workspaceId},(clock_timestamp() at time zone 'UTC')::date,1
             where ${options.dailyLimit}>0
-          on conflict(workspace_id,day) do update set count=job_model_days.count+1
-            where job_model_days.count<${options.dailyLimit} returning count`;
+          on conflict(workspace_id,day) do update set count=assignment_model_days.count+1
+            where assignment_model_days.count<${options.dailyLimit} returning count`;
         if (quota) return submitted;
         await resolveJobAction(
           tx,
@@ -179,7 +179,7 @@ export function jobModelWorker(options: ModelOptions) {
             actionId: action.id,
             attempt,
             model: options.model,
-            maxTokens: JOB_RUNTIME_LIMITS.modelOutputTokens,
+            maxTokens: AGENT_RUNTIME_LIMITS.modelOutputTokens,
           },
           effectsUntil,
         );

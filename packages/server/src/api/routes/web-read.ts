@@ -6,40 +6,19 @@ import { AppError, notFound } from '../../errors.js';
 import { idParam, limitParam, recordParam, zodError } from '../../http/request.js';
 import type { AppEnv } from '../../http/response.js';
 import { attachedEventPage } from '../../memory/events.js';
-import { getAssignedQuestion, jobQuestionsPage } from '../../reads/jobs.js';
 import { assertionById, assertions, enrichedRecord } from '../../reads/records.js';
 import { currentFactsPage, factsPage, reviewPage } from '../../reads/review.js';
 import { findLiveRecord, getRecord } from '../../records/read.js';
 import { withRead } from '../../records/service.js';
 import { activityInput, recordActivity } from '../../retrieval/activity.js';
 
-export function webReadRoutes(app: Hono<AppEnv>, sql: Sql, jobsAvailable = false) {
-  if (jobsAvailable)
-    app.get('/review/questions/:id', requireScope('read'), async (c) =>
-      c.json(await getAssignedQuestion(sql, c.get('caller'), idParam(c))),
-    );
+export function webReadRoutes(app: Hono<AppEnv>, sql: Sql) {
   app.get('/review', requireScope('read'), (c) =>
     withRead(sql, c.get('caller'), async (tx, schema) => {
       const caller = c.get('caller');
       const limit = limitParam(c, 100, 500);
       const queue = await reviewPage(tx, caller.workspaceId, schema, limit, c.req.query());
-      if (!jobsAvailable) return c.json(queue);
-      const cursor = c.req.query('jobQuestionsCursor');
-      const questions = await jobQuestionsPage(
-        tx,
-        caller,
-        {
-          limit,
-          ...(cursor ? { cursor } : {}),
-        },
-        schema.visibleObjectIds,
-      );
-      return c.json({
-        ...queue,
-        jobQuestions: questions.items,
-        totals: { ...queue.totals, jobQuestions: questions.total },
-        nextCursors: { ...queue.nextCursors, jobQuestions: questions.nextCursor },
-      });
+      return c.json(queue);
     }),
   );
   app.get('/assertions/:id', requireScope('read'), (c) =>
@@ -88,7 +67,7 @@ export function webReadRoutes(app: Hono<AppEnv>, sql: Sql, jobsAvailable = false
     if (!parsed.success) throw zodError(parsed.error);
     const caller = c.get('caller');
     return withRead(sql, caller, async (tx, schema) =>
-      c.json(await recordActivity(tx, schema, caller, idParam(c), parsed.data, jobsAvailable)),
+      c.json(await recordActivity(tx, schema, caller, idParam(c), parsed.data)),
     );
   });
   app.get('/records/:id/events', requireScope('read'), (c) =>

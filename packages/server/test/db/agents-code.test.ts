@@ -3,13 +3,13 @@ import { beforeAll, describe, expect, it, vi } from 'vitest';
 import { builtInCodeTools, CTX_TOOLS } from '../../src/agents/code.js';
 import { FunctionQueue, stepResult } from '../../src/agents/functions.js';
 import { agentsGuide } from '../../src/agents/guide.js';
+import { submitJobAction } from '../../src/assignment-runtime/actions.js';
+import { admitJob } from '../../src/assignment-runtime/authority.js';
+import { lockJobThread, lockPlanRouting } from '../../src/assignment-runtime/delivery.js';
+import { promptingDelivery } from '../../src/assignment-runtime/rules.js';
+import type { JobAction } from '../../src/assignment-runtime/types.js';
+import { setWakeup } from '../../src/assignment-runtime/wakeups.js';
 import { inWorkspace, type Tx } from '../../src/db/tx.js';
-import { submitJobAction } from '../../src/job-runtime/actions.js';
-import { admitJob } from '../../src/job-runtime/authority.js';
-import { lockJobThread, lockPlanRouting } from '../../src/job-runtime/delivery.js';
-import { promptingDelivery } from '../../src/job-runtime/plan-rules.js';
-import type { JobAction } from '../../src/job-runtime/types.js';
-import { setWakeup } from '../../src/job-runtime/wakeups.js';
 import { createRecord } from '../../src/records/service.js';
 import { type CodeWorld, codeWorld } from '../helpers/agent-code.js';
 import { runnerFor } from '../helpers/agent-code-runner.js';
@@ -135,8 +135,8 @@ describe.concurrent('the check', () => {
     expect(restored.versionId).toBe(live);
     expect(restored.pendingVersion).toBeNull();
     // One that was replaced before its check ended is checked first.
-    const [replaced] = await w.owner<{ id: string }[]>`select id from job_plan_versions
-      where plan_id=${agent.id} and number=2`;
+    const [replaced] = await w.owner<{ id: string }[]>`select id from agent_versions
+      where agent_id=${agent.id} and number=2`;
     const again = await w.agents.restoreVersion(w.caller, agent.id, required(replaced).id);
     expect(again.versionId).toBe(live);
     expect(again.pendingVersion).toMatchObject({ number: 2, check: 'checking' });
@@ -197,8 +197,8 @@ describe.concurrent('the check', () => {
     });
     for (let attempt = 1; attempt <= 3; attempt++) {
       expect(await state()).toMatchObject({ check: 'checking' });
-      await w.owner`update job_plan_versions set validation=validation-'nextCheckAt'
-        where plan_id=${agent.id} and validation->>'status'='pending'`;
+      await w.owner`update agent_versions set validation=validation-'nextCheckAt'
+        where agent_id=${agent.id} and validation->>'status'='pending'`;
       expect(await broken.check(w.workspaceId, signal())).toBe(true);
     }
     expect(await state()).toMatchObject({ check: 'unavailable' });
@@ -209,7 +209,7 @@ describe.concurrent('the check', () => {
     const w = await codeWorld(db);
     const agent = await w.codeAgent(act('return 7;'));
     const version = required(agent.versionId);
-    await w.owner`update job_plan_versions
+    await w.owner`update agent_versions
       set validation=jsonb_set(validation,'{artifact,protocol}','0') where id=${version}`;
     w.work();
     const seen: unknown[] = [];
@@ -222,7 +222,7 @@ describe.concurrent('the check', () => {
     ]);
     expect(seen).toEqual([7]);
     const [row] = await w.owner`select validation->'artifact'->'protocol' as protocol
-      from job_plan_versions where id=${version}`;
+      from agent_versions where id=${version}`;
     expect(row?.protocol).toBe(1);
   }, 30_000);
 });
@@ -315,7 +315,7 @@ describe.concurrent('a call and its steps', () => {
       if (step.step !== 'path' || lost++) return;
       await w.expireLease(id);
       // What refused the second send is gone by the next attempt.
-      await w.owner`update jobs set limits=jsonb_set(limits,'{maxSends}','5') where id=${id}`;
+      await w.owner`update assignments set limits=jsonb_set(limits,'{maxSends}','5') where id=${id}`;
     };
     const first = required(await w.claim(id));
     await first.open();
@@ -535,7 +535,7 @@ describe.concurrent('a call and its steps', () => {
       result: { steps: [{ step: 'one', status: 'failed' }] },
     });
     expect(await granted).toBe(false);
-    const [job] = await w.owner`select send_count from jobs where id=${id}`;
+    const [job] = await w.owner`select send_count from assignments where id=${id}`;
     expect(job?.send_count).toBe(0);
   }, 40_000);
 
@@ -602,7 +602,7 @@ describe.concurrent('a call and its steps', () => {
           accountId: required(
             (
               await tx<{ id: string }[]>`select authority->'accounts'->0->>'installationId'
-            as id from jobs where id=${id}`
+            as id from assignments where id=${id}`
             )[0],
           ).id,
           providerThreadId: 'thread-a',
@@ -685,7 +685,7 @@ describe.concurrent('a call and its steps', () => {
       .catch((error: Error) => expect(error.message).toMatch(/once more|ended/));
     expect(seen).toHaveLength(3);
     const [run] =
-      await w.owner`select sum(model_usd)::float as usd from job_runs where job_id=${id}`;
+      await w.owner`select sum(model_usd)::float as usd from assignment_runs where assignment_id=${id}`;
     expect(run?.usd).toBeGreaterThan(9.7);
   }, 40_000);
 });
@@ -700,7 +700,7 @@ it('lets the sandbox end itself at its deadline', async () => {
   const { actionId } = required(saved.calls[0]);
   const carried = w.runtime.carry(session.lease, actionId).catch(() => {});
   await w.waitFor(async () => expect((await w.callOf(id)).dispatch_state).toBe('submitted'));
-  await w.owner`update job_runs set effects_until=clock_timestamp()+interval '2 seconds'
+  await w.owner`update assignment_runs set effects_until=clock_timestamp()+interval '2 seconds'
       where id=${session.lease.runId}`;
   let ended: boolean | undefined;
   const worker = w.make({
@@ -755,7 +755,7 @@ describe('model steps', () => {
     await vi.waitFor(
       async () =>
         expect(
-          await w.owner`select state,failure_code from job_runs where id=${session.lease.runId}`,
+          await w.owner`select state,failure_code from assignment_runs where id=${session.lease.runId}`,
         ).toMatchObject([{ failure_code: 'model_worker_failed' }]),
       { timeout: 10_000, interval: 50 },
     );
@@ -791,14 +791,14 @@ describe('model steps', () => {
     await w.engine.fail(session.lease, 'agent_runtime_unavailable');
     await carried;
     const due = () =>
-      w.owner`update jobs set next_run_at=clock_timestamp(),retry_after=null where id=${id}`;
+      w.owner`update assignments set next_run_at=clock_timestamp(),retry_after=null where id=${id}`;
     for (let attempt = 2; attempt <= 3; attempt++) {
       await due();
       const { lease } = await w.waitFor(async () => required(await w.claim(id)));
       await w.engine.fail(lease, 'agent_runtime_unavailable');
     }
     await end();
-    await w.owner`update job_runs set model_usd=1 where id=${session.lease.runId}`;
+    await w.owner`update assignment_runs set model_usd=1 where id=${session.lease.runId}`;
     const definition = w.definition({ code: asks });
     await w.agents.saveVersion(w.caller, agent.id, {
       definition: { ...definition, limits: { ...definition.limits, modelUsd: 0.5 } },
@@ -1001,7 +1001,7 @@ it('starts more of its own work from code, once, for the same member and not wit
     startedBy: { type: 'agent' },
   });
   const inbox = await w.owner<{ kind: string; payload: Record<string, unknown> }[]>`
-    select kind,payload,cause,cause_depth from job_inbox where job_id=${started}
+    select kind,payload,cause,cause_depth from assignment_inbox where assignment_id=${started}
     order by seq`;
   expect(inbox).toMatchObject([
     { kind: 'start', cause: [agent.id], cause_depth: 1 },
@@ -1012,7 +1012,7 @@ it('starts more of its own work from code, once, for the same member and not wit
 
   // The eighth start in a row is refused.
   const deep = await w.start(agent.id);
-  await w.owner`update job_inbox set cause_depth=7 where job_id=${deep}`;
+  await w.owner`update assignment_inbox set cause_depth=7 where assignment_id=${deep}`;
   const last = await w.run(deep, [call('more', { about: dana }), finish()]);
   expect(result(required(last.turns[1])).error).toMatchObject({ code: 'limit_reached' });
 }, 60_000);
@@ -1038,7 +1038,7 @@ it('starts nothing about a record that is being deleted', async () => {
     return started;
   };
   const about = async (record: string) =>
-    w.owner`select 1 from jobs where workspace_id=${w.workspaceId} and focus_record_id=${record}`;
+    w.owner`select 1 from assignments where workspace_id=${w.workspaceId} and about_id=${record}`;
   const one = await person();
   const refused = await deleting(one, () =>
     w.start(agent.id, { about: one }).catch((error: unknown) => error),
@@ -1059,8 +1059,8 @@ it('keeps the chain it is part of when a call is carried on in a later run', asy
   const agent = await w.codeAgent(act(`${mail('invite')} ${task('after')} return 'both';`));
   const other = await w.agent({}, 'Another');
   const id = await w.start(agent.id);
-  await w.owner`update job_inbox set cause=${w.owner.json([other.id])},cause_depth=3
-    where job_id=${id}`;
+  await w.owner`update assignment_inbox set cause=${w.owner.json([other.id])},cause_depth=3
+    where assignment_id=${id}`;
   w.mail.mode = 'lose';
   const first = await w.run(id, [call('act', {}), ask]);
   const step = required((await steps(w, id)).find((action) => action.effect_class === 'send'));
@@ -1068,9 +1068,9 @@ it('keeps the chain it is part of when a call is carried on in a later run', asy
   const { lease } = await w.run(id, [finish()]);
   expect(lease.runId).not.toBe(first.lease.runId);
   expect(await w.callOf(id)).toMatchObject({ status: 'done', result: 'both' });
-  expect(await w.owner`select cause,cause_depth from job_runs where id=${lease.runId}`).toEqual([
-    { cause: [other.id], cause_depth: 3 },
-  ]);
+  expect(
+    await w.owner`select cause,cause_depth from assignment_runs where id=${lease.runId}`,
+  ).toEqual([{ cause: [other.id], cause_depth: 3 }]);
 }, 60_000);
 
 it('gives a call the wake-up it set, also when its time has passed since', async () => {
@@ -1087,7 +1087,7 @@ it('gives a call the wake-up it set, also when its time has passed since', async
       return setWakeup(tx, session.lease, { at, reason: 'later', actionId });
     });
   const made = await set(new Date(Date.now() + 3_600_000));
-  await w.owner`update job_wakeups set fired_at=clock_timestamp() where id=${made.id}`;
+  await w.owner`update assignment_wakeups set fired_at=clock_timestamp() where id=${made.id}`;
   expect(await set(new Date(Date.now() - 1000))).toEqual(made);
 }, 60_000);
 

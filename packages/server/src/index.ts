@@ -1,15 +1,14 @@
 import { serve } from '@hono/node-server';
 import { getConnInfo } from '@hono/node-server/conninfo';
 import type { Context } from 'hono';
-import { agentTaskDriver } from './agent-sessions/dispatch.js';
 import { whatsAppChannelConfig, whatsAppWorker } from './agent-sessions/whatsapp-configuration.js';
 import { createApp, recordingOptions } from './api/app.js';
 import { withPagesHost } from './api/pages-host.js';
+import { setAgentWake } from './assignment-runtime/wake.js';
 import {
   accountsMode,
   accountsOrigin,
   agentApiConfig,
-  customerApiConfig,
   forwardedClient,
   loadConfig,
   mailConfigured,
@@ -32,17 +31,13 @@ import {
 } from './extension-control/agents.js';
 import { createExtensionControlApp } from './extension-control/app.js';
 import { extensionServices } from './extension-control/configuration.js';
-import { createJobExecutor, jobExecutable } from './extension-control/job-execution.js';
-import { jobRuntimeFrom } from './extension-control/job-runtime.js';
-import { setAgentWake } from './job-runtime/wake.js';
 import { log, setLogLevel } from './log.js';
 import { bootstrap, firstBootBanner } from './operator/bootstrap.js';
 import { rebuildLinkedInIdentifiers } from './records/rebuild-linkedin.js';
 import { rebuildSearchText } from './records/rebuild-search.js';
-import { startWorker, sweepCalls } from './worker/index.js';
+import { startWorker } from './worker/index.js';
 import { startMailer } from './worker/mail.js';
 import { startPurger } from './worker/purge.js';
-import { customerWorkerLines } from './worker/voice-agents.js';
 import { upgradeWorkspaces } from './workspaces/upgrade.js';
 
 // The agent runtime (docs/specs/agent.md §4.3, §13) runs alone: it opens no
@@ -148,7 +143,6 @@ if (role === 'api' || role === 'all' || role === 'control' || role === 'extensio
           inboxDomain: config.RESEND_INBOX_DOMAIN,
           webhooks: extensions.webhooks,
           ...(extensions.tokens ? { runTokens: extensions.tokens } : {}),
-          jobRuntime: jobRuntimeFrom(config, extensionApiSql as Sql, extensions.catalog.runtime),
           agents: agentsFrom(config, extensionApiSql as Sql, extensions.catalog.runtime),
           ...(extensions.broker ? { extensionSecrets: extensions.broker } : {}),
           extensionOAuthClients: extensions.oauthClients,
@@ -179,7 +173,6 @@ if (role === 'api' || role === 'all' || role === 'control' || role === 'extensio
             : {}),
           speechWebhookSecret: config.RETAINER_SPEECH_WEBHOOK_SECRET,
           agent: agentApiConfig(config),
-          voiceAgents: { ...customerApiConfig(config), lineDriver: agentTaskDriver(config) },
           agentWhatsApp,
           execution: {
             modelAvailable: !!(config.RETAINER_MODEL_API_KEY || config.RETAINER_MODEL_ORIGIN),
@@ -217,25 +210,6 @@ if (role === 'api' || role === 'all' || role === 'control' || role === 'extensio
   );
 }
 
-// A split API process holds the agent runtime and Twilio settings the
-// workers lack, so it moves WhatsApp conversations along itself.
-if (config.RETAINER_ROLE === 'api') {
-  const linesSql = pool(createRuntimeSql(config, { max: 2 }));
-  const lines = customerWorkerLines(config, linesSql);
-  if (lines.available) {
-    let stopped = false;
-    let running = Promise.resolve();
-    const timer = setInterval(() => {
-      running = running.then(() => sweepCalls(linesSql, () => stopped, lines));
-    }, 30_000);
-    stops.push(async () => {
-      stopped = true;
-      clearInterval(timer);
-      await running;
-    });
-  }
-}
-
 if (
   config.RETAINER_ROLE === 'worker' ||
   config.RETAINER_ROLE === 'all' ||
@@ -245,7 +219,6 @@ if (
   const worker = await startWorker({
     sql: workerSql,
     intervalMinutes: config.RETAINER_CONSOLIDATE_INTERVAL_MINUTES,
-    lines: customerWorkerLines(config, workerSql),
   });
   stops.push(worker.stop);
   const executor = extensions.executor;
@@ -336,26 +309,8 @@ if (extensions.fileMaintenance) {
   });
 }
 
-if ((role === 'worker' || role === 'all') && extensionWorkerSql && jobExecutable(config)) {
-  if (!extensions.tokens) throw new Error('job run credentials are not configured');
-  const jobs = createJobExecutor(
-    config,
-    extensionWorkerSql,
-    pool(jobDiscoverySql(config)),
-    extensions.tokens,
-  );
-  const stop = new AbortController();
-  const running = jobs
-    .run({ signal: stop.signal })
-    .catch(() => log.error('Job executor stopped unexpectedly'));
-  stops.push(async () => {
-    stop.abort();
-    await running;
-  });
-}
-
 if ((role === 'worker' || role === 'all') && extensionWorkerSql && extensions.tokens) {
-  // Off unless RETAINER_AGENTS is set and the agent role is reachable.
+  // Enable background work when the agent role is reachable.
   const agents = agentWorkerFrom(
     config,
     extensionWorkerSql,

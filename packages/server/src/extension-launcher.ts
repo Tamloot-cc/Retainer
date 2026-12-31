@@ -1,7 +1,7 @@
 import { timingSafeEqual } from 'node:crypto';
 import { createServer } from 'node:http';
 import { decodeInvocation, decodeVerification } from '@retainer/extension';
-import { closedKind, JOB_RUNTIME_LIMITS } from '@retainer/shared';
+import { AGENT_RUNTIME_LIMITS, closedKind } from '@retainer/shared';
 import { z } from 'zod';
 import { bundleSchema, DockerSandbox } from './launcher/docker.js';
 
@@ -78,7 +78,7 @@ const server = createServer(async (req, res) => {
     let bytes = 0;
     for await (const chunk of req) {
       bytes += chunk.length;
-      if (bytes > (verifying ? 1048576 : JOB_RUNTIME_LIMITS.requestBytes)) {
+      if (bytes > (verifying ? 1048576 : AGENT_RUNTIME_LIMITS.requestBytes)) {
         res.writeHead(413);
         res.end();
         return;

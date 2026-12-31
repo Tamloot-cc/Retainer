@@ -5,10 +5,10 @@ import type {
   AgentTrigger,
   TestAgentInput,
 } from '@retainer/shared';
+import type { DeliveryKind, JobInput, JobTest, Json } from '../assignment-runtime/types.js';
 import { jsonValue, type Tx } from '../db/tx.js';
 import { AppError } from '../errors.js';
 import { requestHash } from '../idempotency.js';
-import type { DeliveryKind, JobInput, JobTest, Json } from '../job-runtime/types.js';
 import { normalizeEmail } from '../records/derive.js';
 import { matchEmails } from '../records/participant-matches.js';
 import { getSchema } from '../schema/compiled.js';

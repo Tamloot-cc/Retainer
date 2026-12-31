@@ -4,31 +4,12 @@ import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
 import { createUiI18n } from '../../locales/i18n.js';
 import { renderLocalized } from '../../test-render.js';
-import { useAutomationCopy } from '../automations/copy.js';
+import { actionErrorText } from '../agents/plain.js';
 import { dateLabel } from '../calendars/calendar-model.js';
-import { actionErrorText } from '../jobs/plain.js';
 import { ColumnsMenu } from './list-controls.js';
 import { operatorLabel } from './list-state.js';
 
-function AutomationHeading() {
-  const copy = useAutomationCopy();
-  return (
-    <button type="button" aria-label={copy.search}>
-      {copy.title}
-    </button>
-  );
-}
-
 describe('views and workflow localization', () => {
-  it('uses the active language for the same mounted automation controls', () => {
-    const { i18n } = renderLocalized(<AutomationHeading />);
-    const control = screen.getByRole('button', { name: 'Search automations' });
-    expect(control.textContent).toBe('Automations');
-    act(() => i18n.activate('he'));
-    expect(screen.getByRole('button', { name: 'חיפוש אוטומציות' })).toBe(control);
-    expect(control.textContent).toBe('אוטומציות');
-  });
-
   it.each([
     ['table', 'Columns', 'Visible columns', 'עמודות', 'עמודות מוצגות'],
     ['board', 'Card fields', 'Card fields', 'שדות בכרטיס', 'שדות בכרטיס'],

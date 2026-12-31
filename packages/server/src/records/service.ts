@@ -11,6 +11,11 @@ import type {
 } from '@retainer/shared';
 import { isoDateTimeSchema } from '@retainer/shared';
 import { z } from 'zod';
+import { completeLocalWrite } from '../assignment-runtime/actions.js';
+import { lockJobAdmission } from '../assignment-runtime/authority.js';
+import { extensionJobAction } from '../assignment-runtime/extension-tools.js';
+import type { AssignmentLease } from '../assignment-runtime/types.js';
+import { markSeen } from '../assignment-runtime/watches.js';
 import { upcomingEntries } from '../calendars/attachments.js';
 import { type Caller, readPerson } from '../caller.js';
 import { ChangeCollector } from '../changes/collect.js';
@@ -21,11 +26,6 @@ import { inWorkspace, lockSchemaExclusive, lockSchemaShared, type Tx } from '../
 import { AppError, notFound } from '../errors.js';
 import { admitCaller } from '../extension-runtime/admission.js';
 import { claimIdempotencyKey, requestHash, storeIdempotentResult } from '../idempotency.js';
-import { completeLocalWrite } from '../job-runtime/actions.js';
-import { lockJobAdmission } from '../job-runtime/authority.js';
-import { extensionJobAction } from '../job-runtime/extension-tools.js';
-import type { JobLease } from '../job-runtime/types.js';
-import { markSeen } from '../job-runtime/watches.js';
 import { lockSource, retractEventClaims } from '../memory/events.js';
 import { lockPerson } from '../memory/profiles.js';
 import {
@@ -102,7 +102,7 @@ export type TransactionOptions = {
   /** A decision a trusted agent may make as its person (agent-trust spec 4): the role, and what it is. */
   decision?: { role: 'admin' | 'editor'; what: string };
   /** Trusted effect transport. The action broker rechecks the fence after the CRM locks. */
-  jobLease?: JobLease;
+  jobLease?: AssignmentLease;
   /** False when the write changes nothing anyone sees, so unattended CLI work records no notice. */
   notice?: false;
 };

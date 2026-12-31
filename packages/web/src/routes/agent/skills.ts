@@ -53,13 +53,6 @@ export const CHAT_SKILLS: Record<StarterKind, ChatSkill> = {
     instruction: 'Help me build an agent using the agents guide.',
     icon: Bot,
   },
-  automation: {
-    command: '/automation',
-    label: msg`Automation`,
-    description: msg`Hand off work or set up incoming calls`,
-    placeholder: msg`Describe what you want done…`,
-    icon: Workflow,
-  },
 };
 
 export type SkillSelection = {

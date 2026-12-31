@@ -71,7 +71,9 @@ describe('a run through the worker, the agent role and the run routes', () => {
     const runs = await w.agents.runs(w.caller, id);
     expect(runs.items).toHaveLength(1);
     expect(
-      (await w.owner`select count(*)::int as n from job_decisions where job_id=${id}`)[0]?.n,
+      (
+        await w.owner`select count(*)::int as n from assignment_decisions where assignment_id=${id}`
+      )[0]?.n,
     ).toBe(2);
 
     // Nothing is due, so a pass starts nothing.
@@ -110,9 +112,12 @@ describe('a run through the worker, the agent role and the run routes', () => {
     // One attempt is spent, and the worker claims nothing more while the role is down.
     expect(await worker.pass()).toBe(0);
     expect(errors).toHaveLength(1);
-    const [run] = await w.owner`select state,failure_code from job_runs where job_id=${id}`;
+    const [run] =
+      await w.owner`select state,failure_code from assignment_runs where assignment_id=${id}`;
     expect(run).toMatchObject({ state: 'retry_due', failure_code: 'execution_unavailable' });
-    expect((await w.owner`select attempt from job_runs where job_id=${id}`)[0]?.attempt).toBe(1);
+    expect(
+      (await w.owner`select attempt from assignment_runs where assignment_id=${id}`)[0]?.attempt,
+    ).toBe(1);
     expect(await w.agents.getAssignment(w.caller, id)).not.toMatchObject({ state: 'done' });
     expect(anthropic.requests).toHaveLength(0);
   });

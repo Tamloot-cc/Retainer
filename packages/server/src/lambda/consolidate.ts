@@ -3,8 +3,6 @@ import { createRuntimeSql, type Sql } from '../db/client.js';
 import { registerAgentWake } from '../extension-control/agent-wake.js';
 import { setLogLevel } from '../log.js';
 import { type ConsolidatePass, consolidateDue } from '../worker/index.js';
-import { customerWorkerLines } from '../worker/voice-agents.js';
-import { hostedCustomerEgress } from './customer-egress.js';
 import { withPassLock } from './deploy-lock.js';
 import { withWriterInvocation } from './writer-admission.js';
 
@@ -24,17 +22,11 @@ export function createConsolidateHandler(
 ) {
   setLogLevel(config.LOG_LEVEL);
   registerAgentWake(config);
-  const lines = customerWorkerLines(
-    config,
-    sql,
-    hostedCustomerEgress(config.RETAINER_CUSTOMER_EGRESS_FUNCTION)?.send,
-  );
   return async (): Promise<ConsolidatePass> => {
     const pass = await withPassLock(sql, () =>
       consolidateDue({
         sql,
         intervalMinutes: config.RETAINER_CONSOLIDATE_INTERVAL_MINUTES,
-        lines,
       }),
     );
     // A failed workspace fails the run, so the function's error metric (and

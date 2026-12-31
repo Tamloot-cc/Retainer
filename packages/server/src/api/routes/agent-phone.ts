@@ -21,19 +21,19 @@ import { receiveWhatsApp } from '../../agents/inbound.js';
 import type { PhoneLine } from '../../agents/phone-line.js';
 import { type AgentWhatsApp, agentWhatsAppStatusPath } from '../../agents/whatsapp-send.js';
 import { bearerToken } from '../../auth/middleware.js';
+import {
+  customerUnauthorized,
+  readAdmission,
+  readConversation,
+} from '../../channel-runtime/credentials.js';
+import { CALL_STATUSES } from '../../channel-runtime/provider.js';
+import { streamTwiml } from '../../channel-runtime/twilio.js';
+import { twilioDelivery } from '../../channel-runtime/whatsapp-transport.js';
 import type { Sql } from '../../db/client.js';
 import { AppError } from '../../errors.js';
 import { idParam, readBody } from '../../http/request.js';
 import type { AppEnv } from '../../http/response.js';
 import type { Recordings } from '../../recordings/service.js';
-import {
-  customerUnauthorized,
-  readAdmission,
-  readConversation,
-} from '../../voice-agent-runtime/credentials.js';
-import { CALL_STATUSES } from '../../voice-agent-runtime/provider.js';
-import { streamTwiml } from '../../voice-agent-runtime/twilio.js';
-import { twilioDelivery } from '../../voice-agent-runtime/whatsapp-transport.js';
 
 /** A phone number, or a WhatsApp address (`whatsapp:+…`) for WhatsApp calls and messages. */
 const address = z.string().regex(/^(?:whatsapp:)?\+[1-9][0-9]{7,14}$/);
@@ -278,7 +278,7 @@ export function agentPhoneWebhooks(
 }
 
 /** Where the voice runtime asks about a call. Voice agents answer the same address until step 5's second release. */
-export const voiceRuntimePath = '/v1/voice-agents/runtime/conversations/:id';
+export const voiceRuntimePath = '/v1/agents/runtime/calls/:id';
 export const VOICE_BODY_BYTES = 256 * 1024;
 export const claimBody = z.strictObject({
   admission: z.string().max(200),

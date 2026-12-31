@@ -3,26 +3,17 @@ import { fileURLToPath } from 'node:url';
 import { serve } from '@hono/node-server';
 import { type BrowserContext, test as base, expect } from '@playwright/test';
 import { createAgentApp } from '@retainer/agent/runtime';
-import { checkJobPlan } from '@retainer/runner/job';
 import { generateKeyPair } from 'jose';
 import postgres from 'postgres';
 import { FakeAnthropic } from '../../agent/test/fake-anthropic.js';
-import { previewJobPlan } from '../../runner/src/job-preview.js';
 import { createAccountsServer } from '../src/accounts/index.js';
 import { createApp } from '../src/api/app.js';
 import { withPagesHost } from '../src/api/pages-host.js';
-import { createJobsApi } from '../src/api/routes/jobs-service.js';
-import { GoLive } from '../src/automations/go-live.js';
 import { FeatureBuilds } from '../src/builds/service.js';
 import { CONTROL_ROLE, loadConfig } from '../src/config.js';
 import { createSql, RUNTIME_ROLE } from '../src/db/client.js';
 import { RunTokens } from '../src/extension-runtime/tokens.js';
 import { ExtensionCatalog } from '../src/extensions/catalog.js';
-import { jobSdkDescription } from '../src/jobs/check.js';
-import { processJobPreview } from '../src/jobs/previews.js';
-import { Jobs } from '../src/jobs/service.js';
-import { CustomerConversations } from '../src/voice-agents/conversation.js';
-import { VoiceAgents } from '../src/voice-agents/service.js';
 import { RUNTIME_SECRET } from '../test/helpers/agent.js';
 import { phoneWorld } from '../test/helpers/agent-calls.js';
 import { extensionFixture } from '../test/helpers/extensions.js';
@@ -54,8 +45,6 @@ export const test = base.extend<
     standaloneOAuth: boolean;
     hostedOnboarding: boolean;
     platformAdmin: boolean;
-    jobsAuthoring: boolean;
-    phoneFixture: boolean;
     pagesFixture: boolean;
     whatsappFixture: boolean;
     /** Agents are on, over the made-up world of the database tests. */
@@ -73,13 +62,6 @@ export const test = base.extend<
       /** `agentsFixture`: sign in as its `ada` or `eve`. Nothing it does reaches anybody. */
       agentWorld?: Awaited<ReturnType<typeof phoneWorld>>;
       lastWhatsAppCode: () => string | undefined;
-      checkJobDrafts: (workspaceId: string) => Promise<void>;
-      runJobPreview: (workspaceId: string) => Promise<boolean>;
-      call: (
-        workspaceId: string,
-        from: string,
-        to: string,
-      ) => Promise<{ id: string; outcome: string | null | undefined }>;
       standalone: { clientId: string; registrationId: string; redirectUri: string } | null;
     };
   },
@@ -107,8 +89,6 @@ export const test = base.extend<
   standaloneOAuth: [false, { option: true }],
   hostedOnboarding: [false, { option: true }],
   platformAdmin: [false, { option: true }],
-  jobsAuthoring: [false, { option: true }],
-  phoneFixture: [false, { option: true }],
   pagesFixture: [false, { option: true }],
   whatsappFixture: [false, { option: true }],
   agentsFixture: [false, { option: true }],
@@ -120,8 +100,6 @@ export const test = base.extend<
       standaloneOAuth,
       hostedOnboarding,
       platformAdmin,
-      jobsAuthoring,
-      phoneFixture,
       pagesFixture,
       whatsappFixture,
       agentsFixture,
@@ -234,10 +212,7 @@ export const test = base.extend<
       });
     }
     let agentServer: ReturnType<typeof serve> | undefined;
-    const anthropic =
-      platformAdmin || jobsAuthoring || whatsappFixture || agentsFixture
-        ? fakeAnthropic
-        : undefined;
+    const anthropic = platformAdmin || whatsappFixture || agentsFixture ? fakeAnthropic : undefined;
     let agentOrigin: string | undefined;
     let runTokens: RunTokens | undefined;
     const originalAnthropicOrigin = process.env.ANTHROPIC_BASE_URL;
@@ -265,48 +240,6 @@ export const test = base.extend<
         verificationKey: publicKey,
       });
     }
-    const jobCatalog = (catalog ?? new ExtensionCatalog()).runtime;
-    const jobs = jobsAuthoring
-      ? new Jobs(runtime, {
-          catalog: jobCatalog,
-          approvalSecret: AUTH_SECRET,
-          publicOrigin: url,
-        })
-      : undefined;
-    const phone = {
-      voice: {
-        origin: 'https://voice.example.test',
-        secret: 'fake-test-voice-secret',
-        model: { provider: 'fake', model: 'browser' },
-      },
-      twilio: { accountSid: `AC${'a'.repeat(32)}`, authToken: 'fake-test-twilio-token' },
-    };
-    const liveVoice = new VoiceAgents(runtime, { ...phone, accounts: true, catalog: jobCatalog });
-    const goLive =
-      jobs &&
-      new GoLive(runtime, jobs, liveVoice, new FeatureBuilds(runtime, true, url, liveVoice));
-    async function call(workspaceId: string, from: string, to: string) {
-      if (!phoneFixture || !jobs) throw new Error('Synthetic calls require the phone fixture');
-      const agents = new VoiceAgents(runtime, { ...phone, accounts: true, catalog: jobCatalog });
-      const calls = new CustomerConversations(agents);
-      const open = await calls.admitPhone({
-        from,
-        to,
-        key: 'fixture',
-        callSid: `CA${randomUUID().replaceAll('-', '')}`,
-      });
-      if (!open || !('admission' in open) || !open.admission)
-        throw new Error('The fixture line did not answer');
-      const claim = await calls.claim(open.id, open.admission, phone.voice.secret);
-      const ended = await calls.finish(open.id, claim.token, {
-        outcome: 'answered',
-        summary: 'Synthetic booking inquiry.',
-        transcript: [],
-      });
-      await jobs.sources.process(workspaceId);
-      await jobs.sources.process(workspaceId);
-      return { id: open.id, outcome: ended.outcome };
-    }
     const pools: ReturnType<typeof createSql>[] = [];
     const agentWorld = agentsFixture
       ? await phoneWorld({
@@ -330,16 +263,6 @@ export const test = base.extend<
       publicOrigin: url,
       ...(pagesFixture ? { pagesOrigin: pagesUrl } : {}),
       accountsSecret: AUTH_SECRET,
-      ...(jobs
-        ? {
-            jobs: createJobsApi(runtime, jobs, {
-              catalog: jobCatalog,
-              model: false,
-              agent: true,
-              inboundCalls: phoneFixture,
-            }),
-          }
-        : {}),
       platformAdmin,
       ...(agentWorld && {
         agents: {
@@ -349,7 +272,6 @@ export const test = base.extend<
           runtime: () => agentWorld.runtime,
         },
       }),
-      ...(phoneFixture && { voiceAgents: phone }),
       ...(agentOrigin && {
         agent: {
           runtimeSecret: RUNTIME_SECRET,
@@ -407,49 +329,6 @@ export const test = base.extend<
       if (!response.ok()) throw new Error(`sign-in failed: ${await response.text()}`);
     }
 
-    async function checkJobDrafts(workspaceId: string) {
-      if (!jobs) throw new Error('Jobs require the authoring fixture');
-      for (
-        let candidate = await jobs.claimValidation(workspaceId);
-        candidate;
-        candidate = await jobs.claimValidation(workspaceId)
-      ) {
-        const sdk = await jobSdkDescription(runtime, workspaceId, candidate, jobCatalog, {
-          model: false,
-          agent: true,
-        });
-        const result = await checkJobPlan(candidate.source, sdk, AbortSignal.timeout(10_000));
-        if (!result.artifact) throw new Error(JSON.stringify(result.problems));
-        await jobs.recordValidation(
-          workspaceId,
-          candidate.plan_id,
-          candidate.id,
-          {
-            status: 'valid',
-            sourceDigest: result.artifact.sourceDigest,
-            sdkVersion: String(result.artifact.sdkVersion),
-            artifact: result.artifact,
-          },
-          candidate.validation.attempt,
-        );
-      }
-      // A trusted agent's setup goes live by itself once it is checked.
-      while (await goLive?.advance(workspaceId));
-    }
-
-    function runJobPreview(workspaceId: string) {
-      return processJobPreview(runtime, workspaceId, async ({ version, preview }) => {
-        if (version.validation.status !== 'valid') throw new Error('Expected a validated plan');
-        return {
-          evidence: await previewJobPlan(
-            version.validation.artifact,
-            preview,
-            AbortSignal.timeout(10_000),
-          ),
-        };
-      });
-    }
-
     try {
       await use({
         url,
@@ -459,9 +338,6 @@ export const test = base.extend<
         microsoft,
         standalone,
         lastWhatsAppCode: () => lastCode,
-        checkJobDrafts,
-        runJobPreview,
-        call,
         ...(agentWorld ? { agentWorld } : {}),
         ...(anthropic ? { anthropic } : {}),
       });

@@ -1,20 +1,16 @@
 import {
   AGENT_CODE_LIMITS,
   AGENT_PHONE_CALL,
+  AGENT_RUNTIME_LIMITS,
   type AgentArtifact,
   type AgentDefinition,
   type AgentFunctionInputs,
   type AgentStepRequest,
   type AgentStepResult,
   agentFunctionInputsSchema,
-  JOB_RUNTIME_LIMITS,
   jobModelRequestSchema,
 } from '@retainer/shared';
 import { z } from 'zod';
-import type { Sql } from '../db/client.js';
-import { inWorkspace, jsonValue, type Tx } from '../db/tx.js';
-import { AppError } from '../errors.js';
-import { requestHash } from '../idempotency.js';
 import {
   claimJobThread,
   readAction,
@@ -24,11 +20,20 @@ import {
   reserveJobAction,
   resolveJobAction,
   saveRefusedCall,
-} from '../job-runtime/actions.js';
-import { admitJob, lockJobAdmission } from '../job-runtime/authority.js';
-import { endsRun, modelSpend } from '../job-runtime/decisions.js';
-import { dispatchState } from '../job-runtime/dispatch.js';
-import type { JobAction, JobActionOutcome, JobLease, Json } from '../job-runtime/types.js';
+} from '../assignment-runtime/actions.js';
+import { admitJob, lockJobAdmission } from '../assignment-runtime/authority.js';
+import { endsRun, modelSpend } from '../assignment-runtime/decisions.js';
+import { dispatchState } from '../assignment-runtime/dispatch.js';
+import type {
+  AssignmentLease,
+  JobAction,
+  JobActionOutcome,
+  Json,
+} from '../assignment-runtime/types.js';
+import type { Sql } from '../db/client.js';
+import { inWorkspace, jsonValue, type Tx } from '../db/tx.js';
+import { AppError } from '../errors.js';
+import { requestHash } from '../idempotency.js';
 import { withoutPageAddresses, withoutPageKeys } from '../page-address.js';
 import { agentValidation, liveArtifact } from './code.js';
 import { unknownStep } from './run.js';
@@ -40,7 +45,7 @@ import { type DecideContext, decideCall, toolFailure } from './tools.js';
  */
 
 /** Which call a sandbox holds: its run's lease, its action and the dispatch it was granted. */
-export type FunctionCall = JobLease & { actionId: string; nonce: string };
+export type FunctionCall = AssignmentLease & { actionId: string; nonce: string };
 
 type FunctionRequest = {
   operation: { operation: string; role?: 'routine' | 'context' };
@@ -71,7 +76,7 @@ export type PickedUp = {
 /** The version a run is on. A call runs the code of its first run's, however late it is. */
 export async function callVersion(tx: Tx, workspaceId: string, runId: string) {
   const [version] = await tx<{ id: string; definition: AgentDefinition; validation: unknown }[]>`
-    select v.id,v.definition,v.validation from job_runs r join job_plan_versions v
+    select v.id,v.definition,v.validation from assignment_runs r join agent_versions v
       on v.workspace_id=r.workspace_id and v.id=r.version_id
     where r.workspace_id=${workspaceId} and r.id=${runId}`;
   if (!version) throw new Error('a function call has no version');
@@ -83,7 +88,7 @@ async function stepsOf(tx: Tx, actionId: string) {
   const steps = await tx<
     { step: string; tool: string | null; operation: string; status: string }[]
   >`
-    select step,tool,operation,status from job_actions where parent_id=${actionId}
+    select step,tool,operation,status from assignment_actions where parent_id=${actionId}
       and effect_class<>'read' order by id`;
   return steps.map(({ step, tool, operation, status }) => ({
     step,
@@ -103,7 +108,7 @@ export class FunctionQueue {
   async take(workspaceId: string, actionId?: string): Promise<PickedUp | null> {
     return inWorkspace(this.sql, workspaceId, async (tx) => {
       const [row] = await tx<(StoredAction & { attempt: number; effects_until: Date })[]>`
-        select a.*,r.attempt,r.effects_until from job_actions a join job_runs r
+        select a.*,r.attempt,r.effects_until from assignment_actions a join assignment_runs r
           on r.workspace_id=a.workspace_id and r.id=a.dispatch_run_id and r.fence=a.dispatch_fence
         where a.workspace_id=${workspaceId} and a.kind='function' and a.status='pending'
           and a.dispatch_state='submitted' and a.picked_up_at is null
@@ -114,14 +119,14 @@ export class FunctionQueue {
       if (!row?.dispatch_nonce || !row.dispatch_run_id || !row.dispatch_fence) return null;
       const request = functionRequest(row);
       const inputs = request.inputs ?? (await this.inputs(tx, row));
-      await tx`update job_actions set picked_up_at=clock_timestamp(),
+      await tx`update assignment_actions set picked_up_at=clock_timestamp(),
         request=request || ${tx.json(jsonValue({ inputs }))}::jsonb where id=${row.id}`;
       const version = await callVersion(tx, workspaceId, row.first_run_id);
       const code = version.definition.code ?? '';
       return {
         call: {
           workspaceId,
-          jobId: row.job_id,
+          jobId: row.assignment_id,
           runId: row.dispatch_run_id,
           fence: String(row.dispatch_fence),
           actionId: row.id,
@@ -145,7 +150,7 @@ export class FunctionQueue {
               new Date(
                 Math.min(
                   row.effects_until.getTime(),
-                  Date.now() + (JOB_RUNTIME_LIMITS.maxRunSeconds - 5) * 1000,
+                  Date.now() + (AGENT_RUNTIME_LIMITS.maxRunSeconds - 5) * 1000,
                 ),
               ),
       };
@@ -162,17 +167,17 @@ export class FunctionQueue {
         zone: string | null;
         now: Date;
       }[]
-    >`select j.input->>'goal' as goal,j.focus_record_id as about,j.notes->>'text' as notes,
+    >`select j.input->>'goal' as goal,j.about_id as about,j.notes->>'text' as notes,
         w.settings->>'timeZone' as zone,clock_timestamp() as now
-      from jobs j join workspaces w on w.id=j.workspace_id
-      where j.workspace_id=${action.workspace_id} and j.id=${action.job_id}`;
+      from assignments j join workspaces w on w.id=j.workspace_id
+      where j.workspace_id=${action.workspace_id} and j.id=${action.assignment_id}`;
     if (!job) throw new Error('a function call has no assignment');
     return agentFunctionInputsSchema.parse({
       now: job.now.toISOString(),
       timeZone: job.zone ?? 'UTC',
       seed: action.id,
       assignment: {
-        id: action.job_id,
+        id: action.assignment_id,
         goal: job.goal ?? '',
         about: job.about,
         notes: job.notes ?? '',
@@ -306,10 +311,10 @@ async function noDialing(tx: Tx, call: FunctionCall, role: FunctionRequest['oper
     return 'A routine cannot call. Start an assignment for it with assignment_start, and let that one call.';
   const [state] = await tx<{ on_call: boolean; others: number; dialed: boolean }[]>`
     select r.kind='call' as on_call,
-      (select count(*)::int-1 from job_actions o where o.decision_id=a.decision_id) as others,
-      exists(select 1 from job_actions s where s.parent_id=a.id and s.kind='call'
+      (select count(*)::int-1 from assignment_actions o where o.decision_id=a.decision_id) as others,
+      exists(select 1 from assignment_actions s where s.parent_id=a.id and s.kind='call'
         and s.status<>'failed') as dialed
-    from job_actions a join job_runs r on r.workspace_id=a.workspace_id and r.id=a.first_run_id
+    from assignment_actions a join assignment_runs r on r.workspace_id=a.workspace_id and r.id=a.first_run_id
     where a.workspace_id=${call.workspaceId} and a.id=${call.actionId}`;
   if (!state) throw staleCall();
   if (state.on_call) return 'A phone call is going on. Call once it is over.';
@@ -335,13 +340,15 @@ export async function serveStep(
     ws,
     async (tx): Promise<JobAction | AgentStepResult> => {
       const existing = async () => {
-        const [row] = await tx<JobAction[]>`select * from job_actions where workspace_id=${ws}
-        and job_id=${jobId} and parent_id=${call.actionId} and step=${request.step}`;
+        const [row] = await tx<
+          JobAction[]
+        >`select * from assignment_actions where workspace_id=${ws}
+        and assignment_id=${jobId} and parent_id=${call.actionId} and step=${request.step}`;
         return row;
       };
       await lockJobAdmission(tx, call);
       const [parent] = await tx<Pick<JobAction, 'first_run_id' | 'request'>[]>`
-      select first_run_id,request from job_actions where workspace_id=${ws} and id=${call.actionId}`;
+      select first_run_id,request from assignment_actions where workspace_id=${ws} and id=${call.actionId}`;
       if (!parent) throw staleCall();
       const { role } = functionRequest(parent).operation;
       const reading = role === 'context';
@@ -401,7 +408,7 @@ export async function serveStep(
         return { status: 'failed', code: 'intent_conflict', message };
       }
       const [state] = await tx<{ count: number }[]>`
-      select count(*)::int as count from job_actions where parent_id=${call.actionId}`;
+      select count(*)::int as count from assignment_actions where parent_id=${call.actionId}`;
       if ((state?.count ?? 0) >= AGENT_CODE_LIMITS.steps) return tooManySteps();
 
       const intent = { scope: 'step' as const, parentId: call.actionId, step: request.step };
@@ -486,14 +493,14 @@ export async function serveStep(
     await liveCall(tx, call);
     const now = await readAction(tx, ws, jobId, saved.id);
     if (now.status === 'unknown')
-      await tx`update job_actions set request=request || ${tx.json({ stopped: call.nonce })}::jsonb
+      await tx`update assignment_actions set request=request || ${tx.json({ stopped: call.nonce })}::jsonb
         where id=${call.actionId}`;
     return stepResult(now);
   });
 }
 
 /** Ends the context function when its time is up, whoever was running it (§6.4). */
-export async function timeOutContext(tx: Tx, lease: JobLease, actionId: string) {
+export async function timeOutContext(tx: Tx, lease: AssignmentLease, actionId: string) {
   await admitJob(tx, lease);
   const action = await readAction(tx, lease.workspaceId, lease.jobId, actionId, true);
   if (action.status === 'done' || action.status === 'failed') return action;

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { logQuietChats } from '../../src/agents/chat-log.js';
+import { routeJobDelivery } from '../../src/assignment-runtime/delivery.js';
 import { inWorkspace } from '../../src/db/tx.js';
-import { routeJobDelivery } from '../../src/job-runtime/delivery.js';
 import { setCustomerNumberWhatsApp } from '../../src/operator/customer-numbers.js';
 import { changeWhatsAppTemplate } from '../../src/operator/whatsapp-templates.js';
 import { patchRecord } from '../../src/records/service.js';
@@ -23,21 +23,22 @@ async function chat(changes: Parameters<World['agent']>[0] = {}) {
   const from = newPhone();
   const agent = await w.agent({ ...w.answering, ...changes });
   await w.write(from, 'Hello');
-  const id = required((await w.jobs(agent.id))[0]).id;
+  const id = required((await w.assignments(agent.id))[0]).id;
   const lastWrote = (ago: string) => db.owner`update whatsapp_number_chats
     set last_inbound_at=clock_timestamp()-${ago}::interval where contact=${from}`;
   const send = async () =>
     required((await w.actions(id)).filter((action) => action.kind === 'whatsapp').at(-1));
   /** Ready to run, with nothing left of the pause. */
   const open = async () => {
-    await db.owner`update job_inbox set received_at=received_at-interval '1 minute' where job_id=${id}`;
-    await db.owner`update jobs set next_run_at=clock_timestamp() where id=${id} and next_run_at is not null`;
+    await db.owner`update assignment_inbox set received_at=received_at-interval '1 minute' where assignment_id=${id}`;
+    await db.owner`update assignments set next_run_at=clock_timestamp() where id=${id} and next_run_at is not null`;
     const session = required(await w.claim(id));
     return { session, ended: await session.open() };
   };
   /** As if the worker of the live run had died. */
-  const die = () => db.owner`update job_runs set lease_until=clock_timestamp()-interval '1 second',
-    effects_until=clock_timestamp()-interval '1 second' where job_id=${id} and state='leased'`;
+  const die =
+    () => db.owner`update assignment_runs set lease_until=clock_timestamp()-interval '1 second',
+    effects_until=clock_timestamp()-interval '1 second' where assignment_id=${id} and state='leased'`;
   return { ...w, from, agentId: agent.id, id, lastWrote, send, open, die };
 }
 type World = Awaited<ReturnType<typeof whatsappWorld>>;
@@ -298,7 +299,7 @@ describe('a message that corrects the last one', () => {
     );
     w.work();
     await w.write(from, 'Friday?');
-    const id = required((await w.jobs(agent.id))[0]).id;
+    const id = required((await w.assignments(agent.id))[0]).id;
     let corrected = false;
     w.hooks.before = (step) => {
       if (corrected || step.step !== 'send') return undefined;
@@ -337,8 +338,8 @@ describe('a routine that waited its turn', () => {
     );
     w.work();
     await w.write(from, 'Hello');
-    const id = required((await w.jobs(agent.id))[0]).id;
-    await db.owner`update job_inbox set received_at=received_at-interval '1 minute' where job_id=${id}`;
+    const id = required((await w.assignments(agent.id))[0]).id;
+    await db.owner`update assignment_inbox set received_at=received_at-interval '1 minute' where assignment_id=${id}`;
     await w.skipPause(id);
     const session = required(await w.claim(id));
     await session.open();
@@ -534,8 +535,8 @@ describe('the result', () => {
     if (saved.ended) throw new Error('the answer was not saved');
     void w.runtime.carry(session.lease, required(saved.calls[0]).actionId).catch(() => {});
     await expect.poll(() => w.twilio.accepted.length).toBe(1);
-    await db.owner`update job_runs set lease_until=clock_timestamp()-interval '1 second',
-      effects_until=clock_timestamp()-interval '1 second' where job_id=${id}`;
+    await db.owner`update assignment_runs set lease_until=clock_timestamp()-interval '1 second',
+      effects_until=clock_timestamp()-interval '1 second' where assignment_id=${id}`;
     const next = required(await w.claim(id));
     await next.open();
     expect(next.turns[0]?.context).toContain('UNKNOWN result');
@@ -648,8 +649,8 @@ describe('an unknown send that somebody settles', () => {
       call('wakeup_set', { inMinutes: 60, reason: 'Look again.' }),
       call('wait', { for: 'wakeup', note: 'Waiting.' }),
     ]);
-    const [action] = await db.owner<{ id: string }[]>`select id from job_actions
-      where job_id=${id} and kind='whatsapp'`;
+    const [action] = await db.owner<{ id: string }[]>`select id from assignment_actions
+      where assignment_id=${id} and kind='whatsapp'`;
     expect(await w.messages(to)).toMatchObject([{ status: 'uncertain' }]);
     return { w, to, id, agent, actionId: required(action).id };
   }
@@ -714,7 +715,7 @@ it('tells the assignment when the lost message of a function was not delivered',
   );
   w.work();
   await w.write(from, 'Friday?');
-  const id = required((await w.jobs(agent.id))[0]).id;
+  const id = required((await w.assignments(agent.id))[0]).id;
   w.twilio.mode = 'lose';
   await w.run(id, [
     call('answer', {}),
@@ -759,7 +760,7 @@ it('gives code typed results, and the text of an earlier conversation', async ()
   );
   w.work();
   await w.write(from, 'Got it?');
-  const id = required((await w.jobs(agent.id))[0]).id;
+  const id = required((await w.assignments(agent.id))[0]).id;
   await w.run(id, [
     call('get_event_content', { event: required(event).id }),
     (turn) => {

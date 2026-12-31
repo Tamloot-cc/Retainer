@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { AGENT_TOOL_NAME, type AgentToolEffect } from './agents.js';
-import { JOB_RUNTIME_LIMITS } from './job-runtime.js';
+import { AGENT_RUNTIME_LIMITS } from './job-runtime.js';
 import { type JsonSchemaSubset, jsonSchemaTypeScript } from './job-sdk.js';
 
 /**
@@ -14,8 +14,8 @@ export const AGENT_CODE_PROTOCOL = 1 as const;
 /** Where the runner reaches the server for one function call. */
 export const AGENT_FUNCTION_PREFIX = '/v1/assignments/functions/';
 export const AGENT_CODE_LIMITS = {
-  sourceBytes: JOB_RUNTIME_LIMITS.sourceBytes,
-  compiledBytes: JOB_RUNTIME_LIMITS.compiledBytes,
+  sourceBytes: AGENT_RUNTIME_LIMITS.sourceBytes,
+  compiledBytes: AGENT_RUNTIME_LIMITS.compiledBytes,
   /** A function's result as JSON. A hosted invocation answers with at most 64 KiB. */
   resultBytes: 60_000,
   /** A step's request as JSON. */
@@ -72,7 +72,7 @@ export const agentCheckInvocationSchema = z.strictObject({
   ...invocation,
   code: z.string().min(1).max(AGENT_CODE_LIMITS.sourceBytes),
   /** The declarations the code is checked against (`agentCodeDeclarations`). */
-  types: z.string().min(1).max(JOB_RUNTIME_LIMITS.sourceBytes),
+  types: z.string().min(1).max(AGENT_RUNTIME_LIMITS.sourceBytes),
 });
 export type AgentCheckInvocation = z.infer<typeof agentCheckInvocationSchema>;
 

@@ -1,7 +1,7 @@
 import { gmailRegistrationId } from '@retainer/extension/gmail-provider';
+import type { JobAccountBinding, JobGrantCeiling } from '../assignment-runtime/types.js';
 import type { InstalledTool } from '../extensions/tools.js';
 import { requestHash } from '../idempotency.js';
-import type { JobAccountBinding, JobGrantCeiling } from '../job-runtime/types.js';
 
 function hasJobAdapter({ name, registrationId }: InstalledTool) {
   return name === 'gmail_send_email'

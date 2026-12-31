@@ -1,9 +1,8 @@
 import { randomUUID } from 'node:crypto';
 import {
+  AGENT_RUNNER_FUNCTION_ID,
+  AGENT_RUNNER_REGISTRATION_ID,
   agentDefinitionSchema,
-  automationListInput,
-  JOB_RUNNER_FUNCTION_ID,
-  JOB_RUNNER_REGISTRATION_ID,
 } from '@retainer/shared';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { extensionMailboxes } from '../../src/agents/mail.js';
@@ -16,9 +15,6 @@ import {
   agentsFrom,
 } from '../../src/extension-control/agents.js';
 import { parseExtensionCatalog } from '../../src/extensions/catalog.js';
-import { Jobs } from '../../src/jobs/service.js';
-import { listAutomations } from '../../src/reads/automations.js';
-import { JobReads } from '../../src/reads/jobs.js';
 import { createRecord } from '../../src/records/service.js';
 import { agentWorld, call, finish, required } from '../helpers/agents.js';
 import { startTestApp } from '../helpers/app.js';
@@ -48,13 +44,11 @@ it.each(['lambda', 'launcher'])(
     const digest = 'a'.repeat(64);
     const config = loadConfig({
       DATABASE_URL: db.url,
-      RETAINER_AGENTS: 'true',
-      RETAINER_JOB_ENDING_SECRET: 'job-ending-test-secret-at-least-32-bytes',
       RETAINER_EXTENSION_DRIVER,
       RETAINER_EXTENSION_EXECUTABLES: JSON.stringify([
         {
-          registrationId: JOB_RUNNER_REGISTRATION_ID,
-          functionId: JOB_RUNNER_FUNCTION_ID,
+          registrationId: AGENT_RUNNER_REGISTRATION_ID,
+          functionId: AGENT_RUNNER_FUNCTION_ID,
           releaseDigest: digest,
           handlerDigest: digest,
           packageDigest: digest,
@@ -174,9 +168,9 @@ describe('managing an agent', () => {
       // The run uses up its attempts and ends as failed.
       for (;;) {
         const [open] =
-          await w.owner`select 1 from job_runs where job_id=${id} and state='retry_due'`;
+          await w.owner`select 1 from assignment_runs where assignment_id=${id} and state='retry_due'`;
         if (!open) break;
-        await w.owner`update jobs set next_run_at=clock_timestamp(),retry_after=null where id=${id}`;
+        await w.owner`update assignments set next_run_at=clock_timestamp(),retry_after=null where id=${id}`;
         await w.engine.fail(required(await w.claim(id)).lease, 'model_failed');
       }
       expect((await w.agents.getAssignment(w.caller, id)).limits.runsUsed).toBe(0);
@@ -355,22 +349,6 @@ describe('starting and messaging', () => {
 });
 
 describe('REST', () => {
-  it('has no agent routes while RETAINER_AGENTS is off', async () => {
-    const app = startTestApp(db);
-    const { keys } = await app.setupWorkspace(
-      { name: 'Off' },
-      { bot: { actor: { type: 'agent', id: 'bot' }, scopes: ['read', 'write'] } },
-    );
-    for (const path of ['/v1/agents', `/v1/assignments/${randomUUID()}`])
-      expect((await app.request(path, { key: keys.bot })).status).toBe(404);
-    // No run route either: the path falls to the API's own credential check.
-    const run = await app.request('/v1/assignments/runtime/load', {
-      method: 'POST',
-      key: keys.bot,
-    });
-    expect(run.status).toBe(404);
-  });
-
   it('serves the operations with names beside IDs, by the credential’s scopes', async () => {
     const w = await agentWorld(db);
     const { tokens } = await testRunTokens();
@@ -465,33 +443,6 @@ describe('REST', () => {
   });
 });
 
-describe('the Jobs and Automations screens', () => {
-  it('do not list agents or their assignments', async () => {
-    const w = await agentWorld(db);
-    const agent = await w.agent();
-    const waiting = await w.start(agent.id);
-    await w.run(waiting, [() => call('ask', { question: 'Offer a visit?' })]);
-    await w.start(agent.id);
-
-    const jobs = new Jobs(w.sql);
-    const reads = new JobReads(w.sql);
-    expect((await reads.listPlans(w.caller, { limit: 50 })).items).toEqual([]);
-    expect(await refusal(reads.plan(w.caller, agent.id))).toBe('not_found');
-    expect((await jobs.list(w.caller, {})).items).toEqual([]);
-    expect(await refusal(jobs.get(w.caller, waiting))).toBe('not_found');
-    expect(await refusal(jobs.stop(w.caller, waiting))).not.toBe('accepted');
-    const automations = await listAutomations(
-      w.sql,
-      w.caller,
-      { jobs: true, calling: true, chat: true },
-      automationListInput.parse({}),
-    );
-    expect(automations.items).toEqual([]);
-    // Stopping from the Jobs side changed nothing.
-    expect(await w.agents.getAssignment(w.caller, waiting)).toMatchObject({ state: 'needs_you' });
-  });
-});
-
 describe('the production mail adapters', () => {
   // The fakes of the other files stand in for these. This runs their SQL against the real
   // schema: nothing is installed, so each finds no mailbox, no email and no conversation.
@@ -582,38 +533,11 @@ describe('the production mail adapters', () => {
   });
 });
 
-describe('RETAINER_AGENTS', () => {
+describe('assignment runtime', () => {
   const env = {
     DATABASE_URL: 'postgres://owner:password@localhost/unused',
-    RETAINER_JOB_ENDING_SECRET: 'e'.repeat(32),
   };
   const catalog = parseExtensionCatalog('[]').runtime;
-
-  it('is off by default, and nothing of agents is built without it', () => {
-    expect(loadConfig(env).RETAINER_AGENTS).toBe(false);
-    expect(agentsFrom(loadConfig(env), db.owner, catalog)).toBeUndefined();
-    expect(
-      agentsFrom(
-        loadConfig({ DATABASE_URL: env.DATABASE_URL, RETAINER_AGENTS: 'true' }),
-        db.owner,
-        catalog,
-      ),
-    ).toBeUndefined();
-    const on = loadConfig({ ...env, RETAINER_AGENTS: 'true' });
-    expect(agentsFrom(on, db.owner, catalog)).toMatchObject({ service: expect.any(Object) });
-    // Runs need the agent role: without it there is no worker.
-    expect(agentRunDriver(on)).toBeUndefined();
-    expect(
-      agentRunDriver(
-        loadConfig({
-          ...env,
-          RETAINER_AGENTS: 'true',
-          RETAINER_AGENT_UPSTREAM: 'http://agent:8788',
-          RETAINER_AGENT_RUNTIME_SECRET: 'r'.repeat(32),
-        }),
-      ),
-    ).toBeDefined();
-  });
 
   it('hosted, wakes the agents function for an assignment that is started and code that is saved', async () => {
     const w = await agentWorld(db);
@@ -623,7 +547,6 @@ describe('RETAINER_AGENTS', () => {
       agentsFrom(
         loadConfig({
           ...env,
-          RETAINER_AGENTS: 'true',
           RETAINER_AGENTS_FUNCTION: 'retainer-agents',
         }),
         w.sql,

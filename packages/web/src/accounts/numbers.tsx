@@ -1,25 +1,26 @@
 import { Trans, useLingui } from '@lingui/react/macro';
+import { useQuery } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
-import { linkClass } from '../routes/jobs/decision.js';
+import { api, useWorkspace } from '../api/client.js';
+import { agentsKey } from '../routes/agents/state.js';
 import { QueryError } from '../routes/state.js';
-import { useVoiceNumbers } from '../routes/voice-agents/numbers.js';
 import { WhatsAppPageSwitch } from '../routes/whatsapp/switch.js';
+import { linkClass } from '../ui/decision.js';
 import { Badge, Empty, Muted, Notice, Table, Td, Tr } from '../ui/index.js';
 import { SettingsSection } from '../ui/settings-section.js';
 
-/**
- * The workspace's phone numbers and the automation that answers each, with
- * the WhatsApp page's switch. The operator adds numbers, and an automation's Setup
- * chooses the ones it answers.
- */
 export function WorkspaceNumbers() {
   const { t } = useLingui();
-  const list = useVoiceNumbers();
+  const { session } = useWorkspace();
+  const list = useQuery({
+    queryKey: [...agentsKey(session.workspace.id), 'capabilities'],
+    queryFn: ({ signal }) => api.agentCapabilities(signal),
+  });
   const numbers = list.data?.numbers;
   return (
     <SettingsSection
       title={t`Phone numbers`}
-      hint={t`Whoever runs Retainer for you adds numbers. Choose which one an automation answers in its setup.`}
+      hint={t`Whoever runs Retainer for you adds numbers. Choose which one an agent answers in its setup.`}
     >
       {list.error ? (
         <QueryError
@@ -44,7 +45,7 @@ export function WorkspaceNumbers() {
         <Table
           stackOnMobile={true}
           label={t`Phone numbers`}
-          headers={[{ label: t`Number` }, { label: t`Works with` }, { label: t`Automation` }]}
+          headers={[{ label: t`Number` }, { label: t`Works with` }, { label: t`Agent` }]}
         >
           {numbers.map(({ id, number, whatsapp, answeredBy }) => (
             <Tr key={id}>
@@ -65,12 +66,11 @@ export function WorkspaceNumbers() {
                   ) : null}
                 </span>
               </Td>
-              <Td mobileLabel={t`Automation`}>
+              <Td mobileLabel={t`Agent`}>
                 {answeredBy ? (
                   <Link
-                    to="/automations/$id"
+                    to="/agents/$id"
                     params={{ id: answeredBy.agentId }}
-                    search={{ tab: 'setup', section: 'phone' }}
                     className={`${linkClass} wrap-anywhere`}
                   >
                     <bdi dir="auto">{answeredBy.name}</bdi>

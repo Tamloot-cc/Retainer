@@ -1,13 +1,6 @@
 import { z } from 'zod';
 import { reviewAnswerOptionSchema } from './job-answers.js';
-import { JOB_RUNTIME_LIMITS } from './job-runtime.js';
-import {
-  JOB_NAME_MAX,
-  JOB_SEND_GAP_HOURS_MAX,
-  JOB_SWEEP_MAX_STARTS,
-  jobRecordFilter,
-  jobReenter,
-} from './jobs-api.js';
+import { AGENT_RUNTIME_LIMITS } from './job-runtime.js';
 import type { CustomerOutcome } from './voice-agents.js';
 import type { WhatsAppDeliveryStatus, WhatsAppTemplate } from './whatsapp-templates.js';
 
@@ -16,6 +9,15 @@ import type { WhatsAppDeliveryStatus, WhatsAppTemplate } from './whatsapp-templa
  * instructions, tools and a mailbox; an assignment is one piece of work it
  * carries until it finishes; a run is one bounded turn of the model.
  */
+
+export const agentRecordFilter = z.record(z.string(), z.json());
+export const AGENT_SEND_GAP_HOURS_MAX = 720;
+export const AGENT_NAME_MAX = 60;
+export const AGENT_SWEEP_MAX_STARTS = 1000;
+export const agentReentry = z.union([
+  z.enum(['always', 'never']),
+  z.strictObject({ afterDays: z.int().min(1).max(3650) }),
+]);
 
 export const AGENT_INSTRUCTIONS_MAX = 200_000;
 export const AGENT_NOTES_MAX = 20_000;
@@ -121,7 +123,7 @@ export const agentTriggerSourceSchema = z.discriminatedUnion('kind', [
       .union([z.string(), z.number(), z.boolean(), z.null()])
       .optional()
       .describe('With fieldKey: only when the field changes to this value.'),
-    filter: jobRecordFilter.optional(),
+    filter: agentRecordFilter.optional(),
   }),
   z.strictObject({
     kind: z.literal('schedule'),
@@ -134,9 +136,9 @@ export const agentTriggerSourceSchema = z.discriminatedUnion('kind', [
     records: z
       .strictObject({
         objectTypeId: z.uuid(),
-        filter: jobRecordFilter.optional(),
-        reenter: jobReenter,
-        maxStarts: z.int().min(1).max(JOB_SWEEP_MAX_STARTS).optional(),
+        filter: agentRecordFilter.optional(),
+        reenter: agentReentry,
+        maxStarts: z.int().min(1).max(AGENT_SWEEP_MAX_STARTS).optional(),
       })
       .optional()
       .describe('Start once for each matching record.'),
@@ -260,16 +262,16 @@ const agentDefinitionShape = z.strictObject({
   }),
   limits: agentLimitsSchema,
   stop: z
-    .strictObject({ objectTypeId: z.uuid(), filter: jobRecordFilter })
+    .strictObject({ objectTypeId: z.uuid(), filter: agentRecordFilter })
     .optional()
     .describe('An assignment stops when its `about` record matches this filter.'),
-  sendGapHours: z.int().min(1).max(JOB_SEND_GAP_HOURS_MAX).optional(),
+  sendGapHours: z.int().min(1).max(AGENT_SEND_GAP_HOURS_MAX).optional(),
   model: z.string().trim().min(1).max(200).optional(),
   code: z
     .string()
     .min(1)
     .refine(
-      (code) => new TextEncoder().encode(code).length <= JOB_RUNTIME_LIMITS.sourceBytes,
+      (code) => new TextEncoder().encode(code).length <= AGENT_RUNTIME_LIMITS.sourceBytes,
       'code is at most 512 KiB',
     )
     .optional()
@@ -363,7 +365,7 @@ export const agentDefinitionSchema = agentDefinitionShape.superRefine((definitio
 });
 export type AgentDefinition = z.infer<typeof agentDefinitionSchema>;
 
-const agentName = z.string().trim().min(1).max(JOB_NAME_MAX);
+const agentName = z.string().trim().min(1).max(AGENT_NAME_MAX);
 const agentDescription = z.string().trim().max(1000);
 const idempotencyKey = z.string().trim().min(1).max(200);
 const text = z.string().trim().min(1).max(AGENT_TEXT_MAX);
@@ -614,7 +616,7 @@ export const assignmentToolInputs = {
   wakeup_cancel: z.strictObject({ id: z.uuid() }),
   watch_set: z.strictObject({
     recordId: z.uuid(),
-    condition: jobRecordFilter.optional(),
+    condition: agentRecordFilter.optional(),
     reason,
   }),
   watch_cancel: z.strictObject({ id: z.uuid() }),
@@ -802,7 +804,12 @@ export type AgentCapabilities = {
     unavailable: string | null;
   }[];
   /** The workspace's numbers. `channels.phone` takes any, `channels.whatsapp` one with WhatsApp on. */
-  numbers: { id: string; number: string; whatsapp: boolean }[];
+  numbers: {
+    id: string;
+    number: string;
+    whatsapp: boolean;
+    answeredBy: { agentId: string; name: string } | null;
+  }[];
   /** What `channels.phone.voice` takes. */
   voices: string[];
   /** What `whatsapp_template_send` can send, from any of the numbers. */

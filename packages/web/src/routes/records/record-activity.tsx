@@ -2,7 +2,6 @@ import type { I18n } from '@lingui/core';
 import { msg } from '@lingui/core/macro';
 import { Trans, useLingui } from '@lingui/react/macro';
 import {
-  type ActivityJob,
   isInverseRelation,
   type ObjectView,
   type PresentedRecord,
@@ -52,7 +51,6 @@ import {
 } from '../../ui/index.js';
 import { composing } from '../../ui/keyboard.js';
 import { fieldLabel, REASONS, ViaLabel } from '../events/event-details.js';
-import { JobStateBadge } from '../jobs/state.js';
 import {
   byCursor,
   channelOptions,
@@ -70,18 +68,6 @@ import { clockTime } from '../views/views-state.js';
 import { CandidateRecord } from './record-actions.js';
 import { FieldChange, groupByDay } from './record-history.js';
 import type { MemoryNav } from './record-memory.js';
-
-function JobLink({ job }: { job: ActivityJob }) {
-  return (
-    <Link
-      className="font-medium underline decoration-dotted underline-offset-4 hover:text-accent"
-      to="/jobs/$jobId"
-      params={{ jobId: job.id }}
-    >
-      <bdi>{job.name}</bdi>
-    </Link>
-  );
-}
 
 function Communication({
   e,
@@ -101,7 +87,7 @@ function Communication({
   const Icon =
     event.conversation?.channel === 'text' || source === 'whatsapp' || source === 'sms'
       ? MessageCircle
-      : source === 'voice_agent' || source === 'phone'
+      : source === 'phone'
         ? Phone
         : source === 'gmail' || source === 'email'
           ? Mail
@@ -155,12 +141,6 @@ function Communication({
             <bdi>{eventTitle(event)}</bdi>
           </EventLink>
         </div>
-        {e.job ? (
-          <div className="text-xs text-muted-foreground">
-            <Trans>Via </Trans>
-            <JobLink job={e.job} />
-          </div>
-        ) : null}
         {event.summary ? <EntryText clamp={3}>{event.summary}</EntryText> : null}
         {others.length || event.participants.unmatched.length ? (
           <Row>
@@ -193,7 +173,6 @@ function Communication({
 const labels: Record<RecordActivityKind, ReturnType<typeof msg>> = {
   event: msg`Communications`,
   entry: msg`Appointments`,
-  job: msg`Automations`,
   field_change: msg`Record changes`,
   comment: msg`Team comments`,
 };
@@ -212,9 +191,8 @@ const dateLabel = (
           day: 'numeric',
           ...(date.getFullYear() !== new Date().getFullYear() ? { year: 'numeric' } : {}),
         });
-/** Only communications and Job results have a source. */
-const hasSource = (types: string[]) =>
-  !types.length || types.includes('event') || types.includes('job');
+/** Only communications have a source. */
+const hasSource = (types: string[]) => !types.length || types.includes('event');
 
 /** Keep adjacent bursts compact in the mixed view. A specific filter always shows every match. */
 function activityGroups(items: RecordActivityItem[], compact: boolean) {
@@ -291,21 +269,6 @@ function ActivityRow({
           recordId={record.id}
           object={objectByName(schema, record.object)}
         />
-      );
-    case 'job':
-      return (
-        <Entry
-          icon={BriefcaseBusiness}
-          time={time}
-          title={
-            <>
-              <JobLink job={item.job} />
-              <JobStateBadge state={item.state} />
-            </>
-          }
-        >
-          {item.summary ? <EntryText clamp={3}>{item.summary}</EntryText> : null}
-        </Entry>
       );
     case 'comment':
       return (
@@ -405,9 +368,10 @@ export function RecordActivity({
               size="small"
               multiple
               placeholder={t`All activity`}
-              options={RECORD_ACTIVITY_KINDS.filter(
-                (k) => k !== 'job' || session.jobsAvailable,
-              ).map((value) => ({ value, label: i18n._(labels[value]) }))}
+              options={RECORD_ACTIVITY_KINDS.map((value) => ({
+                value,
+                label: i18n._(labels[value]),
+              }))}
               value={types}
               selectionSummary={(n) => `${n} types`}
               onChange={changeTypes}

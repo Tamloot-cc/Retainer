@@ -188,7 +188,7 @@ export async function recordUsage(sql: Sql, claims: ModelClaims, report: UsageRe
       if (claims.kind === 'job') {
         await tx`insert into ai_usage(id,workspace_id,kind,job_id,attempt,model,input_tokens,
           output_tokens,cache_read_tokens,cache_write_tokens,usage,provider_request_id,partial,created_at)
-          values(${report.id},${claims.workspaceId},'job',${claims.jobId},${claims.attempt},
+          values(${report.id},${claims.workspaceId},'assignment',${claims.jobId},${claims.attempt},
             ${report.model},${report.inputTokens},${report.outputTokens},${report.cacheReadTokens},${report.cacheWriteTokens},
             ${tx.json(report.usage)},${report.providerRequestId},${report.partial},${report.at})
           on conflict (id) do nothing`;

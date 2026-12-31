@@ -1,7 +1,4 @@
 import { AGENT_PHONE_CALL } from '@retainer/shared';
-import type { Sql } from '../db/client.js';
-import { inWorkspace, type Tx } from '../db/tx.js';
-import { AppError } from '../errors.js';
 import {
   holdAction,
   markTold,
@@ -13,8 +10,8 @@ import {
   ruleRefusal,
   submitJobAction,
   takeBackEnding,
-} from '../job-runtime/actions.js';
-import { admitJob, lockJobAdmission } from '../job-runtime/authority.js';
+} from '../assignment-runtime/actions.js';
+import { admitJob, lockJobAdmission } from '../assignment-runtime/authority.js';
 import {
   endsRun,
   type NewDecision,
@@ -22,22 +19,24 @@ import {
   type SavedDecision,
   saveDecision,
   unresolvedActions,
-} from '../job-runtime/decisions.js';
-import { dispatchState } from '../job-runtime/dispatch.js';
-import type { JobEngine } from '../job-runtime/engine.js';
-import { addRunCause, heldByCall, testOf } from '../job-runtime/state.js';
+} from '../assignment-runtime/decisions.js';
+import { dispatchState } from '../assignment-runtime/dispatch.js';
+import type { AssignmentEngine } from '../assignment-runtime/engine.js';
+import { addRunCause, heldByCall, testOf } from '../assignment-runtime/state.js';
 import type {
+  AssignmentLease,
   ClaimedJobRun,
   JobAction,
   JobActionOutcome,
   JobDelivery,
-  JobEffect,
   JobInput,
-  JobLease,
   JobReport,
   JobSettlement,
   Json,
-} from '../job-runtime/types.js';
+} from '../assignment-runtime/types.js';
+import type { Sql } from '../db/client.js';
+import { inWorkspace, type Tx } from '../db/tx.js';
+import { AppError } from '../errors.js';
 import type { HoldGrant, OutsideService } from './mail.js';
 import { jobRules } from './rules.js';
 import { isEndingTool } from './tools.js';
@@ -64,18 +63,17 @@ export const noEnding = () =>
 
 export type RunPorts = {
   sql: Sql;
-  engine: Pick<JobEngine, 'settle' | 'fail' | 'claimDeliveries'>;
+  engine: Pick<AssignmentEngine, 'settle' | 'fail' | 'claimDeliveries'>;
   /** The outside service behind an action's operation, if it has one. */
   service(action: JobAction): OutsideService | undefined;
   /** Carries out one of the agent's own tools from a granted action, and settles it. */
-  local?(lease: JobLease, action: JobAction): Promise<JobAction>;
-  recordWrite?(lease: JobLease, request: JobEffect): Promise<JobAction>;
+  local?(lease: AssignmentLease, action: JobAction): Promise<JobAction>;
   /** Tells a worker that a function call waits for it. A lost call costs time only. */
   wakeFunction?(workspaceId: string, actionId: string): Promise<void>;
   /** Why the latest answer's ending cannot stand, beyond what every run checks. */
-  refuseEnding?(lease: JobLease, decision: SavedDecision): Promise<EndingRefusal | null>;
+  refuseEnding?(lease: AssignmentLease, decision: SavedDecision): Promise<EndingRefusal | null>;
   /** The settlement report for an ending that stands. */
-  report(lease: JobLease, decision: SavedDecision): Promise<RunReport>;
+  report(lease: AssignmentLease, decision: SavedDecision): Promise<RunReport>;
   /** Test hook: called as each boundary a worker may die at is passed. */
   passed?(boundary: 'saved' | 'granted' | 'written', action?: JobAction): Promise<void>;
 };
@@ -89,7 +87,7 @@ export type EndingRefusal = { code: string; details?: Record<string, unknown> };
 
 /** Whether a step of a function call has no known result. It holds the call (§6.3). */
 export const unknownStep = (tx: Tx, callId: ReturnType<Tx>) => tx`exists(
-  select 1 from job_actions s where s.parent_id=${callId} and s.effect_class<>'read'
+  select 1 from assignment_actions s where s.parent_id=${callId} and s.effect_class<>'read'
     and (s.status='unknown' or (s.status='pending' and s.dispatch_state='submitted'
       and s.kind<>'agent_tool')))`;
 
@@ -101,7 +99,7 @@ export const unknownStep = (tx: Tx, callId: ReturnType<Tx>) => tx`exists(
  * nothing between calls that Postgres does not hold.
  */
 export class AgentRun {
-  readonly lease: JobLease;
+  readonly lease: AssignmentLease;
   /** When the request this run is held in stops waiting. */
   until = Date.now() + REQUEST_WAIT_MS;
   private readonly reconciled = new Set<string>();
@@ -127,7 +125,7 @@ export class AgentRun {
   /** The model answers saved in every attempt of this run. */
   private async answers() {
     const [run] = await this.tx(
-      (tx) => tx<{ model_answers: number }[]>`select model_answers from job_runs
+      (tx) => tx<{ model_answers: number }[]>`select model_answers from assignment_runs
         where workspace_id=${this.lease.workspaceId} and id=${this.lease.runId}`,
     );
     return run?.model_answers ?? 0;
@@ -164,8 +162,8 @@ export class AgentRun {
     const calls = await this.tx(async (tx) => {
       await admitJob(tx, this.lease);
       const open = await tx<(JobAction & { stopped: boolean })[]>`
-        select a.*,${unknownStep(tx, tx`a.id`)} as stopped from job_actions a
-        where a.workspace_id=${this.lease.workspaceId} and a.job_id=${this.lease.jobId}
+        select a.*,${unknownStep(tx, tx`a.id`)} as stopped from assignment_actions a
+        where a.workspace_id=${this.lease.workspaceId} and a.assignment_id=${this.lease.jobId}
           and a.kind='function' and a.decision_id is not null
           and not a.request->'operation' ? 'role'
           and (a.status='unknown' or (a.status='pending' and a.dispatch_state='submitted'))
@@ -187,8 +185,8 @@ export class AgentRun {
   /** Whether a call waits only to be carried on: its unknown step has a result now. */
   private async canContinue() {
     const [row] = await this.tx(
-      (tx) => tx`select 1 from job_actions a where a.workspace_id=${this.lease.workspaceId}
-        and a.job_id=${this.lease.jobId} and a.kind='function' and a.decision_id is not null
+      (tx) => tx`select 1 from assignment_actions a where a.workspace_id=${this.lease.workspaceId}
+        and a.assignment_id=${this.lease.jobId} and a.kind='function' and a.decision_id is not null
         and not a.request->'operation' ? 'role' and a.status='unknown'
         and not ${unknownStep(tx, tx`a.id`)} and not ${heldByCall(tx, tx`a`)} limit 1`,
     );
@@ -334,11 +332,11 @@ export class AgentRun {
     const { workspaceId, jobId } = this.lease;
     const dials = await this.tx(
       (tx) => tx<(JobAction & { answered: string | null; told: boolean })[]>`
-        select s.*,f.decision_id as answered,exists(select 1 from job_inbox i
-            where i.workspace_id=s.workspace_id and i.job_id=s.job_id and i.kind='resolved'
+        select s.*,f.decision_id as answered,exists(select 1 from assignment_inbox i
+            where i.workspace_id=s.workspace_id and i.assignment_id=s.assignment_id and i.kind='resolved'
               and i.payload->>'actionId'=s.id::text) as told
-          from job_actions s join job_actions f on f.workspace_id=s.workspace_id and f.id=s.parent_id
-        where s.workspace_id=${workspaceId} and s.job_id=${jobId} and s.kind='call'
+          from assignment_actions s join assignment_actions f on f.workspace_id=s.workspace_id and f.id=s.parent_id
+        where s.workspace_id=${workspaceId} and s.assignment_id=${jobId} and s.kind='call'
           and f.status='done' and (s.status='pending' and s.dispatch_state='reserved'
             -- Refused before its function returned, the function knows and says so itself.
             or f.decision_id=${answer?.id ?? null}
@@ -367,8 +365,8 @@ export class AgentRun {
    */
   private async called(last: SavedDecision): Promise<JobSettlement | undefined> {
     const [told] = await this.tx(
-      (tx) => tx`select 1 from job_inbox where workspace_id=${this.lease.workspaceId}
-        and job_id=${this.lease.jobId} and run_id=${this.lease.runId}
+      (tx) => tx`select 1 from assignment_inbox where workspace_id=${this.lease.workspaceId}
+        and assignment_id=${this.lease.jobId} and run_id=${this.lease.runId}
         and seq>${last.inbox_seq}::bigint limit 1`,
     );
     if (told) return;
@@ -413,7 +411,6 @@ export class AgentRun {
       if (recovered.dispatch_state === 'submitted') return recovered;
       action = recovered;
     }
-    if (action.kind === 'record_write') return this.write(action);
     const sent = await this.dispatch(action);
     // Its worker died within this attempt. A read is asked again, and is never unknown to anyone.
     return sent.status === 'unknown' && dispatchState(sent, this.lease) === 'retry_local'
@@ -459,29 +456,13 @@ export class AgentRun {
         await reopenAction(tx, this.lease, action.id);
         return submitJobAction(tx, this.lease, action.id);
       });
-      if (granted) return granted.dispatchGranted ? local(this.lease, granted) : granted;
+      if (granted) {
+        if (!granted.dispatchGranted) return granted;
+        const result = await local(this.lease, granted);
+        await this.ports.passed?.('written', result);
+        return result;
+      }
       await this.pause();
-    }
-  }
-
-  private async write(action: JobAction) {
-    const { decision_id: decisionId, position, operation } = action;
-    if (!decisionId || position === null) throw new Error('a reserved write must be a call');
-    if (!this.ports.recordWrite)
-      throw new AppError(409, 'job_runtime_unavailable', `${operation} has no runtime`);
-    try {
-      // The record, its history and the action's result commit together.
-      const written = await this.ports.recordWrite(this.lease, {
-        intent: { scope: 'call', actionId: action.id, decisionId, position },
-        kind: 'record_write',
-        operation,
-        input: (action.request as { input: Json }).input,
-      });
-      await this.ports.passed?.('written', written);
-      return written;
-    } catch (error) {
-      if (endsRun(error)) throw error;
-      return this.tx((tx) => refuseReserved(tx, action, (error as AppError).code));
     }
   }
 

@@ -17,8 +17,8 @@ import {
 import { useState } from 'react';
 import { api } from '../../api/client.js';
 import { useUiFormat } from '../../locales/format.js';
+import { OperationFailure } from '../../ui/failure.js';
 import { Badge, Button, CopyButton, Empty, Loading, Notice } from '../../ui/index.js';
-import { OperationFailure } from '../automations/failure.js';
 import { QueryError } from '../state.js';
 import { useAgentView } from '../view.js';
 import { type Installation, queryKey, stateLabel } from './model.js';

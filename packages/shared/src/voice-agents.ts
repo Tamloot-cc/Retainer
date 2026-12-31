@@ -1,10 +1,8 @@
 import { z } from 'zod';
-import type { MemberReferences } from './api.js';
-import type { Allowed, Blocker, ToolRole } from './jobs-api.js';
 
 const ids = z.array(z.uuid()).max(30);
 const name = z.string().regex(/^[a-zA-Z_][a-zA-Z0-9_]{0,63}$/);
-const handle = /^(?:r[1-9][0-9]{0,2}|c-[a-f0-9]{24})$/;
+const _handle = /^(?:r[1-9][0-9]{0,2}|c-[a-f0-9]{24})$/;
 export const customerPhone = /^\+[1-9]\d{7,14}$/;
 export const customerChannel = z.enum(['voice', 'text']);
 export const customerCallerValue = z.enum([
@@ -42,11 +40,6 @@ export const customerBinding = z.discriminatedUnion('source', [
       ),
   }),
 ]);
-/** What the model calls the members a binding lists: `m1` for the first. */
-export const memberHandle = (index: number) => `m${index + 1}`;
-/** Which listed member a handle means, or -1. */
-export const memberHandleIndex = (members: readonly unknown[], handle: unknown) =>
-  members.findIndex((_, index) => memberHandle(index) === handle);
 const bindings = z
   .record(z.string().min(1).max(100), customerBinding)
   .refine((value) => Object.keys(value).length <= 30, 'An action can bind up to 30 inputs');
@@ -190,61 +183,6 @@ export type CustomerAction = z.infer<typeof customerAction>;
 
 /** The most web searches an agent makes in one request to its model. Anthropic only. */
 export const CUSTOMER_WEB_MAX_USES = 5;
-
-/** Whether a live conversation on this channel offers the action. */
-export function actionInChannel(
-  action: Pick<CustomerAction, 'kind' | 'channels'>,
-  channel: CustomerChannel,
-) {
-  if (action.kind === 'end') return channel === 'voice';
-  return !action.channels || action.channels.some((entry) => entry === channel);
-}
-/** Whether the agent has the action in its assignments too, and not only while it talks. */
-export const isSharedAction = (action: Pick<CustomerAction, 'kind' | 'channels'>) =>
-  action.kind !== 'end' && !action.channels;
-/** Why a capability is missing somewhere the agent works. */
-export const capabilityLimit = z.enum([
-  /** The version lists other channels for it. Leave `channels` out to have it everywhere. */
-  'other_channels_only',
-  'active_call_only',
-  /** The agent has no work between conversations. */
-  'no_assignments',
-  /** Phone numbers, emails and family links change only while the person is there. */
-  'contact_details',
-  'new_person',
-  'pages_unavailable',
-  'no_whatsapp_number',
-  /** A person turned WhatsApp off for the agent. */
-  'whatsapp_off',
-]);
-export type CapabilityLimit = z.infer<typeof capabilityLimit>;
-/** One thing an agent can do, and each place it works. */
-export const agentCapability = z.strictObject({
-  name: z.string(),
-  kind: z.string(),
-  description: z.string(),
-  where: z.array(
-    z.strictObject({
-      place: z.enum(['phone', 'whatsapp', 'assignments']),
-      available: z.boolean(),
-      reason: capabilityLimit.optional(),
-    }),
-  ),
-});
-export type AgentCapability = z.infer<typeof agentCapability>;
-export const customerTimeMembers = (action: Extract<CustomerAction, { kind: 'find_times' }>) =>
-  action.members ?? (action.accountOwner ? [{ member: action.accountOwner, calendar: true }] : []);
-
-/** Account consent and Job restrictions apply only to synced calendars and member tools. */
-export function customerAccountIds(action: CustomerAction): string[] {
-  if (action.kind === 'find_times')
-    return customerTimeMembers(action)
-      .filter((m) => m.calendar)
-      .map((m) => m.member);
-  return action.kind === 'tool' && action.accountOwner ? [action.accountOwner] : [];
-}
-
-export type CustomerBinding = z.infer<typeof customerBinding>;
 export type CustomerChannel = z.infer<typeof customerChannel>;
 
 export const customerTranscript = z
@@ -446,7 +384,7 @@ export function liveInstructions(session: Pick<CustomerSession, 'instructions' |
     session.instructions,
     ...turnTaking,
     ending.join('\n'),
-    delegation && delegation.filter(Boolean).join('\n'),
+    delegation ? delegation.filter(Boolean).join('\n') : undefined,
   ]
     .filter(Boolean)
     .join('\n\n');
@@ -464,145 +402,4 @@ export type CustomerActionResult = {
   example?: true;
   reason?: string;
   code?: 'slot_unavailable';
-};
-
-export const customerHandlePattern = handle.source;
-
-/** Where a voice agent answers: a workspace phone number, or a public web link. */
-export const voiceLineInput = z.discriminatedUnion('kind', [
-  z.strictObject({
-    kind: z.literal('phone'),
-    numberId: z.uuid(),
-    agentId: z.uuid().nullable().describe('Who answers the number now. null: nobody does.'),
-  }),
-  z.strictObject({
-    kind: z.literal('web_link'),
-    agentId: z.uuid(),
-    removeLineId: z.uuid().optional().describe('Remove this link instead of adding one.'),
-  }),
-]);
-export type VoiceLineInput = z.infer<typeof voiceLineInput>;
-export type VoiceNumber = {
-  id: string;
-  number: string;
-  whatsapp: boolean;
-  answeredBy: { agentId: string; name: string } | null;
-};
-export type VoiceLineResult =
-  | {
-      kind: 'phone';
-      number: string;
-      lineId: string | null;
-      /** Who answered before, when it changed hands. */
-      previous: { agentId: string; name: string } | null;
-      /** Send this back to undo it. null: nothing changed. */
-      undo: VoiceLineInput | null;
-    }
-  | { kind: 'web_link'; lineId: string; slug?: string; removed?: true };
-
-/** One conversation and what the agent did in it, as `GET /v1/customer-conversations/:id` returns it. */
-export type CustomerConversationDetail = {
-  id: string;
-  agent: { id: string; name: string } | null;
-  versionId: string | null;
-  channel: CustomerChannel;
-  direction: 'inbound' | 'outbound';
-  /** The customer's number, whoever called. */
-  callerNumber: string | null;
-  status: string;
-  outcome: CustomerOutcome | null;
-  /** Why the agent called. */
-  goal: string | null;
-  createdAt: string;
-  startedAt: string | null;
-  endedAt: string | null;
-  eventId: string | null;
-  summary: string;
-  /** What the agent knew when the conversation started, or before its latest message. Null when it was not kept. */
-  brief: unknown[] | null;
-  transcript: CustomerTranscript;
-  /** Every action the server was asked for, oldest first. A null result never came back. */
-  actions: Array<{
-    key: string;
-    name: string;
-    at: string;
-    input: Record<string, unknown>;
-    result: CustomerActionResult | null;
-    /** Who the member handles in `input` stand for, by handle. */
-    members?: Record<string, string>;
-  }>;
-  /** Null when the runtime sent none: a message conversation, or an older call. */
-  trace: CustomerTrace | null;
-  /** `inputTokens` includes the tokens read from and written to the prompt cache. */
-  usage: { inputTokens: number; outputTokens: number } | null;
-};
-
-/** The fields and operations a customer can reach through a Voice agent. */
-export type VoiceDisclosureField = {
-  objectTypeId: string;
-  fieldId: string;
-  object: string;
-  label: string;
-  text: string;
-};
-export type CustomerDisclosure = {
-  match: VoiceDisclosureField[];
-  hear: ({ text: string } & (
-    | ({ kind: 'field' } & VoiceDisclosureField)
-    | { kind: 'record_history'; linked: boolean }
-    | { kind: 'family_history' | 'conversation_history' | 'text_history' }
-    | { kind: 'conversations' }
-    | { kind: 'calendar_times'; memberName?: string; calendar?: boolean }
-    | { kind: 'tool_output'; registrationId: string | null; operation: string; output: string }
-  ))[];
-  change: ({ text: string } & (
-    | {
-        kind: 'create' | 'update';
-        objectTypeId: string;
-        object: string;
-        fields: { id: string; label: string }[];
-        /** Who it can assign, for each member field with a fixed or listed member. */
-        assigns?: { fieldId: string; label: string; members: string[] }[];
-      }
-    | {
-        kind: 'tool';
-        registrationId: string | null;
-        operation: string;
-        label: string;
-        role: ToolRole | null;
-      }
-    | { kind: 'remember'; objectTypeId: string; object: string }
-    | { kind: 'page_link'; pageId: string; name: string }
-    | { kind: 'web_search' }
-    | { kind: 'whatsapp_send' | 'whatsapp_confirmation'; templateId: string; name: string }
-  ))[];
-  accounts: string[];
-  calls?: boolean;
-};
-export type VoiceDefinitionWarning = {
-  path: string;
-  message: string;
-  calendar?: { member: string; reason: 'ignored' | 'unavailable' | 'left' };
-};
-/** Beside a voice agent's versions: the members they list, and what stopped working since. */
-export type VoiceAgentMembers = {
-  members: MemberReferences;
-  /** The labels of the member fields its versions fill with a fixed or listed member, by field ID. */
-  memberFields: Record<string, string>;
-  /** Warnings about the active version. */
-  warnings: VoiceDefinitionWarning[];
-};
-export type VoicePublicationReview = {
-  accessDigest: string | null;
-  missingOwners: { id: string; name: string }[];
-  declinedOwners: string[];
-  requested: boolean;
-  impactDigest: string | null;
-  actions: Record<'publish' | 'request' | 'allow' | 'decline' | 'review', Allowed>;
-  requestId?: string;
-  baseVersionId?: string | null;
-  lines: string[];
-  followUps: number;
-  outbound: number;
-  blocker?: Blocker;
 };

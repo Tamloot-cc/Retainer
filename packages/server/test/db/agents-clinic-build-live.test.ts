@@ -39,7 +39,7 @@ describe.skipIf(!live)('the clinic’s agent, built from its request', () => {
         writeFileSync(join(out, `${name}-definition.json`), s.portable(agent.definition));
     }
     s.check('one agent is on', on.length === 1, items);
-    const [tests] = await s.w.owner`select count(*)::int as n from jobs
+    const [tests] = await s.w.owner`select count(*)::int as n from assignments
       where workspace_id=${s.w.workspaceId} and test is not null`;
     s.check('it was tested', tests?.n > 2, tests);
     s.check(
@@ -151,7 +151,7 @@ describe.skipIf(!live)('the clinic’s agent, built from its request', () => {
     for (let more = 0; more < 5 && !(await isOn()); more++) await say('Go on, please.');
     const [usage] = await s.w.owner`select sum(input_tokens) as input, sum(output_tokens) as output,
         sum(cache_read_tokens) as reads, sum(cache_write_tokens) as writes from ai_usage
-        where workspace_id=${s.w.workspaceId} and kind='agent'`;
+        where workspace_id=${s.w.workspaceId}`;
     return { chat: required(chat.id), turns, usage };
   });
 });

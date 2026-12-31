@@ -14,20 +14,10 @@ import {
   RetainerUnsupportedFeatureError,
 } from '@retainer/sdk';
 import {
-  type AutomationStatus,
   agentConversationFilterSchema,
   agentFilterSchema,
   assignmentFilterSchema,
-  automationChangeInput,
-  automationChannel,
-  automationFilter,
-  automationPrepareInput,
-  automationPreviewInput,
-  automationRef,
-  automationVoiceTest,
   type CreateDashboard,
-  jobState,
-  jobTriggerPreviewInput,
   pinnedMcpAddress,
   resolveActionSchema,
   type StartAssignmentInput,
@@ -68,16 +58,7 @@ const noArguments = new Set([
   'templates',
   'schema-changes propose',
   'extensions',
-  'jobs',
-  'automation list',
-  'automation capabilities',
-  'automation changes',
-  'voice-agent numbers',
-  'automation prepare',
-  'automation change',
-  'job-plans',
-  'job-plan prepare',
-  'job capabilities',
+  'agent changes',
   'build prepare',
   'schema',
   'calendar',
@@ -95,9 +76,6 @@ const noArguments = new Set([
 const twoArguments = new Set([
   'role',
   'record merge',
-  'job-plan preview',
-  'job-plan approve',
-  'job-plan withdraw',
   'page pull',
   'page use-version',
   'agent restore',
@@ -109,15 +87,6 @@ const twoArguments = new Set([
 const fileCommands = new Set([
   'schema-changes propose',
   'calendar',
-  'automation prepare',
-  'automation change',
-  'automation preview',
-  'job bulk-prepare',
-  'job-plan preview',
-  'job-plan prepare',
-  'job-plan run-now',
-  'job-plan held',
-  'job-plan trigger-preview',
   'build prepare',
   'record create',
   'record update',
@@ -172,32 +141,17 @@ const sharedOptions: readonly string[] = [
 ] satisfies (keyof Options)[];
 const allOwnOptions = [...new Set(Object.values(ownOptions).flat())];
 
-const needsKey = new Set([
-  'job note',
-  'job-plan run-now',
-  'agent start',
-  'agent test',
-  'agent message',
-  'assignment message',
-]);
-const needsMessage = new Set(['job note', 'agent message', 'assignment message']);
+const needsKey = new Set(['agent start', 'agent test', 'agent message', 'assignment message']);
+const _needsMessage = new Set(['agent message', 'assignment message']);
 
 function validateArguments(command: string, args: string[], options: Options) {
-  const expected =
-    command === 'job-plan preview-status'
-      ? 3
-      : noArguments.has(command)
-        ? 0
-        : twoArguments.has(command)
-          ? 2
-          : 1;
+  const expected = noArguments.has(command) ? 0 : twoArguments.has(command) ? 2 : 1;
   const optional =
     command === 'mcp-address' ||
     command === 'agent chat' ||
     command === 'guide' ||
     command === 'extension address' ||
     command === 'elevate' ||
-    command === 'automation preview' ||
     command === 'page push' ||
     (command === 'page pull' && args.length > 0) ||
     command === 'whatsapp page' ||
@@ -220,32 +174,11 @@ function validateArguments(command: string, args: string[], options: Options) {
   if (fileCommands.has(command)) required(options.file, '--file <path|->');
   if (needsKey.has(command)) required(options['idempotency-key'], '--idempotency-key <key>');
   if (options.remote && command === 'build prepare') required(options.reason, '--reason');
-  if (options.draft && (command !== 'job-plan show' || !options['for-edit']))
-    throw new Usage('--draft requires job-plan show --for-edit.');
-  if (options['for-edit'] && command !== 'job-plan show')
-    throw new Usage('--for-edit applies to job-plan show.');
-  if (needsMessage.has(command)) required(options.message, '--message <text>');
-  if (command === 'assignments' && !args[0] && !options.about && options.attention !== 'mine')
-    throw new Usage('Say which assignments: <agent>, --about <record> or --attention mine.');
-  if (command === 'assignment answer' && !options.option === !options.message)
-    throw new Usage('Answer with --option <option> or --message <text>.');
   if (
     command === 'assignment resolve' &&
     !resolveActionSchema.shape.outcome.safeParse(options.outcome).success
   )
     throw new Usage('Give --outcome done, not_done or dropped.');
-  if (
-    command === 'job-plan pause' ||
-    command === 'job-plan resume' ||
-    command === 'job-plan stop-all' ||
-    command === 'job-plan retry-all'
-  )
-    required(options['expected-version'], '--expected-version <version>');
-  if (command === 'jobs' && !jobState.optional().safeParse(options.state).success)
-    throw new Usage(`Choose a job state from ${jobState.options.join(', ')}.`);
-  if (options.failing && command !== 'jobs') throw new Usage('--failing applies to jobs.');
-  if (command === 'jobs' && (options.record?.length ?? 0) > 1)
-    throw new Usage('Give one --record <id>.');
   if (command === 'records delete-impact' && !options.record?.length)
     throw new Usage('Give at least one --record <id>.');
   const only = onlyOptions[command];
@@ -522,15 +455,13 @@ async function inboxPages(api: RetainerAccountClient) {
   const inbox = await api.review({ limit: 100 });
   let pending = inbox.nextCursors.pendingAssertions;
   let merges = inbox.nextCursors.mergeSuggestions;
-  let jobs = inbox.nextCursors.jobQuestions;
   let deletions = inbox.nextCursors.deletionRequests;
-  while (pending || merges || jobs || deletions) {
+  while (pending || merges || deletions) {
     const page = await api.review({
       limit: 100,
       ...(pending ? { pendingAssertionsCursor: pending } : {}),
       ...(merges ? { mergeSuggestionsCursor: merges } : {}),
       ...(deletions ? { deletionRequestsCursor: deletions } : {}),
-      ...(jobs ? { jobQuestionsCursor: jobs } : {}),
     });
     if (pending) {
       inbox.pendingAssertions.push(...page.pendingAssertions);
@@ -543,10 +474,6 @@ async function inboxPages(api: RetainerAccountClient) {
     if (deletions) {
       inbox.deletionRequests.push(...page.deletionRequests);
       deletions = page.nextCursors.deletionRequests;
-    }
-    if (jobs) {
-      inbox.jobQuestions?.push(...(page.jobQuestions ?? []));
-      jobs = page.nextCursors.jobQuestions;
     }
   }
   return inbox;
@@ -601,24 +528,11 @@ async function getReview(ctx: CommandContext, id?: string) {
     if (schemaChange || extension) return { workspace, schemaChange, extension };
     // null once a list ends: asking again without a cursor would restart it.
     let mergeCursor: string | null | undefined;
-    let questionCursor: string | null | undefined;
     do {
       const page = await api.review({
         limit: 100,
         ...(mergeCursor ? { mergeSuggestionsCursor: mergeCursor } : {}),
-        ...(questionCursor ? { jobQuestionsCursor: questionCursor } : {}),
       });
-      const question = page.jobQuestions?.find((entry) => entry.id === id);
-      if (question)
-        return {
-          workspace,
-          question,
-          url: question.job
-            ? ctx.options.remote
-              ? await remoteUrl(api, ctx.options, { screen: 'review', target: question.job.id })
-              : ctx.workspacePage(workspace, `jobs/${question.job.id}`)
-            : ctx.workspacePage(workspace, `review/questions/${question.id}`),
-        };
       const suggestion = page.mergeSuggestions.find((entry) => entry.id === id);
       if (suggestion)
         return {
@@ -627,8 +541,7 @@ async function getReview(ctx: CommandContext, id?: string) {
           records: await Promise.all(suggestion.recordIds.map((recordId) => api.record(recordId))),
         };
       if (mergeCursor !== null) mergeCursor = page.nextCursors.mergeSuggestions;
-      if (questionCursor !== null) questionCursor = page.nextCursors.jobQuestions ?? null;
-    } while (mergeCursor || questionCursor);
+    } while (mergeCursor);
   }
   if (id) throw new Usage('That review item was not found. Run retainer review.');
   return {
@@ -645,9 +558,6 @@ async function getReview(ctx: CommandContext, id?: string) {
           inbox,
           schemaChanges,
           extensions: extensions.installations,
-          ...(inbox.jobQuestions
-            ? { automationsUrl: ctx.workspacePage(workspace, 'automations?filter=attention') }
-            : {}),
         };
       }),
     ),
@@ -657,6 +567,7 @@ async function getReview(ctx: CommandContext, id?: string) {
 async function execute(ctx: CommandContext, command: string, args: string[]): Promise<Result> {
   const { options, server } = ctx;
   const first = () => required(args[0], 'the command argument');
+  const requestKey = () => required(options['idempotency-key'], '--idempotency-key <key>');
   switch (command) {
     case 'login':
       return waiting(await login(server));
@@ -866,15 +777,6 @@ async function execute(ctx: CommandContext, command: string, args: string[]): Pr
     url: string,
     extra: Omit<RemoteScreen, 'screen' | 'target'> = {},
   ) => (options.remote ? remoteUrl(api, options, { screen, target, ...extra }) : url);
-  /** The status, or with --remote, the status with an emailed link to its decision. */
-  const automationResult = async (result: AutomationStatus) => {
-    if (!result.needsDecision || !options.remote) return wrap(result);
-    const url = await remoteUrl(api, options, {
-      screen: 'automation decide',
-      target: result.requestId,
-    });
-    return wrap({ ...result, needsDecision: { ...result.needsDecision, url } });
-  };
   /** The preview itself, or with --remote, the preview and the emailed link to review it. */
   const previewOrLink = async (preview: object, screen: RemoteScreen) => {
     if (!options.remote) return done(preview);
@@ -886,8 +788,6 @@ async function execute(ctx: CommandContext, command: string, args: string[]): Pr
   /** Runs as it is; `restoreBy` in the same answer says until when. */
   const undoCommand = (command: string) =>
     `retainer ${command} --workspace ${quote(workspace.slug)}`;
-  const jobVersion = () => required(args[1], '<version>');
-  const jobRequestKey = () => required(options['idempotency-key'], '--idempotency-key <key>');
   switch (command) {
     case 'schema':
       return wrap(await api.schema());
@@ -1272,197 +1172,8 @@ async function execute(ctx: CommandContext, command: string, args: string[]): Pr
         );
       }
       return waiting({ url: await screenLink(command, first(), extensionPath('/upgrade')) });
-    case 'automation list':
-      return wrap(
-        await api.listAutomations({
-          filter: automationFilter.optional().parse(options.filter),
-          q: options.query,
-          cursor: options.cursor,
-        }),
-      );
-    case 'automation show': {
-      const [kind, id] = first().split(':');
-      const target = automationRef.safeParse({ kind, id });
-      if (!target.success) throw new Usage('Use an exact kind:id reference from automation list.');
-      return wrap(await api.getAutomation(target.data, { cursor: options.cursor }));
-    }
-    case 'automation conversations':
-      return wrap(
-        await api.automationConversations(first().split(':').at(-1) ?? '', {
-          channel: automationChannel.optional().parse(options.channel),
-          cursor: options.cursor,
-        }),
-      );
-    case 'voice-agent numbers':
-      return wrap(await api.voiceNumbers());
-    case 'voice-agent line': {
-      const agentId = first() === 'none' ? null : first();
-      if (!options.number) {
-        if (!agentId) throw new Usage('Give --number <number> to stop answering it.');
-        return wrap(
-          await api.setVoiceLine({
-            kind: 'web_link',
-            agentId,
-            ...(options['remove-link'] ? { removeLineId: options['remove-link'] } : {}),
-          }),
-        );
-      }
-      const { numbers } = await api.voiceNumbers();
-      const number = numbers.find((n) => n.id === options.number || n.number === options.number);
-      if (!number)
-        throw new Usage(
-          'This workspace does not have that number. Run retainer voice-agent numbers.',
-        );
-      return wrap(await api.setVoiceLine({ kind: 'phone', numberId: number.id, agentId }));
-    }
-    case 'automation capabilities':
-      return wrap(await api.automationCapabilities());
-    case 'automation changes':
+    case 'agent changes':
       return wrap(await api.agentChanges());
-    case 'automation status': {
-      return automationResult(await api.getAutomationStatus(first()));
-    }
-    case 'automation change':
-    case 'automation prepare':
-    case 'automation preview': {
-      const input = await readInput<Record<string, unknown>>();
-      const flag = options['idempotency-key'];
-      if (flag !== undefined && input.idempotencyKey !== undefined && input.idempotencyKey !== flag)
-        throw new Usage('Use the same idempotency key in the file and flag.');
-      const payload = flag === undefined ? input : { ...input, idempotencyKey: flag };
-      if (command === 'automation change' || command === 'automation prepare') {
-        let result =
-          command === 'automation change'
-            ? await api.requestAutomationChange(automationChangeInput.parse(payload))
-            : await api.prepareAutomation(automationPrepareInput.parse(payload));
-        if (options.remote || unattended) {
-          const deadline = Date.now() + 60_000;
-          while (result.steps.some((step) => step.state === 'checking') && Date.now() < deadline) {
-            await delay(1000);
-            result = await api.getAutomationStatus(result.requestId);
-          }
-        }
-        return automationResult(result);
-      }
-      // Nothing is saved, so there is no key to repeat.
-      if (!args[0]) return wrap(await api.testAutomationVoice(automationVoiceTest.parse(input)));
-      return wrap(await api.previewAutomation(first(), automationPreviewInput.parse(payload)));
-    }
-    case 'jobs':
-      return wrap(
-        await api.jobs({
-          cursor: options.cursor,
-          planId: options.plan,
-          focusRecordId: options.record?.[0],
-          state: jobState.optional().parse(options.state),
-          ...(options.failing && { failing: true }),
-        }),
-      );
-    case 'job-plans':
-      return wrap(await api.jobPlans({ cursor: options.cursor }));
-    case 'job capabilities':
-      return wrap(await api.jobCapabilities());
-    case 'job show':
-      return wrap(await api.job(first()));
-    case 'job runs':
-      return wrap(await api.jobRuns(first(), { cursor: options.cursor }));
-    case 'job actions':
-      return wrap(await api.jobActions(first(), { cursor: options.cursor }));
-    case 'job record-actions':
-      return wrap(await api.jobRecordActions(first()));
-    case 'job bulk-prepare': {
-      if (options.remote && !unattended) required(options.reason, '--reason');
-      const review = await api.stageJobBulkReview(first(), await readInput());
-      if (unattended) return wrap(await api.startUnattendedBulkReview(first(), review.reviewId));
-      return waiting({
-        ...review,
-        url: await screenLink(command, first(), new URL(review.path, server).toString(), {
-          review: review.reviewId,
-        }),
-      });
-    }
-    case 'job stop':
-      return wrap(await api.stopJob(first()));
-    case 'job retry':
-      return wrap(await api.retryJob(first()));
-    case 'job note':
-      return wrap(
-        await api.deliverToJob(
-          first(),
-          required(options.message, '--message <text>'),
-          jobRequestKey(),
-        ),
-      );
-    case 'job-plan show':
-      return wrap(
-        options['for-edit']
-          ? await api.jobPlanForEdit(first(), options.draft)
-          : await api.jobPlan(first()),
-      );
-    case 'job-plan prepare':
-    case 'job-plan draft-status': {
-      const draft =
-        command === 'job-plan prepare'
-          ? await api.prepareJobDraft(await readInput(), options['idempotency-key'])
-          : await api.jobDraftStatus(first());
-      return done({
-        ...draft,
-        reviewUrl: draft.reviewUrl ?? new URL(draft.reviewPath, server).href,
-      });
-    }
-    case 'job-plan preview':
-      return wrap(await api.previewJob(first(), jobVersion(), await readInput()));
-    case 'job-plan preview-status':
-      return wrap(await api.jobPreview(first(), jobVersion(), required(args[2], '<preview>')));
-    case 'job-plan approve':
-    case 'job-plan withdraw':
-      return waiting({
-        url: await screenLink(
-          command,
-          first(),
-          ctx.workspacePage(
-            workspace,
-            `jobs/plans/${encodeURIComponent(first())}?version=${encodeURIComponent(jobVersion())}`,
-          ),
-          { version: jobVersion() },
-        ),
-        versionId: jobVersion(),
-      });
-    case 'job-plan pause':
-    case 'job-plan resume': {
-      const version = required(options['expected-version'], '--expected-version <version>');
-      return wrap(
-        command === 'job-plan pause'
-          ? await api.pauseJobPlan(first(), version)
-          : await api.resumeJobPlan(first(), version),
-      );
-    }
-    case 'job-plan stop-all':
-    case 'job-plan retry-all': {
-      const version = required(options['expected-version'], '--expected-version <version>');
-      return wrap(
-        command === 'job-plan stop-all'
-          ? await api.stopJobPlanJobs(first(), version)
-          : await api.retryJobPlanJobs(first(), version),
-      );
-    }
-    case 'job-plan stats':
-      return wrap(await api.jobPlanStats(first()));
-    case 'job-plan sweeps':
-      return wrap(await api.jobPlanSweeps(first()));
-    case 'job-plan trigger-preview': {
-      const parsed = jobTriggerPreviewInput.safeParse(await readInput());
-      if (!parsed.success) throw new Usage('Give the trigger as {"source": {...}}.');
-      return wrap(await api.previewJobTrigger(first(), parsed.data.source));
-    }
-    case 'job-plan run-now':
-      return wrap(await api.runJobScheduleNow(first(), await readInput(), jobRequestKey()));
-    case 'job-plan held':
-      return wrap(await api.releaseHeldJobs(first(), await readInput()));
-    case 'job-plan archive':
-      return direct
-        ? wrap(await api.archiveJobPlan(first()))
-        : waiting(await api.requestAction('archive job plan', first()));
     case 'agents':
       return wrap(
         await api.agents({
@@ -1482,7 +1193,7 @@ async function execute(ctx: CommandContext, command: string, args: string[]): Pr
       return wrap(
         await api.testAgent(first(), {
           ...(await readInput<TestAgentInput>()),
-          idempotencyKey: jobRequestKey(),
+          idempotencyKey: requestKey(),
         }),
       );
     case 'agent conversations':
@@ -1519,14 +1230,14 @@ async function execute(ctx: CommandContext, command: string, args: string[]): Pr
       return wrap(
         await api.startAssignment(first(), {
           ...(await readInput<StartAssignmentInput>()),
-          idempotencyKey: jobRequestKey(),
+          idempotencyKey: requestKey(),
         }),
       );
     case 'agent message':
     case 'assignment message': {
       const message = {
         text: required(options.message, '--message <text>'),
-        idempotencyKey: jobRequestKey(),
+        idempotencyKey: requestKey(),
       };
       return wrap(
         command === 'agent message'
@@ -1680,7 +1391,7 @@ async function main(argv: string[]) {
         {
           error: 'unsupported_feature',
           message:
-            'Agents are off on this server. Its operator turns them on with RETAINER_AGENTS=true.',
+            'The agent runtime is unavailable. Ask the operator to configure the model and worker.',
           feature: 'agents',
         },
         json,

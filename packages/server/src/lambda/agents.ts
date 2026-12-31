@@ -53,7 +53,7 @@ export async function createAgentsHandler(config: Config) {
     const worker = agentWorkerFrom(config, sql, discovery, catalog, tokens);
     const code = agentCodeWorkerFrom(config, sql, discovery, catalog, tokens);
     return async (raw: unknown, context: LambdaDeadline) => {
-      // With RETAINER_AGENTS off there is no worker, and nothing runs.
+      // A missing model leaves history readable and work unclaimed.
       if (!worker || !code) return { started: 0 };
       const event = eventSchema.parse(raw);
       const remaining = AbortSignal.timeout(

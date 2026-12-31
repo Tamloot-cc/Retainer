@@ -5,16 +5,16 @@ import {
   type CustomerTool,
   cutText,
 } from '@retainer/shared';
-import type { Tx } from '../db/tx.js';
-import { memberNamesForCustomers } from '../records/members.js';
-import { getSchema } from '../schema/compiled.js';
-import { joined } from '../voice-agent-runtime/prompt.js';
+import { joined } from '../channel-runtime/prompt.js';
 import {
   fitOutboundBrief,
   fitsOutboundPrompt,
   fitsRoughly,
-} from '../voice-agent-runtime/prompt-budget.js';
-import { localTime, timeContext, workspaceZone } from '../voice-agent-runtime/times.js';
+} from '../channel-runtime/prompt-budget.js';
+import { localTime, timeContext, workspaceZone } from '../channel-runtime/times.js';
+import type { Tx } from '../db/tx.js';
+import { memberNamesForCustomers } from '../records/members.js';
+import { getSchema } from '../schema/compiled.js';
 import { comingWakes } from './wakes.js';
 import { personTargets } from './whatsapp.js';
 
@@ -210,22 +210,22 @@ export async function knownOnCall(
   const [job] = await tx<
     { summary: string | null; brief: string | null; focus: string | null; fresh: boolean }[]
   >`
-    select conversation_summary->>'text' as summary,call_brief as brief,focus_record_id as focus,not exists(select 1 from job_runs r
-        where r.workspace_id=j.workspace_id and r.job_id=j.id and r.kind='run') as fresh
-    from jobs j where workspace_id=${workspaceId} and id=${jobId}`;
+    select conversation_summary->>'text' as summary,call_brief as brief,about_id as focus,not exists(select 1 from assignment_runs r
+        where r.workspace_id=j.workspace_id and r.assignment_id=j.id and r.kind='run') as fresh
+    from assignments j where workspace_id=${workspaceId} and id=${jobId}`;
   if (!job) return [];
   const timeZone = await workspaceZone(tx, workspaceId);
   const values = () => personValues(tx, workspaceId, person, job.focus, timeZone);
   if (job.fresh) return values();
   const said = await tx<
     { kind: string; payload: Record<string, unknown>; question: string | null }[]
-  >`select i.kind,i.payload,q.question from job_inbox i
-      left join job_questions q on q.workspace_id=i.workspace_id and q.job_id=i.job_id
+  >`select i.kind,i.payload,q.question from assignment_inbox i
+      left join assignment_questions q on q.workspace_id=i.workspace_id and q.assignment_id=i.assignment_id
         and q.id::text=i.payload->>'questionId'
-    where i.workspace_id=${workspaceId} and i.job_id=${jobId}
+    where i.workspace_id=${workspaceId} and i.assignment_id=${jobId}
       and i.handled_at is null and (i.kind in ('answer','note') or (i.kind='message' and i.payload ? 'teammate' and i.payload->>'channel'='whatsapp')) order by i.seq desc limit 5`;
-  const questions = await tx<{ question: string }[]>`select question from job_questions
-    where workspace_id=${workspaceId} and job_id=${jobId} and closed_at is null
+  const questions = await tx<{ question: string }[]>`select question from assignment_questions
+    where workspace_id=${workspaceId} and assignment_id=${jobId} and closed_at is null
     order by created_at desc limit 5`;
   const coming = await comingWakes(tx, workspaceId, jobId);
   return [

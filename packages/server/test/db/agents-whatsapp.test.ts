@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import type { AgentDefinition } from '@retainer/shared';
 import { afterEach, describe, expect, it } from 'vitest';
 import { logQuietChats } from '../../src/agents/chat-log.js';
-import { setAgentWake } from '../../src/job-runtime/wake.js';
+import { setAgentWake } from '../../src/assignment-runtime/wake.js';
 import { setCustomerNumberWhatsApp } from '../../src/operator/customer-numbers.js';
 import { newPhone, newSid, whatsappWorld } from '../helpers/agent-whatsapp.js';
 import { call, expectError, finish, required, result } from '../helpers/agents.js';
@@ -27,7 +27,7 @@ describe('receiving', () => {
     const lastUsed = () =>
       w.owner`select last_used_at > now()-interval '10 minutes' as fresh from agent_whatsapp_links where user_id=${w.ada.id}`;
     expect(await lastUsed()).toMatchObject([{ fresh: true }]);
-    const id = required((await w.jobs(agent.id))[0]).id;
+    const id = required((await w.assignments(agent.id))[0]).id;
     const peer = await w.start(agent.id, { goal: 'Check the delivery date.' });
     await w.run(peer, [call('ask', { question: 'When should it arrive?' })]);
     await w.write(phone, `#${peer}`, { extra });
@@ -70,10 +70,10 @@ describe('receiving', () => {
     const record = await w.person(dana);
     const agent = await w.agent(w.answering);
     expect((await w.write(dana, 'Are you open on Friday?')).status).toBe(200);
-    const [job, ...more] = await w.jobs(agent.id);
+    const [job, ...more] = await w.assignments(agent.id);
     expect(more).toEqual([]);
     const id = required(job).id;
-    expect(job?.focus_record_id).toBe(record);
+    expect(job?.about_id).toBe(record);
     expect(await w.holder(dana)).toBe(id);
     // The start carries the message, once.
     expect((await w.inbox(id)).map((event) => event.kind)).toEqual(['start']);
@@ -97,7 +97,7 @@ describe('receiving', () => {
       { from: w.line.number, to: dana, body: 'Yes, both days.' },
     ]);
     await w.write(dana, 'Thanks!');
-    expect(await w.jobs(agent.id)).toHaveLength(1);
+    expect(await w.assignments(agent.id)).toHaveLength(1);
     const next = await w.run(id, [
       (turn) => {
         expect(turn.context).toContain('You wrote to');
@@ -114,14 +114,14 @@ describe('receiving', () => {
     const agent = await w.agent(w.answering);
     const sid = newSid();
     await Promise.all([w.write(from, 'Hello', { sid }), w.write(from, 'Hello', { sid })]);
-    const [job] = await w.jobs(agent.id);
+    const [job] = await w.assignments(agent.id);
     expect(await w.messages(from)).toHaveLength(1);
     await w.agents.stop(w.caller, required(job).id);
     expect((await w.write(from, 'Hello', { sid })).status).toBe(200);
-    expect(await w.jobs(agent.id)).toHaveLength(1);
+    expect(await w.assignments(agent.id)).toHaveLength(1);
     // The next message is new work, which takes the chat over.
     await w.write(from, 'Hello again');
-    const [, next] = await w.jobs(agent.id);
+    const [, next] = await w.assignments(agent.id);
     expect(await w.holder(from)).toBe(required(next).id);
   });
 
@@ -151,12 +151,14 @@ describe('receiving', () => {
       return r;
     });
     await expect.poll(() => woken.length).toBe(1);
-    const [job] = await w.jobs(agent.id);
+    const [job] = await w.assignments(agent.id);
     expect(woken).toEqual([required(job).id]);
     expect(answered).toBe(false);
     release();
     expect((await response).status).toBe(200);
-    expect(await db.owner`select 1 from job_runs where job_id=${required(job).id}`).toHaveLength(0);
+    expect(
+      await db.owner`select 1 from assignment_runs where assignment_id=${required(job).id}`,
+    ).toHaveLength(0);
   });
 
   it('wakes nothing and keeps nothing when it cannot be committed', async () => {
@@ -168,15 +170,15 @@ describe('receiving', () => {
     const name = `refuse_${w.workspaceId.replaceAll('-', '')}`;
     await db.owner.unsafe(`create function ${name}() returns trigger language plpgsql as $$
       begin if new.workspace_id='${w.workspaceId}' then raise exception 'no'; end if; return new; end $$;
-      create trigger ${name} before insert on job_threads for each row execute function ${name}()`);
+      create trigger ${name} before insert on assignment_threads for each row execute function ${name}()`);
     try {
       expect((await w.write(from, 'Hello')).status).toBe(500);
     } finally {
-      await db.owner.unsafe(`drop trigger ${name} on job_threads; drop function ${name}()`);
+      await db.owner.unsafe(`drop trigger ${name} on assignment_threads; drop function ${name}()`);
     }
     expect(woken).toEqual([]);
     expect(await w.messages(from)).toEqual([]);
-    expect(await w.jobs(agent.id)).toEqual([]);
+    expect(await w.assignments(agent.id)).toEqual([]);
   });
 
   it('shows a file as its kind with its caption', async () => {
@@ -184,7 +186,7 @@ describe('receiving', () => {
     const from = newPhone();
     const agent = await w.agent(w.answering);
     await w.write(from, 'My form', { extra: { NumMedia: '1', MediaContentType0: 'image/jpeg' } });
-    const id = required((await w.jobs(agent.id))[0]).id;
+    const id = required((await w.assignments(agent.id))[0]).id;
     expect((await w.inbox(id))[0]?.payload).toMatchObject({ text: '[photo] My form' });
   });
 });
@@ -195,7 +197,7 @@ describe('who answers', () => {
     const from = newPhone();
     const agent = await w.agent(w.channel());
     expect((await w.write(from, 'Hello')).status).toBe(200);
-    expect(await w.jobs(agent.id)).toEqual([]);
+    expect(await w.assignments(agent.id)).toEqual([]);
     expect(await w.holder(from)).toBeUndefined();
     expect(await w.messages(from)).toMatchObject([{ direction: 'in', text: 'Hello' }]);
   });
@@ -204,7 +206,7 @@ describe('who answers', () => {
     const w = await whatsappWorld(db);
     const agent = await w.agent(w.answering);
     await w.write('IL.Abc123', 'Hello');
-    expect(await w.jobs(agent.id)).toEqual([]);
+    expect(await w.assignments(agent.id)).toEqual([]);
     expect(await w.messages('IL.Abc123')).toHaveLength(1);
   });
 
@@ -213,7 +215,7 @@ describe('who answers', () => {
     const from = newPhone();
     const agent = await w.agent(w.answering);
     await w.write(from, 'Hello');
-    const id = required((await w.jobs(agent.id))[0]).id;
+    const id = required((await w.assignments(agent.id))[0]).id;
     await w.agents.setState(w.caller, agent.id, { state: 'paused' });
     await w.write(from, 'Are you there?');
     expect((await w.inbox(id)).map((event) => event.kind)).toEqual(['start', 'message']);
@@ -233,7 +235,7 @@ describe('who answers', () => {
     const agent = await w.agent(w.answering);
     await w.agents.setState(w.caller, agent.id, { state: 'paused' });
     await w.write(from, 'Hello');
-    const id = required((await w.jobs(agent.id))[0]).id;
+    const id = required((await w.assignments(agent.id))[0]).id;
     expect(await w.holder(from)).toBe(id);
     expect(await w.claim(id)).toBeUndefined();
     await w.agents.setState(w.caller, agent.id, { state: 'on' });
@@ -249,7 +251,7 @@ describe('who answers', () => {
     expect((await w.write(from, 'Hello')).status).toBe(200);
     await db.owner`update workspace_members set role='admin'
       where workspace_id=${w.workspaceId} and user_id=${w.ada.id}`;
-    expect(await w.jobs(agent.id)).toEqual([]);
+    expect(await w.assignments(agent.id)).toEqual([]);
     expect(await w.messages(from)).toHaveLength(1);
     const { items } = await w.agents.triggerActivity(w.caller, agent.id);
     expect(items).toMatchObject([
@@ -269,8 +271,8 @@ describe('who answers', () => {
     await w.person(from, 'Avi Levi');
     const agent = await w.agent(w.answering);
     await w.write(from, 'Hello');
-    const [job] = await w.jobs(agent.id);
-    expect(job?.focus_record_id).toBeNull();
+    const [job] = await w.assignments(agent.id);
+    expect(job?.about_id).toBeNull();
     const [start] = await w.inbox(required(job).id);
     expect(start?.payload.records).toHaveLength(2);
   });
@@ -332,7 +334,7 @@ describe('an address', () => {
       w.write(to, 'Hello'),
     ]);
     const owner = await w.holder(to);
-    const started = await w.jobs(answering.id);
+    const started = await w.assignments(answering.id);
     // Either the reminder went out first and the message is its answer, or the front desk has it.
     if (w.twilio.accepted.length) {
       expect(owner).toBe(id);
@@ -350,7 +352,7 @@ describe('an address', () => {
     await w.person(dana);
     const front = await w.agent(w.answering, 'Front desk');
     await w.write(dana, 'Hello');
-    const owner = required((await w.jobs(front.id))[0]).id;
+    const owner = required((await w.assignments(front.id))[0]).id;
     const billing = await w.agent(w.channel(), 'Billing');
     const id = await w.start(billing.id, { goal: 'Collect the payment.' });
     await w
@@ -521,11 +523,11 @@ describe('a number that moves', () => {
     });
     expect((await a.write(from, 'My results?', { sid })).status).toBe(200);
     expect(await b.messages(from)).toEqual([]);
-    expect(await b.jobs(other.id)).toEqual([]);
+    expect(await b.assignments(other.id)).toEqual([]);
     // A new one is the new workspace's.
     await a.write(from, 'Hello');
     expect(await b.messages(from)).toMatchObject([{ text: 'Hello' }]);
-    expect(await b.jobs(other.id)).toHaveLength(1);
+    expect(await b.assignments(other.id)).toHaveLength(1);
   });
 
   it('is found by its ID however that is written', async () => {
@@ -534,7 +536,7 @@ describe('a number that moves', () => {
     const agent = await w.agent({ ...w.answering, channels: upper });
     const from = newPhone();
     await w.write(from, 'Hi');
-    const [job] = await w.jobs(agent.id);
+    const [job] = await w.assignments(agent.id);
     expect(await w.holder(from)).toBe(required(job).id);
     const { id: templateId } = await w.template();
     const second = await w.start(agent.id);
@@ -575,7 +577,7 @@ describe('a number that moves', () => {
     const w = await whatsappWorld(db);
     const agent = await w.agent(w.answering);
     await w.write(newPhone(), 'Hi');
-    const id = required((await w.jobs(agent.id))[0]).id;
+    const id = required((await w.assignments(agent.id))[0]).id;
     expect((await w.agents.getAssignment(w.caller, id)).addresses).toHaveLength(1);
     const next = await w.addNumber();
     await w.agents.saveVersion(w.caller, agent.id, {
@@ -624,9 +626,9 @@ it('passes messages between two agents that write to each other at once', async 
     );
     expect(results.map(({ output }) => output)).toEqual([{ delivered: true }, { delivered: true }]);
     for (const { session } of sends) await w.engine.fail(session.lease, 'run_no_ending');
-    await db.owner`update job_runs set state='failed' where job_id=any(${ids}::uuid[])
+    await db.owner`update assignment_runs set state='failed' where assignment_id=any(${ids}::uuid[])
       and state in ('leased','retry_due')`;
-    await db.owner`update jobs set retry_after=null,failing_since=null,next_run_at=clock_timestamp()
+    await db.owner`update assignments set retry_after=null,failing_since=null,next_run_at=clock_timestamp()
       where id=any(${ids}::uuid[])`;
   }
   for (const id of ids)

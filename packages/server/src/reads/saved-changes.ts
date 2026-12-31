@@ -1,7 +1,7 @@
 import type { Actor, AgentChange } from '@retainer/shared';
+import { liveJobMember } from '../assignment-runtime/authority.js';
 import { recentSavedChanges } from '../db/saved-undo.js';
 import type { Tx } from '../db/tx.js';
-import { liveJobMember } from '../job-runtime/authority.js';
 
 /** The agent's own name. Its actor also says whom it works for, which the reader knows. */
 export const agentName = (origin: Actor, person: string | null) => {

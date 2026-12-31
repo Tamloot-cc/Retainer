@@ -1,6 +1,10 @@
 import { randomUUID } from 'node:crypto';
 import type { Invocation, VerificationInvocation } from '@retainer/extension';
-import { JOB_CHECK_OUTPUT_BYTES, type JobCheckInvocation } from '@retainer/shared';
+import {
+  AGENT_CHECK_OUTPUT_BYTES,
+  AGENT_CODE_PROTOCOL,
+  type AgentCheckInvocation,
+} from '@retainer/shared';
 import { describe, expect, it, vi } from 'vitest';
 import { loadConfig } from '../config.js';
 import type { Executable } from './extensions.js';
@@ -115,20 +119,15 @@ describe('operator-selected Lambda drivers', () => {
       ).rejects.toBe(error);
     }
   });
-  it('carries the private Jobs check result without raising the effect response limit', async () => {
-    const check: JobCheckInvocation = {
-      kind: 'job_check',
+  it('carries the private agent check result without raising the effect response limit', async () => {
+    const check: AgentCheckInvocation = {
+      kind: 'agent_check',
       protocolVersion: 1,
       releaseDigest: executable.releaseDigest,
       apiOrigin: invocation.apiOrigin,
       deadline: invocation.deadline,
-      source: 'export async function main() {}',
-      description: {
-        objects: [],
-        tools: [],
-        model: false,
-        input: { type: 'object', properties: {}, additionalProperties: false },
-      },
+      code: 'export async function check() {}',
+      types: 'export {};',
     };
     const digest = 'a'.repeat(64);
     const declared = {
@@ -136,10 +135,8 @@ describe('operator-selected Lambda drivers', () => {
       output: {
         problems: [],
         artifact: {
-          sdkVersion: 2,
+          protocol: AGENT_CODE_PROTOCOL,
           sourceDigest: digest,
-          compiledDigest: digest,
-          sdkDigest: digest,
           javascript: 'a'.repeat(70_000),
         },
       },
@@ -151,7 +148,7 @@ describe('operator-selected Lambda drivers', () => {
     await expect(driver.invoke(executable, invocation, signal)).rejects.toThrow('size limit');
     const overLimit = new LambdaDriver(prefix, async () => ({
       StatusCode: 200,
-      Payload: Buffer.alloc(JOB_CHECK_OUTPUT_BYTES + 1),
+      Payload: Buffer.alloc(AGENT_CHECK_OUTPUT_BYTES + 1),
     }));
     await expect(overLimit.invoke(executable, check, signal)).rejects.toThrow('size limit');
   });

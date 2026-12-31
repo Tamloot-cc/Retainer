@@ -16,14 +16,14 @@ describe.concurrent('conversations', () => {
     const dana = await w.person(from);
     const agent = await w.agent(w.answering);
     await w.write(from, 'Is Tuesday free?');
-    const first = required((await w.jobs(agent.id))[0]).id;
+    const first = required((await w.assignments(agent.id))[0]).id;
     await w.run(first, [
       call('whatsapp_send', { to: from, text: 'It is.' }),
       () => finish('Answered.'),
     ]);
     await w.report(required(w.twilio.accepted.at(-1)), 'delivered');
     await w.write(from, 'And Sunday?');
-    const second = required((await w.jobs(agent.id))[1]).id;
+    const second = required((await w.assignments(agent.id))[1]).id;
     // A message to a number whose agent is off reaches nobody, and is no conversation of an agent.
     const other = await w.addNumber();
     await w.write(from, 'Hello?', { to: other.number });
@@ -74,7 +74,7 @@ describe.concurrent('conversations', () => {
     const agent = await w.agent(w.answers());
     const speaker = required(await w.ring(from));
     await speaker.claim();
-    const [job] = await w.jobs(agent.id);
+    const [job] = await w.assignments(agent.id);
     const id = required(job).id;
     expect((await w.agents.conversations(w.caller, agent.id)).items).toMatchObject([
       { channel: 'phone', state: 'open', direction: 'in' },
@@ -146,8 +146,8 @@ describe.concurrent('where work stands', () => {
     expect(await about('failed')).toEqual([]);
     // A worker that died in a step of its own leaves nothing to settle: it is asked again.
     const [step] =
-      await db.owner`update job_actions set status='pending',dispatch_state='submitted',
-      finished_at=null,result=null where job_id=${sleeping} and operation='wakeup_set' returning id`;
+      await db.owner`update assignment_actions set status='pending',dispatch_state='submitted',
+      finished_at=null,result=null where assignment_id=${sleeping} and operation='wakeup_set' returning id`;
     expect(step).toBeDefined();
     expect(await about('unknown')).toEqual([lost]);
     expect((await w.agents.getAssignment(eve, sleeping)).openItems.unknownActions).toEqual([]);

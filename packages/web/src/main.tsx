@@ -1,12 +1,7 @@
 import { msg } from '@lingui/core/macro';
 import { Trans, useLingui } from '@lingui/react/macro';
 import { RetainerApiError } from '@retainer/sdk';
-import {
-  isIanaTimeZone,
-  isOrganizationManager,
-  jobPrepareInput,
-  type Session,
-} from '@retainer/shared';
+import { isIanaTimeZone, isOrganizationManager, type Session } from '@retainer/shared';
 import {
   QueryClient,
   QueryClientProvider,
@@ -83,9 +78,6 @@ import { UiLanguageProvider } from './locales/provider.js';
 import { actorName } from './provenance/actor.js';
 import { validateChatsSearch } from './routes/agent/chats-search.js';
 import { useAgentQuestions, validateAgentSearch } from './routes/agents/state.js';
-import { accessRequestsQuery } from './routes/automations/access-requests.js';
-import { validateAutomationSearch } from './routes/automations/one.js';
-import { validateAutomationsSearch } from './routes/automations/search.js';
 import { CommandPalette } from './routes/command.js';
 import { clearDrafts } from './routes/draft.js';
 import { appLinksKey } from './routes/extensions/model.js';
@@ -391,19 +383,11 @@ function Layout() {
     enabled: !settingUp,
     staleTime: 60_000,
   });
-  const accessRequests = useQuery(
-    accessRequestsQuery(
-      session.workspace.id,
-      !settingUp && !!accountState && !accountState.staff && canMutate(session),
-    ),
-  );
-  // Agents' questions have their own read, so they count with Jobs off too.
   const agentQuestions = useAgentQuestions(session, { enabled: !settingUp, poll: 60_000 });
   const reviewCount =
     agentQuestions.questions.length +
     Object.values(inbox.data?.totals ?? {}).reduce((sum, count) => sum + count, 0) +
-    (proposals.data?.total ?? 0) +
-    (accessRequests.data?.items.length ?? 0);
+    (proposals.data?.total ?? 0);
   useEffect(() => {
     const refreshed = (event: Event) => {
       const schema = (event as CustomEvent<import('@retainer/shared').SchemaDescription>).detail;
@@ -582,10 +566,7 @@ function Layout() {
                 visit: homeVisit,
                 loading:
                   !settingUp &&
-                  (inbox.isPending ||
-                    proposals.isPending ||
-                    accessRequests.isLoading ||
-                    agentQuestions.query.isLoading),
+                  (inbox.isPending || proposals.isPending || agentQuestions.query.isLoading),
               }}
             >
               <Outlet />
@@ -724,27 +705,6 @@ const agentsRoute = createRoute({
   },
 });
 
-const jobsRoute = createRoute({
-  getParentRoute: () => rootRoute,
-  path: '/jobs',
-  beforeLoad: ({ location }) => {
-    if (/\/jobs\/?$/.test(location.pathname)) throw notFound();
-  },
-  component: function JobsLayout() {
-    const { t } = useLingui();
-    const { session } = useAuth();
-    return session.jobsAvailable ? (
-      <Outlet />
-    ) : (
-      <Page title={t`Jobs are unavailable`}>
-        <Link to="/">
-          <Trans>Go home</Trans>
-        </Link>
-      </Page>
-    );
-  },
-});
-
 const chatRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/chat',
@@ -853,7 +813,6 @@ const routeTree = rootRoute.addChildren([
           'mergeSuggestions',
           'deletionRequests',
           'unresolvedParticipants',
-          'jobQuestions',
         ].includes(search.tab ?? '')
       ) {
         throw redirect({ to: '/review', search });
@@ -984,83 +943,6 @@ const routeTree = rootRoute.addChildren([
       path: '$id',
       validateSearch: validateAgentSearch,
       component: lazyRouteComponent(() => import('./routes/agents/page.js'), 'AgentPage'),
-    }),
-  ]),
-  createRoute({
-    getParentRoute: () => rootRoute,
-    path: '/automations',
-    validateSearch: validateAutomationsSearch,
-    component: lazyRouteComponent(() => import('./routes/automations/page.js'), 'AutomationsPage'),
-  }),
-  createRoute({
-    getParentRoute: () => rootRoute,
-    path: '/automations/$id',
-    validateSearch: validateAutomationSearch,
-    component: lazyRouteComponent(
-      () => import('./routes/automations/one-page.js'),
-      'AutomationPage',
-    ),
-  }),
-  createRoute({
-    getParentRoute: () => rootRoute,
-    path: '/automations/decide/$requestId',
-    validateSearch: (
-      input: Record<string, unknown>,
-    ): { kind?: 'job' | 'voice' | 'build'; proposal?: string } => ({
-      ...(input.kind === 'job' || input.kind === 'voice' || input.kind === 'build'
-        ? { kind: input.kind }
-        : {}),
-      ...(typeof input.proposal === 'string' ? { proposal: input.proposal } : {}),
-    }),
-    component: lazyRouteComponent(
-      () => import('./routes/automations/setup.js'),
-      'AutomationDecisionPage',
-    ),
-  }),
-  createRoute({
-    getParentRoute: () => rootRoute,
-    path: '/review/questions/$id',
-    component: lazyRouteComponent(() => import('./routes/review/question-page.js'), 'QuestionPage'),
-  }),
-  createRoute({
-    getParentRoute: () => rootRoute,
-    path: '/voice-agents/$id',
-    validateSearch: (input: Record<string, unknown>): { proposal?: string } => ({
-      ...(typeof input.proposal === 'string' && /^[a-f0-9-]{36}$/i.test(input.proposal)
-        ? { proposal: input.proposal }
-        : {}),
-    }),
-    component: lazyRouteComponent(() => import('./routes/voice-agents/page.js'), 'VoiceAgentPage'),
-  }),
-  jobsRoute.addChildren([
-    createRoute({
-      getParentRoute: () => jobsRoute,
-      path: '$jobId',
-      component: lazyRouteComponent(() => import('./routes/jobs/detail.js'), 'JobPage'),
-    }),
-    createRoute({
-      getParentRoute: () => jobsRoute,
-      path: 'drafts/$draftId',
-      component: lazyRouteComponent(
-        () => import('./routes/jobs/draft-review.js'),
-        'JobDraftReviewPage',
-      ),
-    }),
-    createRoute({
-      getParentRoute: () => jobsRoute,
-      path: 'plans/$planId',
-      validateSearch: (
-        search: Record<string, unknown>,
-      ): { bulkReview?: string; version?: string } => {
-        const uuid = jobPrepareInput.shape.expectedVersionId;
-        const review = uuid.safeParse(search.bulkReview);
-        const version = uuid.safeParse(search.version);
-        return {
-          bulkReview: review.success ? review.data : undefined,
-          version: version.success ? version.data : undefined,
-        };
-      },
-      component: lazyRouteComponent(() => import('./routes/jobs/plan.js'), 'JobPlanPage'),
     }),
   ]),
   chatRoute.addChildren([
@@ -1585,17 +1467,6 @@ function App() {
   );
 }
 
-/** A voice agent's public web link needs no session (voice agents spec §9). */
-const publicCall = /^\/app\/call\/([A-Za-z0-9]{16,64})\/?$/.exec(window.location.pathname)?.[1];
-const PublicCall = lazy(() =>
-  import('./routes/voice-agents/public-call.js').then((m) => ({ default: m.PublicCall })),
-);
-
-function PublicLoading() {
-  const { t } = useLingui();
-  return <Splash label={t`Loading…`} />;
-}
-
 function LanguageUnavailable() {
   const { t } = useLingui();
   const { languageUnavailable } = useUiLanguage();
@@ -1616,13 +1487,7 @@ function renderApp(locale: UiLocale, languageUnavailable = false) {
         <UpdatingBanner />
         <LanguageUnavailable />
         <AppErrorBoundary>
-          {publicCall ? (
-            <Suspense fallback={<PublicLoading />}>
-              <PublicCall slug={publicCall} />
-            </Suspense>
-          ) : (
-            <App />
-          )}
+          <App />
         </AppErrorBoundary>
       </UiLanguageProvider>
     </StrictMode>,

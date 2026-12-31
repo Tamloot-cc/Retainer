@@ -2,13 +2,7 @@ import type { I18n } from '@lingui/core';
 import { msg, t as translate } from '@lingui/core/macro';
 import { Trans, useLingui } from '@lingui/react/macro';
 import type { RetainerApiError } from '@retainer/sdk';
-import type {
-  AssertionView,
-  JobQuestion,
-  ReviewCollection,
-  ReviewQueue,
-  SchemaChange,
-} from '@retainer/shared';
+import type { AssertionView, ReviewCollection, ReviewQueue, SchemaChange } from '@retainer/shared';
 import { useInfiniteQuery, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
 import {
@@ -70,11 +64,10 @@ import { usePageShortcuts } from '../../ui/shortcut-page.js';
 import { AssignmentQuestionCard } from '../agents/question.js';
 import { type AskedByAgent, useAgentQuestions } from '../agents/state.js';
 import { AgentUpdates } from '../agents/updates.js';
-import { AccountAccessRequests, useAccessRequests } from '../automations/access-requests.js';
-import { AgentChangesSection } from '../automations/agent-changes.js';
 import { MergeSuggestionCard } from '../records/merge.js';
 import { CandidateRecord } from '../records/record-actions.js';
 import { recordWriteFailure } from '../records/words.js';
+import { AgentChangesSection } from '../review/agent-changes.js';
 import {
   isInitialWorkspaceSetup,
   SchemaChangeDetails,
@@ -84,7 +77,6 @@ import {
 import { summarizeSchemaChange, useSchemaChanges } from '../schema/schema-model.js';
 import { eventTitle, objectByName, QueryError, ReadMore, recordTitle, useView } from '../state.js';
 import { useSimple } from '../view.js';
-import { AgentQuestionCard } from './agent-question.js';
 import { AssignedToYou } from './assigned-to-you.js';
 import { DeletionRequestCard } from './deletion-request.js';
 import { PREVIEW_LIMIT, reviewPreviewQuery, schemaChangesQuery } from './queries.js';
@@ -367,12 +359,9 @@ export function ReviewPage({ preview = false }: { preview?: boolean } = {}) {
   const { t, i18n } = useLingui();
   const simpleLevel = useSimple();
   const simple = preview || simpleLevel;
-  const accessRequests = useAccessRequests();
   const { session, schema } = useWorkspace(),
     client = useQueryClient(),
     { search, setSearch } = useView();
-  // Answered questions leave the server's list; they stay here, where each was, to be taken back.
-  const [answered, setAnswered] = useState<{ item: JobQuestion; at: number }[]>([]);
   const scroll = useRef<HTMLDivElement>(null);
   const lastFocused = useRef<HTMLElement | null>(null);
   useEffect(() => {
@@ -398,9 +387,7 @@ export function ReviewPage({ preview = false }: { preview?: boolean } = {}) {
       document.getElementById('needs-you')?.focus({ preventScroll: true });
     }
   });
-  const jobsAvailable = session.jobsAvailable === true;
-  // Automations and agents both ask. Agents have their own read, which Home's badge shares.
-  const asks = jobsAvailable || session.agentsAvailable === true;
+  const asks = session.agentsAvailable === true;
   const agentQuestions = useAgentQuestions(session);
   const categories = reviewCategories(asks, i18n);
   const requestedTab = categories.find((item) => item.value === search.tab)?.value;
@@ -433,7 +420,6 @@ export function ReviewPage({ preview = false }: { preview?: boolean } = {}) {
     mergeSuggestions: useReviewPages(wid, 'mergeSuggestions', preview),
     deletionRequests: useReviewPages(wid, 'deletionRequests', preview),
     unresolvedParticipants: useReviewPages(wid, 'unresolvedParticipants', preview),
-    jobQuestions: useReviewPages(wid, 'jobQuestions', preview && jobsAvailable),
   };
   function collection<K extends ReviewCollection>(category: K): NonNullable<ReviewQueue[K]> {
     type Row = NonNullable<ReviewQueue[K]>[number];
@@ -463,6 +449,7 @@ export function ReviewPage({ preview = false }: { preview?: boolean } = {}) {
   useLayoutEffect(() => {
     const target = pagingFocus.current;
     if (!target) return;
+    if (target.category === 'agentQuestions') return;
     if (sources[target.category].isFetchingNextPage) return;
     pagingFocus.current = null;
     if (document.activeElement !== target.opener && document.activeElement !== document.body)
@@ -478,7 +465,7 @@ export function ReviewPage({ preview = false }: { preview?: boolean } = {}) {
   const counts = {
     ...review.data?.totals,
     schema: changes.data?.total,
-    jobQuestions: (review.data?.totals.jobQuestions ?? 0) + agentQuestions.questions.length,
+    agentQuestions: agentQuestions.questions.length,
   };
   const total = categories.reduce((sum, item) => sum + (counts[item.value] ?? 0), 0);
   const deep = useQuery({
@@ -672,7 +659,6 @@ export function ReviewPage({ preview = false }: { preview?: boolean } = {}) {
   function changeFilter(next: ReviewFilter) {
     scroll.current?.scrollTo({ top: 0 });
     setSelected([]);
-    setAnswered([]);
     setActiveId(undefined);
     lastActive.current = null;
     setOutcomes([]);
@@ -686,10 +672,11 @@ export function ReviewPage({ preview = false }: { preview?: boolean } = {}) {
   }
 
   function nextCursor(category: ReviewCategory) {
+    if (category === 'agentQuestions') return null;
     return category === 'schema' ? changes.data?.nextCursor : review.data?.nextCursors[category];
   }
 
-  function more(category: ReviewCategory) {
+  function more(category: Exclude<ReviewCategory, 'agentQuestions'>) {
     if (preview) {
       const source = sources[category];
       const base = category === 'schema' ? changes : review;
@@ -741,24 +728,22 @@ export function ReviewPage({ preview = false }: { preview?: boolean } = {}) {
       ? review.isSuccess &&
         changes.isSuccess &&
         total === 0 &&
-        (!accessRequests.isEnabled || accessRequests.isSuccess) &&
         agentQuestions.settled &&
         (!preview ||
           Object.values(sources).every((source) => source.isSuccess || !source.isEnabled))
       : !cursor &&
         !pending.some((item) => item.id === search.assertion) &&
         (filter === 'schema' ? changes.isSuccess : review.isSuccess) &&
-        (filter !== 'jobQuestions' || agentQuestions.settled) &&
+        (filter !== 'agentQuestions' || agentQuestions.settled) &&
         counts[filter] === 0;
   const emptyPage =
     !!cursor &&
     (filter === 'schema'
       ? changes.isSuccess && changes.data.changes.length === 0
-      : filter !== 'all' && review.isSuccess && (review.data[filter]?.length ?? 0) === 0);
-  const questions = [...collection('jobQuestions')];
-  for (const { item, at } of answered)
-    if (!questions.some(({ id }) => id === item.id)) questions.splice(at, 0, item);
-  // An answered one stays to say what was answered, as those of automations do.
+      : filter !== 'all' &&
+        filter !== 'agentQuestions' &&
+        review.isSuccess &&
+        (review.data[filter]?.length ?? 0) === 0);
   const [answeredAgents, setAnsweredAgents] = useState<AskedByAgent[]>([]);
   const agentsAsk = [
     ...answeredAgents.filter(
@@ -766,22 +751,6 @@ export function ReviewPage({ preview = false }: { preview?: boolean } = {}) {
     ),
     ...agentQuestions.questions,
   ];
-  const question = (item: JobQuestion, at: number) => (
-    <AgentQuestionCard
-      key={item.id}
-      item={item}
-      writable={canWrite}
-      onAnswered={() => {
-        setAnswered((current) => [...current, { item, at }].sort((a, b) => a.at - b.at));
-        void refresh();
-      }}
-      onWithdrawn={() => {
-        setAnswered((current) => current.filter((entry) => entry.item.id !== item.id));
-        void refresh();
-      }}
-    />
-  );
-
   return (
     <Page layout="fill" title={t`Home`}>
       {!preview && <HomeNavigation current="review" />}
@@ -789,15 +758,10 @@ export function ReviewPage({ preview = false }: { preview?: boolean } = {}) {
         {preview && (
           <h2 id="needs-you" tabIndex={-1} className="text-lg font-semibold">
             <Trans>Needs you</Trans>
-            {total + (accessRequests.data?.items.length ?? 0) > 0
-              ? ` · ${total + (accessRequests.data?.items.length ?? 0)}`
-              : ''}
+            {total > 0 ? ` · ${total}` : ''}
           </h2>
         )}
         {!preview && filter === 'all' && <AgentUpdates />}
-        {!simple && filter === 'all' && (
-          <AccountAccessRequests items={accessRequests.data?.items} />
-        )}
         {!simple && filter === 'all' && <AgentChangesSection />}
         {review.error ? (
           <QueryError
@@ -835,7 +799,7 @@ export function ReviewPage({ preview = false }: { preview?: boolean } = {}) {
         ) : null}
         {!simple && (
           <ReviewQueueFilter
-            jobsAvailable={asks}
+            agentsAvailable={asks}
             value={filter}
             counts={counts}
             onChange={changeFilter}
@@ -923,7 +887,7 @@ export function ReviewPage({ preview = false }: { preview?: boolean } = {}) {
             <Trans>This suggestion is no longer waiting for review.</Trans>
           </Notice>
         ) : null}
-        {loading || (filter === 'all' && (changes.isPending || accessRequests.isLoading)) ? (
+        {loading || (filter === 'all' && changes.isPending) ? (
           <Loading>
             <Trans>Loading review items…</Trans>
           </Loading>
@@ -933,7 +897,7 @@ export function ReviewPage({ preview = false }: { preview?: boolean } = {}) {
             title={t`Nothing on this page. Go to the first page to see what still needs review.`}
           />
         ) : null}
-        {empty && !questions.length && !(filter === 'all' && accessRequests.data?.items.length) ? (
+        {empty && !agentsAsk.length ? (
           <Empty
             title={
               filter === 'all' || total === 0 ? t`You're all caught up` : t`Nothing to review here`
@@ -1209,7 +1173,7 @@ export function ReviewPage({ preview = false }: { preview?: boolean } = {}) {
             </Stack>
           </ReviewGroup>
         ) : null}
-        {asks && show('jobQuestions') && agentQuestions.query.error ? (
+        {asks && show('agentQuestions') && agentQuestions.query.error ? (
           <QueryError
             error={agentQuestions.query.error}
             title={t`Couldn’t load agents’ questions`}
@@ -1217,37 +1181,22 @@ export function ReviewPage({ preview = false }: { preview?: boolean } = {}) {
             retrying={agentQuestions.query.isFetching}
           />
         ) : null}
-        {asks && show('jobQuestions') && questions.length + agentsAsk.length ? (
-          <ReviewGroup category="jobQuestions">
+        {asks && show('agentQuestions') && agentsAsk.length ? (
+          <ReviewGroup category="agentQuestions">
             <Stack>
-              {/* On a later page of the automations' questions, agents' were on the first. */}
-              {cursor
-                ? null
-                : agentsAsk.map((asked) => (
-                    <AssignmentQuestionCard
-                      key={asked.question.id}
-                      {...asked}
-                      onAnswered={() => {
-                        setAnsweredAgents((current) => [...current, asked]);
-                        void refresh();
-                      }}
-                    />
-                  ))}
-              {questions.map(question)}
-              {jobsAvailable ? more('jobQuestions') : null}
+              {agentsAsk.map((asked) => (
+                <AssignmentQuestionCard
+                  key={asked.question.id}
+                  {...asked}
+                  onAnswered={() => {
+                    setAnsweredAgents((current) => [...current, asked]);
+                    void refresh();
+                  }}
+                />
+              ))}
             </Stack>
           </ReviewGroup>
         ) : null}
-        {simple && filter === 'all' && <AccountAccessRequests items={accessRequests.data?.items} />}
-        {filter === 'all' && accessRequests.error && (
-          <QueryError
-            error={accessRequests.error}
-            title={t`Couldn't load access requests`}
-            stale={accessRequests.data ? t`Showing the last loaded access requests.` : undefined}
-            retry={() => void accessRequests.refetch()}
-            retrying={accessRequests.isFetching}
-          />
-        )}
         {filter === 'all' && <AssignedToYou />}
         {preview && (
           <>
@@ -1266,7 +1215,6 @@ export function ReviewPage({ preview = false }: { preview?: boolean } = {}) {
         )}
         {filter !== 'all' ? (
           <ReviewPagination
-            label={filter === 'jobQuestions' ? t`Questions from automations` : undefined}
             cursor={cursor}
             next={nextCursor(filter)}
             onPage={(page) => {
@@ -1274,7 +1222,6 @@ export function ReviewPage({ preview = false }: { preview?: boolean } = {}) {
               setActiveId(undefined);
               lastActive.current = null;
               setSelected([]);
-              setAnswered([]);
               void setSearch({ tab: filter, cursor: page, assertion: undefined });
             }}
           />

@@ -28,12 +28,9 @@ import {
 } from '@retainer/shared';
 import { z } from 'zod';
 import type { RetainerToolHost } from '../agent-sessions/tools.js';
-import type { Caller } from '../caller.js';
-import type { Tx } from '../db/tx.js';
-import { AppError } from '../errors.js';
-import type { DecidedCall } from '../job-runtime/decisions.js';
-import { endsRun } from '../job-runtime/decisions.js';
-import { findJobThreadOwner, lockJobThread } from '../job-runtime/delivery.js';
+import type { DecidedCall } from '../assignment-runtime/decisions.js';
+import { endsRun } from '../assignment-runtime/decisions.js';
+import { findJobThreadOwner, lockJobThread } from '../assignment-runtime/delivery.js';
 import {
   type JobAccountBinding,
   type JobAction,
@@ -41,7 +38,10 @@ import {
   type JobThreadIdentity,
   type Json,
   jobAccountTarget,
-} from '../job-runtime/types.js';
+} from '../assignment-runtime/types.js';
+import type { Caller } from '../caller.js';
+import type { Tx } from '../db/tx.js';
+import { AppError } from '../errors.js';
 import { matchEmails } from '../records/participant-matches.js';
 import { getSchema } from '../schema/compiled.js';
 import { SendRefused } from './addresses.js';
@@ -438,7 +438,7 @@ export async function decideCall(
       );
       if (owner?.live && owner.jobId !== ctx.jobId) {
         const [other] = await tx<{ goal: string | null }[]>`select input->>'goal' as goal
-          from jobs where workspace_id=${ctx.workspaceId} and id=${owner.jobId}`;
+          from assignments where workspace_id=${ctx.workspaceId} and id=${owner.jobId}`;
         return refused(tool, id, input, 'address_owned', 'Another assignment owns this thread.', {
           owner: { assignmentId: owner.jobId, goal: other?.goal ?? null },
         });

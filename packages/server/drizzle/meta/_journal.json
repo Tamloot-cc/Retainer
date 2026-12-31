@@ -2437,6 +2437,13 @@
       "when": 1798737984760,
       "tag": "0347_agent_updates",
       "breakpoints": true
+    },
+    {
+      "idx": 348,
+      "version": "7",
+      "when": 1798741206307,
+      "tag": "0348_assignments",
+      "breakpoints": true
     }
   ]
 }

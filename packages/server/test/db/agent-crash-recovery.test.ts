@@ -3,18 +3,22 @@ import { randomUUID } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import type { Actor } from '@retainer/shared';
 import { describe, expect, it } from 'vitest';
-import type { Caller } from '../../src/caller.js';
-import { RUNTIME_ROLE } from '../../src/db/client.js';
-import { inWorkspace } from '../../src/db/tx.js';
-import { resolveJobAction } from '../../src/job-runtime/actions.js';
-import type { DecidedCall } from '../../src/job-runtime/decisions.js';
+import { resolveJobAction } from '../../src/assignment-runtime/actions.js';
+import type { DecidedCall } from '../../src/assignment-runtime/decisions.js';
 import {
   appendJobInbox,
   createJob,
   routeJobDelivery,
   saveReceipt,
-} from '../../src/job-runtime/delivery.js';
-import type { JobAccountBinding, JobAuthority, JobReport } from '../../src/job-runtime/types.js';
+} from '../../src/assignment-runtime/delivery.js';
+import type {
+  JobAccountBinding,
+  JobAuthority,
+  JobReport,
+} from '../../src/assignment-runtime/types.js';
+import type { Caller } from '../../src/caller.js';
+import { RUNTIME_ROLE } from '../../src/db/client.js';
+import { inWorkspace } from '../../src/db/tx.js';
 import { createRecord } from '../../src/records/service.js';
 import { getSchema } from '../../src/schema/compiled.js';
 import { runSchemaChange } from '../../src/schema-engine/engine.js';
@@ -143,7 +147,7 @@ async function fixture({ runSeconds = 60, maxSends = 5 } = {}) {
   const appointmentType = required(schema.objectsByName.get('appointment'));
   const titleKey = required(appointmentType.fieldsByName.get('title')).key;
   const stageKey = required(patientType.fieldsByName.get('stage')).key;
-  const patient = (await createRecord(sql, caller, 'patient', { name: 'Dana' })).record.id;
+  const patient = (await createRecord(sql, caller, 'patient', { name: 'Contact' })).record.id;
 
   const binding: JobAccountBinding = {
     provider: 'gmail',
@@ -180,14 +184,14 @@ async function fixture({ runSeconds = 60, maxSends = 5 } = {}) {
   };
   const limits = { maxRuns: 10, maxDays: 5, maxSends, runSeconds };
   // An agent's version: instructions, and none of a program's columns.
-  await owner`insert into job_plans(id,workspace_id,kind,created_by)
-    values(${planId},${workspaceId},'agent',${owner.json(actor)})`;
-  await owner`insert into job_plan_versions(id,workspace_id,plan_id,number,name,goal,completion_criteria,
-      input_schema,definition,grant_ceiling,limits,approved_at,approved_by,created_by)
-    values(${versionId},${workspaceId},${planId},1,'Coordinator','Book Dana','Booked','{}',
-      '{"instructions":"Book and confirm."}',${owner.json(grant)},${owner.json(limits)},now(),
-      ${owner.json(actor)},${owner.json(actor)})`;
-  await owner`update job_plans set status='active',active_version_id=${versionId} where id=${planId}`;
+  await owner`insert into agents(id,workspace_id,created_by)
+    values(${planId},${workspaceId},${owner.json(actor)})`;
+  await owner`insert into agent_versions(id,workspace_id,agent_id,number,name,description,
+      definition,limits,validation,member_user_id,created_by)
+    values(${versionId},${workspaceId},${planId},1,'Coordinator','Test assignment',
+      '{"instructions":"Book and confirm."}',${owner.json(limits)},'{"status":"valid"}',
+      ${userId},${owner.json(actor)})`;
+  await owner`update agents set status='active',active_version_id=${versionId} where id=${planId}`;
   const authority: JobAuthority = {
     basis: 'member',
     principalUserId: userId,
@@ -200,7 +204,6 @@ async function fixture({ runSeconds = 60, maxSends = 5 } = {}) {
   const jobId = await inWorkspace(sql, workspaceId, async (tx) => {
     const job = await createJob(tx, workspaceId, {
       planId,
-      planKind: 'agent',
       versionId,
       keyMode: 'occurrence',
       focusRecordId: null,
@@ -222,11 +225,7 @@ async function fixture({ runSeconds = 60, maxSends = 5 } = {}) {
     targets: [`email:${DANA}`],
   });
   const bookRecord: DecidedCall = {
-    operation: {
-      kind: 'record_write',
-      operation: 'records.upsert',
-      objectTypeId: appointmentType.id,
-    },
+    operation: { kind: 'agent_tool', operation: 'upsert_record', effect: 'write' },
     input: { object: 'appointment', values: { [titleKey]: 'Visit at 10:00' } },
   };
   const bookOutside: DecidedCall = {
@@ -291,19 +290,20 @@ async function fixture({ runSeconds = 60, maxSends = 5 } = {}) {
     patient,
     run: () =>
       owner<{ id: string; attempt: number; state: string; fence: string }[]>`
-        select id,attempt,state,fence::text as fence from job_runs where job_id=${jobId} order by number`,
+        select id,attempt,state,fence::text as fence from assignment_runs where assignment_id=${jobId} order by number`,
     job: async () =>
       required(
         (
           await owner<{ state: string; state_reason: string | null; send_count: number }[]>`
-            select state,state_reason,send_count from jobs where id=${jobId}`
+            select state,state_reason,send_count from assignments where id=${jobId}`
         )[0],
       ),
     /** As if the dead worker's lease had run out. */
-    expireLease: () => owner`update job_runs set lease_until=clock_timestamp()-interval '1 second',
-      effects_until=clock_timestamp()-interval '1 second' where job_id=${jobId} and state='leased'`,
+    expireLease:
+      () => owner`update assignment_runs set lease_until=clock_timestamp()-interval '1 second',
+      effects_until=clock_timestamp()-interval '1 second' where assignment_id=${jobId} and state='leased'`,
     /** As if the wait after a failed run had passed. */
-    passBackoff: () => owner`update jobs set next_run_at=clock_timestamp(),retry_after=null
+    passBackoff: () => owner`update assignments set next_run_at=clock_timestamp(),retry_after=null
       where id=${jobId}`,
     note: (text: string) =>
       inWorkspace(sql, workspaceId, (tx) =>
@@ -330,8 +330,8 @@ async function fixture({ runSeconds = 60, maxSends = 5 } = {}) {
           dispatch_nonce: string | null;
           result: { id?: string } | null;
         }[]
-      >`select * from job_actions where job_id=${jobId} order by id`,
-    decisions: () => owner`select id from job_decisions where job_id=${jobId}`,
+      >`select * from assignment_actions where assignment_id=${jobId} order by id`,
+    decisions: () => owner`select id from assignment_decisions where assignment_id=${jobId}`,
     appointments: () =>
       owner<{ id: string; label: string }[]>`select id,label from records
         where workspace_id=${workspaceId} and object_type_id=${appointmentType.id}`,

@@ -7,13 +7,13 @@ import {
   type CustomerActionResult,
   type CustomerTool,
 } from '@retainer/shared';
+import { markTold, readAction } from '../assignment-runtime/actions.js';
+import { admitJob } from '../assignment-runtime/authority.js';
+import { saveDecision } from '../assignment-runtime/decisions.js';
+import type { JobAction, Json } from '../assignment-runtime/types.js';
 import type { Tx } from '../db/tx.js';
 import { AppError } from '../errors.js';
 import { requestHash } from '../idempotency.js';
-import { markTold, readAction } from '../job-runtime/actions.js';
-import { admitJob } from '../job-runtime/authority.js';
-import { saveDecision } from '../job-runtime/decisions.js';
-import type { JobAction, Json } from '../job-runtime/types.js';
 import type { ListedTool } from './extension-tools.js';
 import { type AgentRun, Pending } from './run.js';
 import { type DecideContext, decideCall, toolFailure, toolOutput } from './tools.js';
@@ -70,9 +70,9 @@ async function asked(
   const hash = requestHash({ key, tool, input });
   const saved = async () => {
     const [row] = await tx<{ id: string; hash: string }[]>`
-      select a.id,d.request_hash as hash from job_actions a
-        join job_decisions d on d.workspace_id=a.workspace_id and d.id=a.decision_id
-      where a.workspace_id=${lease.workspaceId} and a.job_id=${lease.jobId}
+      select a.id,d.request_hash as hash from assignment_actions a
+        join assignment_decisions d on d.workspace_id=a.workspace_id and d.id=a.decision_id
+      where a.workspace_id=${lease.workspaceId} and a.assignment_id=${lease.jobId}
         and d.run_id=${lease.runId} and a.tool_call_id=${key}`;
     if (row && row.hash !== hash)
       throw new AppError(409, 'idempotency_conflict', 'This key was used for another request.');
@@ -107,7 +107,7 @@ async function asked(
         },
       };
   const [last] = await tx<{ number: number }[]>`select coalesce(max(number),0) as number
-    from job_decisions where workspace_id=${lease.workspaceId} and run_id=${lease.runId}`;
+    from assignment_decisions where workspace_id=${lease.workspaceId} and run_id=${lease.runId}`;
   const decision = await saveDecision(tx, lease, {
     number: (last?.number ?? 0) + 1,
     hash,

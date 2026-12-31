@@ -1,7 +1,6 @@
 import type { McpServer } from '@modelcontextprotocol/server';
 import { z } from 'zod';
 import { missingScope } from '../../auth/middleware.js';
-import type { Automations } from '../../automations/service.js';
 import type { BuildSurface } from '../../builds/service.js';
 import type { Caller } from '../../caller.js';
 import {
@@ -13,7 +12,7 @@ import {
 } from '../../dashboards/service.js';
 import type { Sql } from '../../db/client.js';
 import { invalid } from '../../errors.js';
-import { undoChange } from '../../undo/service.js';
+import { agentChanges, undoChange } from '../../undo/service.js';
 import {
   createView,
   createViewSchema,
@@ -37,7 +36,6 @@ export function registerSavedTools(
   sql: Sql,
   caller: Caller,
   surface: BuildSurface,
-  automations?: Automations,
 ) {
   server.registerTool(
     'save_view',
@@ -117,26 +115,26 @@ export function registerSavedTools(
   );
   // A person's agents did them, so a connection without a person has none.
   const person = caller.person && !caller.apiKey && !caller.staff && !missingScope(caller, 'write');
-  if (automations && (surface !== 'mcp' || person))
+  if (surface !== 'mcp' || person)
     server.registerTool(
       'list_agent_changes',
       {
         description:
-          'List what agents did for your person in the last seven days: what went live and what changed, by which agent, and whether it can still be undone. Undo one with undo_change.',
+          'List what agents did for your person in the last seven days: which views and dashboards changed, by which agent, and whether it can still be undone. Undo one with undo_change.',
         inputSchema: z.strictObject({}),
         annotations: { readOnlyHint: true, openWorldHint: false },
       },
-      () => run(caller, 'read', () => automations.agentChanges(caller, surface)),
+      () => run(caller, 'read', () => agentChanges(sql, caller, surface)),
     );
   server.registerTool(
     'undo_change',
     {
       title: 'Undo a change',
       description:
-        'Undo what you or another agent did, with undo.id from the result of a save, a deletion or an automation change. list_agent_changes finds one from the last seven days. A deleted view or dashboard comes back with its old link, and an edit goes back to the version before it. It refuses if someone changed the item since. Messages and calls already made can’t be undone.',
+        'Undo what you or another agent did, with undo.id from the result of a save, or a deletion. list_agent_changes finds one from the last seven days. A deleted view or dashboard comes back with its old link, and an edit goes back to the version before it. It refuses if someone changed the item since. Messages and calls already made can’t be undone.',
       inputSchema: target,
       annotations: { ...save, idempotentHint: true },
     },
-    ({ id }) => run(caller, 'write', () => undoChange({ sql, automations }, caller, surface, id)),
+    ({ id }) => run(caller, 'write', () => undoChange({ sql }, caller, surface, id)),
   );
 }

@@ -1,8 +1,8 @@
 import { useMutation } from '@tanstack/react-query';
 import { useState } from 'react';
+import { OperationFailure } from '../../ui/failure.js';
 import { Button, Notice } from '../../ui/index.js';
 import { SUBMIT_SHORTCUT, submitOnShortcut } from '../../ui/keyboard.js';
-import { OperationFailure } from '../automations/failure.js';
 import { useOnceKey } from './state.js';
 
 /** One box to write in and the button that sends it. Sending the same words again after an error sends them once. */

@@ -81,45 +81,6 @@ const comment = (text: string | null | undefined, indent = '') =>
   text ? `${indent}/** ${text.replaceAll('*/', '* /').replaceAll('\n', ' ')} */\n` : '';
 const propertyKey = (key: string) => (/^[A-Za-z_$][A-Za-z0-9_$]*$/.test(key) ? key : tsString(key));
 
-function valueType(field: Pick<JobSdkField, 'type' | 'options' | 'many'>): string {
-  switch (field.type) {
-    case 'text':
-    case 'date':
-    case 'date_time':
-      return 'string';
-    case 'number':
-      return 'number';
-    case 'boolean':
-      return 'boolean';
-    case 'select':
-      return field.options?.length ? field.options.map(tsString).join(' | ') : 'string';
-    case 'multi_select':
-      return `(${field.options?.length ? field.options.map(tsString).join(' | ') : 'string'})[]`;
-    case 'money':
-      return 'Money';
-    case 'emails':
-      return 'Emails';
-    case 'phones':
-      return 'Phones';
-    case 'links':
-      return 'Links';
-    case 'full_name':
-      return 'FullName';
-    case 'address':
-      return 'Address';
-    case 'relation':
-      return field.many ? 'RecordId[]' : 'RecordId';
-    case 'member':
-      return field.many ? 'MemberId[]' : 'MemberId';
-    case 'files':
-      return 'FileId[]';
-    case 'json':
-      return 'JsonValue';
-    default:
-      return 'unknown';
-  }
-}
-
 function schemaType(schema: JsonSchemaSubset, depth = 0): string {
   if (depth > 20) return 'unknown';
   if (schema.nullable) return `${schemaType({ ...schema, nullable: undefined }, depth)} | null`;
@@ -146,4 +107,4 @@ function schemaType(schema: JsonSchemaSubset, depth = 0): string {
   }
 }
 
-export { schemaType as jsonSchemaTypeScript, valueType as jobFieldTypeScript };
+export { schemaType as jsonSchemaTypeScript };

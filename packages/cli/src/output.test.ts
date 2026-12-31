@@ -154,9 +154,6 @@ it('explains key mode and returns a nonzero exit code', async () => {
 });
 
 it.each([
-  [['job', 'note', 'job', '--message', 'Ready'], '--idempotency-key'],
-  [['job-plan', 'held', 'plan'], '--file'],
-  [['jobs', '--state', 'unknown-state'], 'Choose a job state'],
   [['agent', 'create'], '--file'],
   [['agent', 'start', 'agent', '--file', 'work.json'], '--idempotency-key'],
   [['agent', 'message', 'agent', '--idempotency-key', 'a'], '--message'],
@@ -177,157 +174,7 @@ it.each([
   });
 });
 
-it('passes Jobs filters and stages review without using an execution route', async () => {
-  const workspace = { id: 'workspace-id', slug: 'sales', name: 'Sales', role: 'admin' };
-  const received: {
-    url?: string | undefined;
-    method?: string | undefined;
-    key?: string | string[] | undefined;
-    body?: unknown;
-  }[] = [];
-  const server = createServer(async (request, response) => {
-    const body = await text(request);
-    received.push({
-      url: request.url,
-      method: request.method,
-      key: request.headers['idempotency-key'],
-      body: body ? JSON.parse(body) : undefined,
-    });
-    const data =
-      request.url === '/account'
-        ? { organizations: [{ workspaces: [workspace] }] }
-        : request.method === 'POST'
-          ? {
-              reviewId: 'review-1',
-              planId: 'plan-id',
-              versionId: 'version-1',
-              path: '/app/w/sales/jobs/plans/plan-id?bulkReview=review-1',
-            }
-          : { items: [], nextCursor: null };
-    response.setHeader('content-type', 'application/json');
-    response.end(JSON.stringify(data));
-  });
-  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
-  try {
-    const address = server.address();
-    if (!address || typeof address === 'string') throw new Error('missing test address');
-    const origin = `http://127.0.0.1:${address.port}`;
-    await saveFixtureLogin(origin, workspace.slug);
-    const reviewed = {
-      expectedVersionId: 'version-1',
-      recordIds: ['record-1', 'record-2'],
-      input: { day: 'Tuesday' },
-    };
-    const reviewedFile = join(config, 'reviewed.json');
-    await writeFile(reviewedFile, JSON.stringify(reviewed));
-
-    await expect(
-      command(
-        'jobs',
-        '--server',
-        origin,
-        '--plan',
-        'plan-id',
-        '--record',
-        'record-1',
-        '--state',
-        'waiting',
-        '--failing',
-      ),
-    ).resolves.toMatchObject({ code: 0, data: { workspace, result: { items: [] } } });
-    await expect(
-      command('job', 'bulk-prepare', 'plan-id', '--server', origin, '--file', reviewedFile),
-    ).resolves.toMatchObject({
-      code: 6,
-      data: { url: `${origin}/app/w/sales/jobs/plans/plan-id?bulkReview=review-1` },
-    });
-    await expect(
-      command('job-plan', 'approve', 'plan-id', 'version-1', '--server', origin),
-    ).resolves.toMatchObject({
-      code: 6,
-      data: { url: `${origin}/app/w/sales/jobs/plans/plan-id?version=version-1` },
-    });
-    const calls = received.filter(({ url }) => url !== '/account');
-    expect(calls).toHaveLength(2);
-    expect(calls[0]?.method).toBe('GET');
-    expect(Object.fromEntries(new URL(calls[0]?.url ?? '', origin).searchParams)).toEqual({
-      planId: 'plan-id',
-      focusRecordId: 'record-1',
-      state: 'waiting',
-      failing: 'true',
-    });
-    expect(calls[1]).toMatchObject({
-      url: '/v1/job-plans/plan-id/jobs/bulk-reviews',
-      method: 'POST',
-      body: reviewed,
-    });
-    expect(calls[1]?.key).toBeUndefined();
-  } finally {
-    await new Promise<void>((resolve, reject) =>
-      server.close((error) => (error ? reject(error) : resolve())),
-    );
-  }
-});
-
-it.each([
-  {
-    status: 404,
-    error: { code: 'not_found', message: 'no route for GET /v1/automations/capabilities' },
-  },
-  {
-    status: 403,
-    error: { code: 'forbidden', message: 'The Retainer CLI cannot call this route.' },
-  },
-])(
-  'reports unsupported automation authoring before submitting a request (status $status)',
-  async ({ status, error }) => {
-    const workspace = { id: 'workspace-id', slug: 'sales', name: 'Sales', role: 'admin' };
-    const calls: (string | undefined)[] = [];
-    const server = createServer((request, response) => {
-      calls.push(request.url);
-      response.setHeader('content-type', 'application/json');
-      if (request.url === '/account') {
-        response.end(JSON.stringify({ organizations: [{ workspaces: [workspace] }] }));
-        return;
-      }
-      response.writeHead(status).end(JSON.stringify({ error }));
-    });
-    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
-    try {
-      const address = server.address();
-      if (!address || typeof address === 'string') throw new Error('missing test address');
-      const origin = `http://127.0.0.1:${address.port}`;
-      await saveFixtureLogin(origin, workspace.slug);
-      const input = join(config, 'automation.json');
-      await writeFile(
-        input,
-        JSON.stringify({
-          intent: 'cancel',
-          requestId: '11111111-1111-4111-8111-111111111111',
-          expectedRevision: '22222222-2222-4222-8222-222222222222',
-          idempotencyKey: 'cancel-fixture',
-        }),
-      );
-      await expect(
-        command('automation', 'prepare', '--server', origin, '--file', input),
-      ).resolves.toMatchObject({
-        code: 1,
-        data: {
-          error: 'unsupported_feature',
-          feature: 'automation authoring',
-          message: expect.stringContaining('Upgrade the server'),
-        },
-      });
-      expect(calls).toEqual(['/account', '/v1/automations/capabilities']);
-    } finally {
-      await new Promise<void>((resolve, reject) =>
-        server.close((error) => (error ? reject(error) : resolve())),
-      );
-    }
-  },
-);
-
-it('paginates review items without requiring Jobs routes', async () => {
+it('paginates review items across independent cursors', async () => {
   const workspace = { id: 'workspace-id', slug: 'sales', name: 'Sales', role: 'admin' };
   const pairs: (string | null)[][] = [];
   const server = createServer((request, response) => {
@@ -335,14 +182,6 @@ it('paginates review items without requiring Jobs routes', async () => {
     response.setHeader('content-type', 'application/json');
     if (url.pathname === '/account') {
       response.end(JSON.stringify({ organizations: [{ workspaces: [workspace] }] }));
-      return;
-    }
-    if (url.pathname.startsWith('/v1/jobs/') || url.pathname.startsWith('/v1/job-plans/')) {
-      response.writeHead(403).end(
-        JSON.stringify({
-          error: { code: 'forbidden', message: 'The Retainer CLI cannot call this route.' },
-        }),
-      );
       return;
     }
     if (url.pathname === '/v1/schema/changes') {
@@ -358,7 +197,7 @@ it('paginates review items without requiring Jobs routes', async () => {
       return;
     }
     const merge = url.searchParams.get('mergeSuggestionsCursor');
-    const question = url.searchParams.get('jobQuestionsCursor');
+    const question = url.searchParams.get('deletionRequestsCursor');
     pairs.push([merge, question]);
     if (pairs.length > 4) {
       response.writeHead(500).end('{}');
@@ -368,8 +207,8 @@ it('paginates review items without requiring Jobs routes', async () => {
     response.end(
       JSON.stringify({
         mergeSuggestions: [],
-        jobQuestions: [],
-        nextCursors: { mergeSuggestions: merge ? null : 'm1', jobQuestions: nextQuestion },
+        deletionRequests: [],
+        nextCursors: { mergeSuggestions: merge ? null : 'm1', deletionRequests: nextQuestion },
       }),
     );
   });
@@ -390,106 +229,6 @@ it('paginates review items without requiring Jobs routes', async () => {
       ['m1', 'q1'],
       [null, 'q2'],
       [null, 'q3'],
-    ]);
-    pairs.length = 0;
-    await expect(command('review', '--server', origin)).resolves.toMatchObject({
-      code: 0,
-      data: {
-        workspaces: [{ automationsUrl: `${origin}/app/w/sales/automations?filter=attention` }],
-      },
-    });
-  } finally {
-    await new Promise<void>((resolve, reject) =>
-      server.close((error) => (error ? reject(error) : resolve())),
-    );
-  }
-});
-
-it('reads, prepares and checks Job drafts with browser links from the built CLI', async () => {
-  const workspace = { id: 'workspace-id', slug: 'sales', name: 'Sales', role: 'admin' };
-  const reviewPath = '/app/w/sales/jobs/drafts/draft-1';
-  const draft = {
-    planId: 'plan-1',
-    versionId: 'version-2',
-    draftId: 'draft-1',
-    validation: { status: 'pending' },
-    reviewPath,
-  };
-  const definition = { goal: 'Review CRM handoffs' };
-  const payload = {
-    kind: 'shared',
-    target: { planId: 'plan-1', expectedActiveVersionId: 'version-1' },
-    version: definition,
-  };
-  const calls: unknown[] = [];
-  const server = createServer(async (request, response) => {
-    response.setHeader('content-type', 'application/json');
-    const url = new URL(request.url ?? '/', 'http://127.0.0.1');
-    if (url.pathname === '/account') {
-      response.end(JSON.stringify({ organizations: [{ workspaces: [workspace] }] }));
-      return;
-    }
-    calls.push({
-      path: `${url.pathname}${url.search}`,
-      method: request.method,
-      key: request.headers['idempotency-key'] ?? null,
-      body: request.method === 'POST' ? JSON.parse(await text(request)) : null,
-    });
-    if (url.pathname === '/v1/job-plans/plan-1/authoring')
-      response.end(
-        JSON.stringify({
-          planId: 'plan-1',
-          activeVersionId: 'version-1',
-          versionId: 'version-2',
-          definition,
-        }),
-      );
-    else if (url.pathname === '/v1/job-drafts') response.writeHead(202).end(JSON.stringify(draft));
-    else if (url.pathname === '/v1/job-drafts/draft-1')
-      response.end(JSON.stringify({ ...draft, state: 'pending' }));
-    else response.writeHead(404).end('{}');
-  });
-  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
-  try {
-    const address = server.address();
-    if (!address || typeof address === 'string') throw new Error('missing test address');
-    const origin = `http://127.0.0.1:${address.port}`;
-    await saveFixtureLogin(origin, workspace.slug);
-    const file = join(config, 'job-authoring-input.json');
-    await writeFile(file, JSON.stringify(payload));
-    await expect(
-      command('job-plan', 'show', 'plan-1', '--for-edit', '--draft', 'draft-1', '--server', origin),
-    ).resolves.toMatchObject({
-      code: 0,
-      data: { result: { activeVersionId: 'version-1', definition } },
-    });
-    await expect(
-      command(
-        'job-plan',
-        'prepare',
-        '--file',
-        file,
-        '--idempotency-key',
-        'retry-1',
-        '--server',
-        origin,
-      ),
-    ).resolves.toEqual({ code: 0, data: { ...draft, reviewUrl: `${origin}${reviewPath}` } });
-    await expect(
-      command('job-plan', 'draft-status', 'draft-1', '--server', origin),
-    ).resolves.toEqual({
-      code: 0,
-      data: { ...draft, state: 'pending', reviewUrl: `${origin}${reviewPath}` },
-    });
-    expect(calls).toEqual([
-      {
-        path: '/v1/job-plans/plan-1/authoring?draftId=draft-1',
-        method: 'GET',
-        key: null,
-        body: null,
-      },
-      { path: '/v1/job-drafts', method: 'POST', key: 'retry-1', body: payload },
-      { path: '/v1/job-drafts/draft-1', method: 'GET', key: null, body: null },
     ]);
   } finally {
     await new Promise<void>((resolve, reject) =>
@@ -715,7 +454,7 @@ it('says when the server has agents off', async () => {
       data: {
         error: 'unsupported_feature',
         feature: 'agents',
-        message: expect.stringContaining('RETAINER_AGENTS=true'),
+        message: expect.stringContaining('configure the model and worker'),
       },
     });
   } finally {

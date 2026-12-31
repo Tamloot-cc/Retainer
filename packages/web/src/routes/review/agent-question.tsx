@@ -1,40 +1,30 @@
 import { Trans, useLingui } from '@lingui/react/macro';
-import { RetainerApiError } from '@retainer/sdk';
-import type { AnswerQuestionInput, JobQuestion } from '@retainer/shared';
+import type { AnswerQuestionInput, AssignmentQuestion, AssignmentSummary } from '@retainer/shared';
 import { useMutation } from '@tanstack/react-query';
 import { Link, type LinkProps } from '@tanstack/react-router';
 import { useEffect, useId, useRef, useState } from 'react';
-import { api } from '../../api/client.js';
+import { DoneStrip, linkClass } from '../../ui/decision.js';
 import { Button, Notice, RecordLink, RelativeTime } from '../../ui/index.js';
 import { SUBMIT_SHORTCUT, submitOnShortcut } from '../../ui/keyboard.js';
 import { usePageShortcuts } from '../../ui/shortcut-page.js';
-import { DoneStrip, linkClass } from '../jobs/decision.js';
-import { questionParts } from '../jobs/plain.js';
+import { questionParts } from '../agents/plain.js';
 import { recordWriteFailure } from '../records/words.js';
 
-type Item = Pick<JobQuestion, 'id' | 'question' | 'options'> &
-  Partial<Pick<JobQuestion, 'record' | 'job' | 'createdAt'>>;
-
-/**
- * A question an automation asks: its options as buttons, or an answer in your
- * own words, then what you answered with a way back. The run page shows it as
- * a highlighted card, Home as a row that names its record and automation.
- */
 export function AgentQuestionCard({
   item,
   writable,
   onAnswered,
-  onWithdrawn,
   inline = false,
   agent,
 }: {
-  item: Item;
+  item: Pick<AssignmentQuestion, 'id' | 'question' | 'options'> & {
+    record?: AssignmentSummary['about'];
+    createdAt: string;
+  };
+  inline?: boolean;
   writable: boolean;
   onAnswered: () => void;
-  onWithdrawn?: () => void;
-  inline?: boolean;
-  /** A question of an agent's work, which has its own way to answer and no undo. */
-  agent?: { name: string; link: LinkProps; send: (input: AnswerQuestionInput) => Promise<unknown> };
+  agent: { name: string; link: LinkProps; send: (input: AnswerQuestionInput) => Promise<unknown> };
 }) {
   const { t, i18n } = useLingui();
   const id = useId();
@@ -45,19 +35,9 @@ export function AgentQuestionCard({
   const { ask, context } = questionParts(item.question);
   const answer = useMutation({
     mutationFn: async (input: { text: string; option?: string }) => {
-      if (!agent) return (await api.answerAgentQuestion(item.id, input)).answerId;
       await agent.send(input.option ? { option: input.option } : { text: input.text });
-      return undefined;
     },
     onSuccess: onAnswered,
-  });
-  const undo = useMutation({
-    mutationFn: (answerId: string) => api.withdrawAgentAnswer(item.id, answerId),
-    onSuccess: () => {
-      answer.reset();
-      undo.reset();
-      onWithdrawn?.();
-    },
   });
   const open = writable && !answer.isSuccess;
   const boxed = open && (writing || !options.length);
@@ -65,7 +45,7 @@ export function AgentQuestionCard({
   usePageShortcuts(
     ready
       ? {
-          label: inline ? t`Automation` : t`Needs review`,
+          label: inline ? t`Assignment` : t`Needs review`,
           entries: [['Answer a question', SUBMIT_SHORTCUT]],
         }
       : undefined,
@@ -75,34 +55,18 @@ export function AgentQuestionCard({
   }, [writing]);
   if (answer.isSuccess) {
     const given = answer.variables.option ?? answer.variables.text;
-    const answerId = answer.data;
-    const tooLate = undo.error instanceof RetainerApiError && undo.error.status === 409;
     return (
       <DoneStrip
-        undo={
-          tooLate || !answerId
-            ? undefined
-            : {
-                run: () => undo.mutate(answerId),
-                pending: undo.isPending,
-                error: undo.error,
-              }
-        }
         after={
           inline ? null : agent ? (
             <Link className={linkClass} {...agent.link}>
-              <Trans>Open</Trans>
-            </Link>
-          ) : item.job ? (
-            <Link className={linkClass} to="/jobs/$jobId" params={{ jobId: item.job.id }}>
               <Trans>Open</Trans>
             </Link>
           ) : null
         }
       >
         <Trans>You answered: </Trans>
-        <bdi className="font-medium">{given}</bdi>.{' '}
-        {tooLate ? t`The agent already continued with it.` : t`The agent continues now.`}
+        <bdi className="font-medium">{given}</bdi>. {t`The agent continues now.`}
       </DoneStrip>
     );
   }
@@ -116,7 +80,7 @@ export function AgentQuestionCard({
         <p className="text-xs font-medium text-muted-foreground">
           <Trans>The agent asks you</Trans>
         </p>
-      ) : (agent || item.job) && item.createdAt ? (
+      ) : item.createdAt ? (
         <div className="flex min-w-0 flex-wrap items-center gap-x-2 text-muted-foreground">
           {item.record ? (
             <span className="text-foreground">
@@ -128,14 +92,6 @@ export function AgentQuestionCard({
             {agent ? (
               <Link className="hover:underline focus-visible:underline" {...agent.link}>
                 <bdi>{agent.name}</bdi>
-              </Link>
-            ) : item.job ? (
-              <Link
-                className="hover:underline focus-visible:underline"
-                to="/jobs/$jobId"
-                params={{ jobId: item.job.id }}
-              >
-                <bdi>{item.job.name}</bdi>
               </Link>
             ) : null}
             {' · '}

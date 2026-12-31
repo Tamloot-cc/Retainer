@@ -1,10 +1,10 @@
 import { linkedTeammate } from '../agent-runtime/whatsapp.js';
+import { lockPlanRouting, routeJobDelivery, saveReceipt } from '../assignment-runtime/delivery.js';
+import { type JobInput, type JobView, liveJobStates } from '../assignment-runtime/types.js';
 import type { Sql } from '../db/client.js';
 import { isUuid } from '../db/ids.js';
 import { jsonValue, type Tx } from '../db/tx.js';
 import { requestHash } from '../idempotency.js';
-import { lockPlanRouting, routeJobDelivery, saveReceipt } from '../job-runtime/delivery.js';
-import { type JobInput, type JobView, liveJobStates } from '../job-runtime/types.js';
 import { keepReceived, lockChat, type ReceivedMessage } from '../whatsapp-channel/messages.js';
 import { type Address, addressOwner, lockAddress, takeAddress } from './addresses.js';
 import { lockJobFocus } from './sources.js';
@@ -45,10 +45,10 @@ export async function answeringTrigger(
   channel: Address['channel'],
   numberId: string,
 ) {
-  const [row] = await tx<{ id: string; plan_id: string }[]>`select t.id,t.plan_id
-    from job_triggers t join job_plans p on p.workspace_id=t.workspace_id and p.id=t.plan_id
+  const [row] = await tx<{ id: string; agent_id: string }[]>`select t.id,t.agent_id
+    from agent_triggers t join agents p on p.workspace_id=t.workspace_id and p.id=t.agent_id
     where t.workspace_id=${workspaceId} and t.status='enabled' and t.source_kind=${channel}
-      and t.source_spec->>'numberId'=${numberId} and p.kind='agent'
+      and t.source_spec->>'numberId'=${numberId}
       and p.status in ('active','paused') and p.active_version_id is not null
     order by t.enabled_at,t.id limit 1`;
   return row;
@@ -75,7 +75,7 @@ async function receive(tx: Tx, workspaceId: string, message: ReceivedMessage) {
   const answering =
     hidden || expected ? undefined : await answeringTrigger(tx, workspaceId, 'whatsapp', number.id);
   // Without a trigger there is no agent, and only the locks of the configuration are taken.
-  const version = await beginStart(tx, workspaceId, answering?.plan_id ?? null, []);
+  const version = await beginStart(tx, workspaceId, answering?.agent_id ?? null, []);
   // The configuration is locked now, and an operator changes a number only under that lock.
   if ((await receiving())?.id !== number.id) throw new Moved();
   const chat = await lockChat(tx, workspaceId, {
@@ -109,16 +109,16 @@ async function receive(tx: Tx, workspaceId: string, message: ReceivedMessage) {
   if (teammate && body.startsWith('#')) {
     const [, assignment, guidance] = /^#(\S+)\s+([\s\S]+)$/.exec(body) ?? [];
     if (!assignment || !guidance || !isUuid(assignment)) return;
-    const planId = owner?.planId ?? answering?.plan_id;
+    const planId = owner?.planId ?? answering?.agent_id;
     if (!planId) return;
     await lockPlanRouting(tx, workspaceId, planId);
     // Lock before checking the question so a concurrent ask cannot be missed.
-    const [live] = await tx`select 1 from jobs j where j.workspace_id=${workspaceId}
-      and j.plan_id=${planId} and j.id=${assignment} and j.plan_kind='agent' and j.test is null
+    const [live] = await tx`select 1 from assignments j where j.workspace_id=${workspaceId}
+      and j.agent_id=${planId} and j.id=${assignment}  and j.test is null
       and j.state in ${tx(liveJobStates)} for update of j`;
     if (!live) return;
-    const [other] = await tx`select 1 from job_questions where workspace_id=${workspaceId}
-      and job_id=${assignment} and closed_at is null and recipient_user_id<>${teammate.id}`;
+    const [other] = await tx`select 1 from assignment_questions where workspace_id=${workspaceId}
+      and assignment_id=${assignment} and closed_at is null and recipient_user_id<>${teammate.id}`;
     if (other) return;
     const steering = jsonValue({
       channel: 'whatsapp',
@@ -166,7 +166,7 @@ export async function startAnswering(
   tx: Tx,
   workspaceId: string,
   first: {
-    answering: { id: string; plan_id: string };
+    answering: { id: string; agent_id: string };
     version: Fired['version'];
     sourceKind: 'whatsapp' | 'phone';
     sourceId: string;
@@ -181,11 +181,11 @@ export async function startAnswering(
   // About the person only when exactly one record has the number.
   const [only, another] = records;
   const record = await lockJobFocus(tx, workspaceId, (!another && only?.id) || null);
-  await lockPlanRouting(tx, workspaceId, answering.plan_id);
+  await lockPlanRouting(tx, workspaceId, answering.agent_id);
   const trigger = await triggerRow(tx, workspaceId, answering.id);
   if (trigger.status !== 'enabled') throw new Moved();
   const key = {
-    planId: answering.plan_id,
+    planId: answering.agent_id,
     sourceKind: first.sourceKind,
     sourceScope: trigger.id,
     sourceId: first.sourceId,
@@ -196,7 +196,7 @@ export async function startAnswering(
     ? 'member_access_lost'
     : await startOrWake(tx, workspaceId, fired, key, hash, undefined);
   if (typeof started === 'string') {
-    await saveReceipt(tx, workspaceId, key, hash, 'ignored', null, null, null, started);
+    await saveReceipt(tx, workspaceId, key, hash, 'ignored', null, null, started);
     return undefined;
   }
   if (address) await takeAddress(tx, workspaceId, address, started.id);

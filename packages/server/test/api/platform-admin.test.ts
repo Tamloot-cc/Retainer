@@ -1,5 +1,4 @@
 import { randomBytes, randomUUID } from 'node:crypto';
-import { voiceAgentDefinition } from '@retainer/shared';
 import { beforeAll, expect, it } from 'vitest';
 import { createApiKey } from '../../src/auth/keys.js';
 import { lockExtension } from '../../src/db/tx.js';
@@ -7,8 +6,6 @@ import { createExtensionControlApp } from '../../src/extension-control/app.js';
 import { ExtensionQueue } from '../../src/extension-runtime/queue.js';
 import { ExtensionCatalog } from '../../src/extensions/catalog.js';
 import { runCli } from '../../src/operator/commands.js';
-import { CustomerConversations } from '../../src/voice-agents/conversation.js';
-import { VoiceAgents } from '../../src/voice-agents/service.js';
 import { restoreWorkspace } from '../../src/workspaces/deletion.js';
 import { createOrganization, setOrganizationMember } from '../../src/workspaces/organizations.js';
 import { createWorkspace } from '../../src/workspaces/workspaces.js';
@@ -338,56 +335,6 @@ async function company(
     )
   ).id;
 }
-
-it('uses the originating staff session for voice-agent preview claims and later turns', async () => {
-  const target = await workspace('Staff voice-agent preview');
-  const operator = await staff();
-  await enter(operator.cookie, target.id);
-  const [session] = await db.owner<
-    { id: string }[]
-  >`select id from sessions where user_id=${operator.userId}`;
-  if (!session) throw new Error('Missing staff session');
-  const caller = {
-    workspaceId: target.id,
-    actor: { type: 'user', id: operator.userId, name: 'Staff' } as const,
-    scopes: ['admin' as const],
-    staff: { userId: operator.userId, sessionId: session.id, grantId: operator.grantId },
-  };
-  const text = {
-    secret: 'staff-preview-test-secret',
-    model: { provider: 'fixture', model: 'text' },
-  };
-  const agents = new VoiceAgents(db.connect({ role: 'retainer_app' }), {
-    catalog: catalog.runtime,
-    text,
-    accounts: true,
-    speechAvailable: false,
-  });
-  const conversations = new CustomerConversations(agents);
-  const event = (await agents.capabilities(caller)).objects.find(
-    (object) => object.name === 'conversation',
-  );
-  const draft = voiceAgentDefinition.parse({
-    name: 'Test support',
-    language: 'English',
-    instructions: 'Answer the question.',
-    event: event?.id,
-    voice: { greeting: 'Hello' },
-  });
-  const first = await conversations.preview(caller, draft, 'text', {});
-  const claim = await conversations.claim(first.id, first.admission, text.secret);
-  await conversations.finish(first.id, claim.token, {
-    outcome: 'answered',
-    summary: '',
-    transcript: [],
-  });
-  const next = await conversations.preview(caller, draft, 'text', { conversationId: first.id });
-  expect(next.id).toBe(first.id);
-  await grantChange('revoke', operator.userId);
-  await expect(conversations.claim(next.id, next.admission, text.secret)).rejects.toMatchObject({
-    code: 'platform_access_lost',
-  });
-});
 
 function extensionRequests(operator: Awaited<ReturnType<typeof staff>>, workspaceId: string) {
   const control = createExtensionControlApp({

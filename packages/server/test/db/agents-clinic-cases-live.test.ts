@@ -509,7 +509,7 @@ describe.skipIf(!live)('the clinic’s agent', () => {
       join fields f on f.id=a.field_id where a.workspace_id=${s.w.workspaceId}
         and a.record_id=any(${ids}::uuid[]) and f.name='startsAt'`;
     s.check('each once', times[0]?.n === 4, times);
-    const owners = await s.w.owner`select distinct job_id from job_actions
+    const owners = await s.w.owner`select distinct assignment_id from assignment_actions
       where workspace_id=${s.w.workspaceId} and operation='whatsapp_send' and status='done'`;
     s.check('one assignment answers', owners.length === 1, owners);
   });

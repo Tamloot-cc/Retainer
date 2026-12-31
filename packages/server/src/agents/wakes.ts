@@ -1,8 +1,8 @@
 import type { AgentDefinition } from '@retainer/shared';
+import { nextInZone } from '../assignment-runtime/cron.js';
+import { type JobTest, type JobView, liveJobStates } from '../assignment-runtime/types.js';
+import { pendingWakeups } from '../assignment-runtime/wakeups.js';
 import type { Tx } from '../db/tx.js';
-import { nextInZone } from '../job-runtime/cron.js';
-import { type JobTest, type JobView, liveJobStates } from '../job-runtime/types.js';
-import { pendingWakeups } from '../job-runtime/wakeups.js';
 
 /**
  * Every row a schedule has had. A changed `on` makes a new row, but a trigger
@@ -11,9 +11,9 @@ import { pendingWakeups } from '../job-runtime/wakeups.js';
 export const scheduleIds = (
   tx: Tx,
   workspaceId: string,
-  { plan_id: planId, name }: { plan_id: string; name: string },
-) => tx`(select id::text from job_triggers where workspace_id=${workspaceId}
-  and plan_id=${planId} and name=${name} and source_kind='schedule')`;
+  { agent_id: planId, name }: { agent_id: string; name: string },
+) => tx`(select id::text from agent_triggers where workspace_id=${workspaceId}
+  and agent_id=${planId} and name=${name} and source_kind='schedule')`;
 
 /**
  * The one live assignment that each tick of a schedule with `key: 'trigger'` wakes. One in its
@@ -22,11 +22,11 @@ export const scheduleIds = (
 export async function standingAssignment(
   tx: Tx,
   workspaceId: string,
-  trigger: { plan_id: string; name: string },
+  trigger: { agent_id: string; name: string },
   lock = false,
 ) {
-  const [job] = await tx<JobView[]>`select * from jobs where workspace_id=${workspaceId}
-    and plan_id=${trigger.plan_id} and focus_record_id is null
+  const [job] = await tx<JobView[]>`select * from assignments where workspace_id=${workspaceId}
+    and agent_id=${trigger.agent_id} and about_id is null
     and input->>'triggerId' in ${scheduleIds(tx, workspaceId, trigger)}
     and state=any(${[...liveJobStates]}::text[])
     and expires_at>clock_timestamp() and final_run_id is null
@@ -56,12 +56,12 @@ export async function comingWakes(tx: Tx, workspaceId: string, jobId: string) {
     }),
   );
   const [schedule] = await tx<
-    { id: string; plan_id: string; name: string; at: Date | null; routine: string | null }[]
-  >`select t.id,t.plan_id,t.name,t.next_tick_at as at,t.action->'do'->>'routine' as routine
-    from jobs j join job_triggers began on began.workspace_id=j.workspace_id
-        and began.plan_id=j.plan_id and began.id::text=j.input->>'triggerId'
+    { id: string; agent_id: string; name: string; at: Date | null; routine: string | null }[]
+  >`select t.id,t.agent_id,t.name,t.next_tick_at as at,t.action->'do'->>'routine' as routine
+    from assignments j join agent_triggers began on began.workspace_id=j.workspace_id
+        and began.agent_id=j.agent_id and began.id::text=j.input->>'triggerId'
         and began.source_kind='schedule'
-      join job_triggers t on t.workspace_id=j.workspace_id and t.plan_id=j.plan_id
+      join agent_triggers t on t.workspace_id=j.workspace_id and t.agent_id=j.agent_id
         and t.name=began.name and t.source_kind='schedule' and t.status='enabled'
         and t.due_at<j.expires_at and t.action->>'key'='trigger'
     where j.workspace_id=${workspaceId} and j.id=${jobId} limit 1`;
@@ -91,7 +91,7 @@ async function sampledSchedule(
     { name: string; definition: AgentDefinition; zone: string; now: Date; expires_at: Date }[]
   >`select j.test->>'trigger' as name,v.definition,coalesce(w.settings->>'timeZone','UTC') as zone,
       clock_timestamp() as now,j.expires_at
-    from jobs j join job_plan_versions v on v.workspace_id=j.workspace_id and v.id=j.version_id
+    from assignments j join agent_versions v on v.workspace_id=j.workspace_id and v.id=j.version_id
       join workspaces w on w.id=j.workspace_id
     where j.workspace_id=${workspaceId} and j.id=${jobId} and j.test->>'trigger' is not null`;
   const trigger = test?.definition.triggers?.find(({ name }) => name === test.name);
@@ -115,11 +115,11 @@ export async function routineDue(tx: Tx, workspaceId: string, jobId: string, com
   const next = coming.find((wake) => wake.routine)?.routine;
   if (next) return next;
   const [row] = await tx<{ name: string }[]>`
-    select coalesce(payload->'routine'->>'name',payload->>'routine') as name from job_inbox
-      where workspace_id=${workspaceId} and job_id=${jobId} and handled_at is null
+    select coalesce(payload->'routine'->>'name',payload->>'routine') as name from assignment_inbox
+      where workspace_id=${workspaceId} and assignment_id=${jobId} and handled_at is null
         and run_id is null and payload ? 'routine'
-    union all select operation from job_actions
-      where workspace_id=${workspaceId} and job_id=${jobId} and kind='function'
+    union all select operation from assignment_actions
+      where workspace_id=${workspaceId} and assignment_id=${jobId} and kind='function'
         and request->'operation'->>'role'='routine' and status in ('pending','unknown') limit 1`;
   return row?.name;
 }

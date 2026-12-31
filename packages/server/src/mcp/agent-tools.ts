@@ -1,4 +1,3 @@
-import { jobDraftReference } from '@retainer/shared';
 import type { RetainerToolHost, RetainerToolResult } from '../agent-sessions/tools.js';
 import type { Sql } from '../db/client.js';
 import { type InProcessMcpOptions, inProcessMcp, listTools } from './in-process.js';
@@ -36,11 +35,6 @@ export function agentToolHost(sql: Sql, options: InProcessMcpOptions = {}): Reta
           | undefined;
         const code = typeof body?.error?.code === 'string' ? body.error.code : 'invalid_input';
         const message = typeof body?.error?.message === 'string' ? body.error.message : text;
-        if (name === 'prepare_job' && code === 'job_draft_closed') {
-          const successor = jobDraftReference.safeParse(body?.error?.details?.successor);
-          if (successor.success)
-            return { ok: false, error: { code, message, details: { successor: successor.data } } };
-        }
         // These answers are only useful whole: the counts to choose from, or where a person decides.
         if (['choice_required', 'person_required', 'trust_required'].includes(code))
           return { ok: false, error: { code, message, details: body?.error?.details } };

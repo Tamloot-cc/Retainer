@@ -11,7 +11,7 @@ import { log } from '../log.js';
  */
 export async function sweepAgentCalls(sql: Sql, stopped?: () => boolean) {
   const workspaces = await sql<{ workspace_id: string }[]>`
-    select workspace_id from retainer_voice_agents_due(100)`;
+    select workspace_id from retainer_agent_calls_due(100)`;
   for (const { workspace_id: workspace } of workspaces) {
     if (stopped?.()) return;
     const due = await inWorkspace(

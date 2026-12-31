@@ -4,28 +4,28 @@ import {
   type EmailSendInput,
   RESEND_INBOX_REGISTRATION_ID,
 } from '@retainer/shared';
+import { readAction, refuseReserved } from '../assignment-runtime/actions.js';
+import { admitJob } from '../assignment-runtime/authority.js';
+import {
+  type AssignmentLease,
+  type JobAccountBinding,
+  type JobAction,
+  type JobActionOutcome,
+  type JobDispatch,
+  type JobGrantCeiling,
+  type JobTest,
+  type JobThreadIdentity,
+  type Json,
+  jobThreadAccount,
+} from '../assignment-runtime/types.js';
 import type { Sql } from '../db/client.js';
 import { inWorkspace, type Tx } from '../db/tx.js';
 import { AppError } from '../errors.js';
 import type { RuntimeCatalog } from '../extension-runtime/availability.js';
 import type { ExtensionQueue } from '../extension-runtime/queue.js';
 import { installedTools } from '../extensions/tools.js';
-import { readAction, refuseReserved } from '../job-runtime/actions.js';
-import { admitJob } from '../job-runtime/authority.js';
-import {
-  type JobAccountBinding,
-  type JobAction,
-  type JobActionOutcome,
-  type JobDispatch,
-  type JobGrantCeiling,
-  type JobLease,
-  type JobTest,
-  type JobThreadIdentity,
-  type Json,
-  jobThreadAccount,
-} from '../job-runtime/types.js';
 import { normalizeEmail } from '../records/derive.js';
-import { threadMessages } from '../sources/job-messages.js';
+import { threadMessages } from '../sources/assignment-messages.js';
 import { jobToolBinding, jobToolGrant, jobToolReady } from './tool-contracts.js';
 import { extensionToolQueue } from './tool-queue.js';
 
@@ -38,7 +38,7 @@ import { extensionToolQueue } from './tool-queue.js';
 /** An outside service: how a request leaves, and what can be learned about one that did. */
 export type OutsideService = {
   /** Runs in the transaction that grants the dispatch, such as claiming a mail thread. */
-  prepare?(tx: Tx, lease: JobLease, action: JobAction): Promise<JobDispatch>;
+  prepare?(tx: Tx, lease: AssignmentLease, action: JobAction): Promise<JobDispatch>;
   perform?(action: JobAction): Promise<JobActionOutcome>;
   /**
    * In place of `prepare` and `perform`, for a service that grants and settles
@@ -46,7 +46,7 @@ export type OutsideService = {
    * at `until` at the latest: a pending one is asked for again.
    */
   dispatch?(
-    lease: JobLease,
+    lease: AssignmentLease,
     action: JobAction,
     until: number,
     /** Set for a test, whose grant is undone and whose request never leaves. */
@@ -196,7 +196,7 @@ export function queueService(
 ) {
   const tools = extensionToolQueue(catalog, queue);
   return {
-    async dispatch(lease: JobLease, action: JobAction, until: number, hold?: HoldGrant) {
+    async dispatch(lease: AssignmentLease, action: JobAction, until: number, hold?: HoldGrant) {
       if (hold)
         return inWorkspace(sql, lease.workspaceId, (tx) =>
           hold(tx, (inner) => tools.retry(inner, lease, action)),

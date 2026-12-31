@@ -4,11 +4,8 @@ import twilioSdk from 'twilio';
 import { AgentCalls } from '../../src/agents/calls.js';
 import { AgentWhatsApp, type AgentWhatsAppProvider } from '../../src/agents/whatsapp-send.js';
 import type { AppDeps } from '../../src/api/app.js';
+import { type CustomerDialer, CustomerSendRefused } from '../../src/channel-runtime/provider.js';
 import { createRecord } from '../../src/records/service.js';
-import {
-  type CustomerDialer,
-  CustomerSendRefused,
-} from '../../src/voice-agent-runtime/provider.js';
 import { agentWorld, required } from './agents.js';
 import { startTestApp } from './app.js';
 import type { TestDatabase } from './db.js';
@@ -149,8 +146,13 @@ export async function whatsappWorld<W extends Base = Base>(
   const { app } = startTestApp(db, {
     ...deps,
     publicOrigin: ORIGIN,
-    voiceAgents: { twilio: TWILIO, speechAvailable: true },
-    agents: { service: w.agents, whatsapp, calls: w.calls, runtime: () => w.runtime },
+    agents: {
+      twilio: TWILIO,
+      service: w.agents,
+      whatsapp,
+      calls: w.calls,
+      runtime: () => w.runtime,
+    },
   });
 
   /** A signed form webhook, as Twilio posts it. */
@@ -229,15 +231,15 @@ export async function whatsappWorld<W extends Base = Base>(
     return (await createRecord(w.sql, w.caller, 'person', { name: { first, last }, phones: phone }))
       .record.id;
   };
-  const jobs = (planId: string) =>
-    owner<{ id: string; state: string; focus_record_id: string | null }[]>`
-      select id,state,focus_record_id from jobs where plan_id=${planId} order by started_at,id`;
+  const assignments = (planId: string) =>
+    owner<{ id: string; state: string; about_id: string | null }[]>`
+      select id,state,about_id from assignments where agent_id=${planId} order by started_at,id`;
   const holder = async (phone: string, numberId = line.id) =>
     (
-      await owner<{ job_id: string }[]>`select job_id from job_threads
+      await owner<{ assignment_id: string }[]>`select assignment_id from assignment_threads
         where workspace_id=${workspaceId} and provider='whatsapp' and account_id=${numberId}
           and provider_thread_id=${phone}`
-    )[0]?.job_id;
+    )[0]?.assignment_id;
   const messages = (phone: string) =>
     owner<{ key: string; direction: string; status: string | null; text: string | null }[]>`
       select m.key,m.direction,m.status,m.text from whatsapp_number_messages m
@@ -245,12 +247,12 @@ export async function whatsappWorld<W extends Base = Base>(
       where c.workspace_id=${workspaceId} and c.contact=${phone} order by m.sent_at,m.id`;
   /** What a run waits for, since a chat's pause is not what these tests are about. */
   const skipPause = (assignmentId: string) =>
-    owner`update jobs set next_run_at=clock_timestamp() where id=${assignmentId}
+    owner`update assignments set next_run_at=clock_timestamp() where id=${assignmentId}
       and next_run_at is not null`;
   /** Runs an assignment once the person was silent long enough. */
   const run: Base['run'] = async (assignmentId, script) => {
-    await owner`update job_inbox set received_at=received_at-interval '1 minute'
-      where job_id=${assignmentId}`;
+    await owner`update assignment_inbox set received_at=received_at-interval '1 minute'
+      where assignment_id=${assignmentId}`;
     await skipPause(assignmentId);
     return w.run(assignmentId, script);
   };
@@ -270,7 +272,7 @@ export async function whatsappWorld<W extends Base = Base>(
     answering,
     template,
     person,
-    jobs,
+    assignments,
     holder,
     messages,
     id: randomUUID,

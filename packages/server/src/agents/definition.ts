@@ -5,16 +5,16 @@ import {
   AGENT_EMAIL_TOOLS,
   AGENT_PHONE_CALL,
   AGENT_READ_TOOLS,
+  AGENT_RUNTIME_LIMITS,
   AGENT_WHATSAPP_TOOLS,
   AGENT_WRITE_TOOLS,
   type AgentDefinition,
   agentDefinitionSchema,
-  JOB_RUNTIME_LIMITS,
   type JobPlanRules,
 } from '@retainer/shared';
+import type { AgentVersionRow, JobLimits } from '../assignment-runtime/types.js';
 import type { Tx } from '../db/tx.js';
 import { AppError } from '../errors.js';
-import type { JobGrantCeiling, JobLimits, JobVersion } from '../job-runtime/types.js';
 import { agentIssues, invalidJobFilter } from '../records/agent-schema.js';
 import { memberReferences } from '../records/members.js';
 import { type CompiledSchema, getSchema } from '../schema/compiled.js';
@@ -27,16 +27,6 @@ import { agentNumber } from './whatsapp.js';
 
 /** The model an agent runs on unless its definition names one. */
 export const DEFAULT_AGENT_MODEL = 'anthropic/claude-sonnet-5-6';
-
-/**
- * The plan-era columns an agent's version has no use for (§13). The goal is
- * each assignment's own, and an assignment ends when its agent says so.
- */
-export const PLAN_ERA = {
-  goal: 'Each assignment has its own goal.',
-  completionCriteria: 'The agent ends the assignment with finish.',
-  inputSchema: {},
-} as const;
 
 export type VersionPorts = {
   mailboxes: Mailboxes;
@@ -227,7 +217,7 @@ export async function versionColumns(
   workspaceId: string,
   ports: VersionPorts,
   definition: AgentDefinition,
-): Promise<{ limits: JobLimits; rules: JobPlanRules | null; grant: JobGrantCeiling }> {
+): Promise<{ limits: JobLimits; rules: JobPlanRules | null }> {
   if (
     definition.code &&
     !definition.channels.email &&
@@ -281,14 +271,9 @@ export async function versionColumns(
       maxSends: definition.limits.sends,
       runSeconds: definition.code
         ? AGENT_CODE_LIMITS.runSeconds
-        : JOB_RUNTIME_LIMITS.defaultRunSeconds,
+        : AGENT_RUNTIME_LIMITS.defaultRunSeconds,
     },
     rules: Object.keys(rules).length ? rules : null,
-    grant: {
-      records: [],
-      model: false,
-      tools: [],
-    },
   };
 }
 
@@ -297,7 +282,7 @@ export async function versionColumns(
  * mailbox stops the assignment. A lost extension account only fails its tools.
  */
 export function bindAgentAccounts(mailboxes: Mailboxes, extensions?: ExtensionTools) {
-  return async (tx: Tx, ws: string, version: JobVersion) => {
+  return async (tx: Tx, ws: string, version: AgentVersionRow) => {
     const definition = agentDefinitionSchema.parse(version.definition);
     const listed = await extensions?.bind(tx, ws, definition);
     const { accounts = [], tools = [], optionalAccounts = [] } = listed ?? {};

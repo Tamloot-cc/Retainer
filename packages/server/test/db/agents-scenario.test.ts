@@ -112,7 +112,7 @@ describe.each(MAIL_PROVIDERS)('an assignment from start to finish (%s)', (provid
     // Finishing cancelled the wake-up and released the thread.
     expect(done.openItems.wakeups).toEqual([]);
     const [wakeup] =
-      await w.owner`select cancelled_at,fired_at from job_wakeups where id=${wakeupId}`;
+      await w.owner`select cancelled_at,fired_at from assignment_wakeups where id=${wakeupId}`;
     expect(wakeup?.cancelled_at).not.toBeNull();
     expect(wakeup?.fired_at).toBeNull();
     const later = await w.deliver({ threadId: sent.threadId, from: DANA, text: 'One more thing.' });

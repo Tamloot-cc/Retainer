@@ -3,10 +3,10 @@ import type { AgentSummary } from '@retainer/shared';
 import { Link } from '@tanstack/react-router';
 import { useEffect } from 'react';
 import { api, canMutate, useWorkspace } from '../../api/client.js';
+import { linkClass } from '../../ui/decision.js';
 import { Badge, Empty, Loading, Page } from '../../ui/index.js';
-import { NewAgent } from '../agent/automation.js';
 import { canStart } from '../agent/chats-search.js';
-import { linkClass } from '../jobs/decision.js';
+import { NewAgent } from '../agent/new-agent.js';
 import { ReadMore } from '../state.js';
 import { AgentLine } from '../view.js';
 import { AgentStateBadge, PagesError } from './parts.js';
@@ -39,9 +39,6 @@ export function AgentsPage() {
       <div className="flex flex-col gap-4 text-sm">
         <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1">
           <AgentLine read={['list_agents']} write={['create_agent']} />
-          <Link to="/automations" className={linkClass}>
-            <Trans>Automations</Trans>
-          </Link>
         </div>
         <PagesError
           query={query}

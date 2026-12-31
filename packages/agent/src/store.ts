@@ -69,43 +69,6 @@ export class FencedPool extends pg.Pool {
   }
 }
 
-/** Store authoring references without copying private Start inputs or code into a new chat. */
-class JobAuthoringMemory extends MemoryPG {
-  override saveMessages(args: Parameters<MemoryPG['saveMessages']>[0]) {
-    const messages = args.messages.map((message) => {
-      let changed = false;
-      const parts = message.content.parts.map((part) => {
-        if (part.type !== 'tool-invocation') return part;
-        const call = part.toolInvocation;
-        if (call.toolName === 'prepare_job') {
-          changed = true;
-          const { rawInput: _raw, ...invocation } = call;
-          return { ...part, toolInvocation: { ...invocation, args: {} } };
-        }
-        const result = call.result;
-        if (
-          call.toolName === 'get_job_plan_for_edit' &&
-          result &&
-          typeof result === 'object' &&
-          'definition' in result
-        ) {
-          changed = true;
-          const { definition: _definition, ...reference } = result;
-          return { ...part, toolInvocation: { ...call, result: reference } };
-        }
-        return part;
-      });
-      if (!changed) return message;
-      const { toolInvocations: _mirrors, ...content } = message.content;
-      return { ...message, content: { ...content, parts } };
-    });
-    return super.saveMessages({ ...args, messages });
-  }
-}
-
-const connectionConfig = (connectionString: string): pg.PoolConfig =>
-  isRdsIamUrl(connectionString) ? rdsIamConnection(connectionString) : { connectionString };
-
 /**
  * Mastra's store for the agent runtime and the API's chat read endpoints:
  * a composite store with only the `memory` domain, in the `mastra` schema,
@@ -116,7 +79,6 @@ const connectionConfig = (connectionString: string): pg.PoolConfig =>
 export function createMastraStore(opts: {
   connectionString: string;
   max?: number;
-  jobAuthoring?: boolean;
   /** Epoch ms after which the store opens no connection and runs no query. */
   fence?: number;
 }): MastraStoreHandle {
@@ -133,12 +95,11 @@ export function createMastraStore(opts: {
   }
   // An idle client error must not crash the process; the next query reconnects.
   pool.on('error', () => {});
-  const MemoryStore = opts.jobAuthoring ? JobAuthoringMemory : MemoryPG;
   const store = new MastraCompositeStore({
     id: 'retainer-agent',
     disableInit: true,
     domains: {
-      memory: new MemoryStore({ pool, schemaName: MASTRA_SCHEMA, skipDefaultIndexes: false }),
+      memory: new MemoryPG({ pool, schemaName: MASTRA_SCHEMA, skipDefaultIndexes: false }),
     },
   });
   return {
@@ -162,3 +123,5 @@ export async function initMastraSchema(connectionString: string): Promise<void> 
     await pool.end();
   }
 }
+const connectionConfig = (connectionString: string): pg.PoolConfig =>
+  isRdsIamUrl(connectionString) ? rdsIamConnection(connectionString) : { connectionString };

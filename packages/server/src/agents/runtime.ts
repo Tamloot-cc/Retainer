@@ -18,26 +18,26 @@ import {
   cutText,
 } from '@retainer/shared';
 import type { RetainerToolHost } from '../agent-sessions/tools.js';
+import { claimJobThread, readAction, reserveJobAction } from '../assignment-runtime/actions.js';
+import { admitJob, liveJobMember } from '../assignment-runtime/authority.js';
+import { modelSpend, type SavedDecision } from '../assignment-runtime/decisions.js';
+import type { AssignmentEngine } from '../assignment-runtime/engine.js';
+import { isOnCall, lockJob, testOf } from '../assignment-runtime/state.js';
+import type {
+  AssignmentLease,
+  ClaimedJobRun,
+  JobAccountBinding,
+  JobDelivery,
+  JobInput,
+  JobSettlement,
+  Json,
+} from '../assignment-runtime/types.js';
+import { feedPosition, markSeen, pendingWatches } from '../assignment-runtime/watches.js';
 import type { Caller } from '../caller.js';
 import type { Sql } from '../db/client.js';
 import { inWorkspace, type Tx } from '../db/tx.js';
 import { AppError } from '../errors.js';
 import { requestHash } from '../idempotency.js';
-import { claimJobThread, readAction, reserveJobAction } from '../job-runtime/actions.js';
-import { admitJob, liveJobMember } from '../job-runtime/authority.js';
-import { modelSpend, type SavedDecision } from '../job-runtime/decisions.js';
-import type { JobEngine } from '../job-runtime/engine.js';
-import { isOnCall, lockJob, testOf } from '../job-runtime/state.js';
-import type {
-  ClaimedJobRun,
-  JobAccountBinding,
-  JobDelivery,
-  JobInput,
-  JobLease,
-  JobSettlement,
-  Json,
-} from '../job-runtime/types.js';
-import { feedPosition, markSeen, pendingWatches } from '../job-runtime/watches.js';
 import { isAddress, ownedAddresses } from './addresses.js';
 import { liveCallNote } from './call-view.js';
 import type { AgentCalls } from './calls.js';
@@ -86,7 +86,7 @@ const RECORD_CHARS = 16_000;
 
 export type AgentRuntimeOptions = {
   sql: Sql;
-  engine: JobEngine;
+  engine: AssignmentEngine;
   mailboxes: Mailboxes;
   /** Installed extension tools, for agents that list them. */
   extensions?: ExtensionTools | undefined;
@@ -153,19 +153,19 @@ export class AgentRuntime {
     });
   }
 
-  private tx<T>(lease: JobLease, fn: (tx: Tx) => Promise<T>) {
+  private tx<T>(lease: AssignmentLease, fn: (tx: Tx) => Promise<T>) {
     return inWorkspace(this.options.sql, lease.workspaceId, fn);
   }
 
   /** The definition of the version the assignment, or its call, is pinned to, with its mailbox. */
-  private async definition(tx: Tx, lease: JobLease) {
+  private async definition(tx: Tx, lease: AssignmentLease) {
     const [row] = await tx<
       { definition: unknown; validation: unknown; name: string; accounts: JobAccountBinding[] }[]
     >`select v.definition,v.validation-'artifact' as validation,v.name,
         coalesce(coalesce(line.authority,j.authority)->'accounts','[]'::jsonb) as accounts
-      from jobs j left join job_runs line on line.workspace_id=j.workspace_id
+      from assignments j left join assignment_runs line on line.workspace_id=j.workspace_id
           and line.id=${lease.runId} and line.kind='call'
-        join job_plan_versions v on v.workspace_id=j.workspace_id
+        join agent_versions v on v.workspace_id=j.workspace_id
           and v.id=coalesce(line.version_id,j.version_id)
       where j.workspace_id=${lease.workspaceId} and j.id=${lease.jobId}`;
     if (!row) throw new AppError(409, 'stale_lease', 'the assignment is gone');
@@ -195,7 +195,7 @@ export class AgentRuntime {
 
   /** The agent, acting in its assignment. A write carries the action it completes. */
   private async caller(
-    lease: JobLease,
+    lease: AssignmentLease,
     assignment?: Caller['assignment'],
     known?: { name: string; definition: AgentDefinition },
   ): Promise<Caller> {
@@ -210,7 +210,7 @@ export class AgentRuntime {
     };
   }
 
-  private run(lease: JobLease): AgentRun {
+  private run(lease: AssignmentLease): AgentRun {
     const { sql, engine } = this.options;
     return new AgentRun(
       {
@@ -235,7 +235,7 @@ export class AgentRuntime {
   }
 
   /** `wait` must name something that exists and will wake the assignment, or call its routine. */
-  private async refuseEnding(lease: JobLease, decision: SavedDecision) {
+  private async refuseEnding(lease: AssignmentLease, decision: SavedDecision) {
     const ending = decision.ending as AgentEnding | null;
     if (!ending) return null;
     const ws = lease.workspaceId;
@@ -272,9 +272,9 @@ export class AgentRuntime {
           answersEmail(test) ||
           (await ownedAddresses(tx, ws, lease.jobId)).length > 0 ||
           (
-            await tx`select 1 from job_threads t where t.workspace_id=${ws}
-                and t.job_id=${lease.jobId} and not ${isAddress(tx)}
-              union all select 1 from job_actions where workspace_id=${ws} and job_id=${lease.jobId}
+            await tx`select 1 from assignment_threads t where t.workspace_id=${ws}
+                and t.assignment_id=${lease.jobId} and not ${isAddress(tx)}
+              union all select 1 from assignment_actions where workspace_id=${ws} and assignment_id=${lease.jobId}
                 and effect_class='send' and status='done'
                 and (kind not in ('whatsapp','call')
                     and (provider_thread_id is not null or provider_message_id is not null)
@@ -282,7 +282,7 @@ export class AgentRuntime {
           ).length > 0,
         answer: async () =>
           (
-            await tx`select 1 from job_questions where workspace_id=${ws} and job_id=${lease.jobId}
+            await tx`select 1 from assignment_questions where workspace_id=${ws} and assignment_id=${lease.jobId}
               and closed_at is null limit 1`
           ).length > 0,
       };
@@ -299,17 +299,17 @@ export class AgentRuntime {
     });
   }
 
-  private async notes(lease: JobLease) {
+  private async notes(lease: AssignmentLease) {
     const [job] = await this.tx(
       lease,
       (tx) => tx<{ notes: Record<string, Json> }[]>`
-      select notes from jobs where workspace_id=${lease.workspaceId} and id=${lease.jobId}`,
+      select notes from assignments where workspace_id=${lease.workspaceId} and id=${lease.jobId}`,
     );
     return job?.notes ?? {};
   }
 
   /** The settlement report, with the ending in full for a test. */
-  private async report(lease: JobLease, decision: SavedDecision): Promise<RunReport> {
+  private async report(lease: AssignmentLease, decision: SavedDecision): Promise<RunReport> {
     const ending = decision.ending as unknown as AgentEnding;
     const report = await this.reportOf(lease, ending);
     const testEnding = await this.tx(lease, async (tx) => {
@@ -326,7 +326,7 @@ export class AgentRuntime {
   }
 
   /** From the ending tool's input and the notes as they stand. */
-  private async reportOf(lease: JobLease, ending: AgentEnding): Promise<RunReport> {
+  private async reportOf(lease: AssignmentLease, ending: AgentEnding): Promise<RunReport> {
     const notes = await this.notes(lease);
     if (ending.kind === 'wait' || ending.kind === 'phone_call')
       return {
@@ -375,12 +375,14 @@ export class AgentRuntime {
     const lease = run.lease;
     const state = await this.tx(lease, async (tx) => {
       await admitJob(tx, lease);
-      const [row] = await tx<{ answers: number }[]>`select model_answers as answers from job_runs
+      const [row] = await tx<
+        { answers: number }[]
+      >`select model_answers as answers from assignment_runs
         where workspace_id=${lease.workspaceId} and id=${lease.runId}`;
       const spent = await modelSpend(tx, lease.workspaceId, lease.jobId);
       // A raised limit gives the model its answers back.
       if (spent < definition.limits.modelUsd)
-        await tx`update jobs set handover=null where id=${lease.jobId} and handover is not null`;
+        await tx`update assignments set handover=null where id=${lease.jobId} and handover is not null`;
       return { answers: row?.answers ?? 0, spent };
     });
     if (state.spent >= definition.limits.modelUsd) {
@@ -389,7 +391,7 @@ export class AgentRuntime {
         const job = await lockJob(tx, lease.workspaceId, lease.jobId);
         if (!job || (await isOnCall(tx, lease.jobId))) return false;
         if (!job.handover && state.answers < RUN_ANSWERS) {
-          await tx`update jobs set handover=${tx.json({ runId: lease.runId, number: state.answers + 1 })} where id=${lease.jobId}`;
+          await tx`update assignments set handover=${tx.json({ runId: lease.runId, number: state.answers + 1 })} where id=${lease.jobId}`;
           return true;
         }
         return job.handover?.runId === lease.runId && job.handover.number === state.answers + 1;
@@ -411,7 +413,7 @@ export class AgentRuntime {
     return { answersLeft: RUN_ANSWERS - state.answers };
   }
 
-  private async loaded(lease: JobLease): Promise<Loaded> {
+  private async loaded(lease: AssignmentLease): Promise<Loaded> {
     const claimed = await this.options.engine.context(lease);
     return {
       claimed,
@@ -421,7 +423,7 @@ export class AgentRuntime {
 
   /** New events as the model reads them, and the run's limit once it is near. */
   private async events(
-    lease: JobLease,
+    lease: AssignmentLease,
     deliveries: readonly JobDelivery[],
     timeZone: string,
     answersLeft: number,
@@ -431,7 +433,7 @@ export class AgentRuntime {
       // The model may have been answering as the phone rang, so the answer before counts too.
       const [seen] = opening
         ? []
-        : await tx<{ at: Date }[]>`select created_at as at from job_decisions
+        : await tx<{ at: Date }[]>`select created_at as at from assignment_decisions
             where workspace_id=${lease.workspaceId} and run_id=${lease.runId}
             order by number desc offset 1 limit 1`;
       return {
@@ -457,7 +459,7 @@ export class AgentRuntime {
    * Opens the run for the model: continues what earlier attempts decided, and
    * returns the prompt, or how the run ended if nothing is left to ask.
    */
-  async load(lease: JobLease): Promise<AgentRunLoad> {
+  async load(lease: AssignmentLease): Promise<AgentRunLoad> {
     const { claimed, definition, name, mail, manifest } = await this.loaded(lease);
     const run = this.run(lease);
     try {
@@ -513,7 +515,7 @@ export class AgentRuntime {
         await admitJob(tx, lease);
         await markSeen(tx, lease, shown, position);
         return tx<{ number: number }[]>`select coalesce(max(number),0)+1 as number
-          from job_decisions where workspace_id=${lease.workspaceId} and run_id=${lease.runId}`;
+          from assignment_decisions where workspace_id=${lease.workspaceId} and run_id=${lease.runId}`;
       });
       // The core gives a last run when the runs or the days are used up (§4).
       if (budget.handover) gathered.assignment.limits += handoverNotice(!!claimed.run.final_reason);
@@ -535,7 +537,7 @@ export class AgentRuntime {
         // the obsolete version on the page or in the next incoming call.
         await this.tx(lease, async (tx) => {
           await admitJob(tx, lease);
-          await tx`update jobs set conversation_summary=null where workspace_id=${lease.workspaceId}
+          await tx`update assignments set conversation_summary=null where workspace_id=${lease.workspaceId}
             and id=${lease.jobId} and conversation_summary->>'digest'=${summary.digest}`;
         });
       }
@@ -579,7 +581,7 @@ export class AgentRuntime {
    * resolves each call's account and targets and reserves its action. The same
    * answer saved again returns the same actions and is charged once.
    */
-  async save(lease: JobLease, raw: AgentRunStep): Promise<AgentRunSaved> {
+  async save(lease: AssignmentLease, raw: AgentRunStep): Promise<AgentRunSaved> {
     const step = agentRunStepSchema.parse(raw);
     const run = this.run(lease);
     try {
@@ -602,7 +604,7 @@ export class AgentRuntime {
           },
           async (tx) => {
             if (step.summary)
-              await tx`update jobs set conversation_summary=${tx.json(step.summary)}
+              await tx`update assignments set conversation_summary=${tx.json(step.summary)}
             where workspace_id=${lease.workspaceId} and id=${lease.jobId}`;
           },
         );
@@ -694,7 +696,7 @@ export class AgentRuntime {
   }
 
   /** Carries out one saved call. An ending settles the run, or is refused and the loop goes on. */
-  async carry(lease: JobLease, actionId: string): Promise<AgentRunResult> {
+  async carry(lease: AssignmentLease, actionId: string): Promise<AgentRunResult> {
     const run = this.run(lease);
     const read = () =>
       this.tx(lease, (tx) => readAction(tx, lease.workspaceId, lease.jobId, actionId));
@@ -716,7 +718,7 @@ export class AgentRuntime {
    * Before the model is asked again: the events that arrived since `after`, as
    * text for the next step. A retried read returns the same events.
    */
-  async next(lease: JobLease, after: string): Promise<AgentRunNext> {
+  async next(lease: AssignmentLease, after: string): Promise<AgentRunNext> {
     const { claimed, definition } = await this.loaded(lease);
     const run = this.run(lease);
     try {
@@ -739,7 +741,7 @@ export class AgentRuntime {
     }
   }
 
-  private async listed(tx: Tx, lease: JobLease, definition: AgentDefinition) {
+  private async listed(tx: Tx, lease: AssignmentLease, definition: AgentDefinition) {
     return (await this.options.extensions?.listed(tx, lease.workspaceId, definition)) ?? [];
   }
 
@@ -760,7 +762,7 @@ export class AgentRuntime {
       const [row] = await this.tx(
         lease,
         (tx) => tx<{ ms: number }[]>`select (extract(epoch from created_at-clock_timestamp())*1000
-          +${AGENT_CODE_LIMITS.contextSeconds * 1000})::int as ms from job_actions where id=${asked.id}`,
+          +${AGENT_CODE_LIMITS.contextSeconds * 1000})::int as ms from assignment_actions where id=${asked.id}`,
       );
       return row?.ms ?? 0;
     };
@@ -790,7 +792,7 @@ export class AgentRuntime {
   }
 
   /** One request of the agent's voice during a phone call (step 3 §6.4). */
-  onTheLine(lease: JobLease, request: LineRequest) {
+  onTheLine(lease: AssignmentLease, request: LineRequest) {
     return askOnTheLine(
       {
         run: this.run(lease),
@@ -801,13 +803,13 @@ export class AgentRuntime {
     );
   }
 
-  private async lineTools(tx: Tx, lease: JobLease): Promise<LineTools & { name: string }> {
+  private async lineTools(tx: Tx, lease: AssignmentLease): Promise<LineTools & { name: string }> {
     const { name, definition, manifest } = await this.definition(tx, lease);
     return { name, definition, manifest, extensions: await this.listed(tx, lease, definition) };
   }
 
   /** What the agent's voice is offered on a call. */
-  async speakerTools(lease: JobLease): Promise<CustomerTool[]> {
+  async speakerTools(lease: AssignmentLease): Promise<CustomerTool[]> {
     const { name, ...tools } = await this.tx(lease, (tx) => this.lineTools(tx, lease));
     const allowed = tools.definition.channels.phone?.tools ?? [];
     if (!allowed.length) return [];
@@ -829,7 +831,7 @@ export class AgentRuntime {
         context: async (tx, definition) => {
           const { accounts } = await tx<{ accounts: JobAccountBinding[] }[]>`
             select coalesce(coalesce(line.authority,j.authority)->'accounts','[]'::jsonb) as accounts
-            from jobs j left join job_runs line on line.workspace_id=j.workspace_id
+            from assignments j left join assignment_runs line on line.workspace_id=j.workspace_id
               and line.id=${runId} and line.kind='call'
             where j.workspace_id=${workspaceId} and j.id=${jobId}`.then(
             ([row]) => row ?? { accounts: [] },
@@ -856,7 +858,7 @@ export class AgentRuntime {
   }
 
   /** Shows typing to the person whose message this run is answering. Best effort. */
-  async typing(lease: JobLease) {
+  async typing(lease: AssignmentLease) {
     await this.options.whatsapp?.typing(lease).catch(() => {});
     return { ok: true as const };
   }
@@ -867,12 +869,14 @@ export class AgentRuntime {
   }
 
   /** Ends a run the role could not finish, such as one whose model request failed. */
-  async fail(lease: JobLease, code: string, message?: string): Promise<AgentRunSettlement> {
+  async fail(lease: AssignmentLease, code: string, message?: string): Promise<AgentRunSettlement> {
     // These routes are an assignment's: the lease of a plan's run cannot be failed here.
     const [agent] = await this.tx(
       lease,
-      (tx) => tx`select 1 from jobs where workspace_id=${lease.workspaceId} and id=${lease.jobId}
-        and plan_kind='agent'`,
+      (
+        tx,
+      ) => tx`select 1 from assignments where workspace_id=${lease.workspaceId} and id=${lease.jobId}
+        `,
     );
     if (!agent) throw new AppError(409, 'stale_lease', 'the assignment is gone');
     return view(await this.options.engine.fail(lease, code, message));

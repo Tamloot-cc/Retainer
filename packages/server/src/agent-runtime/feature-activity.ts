@@ -10,7 +10,7 @@ export const buildContextSchema = z.strictObject({
 type BuildContext = z.infer<typeof buildContextSchema>;
 
 const savedFeature = z.enum(['dashboard', 'view']);
-const feature = z.enum(['dashboard', 'view', 'voice_agent']);
+const feature = z.enum(['dashboard', 'view']);
 type Feature = z.infer<typeof feature>;
 
 export const browserActivitySchema = z.discriminatedUnion('event', [

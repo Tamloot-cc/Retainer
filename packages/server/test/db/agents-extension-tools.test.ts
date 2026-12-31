@@ -2,11 +2,11 @@ import { randomUUID } from 'node:crypto';
 import type { AgentExtensionTool } from '@retainer/shared';
 import { afterAll, describe, expect, it } from 'vitest';
 import { ExtensionTools } from '../../src/agents/extension-tools.js';
+import { reopenAction } from '../../src/assignment-runtime/actions.js';
 import type { Caller } from '../../src/caller.js';
 import { inWorkspace } from '../../src/db/tx.js';
 import { ExtensionQueue } from '../../src/extension-runtime/queue.js';
 import { ExtensionCatalog } from '../../src/extensions/catalog.js';
-import { reopenAction } from '../../src/job-runtime/actions.js';
 import { codeWorld } from '../helpers/agent-code.js';
 import { call, finish, required, result } from '../helpers/agents.js';
 import { useTestDatabase } from '../helpers/db.js';
@@ -108,9 +108,9 @@ async function fixture() {
   let paused = false;
   const serve = (async () => {
     while (serving) {
-      const jobs = await w.owner<{ id: string; function_id: string }[]>`select id,function_id
+      const assignments = await w.owner<{ id: string; function_id: string }[]>`select id,function_id
         from extension_jobs where workspace_id=${w.workspaceId} and status='queued'`;
-      for (const { id, function_id } of paused ? [] : jobs) {
+      for (const { id, function_id } of paused ? [] : assignments) {
         const run = await queue.claim(w.workspaceId, id, 'test');
         if (!run) continue;
         const name = required(
@@ -339,7 +339,7 @@ describe.concurrent('extension tools', () => {
     // Both at once, so no request sees one without the other.
     await w.owner.begin(async (tx) => {
       await tx`update extension_jobs set status='cancelled' where id=${child}`;
-      await tx`update job_actions set status='unknown',dispatch_state='submitted',
+      await tx`update assignment_actions set status='unknown',dispatch_state='submitted',
         dispatch_nonce=${randomUUID()} where id=${actionId}`;
     });
     f.pause(false);
@@ -377,7 +377,7 @@ describe.concurrent('extension tools', () => {
     await lost;
     // The other attempts fail before they reach the read, which the extension finishes for nobody.
     const due = () =>
-      w.owner`update jobs set next_run_at=clock_timestamp(),retry_after=null where id=${id}`;
+      w.owner`update assignments set next_run_at=clock_timestamp(),retry_after=null where id=${id}`;
     for (let attempt = 2; attempt <= 3; attempt++) {
       await due();
       const { lease } = await w.waitFor(async () => required(await w.claim(id)));
@@ -424,7 +424,7 @@ describe.concurrent('extension tools', () => {
       where workspace_id=${w.workspaceId}`;
     await w.waitFor(async () => expect(await queued()).toHaveLength(1));
     const due = () =>
-      w.owner`update jobs set next_run_at=clock_timestamp(),retry_after=null where id=${id}`;
+      w.owner`update assignments set next_run_at=clock_timestamp(),retry_after=null where id=${id}`;
     await w.engine.fail(session.lease, 'agent_runtime_unavailable');
     await waiting;
     for (let attempt = 2; attempt <= 3; attempt++) {
@@ -770,7 +770,7 @@ describe.concurrent('extension tools', () => {
       await w.engine.fail(session.lease, 'agent_runtime_unavailable');
       await carried;
       const due = () =>
-        w.owner`update jobs set next_run_at=clock_timestamp(),retry_after=null where id=${id}`;
+        w.owner`update assignments set next_run_at=clock_timestamp(),retry_after=null where id=${id}`;
       for (let attempt = 2; attempt <= 3; attempt++) {
         await due();
         const { lease } = await w.waitFor(async () => required(await w.claim(id)));
@@ -778,7 +778,7 @@ describe.concurrent('extension tools', () => {
       }
       if (at === 'not queued yet') {
         // As if the server had died between reserving the step and queueing it.
-        await w.owner`update job_actions set extension_job_id=null where id=${step.id}`;
+        await w.owner`update assignment_actions set extension_job_id=null where id=${step.id}`;
         await w.owner`delete from extension_jobs where id=${step.extension_job_id}`;
       }
       await w.agents.saveVersion(w.callerOf(w.eve), agent.id, {

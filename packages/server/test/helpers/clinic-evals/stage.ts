@@ -127,19 +127,19 @@ export async function openStage(db: TestDatabase, clock: Clock, name: string) {
   /** What is due or running now, and when the next thing comes due. */
   async function state() {
     const [row] = await w.owner<{ busy: number; next: Date | null }[]>`with live as (
-        select j.id,least(j.next_run_at,j.timer_at) as due from jobs j join job_plans p on p.id=j.plan_id
+        select j.id,least(j.next_run_at,j.timer_at) as due from assignments j join agents p on p.id=j.agent_id
         where j.workspace_id=${w.workspaceId} and j.state in ('running','waiting','needs_you')
           and p.status='active'
-          and not exists(select 1 from job_runs r where r.job_id=j.id and r.state='leased' and r.kind='call'))
+          and not exists(select 1 from assignment_runs r where r.assignment_id=j.id and r.state='leased' and r.kind='call'))
       select (
-          (select count(*) from job_runs where workspace_id=${w.workspaceId} and state='leased' and kind<>'call')
+          (select count(*) from assignment_runs where workspace_id=${w.workspaceId} and state='leased' and kind<>'call')
           + (select count(*) from live where due<=clock_timestamp())
-          + (select count(*) from job_trigger_occurrences o join job_plans p on p.id=o.plan_id
+          + (select count(*) from agent_trigger_occurrences o join agents p on p.id=o.agent_id
               where o.workspace_id=${w.workspaceId} and o.routed_at is null and p.status='active')
         )::int as busy,
         (select min(at) from (
           select due as at from live
-          union all select t.due_at from job_triggers t join job_plans p on p.id=t.plan_id
+          union all select t.due_at from agent_triggers t join agents p on p.id=t.agent_id
             where t.workspace_id=${w.workspaceId} and t.source_kind='schedule' and t.status='enabled' and p.status='active'
           union all select log_at from whatsapp_number_chats where workspace_id=${w.workspaceId}) as due
         ) as next`;
@@ -409,9 +409,9 @@ export async function openStage(db: TestDatabase, clock: Clock, name: string) {
     say('member', goal);
     return w.start(agentId, { goal, ...(about && { about }) });
   }
-  const assignments = () =>
+  const loadAssignments = () =>
     w.owner<{ id: string; state: string; focus: string | null; goal: string | null }[]>`
-      select id,state,focus_record_id as focus,input->>'goal' as goal from jobs
+      select id,state,about_id as focus,input->>'goal' as goal from assignments
       where workspace_id=${w.workspaceId} order by started_at,id`;
 
   const checks: { what: string; ok: boolean; detail?: unknown }[] = [];
@@ -421,12 +421,12 @@ export async function openStage(db: TestDatabase, clock: Clock, name: string) {
   /** Ends the workers, writes the case down for a person to read, and says what failed. */
   async function close(error?: unknown) {
     await stop();
-    const jobs = await assignments();
-    const actions = await w.owner<{ job_id: string; line: string }[]>`
-      select job_id,concat_ws(' · ',coalesce(tool,operation),step,status,error_code,
-        left(request::text,600),left(result::text,600)) as line from job_actions
+    const assignments = await loadAssignments();
+    const actions = await w.owner<{ assignment_id: string; line: string }[]>`
+      select assignment_id,concat_ws(' · ',coalesce(tool,operation),step,status,error_code,
+        left(request::text,600),left(result::text,600)) as line from assignment_actions
       where workspace_id=${w.workspaceId} order by created_at,id`;
-    const runs = await Promise.all(jobs.map(({ id }) => w.agents.runs(w.caller, id)));
+    const runs = await Promise.all(assignments.map(({ id }) => w.agents.runs(w.caller, id)));
     const agent = runs.flatMap(({ items }) => items).reduce((sum, run) => sum + run.modelUsd, 0);
     // An assignment's cost includes the models its code asked.
     const usd = Math.max(agent, spend.code) + spend.people + spend.judge;
@@ -448,9 +448,11 @@ export async function openStage(db: TestDatabase, clock: Clock, name: string) {
             checks,
             log,
             emails: w.mail.accepted.map(({ to, subject, body }) => ({ to, subject, body })),
-            assignments: jobs.map((job) => ({
+            assignments: assignments.map((job) => ({
               ...job,
-              actions: actions.filter(({ job_id }) => job_id === job.id).map(({ line }) => line),
+              actions: actions
+                .filter(({ assignment_id }) => assignment_id === job.id)
+                .map(({ line }) => line),
             })),
             records: {
               person: await records('person'),
@@ -494,7 +496,7 @@ export async function openStage(db: TestDatabase, clock: Clock, name: string) {
     calls,
     talk,
     start,
-    assignments,
+    assignments: loadAssignments,
     judge,
     check,
     close,

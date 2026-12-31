@@ -365,6 +365,11 @@ $9.11 of the $40 limit for unmetered work and stopped model tests. No exact
 provider total was available. The build helper now records chat usage for
 future runs.
 
+**Switch blocked.** Case 11 failed again on repeat runs. Remove the old
+plan's family fence in the removal draft. Before switching, specify and
+implement the replacement rule for context and actions from those failures,
+then pass the reruns and human review in §5.4 on the release version.
+
 ## 6. The switch
 
 After the first deployment and §5.4, switch the hosted number without deploying.
@@ -535,6 +540,13 @@ remaining constraints, indexes and policies (`jobs_live_focus_uq` → `assignmen
 - Keep extension queue names and `ai_usage.job_id`. The latter identifies an
   assignment or extension job by `kind` (`model/usage.ts`).
 - Keep `customer_*` and `whatsapp_*`.
+
+Migrations 0343–0347 keep `conversation_summary`, `model_finish`,
+`handover` and `takeover_needed_at` on the assignment. Preserve the
+0345 backfill and rename the partial index to `assignment_actions_updates_idx`.
+Check the saved summary, finish, handover and attention timestamp by ID
+as well as counting updates. Member attribution on inbox deliveries stays
+with each delivery.
 
 ### 8.4 SQL functions
 

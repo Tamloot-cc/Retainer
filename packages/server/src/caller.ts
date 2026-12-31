@@ -136,19 +136,12 @@ export type AgentBinding = {
   task?: AgentTaskParent;
 };
 
-/** Who waits for a task: a Job, or an extension invocation's job. */
-export type AgentTaskParent =
-  | { kind: 'extension'; jobId: string; installationId: string; mode: 'run' | 'test' | 'dry' }
-  | {
-      kind: 'job';
-      mode: 'run';
-      workspaceId: string;
-      jobId: string;
-      runId: string;
-      fence: string;
-      actionId: string;
-      dispatchNonce: string;
-    };
+export type AgentTaskParent = {
+  kind: 'extension';
+  jobId: string;
+  installationId: string;
+  mode: 'run' | 'test' | 'dry';
+};
 
 /** Only a `user` actor with `admin` scope is a human approval (3). */
 export function canApproveDestructive(actor: Actor, scopes: readonly ApiKeyScope[]): boolean {

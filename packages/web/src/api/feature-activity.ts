@@ -6,7 +6,7 @@ type SavedFeature = 'dashboard' | 'view';
 type Event =
   | {
       event: 'preview';
-      feature: SavedFeature | 'voice_agent';
+      feature: SavedFeature;
       build: BuildContext;
       hasIssues: boolean;
     }
@@ -17,7 +17,7 @@ function send(event: Event) {
 }
 
 export function useDraftPreview(
-  feature: SavedFeature | 'voice_agent',
+  feature: SavedFeature,
   build: BuildContext | undefined,
   ready: boolean,
   hasIssues = false,

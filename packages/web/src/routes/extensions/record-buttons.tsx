@@ -3,8 +3,8 @@ import type { ExtensionRecordButton } from '@retainer/extension';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { type ReactNode, useCallback, useEffect } from 'react';
 import { api, canMutate, useWorkspace } from '../../api/client.js';
+import { OperationFailure } from '../../ui/failure.js';
 import { Button } from '../../ui/index.js';
-import { OperationFailure } from '../automations/failure.js';
 import { type ReportFn, useReport } from '../state.js';
 import { queryKey, stateLabel } from './model.js';
 

@@ -18,7 +18,6 @@ type ChatBlockProps = {
 const blocks = new Map<string, ComponentType<ChatBlockProps>>([
   ['retainer-view', lazy(() => import('../views/chat-block.js'))],
   ['openui-lang', lazy(() => import('../dashboards/chat-block.js'))],
-  ['retainer-voice-agent', lazy(() => import('../voice-agents/chat-block.js'))],
 ]);
 
 const EMPTY_PREVIOUS: string[] = [];
@@ -134,12 +133,7 @@ export function ChatAnswer({
   preparedBuilds?: boolean;
 }) {
   const segments = chatSegments(text);
-  if (
-    preparedBuilds &&
-    !segments.some(
-      (segment) => segment.type === 'block' && segment.language === 'retainer-voice-agent',
-    )
-  )
+  if (preparedBuilds)
     return (
       <Markdown className="text-sm leading-relaxed">{streaming ? remend(text) : text}</Markdown>
     );

@@ -65,19 +65,19 @@ async function clinic(
         emails: email,
       })
     ).id;
-  const jobs = () =>
-    w.owner<{ id: string; focus_record_id: string }[]>`select id,focus_record_id from jobs
-      where plan_id=${agent.id}`;
+  const assignments = () =>
+    w.owner<{ id: string; about_id: string }[]>`select id,about_id from assignments
+      where agent_id=${agent.id}`;
   /** What started, each run to its end without a model. */
   async function settle() {
     await w.triggers.process(w.workspaceId);
-    for (const { id } of await jobs()) {
+    for (const { id } of await assignments()) {
       const session = await w.claim(id);
       if (session) await session.open();
     }
-    return jobs();
+    return assignments();
   }
-  return { ...w, person, jobs, settle };
+  return { ...w, person, assignments, settle };
 }
 
 it('an imported meeting starts it once, when it is created', async () => {
@@ -95,7 +95,7 @@ it('an imported meeting starts it once, when it is created', async () => {
   expect(done).toMatchObject({ state: 'done', outcome: 'Filled the card.' });
   const [claim] = await w.owner`select source_record_id from field_assertions
     where workspace_id=${w.workspaceId} and actor->>'type'='agent' and value='"Met"'`;
-  expect(claim?.source_record_id).toBe(required(job).focus_record_id);
+  expect(claim?.source_record_id).toBe(required(job).about_id);
   // The same meeting read again starts nothing. One edited at its source comes as a new event.
   await source.sync();
   expect(await w.settle()).toHaveLength(1);

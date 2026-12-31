@@ -1,19 +1,19 @@
 import { setTimeout as delay } from 'node:timers/promises';
 import type { ExecutionResult } from '@retainer/extension';
 import {
+  AGENT_CHECK_SECONDS,
   type AgentCheckInvocation,
   type AgentCheckResult,
   type AgentDefinition,
   type AgentFunctionInvocation,
   agentCheckResultSchema,
-  JOB_CHECK_SECONDS,
 } from '@retainer/shared';
 import { z } from 'zod';
 import type { FunctionQueue, PickedUp } from '../agents/functions.js';
 import type { AgentChecks, ClaimedCheck } from '../agents/versions.js';
+import type { AssignmentLease } from '../assignment-runtime/types.js';
 import { AppError } from '../errors.js';
 import type { RunTokens } from '../extension-runtime/tokens.js';
-import type { JobLease } from '../job-runtime/types.js';
 import type { Executable } from './extensions.js';
 
 /** What the code came to. Anything else the runner answers is about the sandbox. */
@@ -39,7 +39,7 @@ type Options = {
   checks: Pick<AgentChecks, 'claim' | 'finish' | 'unavailable' | 'recompiled'>;
   tokens: Pick<RunTokens, 'issueFunction'>;
   /** Ends the run whose sandbox failed, so its next attempt carries the call on. */
-  fail(lease: JobLease, code: string, message: string): Promise<unknown>;
+  fail(lease: AssignmentLease, code: string, message: string): Promise<unknown>;
   /** The types and the `ctx` names of an agent's code, from what its definition lists now. */
   surface: {
     types(workspaceId: string, definition: AgentDefinition): Promise<string>;
@@ -49,7 +49,7 @@ type Options = {
   runner?: CodeRunner | undefined;
   /** Makes the model requests of a call beside its sandbox. */
   model: (
-    run: { lease: JobLease; attempt: number; effectsUntil: Date },
+    run: { lease: AssignmentLease; attempt: number; effectsUntil: Date },
     signal: AbortSignal,
   ) => Promise<void>;
   concurrency: number;
@@ -80,7 +80,7 @@ export class AgentCodeWorker {
   ): Promise<AgentCheckResult | undefined> {
     const { runner } = this.options;
     if (!runner) return;
-    const duration = JOB_CHECK_SECONDS * 1000;
+    const duration = AGENT_CHECK_SECONDS * 1000;
     const result = await runner.invoke(
       runner.executable,
       {

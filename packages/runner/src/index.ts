@@ -1,4 +1,4 @@
-import { JOB_RUNTIME_LIMITS } from '@retainer/shared';
+import { AGENT_RUNTIME_LIMITS } from '@retainer/shared';
 import { handle } from './handle.js';
 
 async function main() {
@@ -6,7 +6,7 @@ async function main() {
   let bytes = 0;
   for await (const chunk of process.stdin) {
     bytes += chunk.length;
-    if (bytes > JOB_RUNTIME_LIMITS.requestBytes)
+    if (bytes > AGENT_RUNTIME_LIMITS.requestBytes)
       return { status: 'failed', code: 'invalid_invocation' };
     chunks.push(chunk);
   }

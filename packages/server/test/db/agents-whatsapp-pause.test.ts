@@ -1,9 +1,9 @@
 import { randomUUID } from 'node:crypto';
 import { afterEach, describe, expect, it } from 'vitest';
+import { routeJobDelivery } from '../../src/assignment-runtime/delivery.js';
+import { scheduleUnread } from '../../src/assignment-runtime/state.js';
+import { setAgentWake } from '../../src/assignment-runtime/wake.js';
 import { inWorkspace } from '../../src/db/tx.js';
-import { routeJobDelivery } from '../../src/job-runtime/delivery.js';
-import { scheduleUnread } from '../../src/job-runtime/state.js';
-import { setAgentWake } from '../../src/job-runtime/wake.js';
 import { AgentWorker } from '../../src/worker/agents.js';
 import { newPhone, whatsappWorld } from '../helpers/agent-whatsapp.js';
 import { required } from '../helpers/agents.js';
@@ -33,18 +33,18 @@ async function world() {
   /** The person wrote this many seconds ago, once for each. */
   async function wrote(...ago: number[]) {
     for (const _ of ago) await w.write(from, 'Hello');
-    const id = required((await w.jobs(agent.id))[0]).id;
+    const id = required((await w.assignments(agent.id))[0]).id;
     const rows = await w.inbox(id);
     for (const [index, seconds] of ago.entries())
-      await db.owner`update job_inbox set received_at=clock_timestamp()-${`${seconds} seconds`}::interval
-        where job_id=${id} and seq=${required(rows.at(index - ago.length)).seq}::bigint`;
+      await db.owner`update assignment_inbox set received_at=clock_timestamp()-${`${seconds} seconds`}::interval
+        where assignment_id=${id} and seq=${required(rows.at(index - ago.length)).seq}::bigint`;
     // As if they had arrived then.
     await inWorkspace(w.sql, w.workspaceId, (tx) =>
       scheduleUnread(tx, { workspace_id: w.workspaceId, id }),
     );
     return id;
   }
-  const runs = (id: string) => db.owner`select 1 from job_runs where job_id=${id}`;
+  const runs = (id: string) => db.owner`select 1 from assignment_runs where assignment_id=${id}`;
   return { ...w, from, agentId: agent.id, delivered, worker, wrote, runs };
 }
 const near = (seconds: number) => ({
@@ -99,9 +99,9 @@ describe('the pause', () => {
     const w = await world();
     const id = await w.wrote(1);
     expect(await w.worker().passOver(w.workspaceId)).toBe(0);
-    await db.owner`update job_inbox set received_at=received_at-interval '10 seconds'
-      where job_id=${id}`;
-    await db.owner`update jobs set next_run_at=next_run_at-interval '10 seconds' where id=${id}`;
+    await db.owner`update assignment_inbox set received_at=received_at-interval '10 seconds'
+      where assignment_id=${id}`;
+    await db.owner`update assignments set next_run_at=next_run_at-interval '10 seconds' where id=${id}`;
     expect(await w.worker().passOver(w.workspaceId)).toBe(1);
   });
 
@@ -117,7 +117,7 @@ describe('the pause', () => {
   it('applies to a message that came after the last look of a run that then failed', async () => {
     const w = await world();
     const id = await w.wrote(20);
-    await db.owner`update jobs set next_run_at=clock_timestamp() where id=${id}`;
+    await db.owner`update assignments set next_run_at=clock_timestamp() where id=${id}`;
     const session = required(await w.claim(id));
     await session.open();
     const woken: unknown[] = [];
@@ -127,8 +127,10 @@ describe('the pause', () => {
     expect(await w.claim(id)).toBeUndefined();
     woken.length = 0;
     await w.engine.fail(session.lease, 'run_no_ending');
-    const [message] = await db.owner<{ run_id: string | null }[]>`select run_id from job_inbox
-      where job_id=${id} order by seq desc limit 1`;
+    const [message] = await db.owner<
+      { run_id: string | null }[]
+    >`select run_id from assignment_inbox
+      where assignment_id=${id} order by seq desc limit 1`;
     expect(message?.run_id).toBeNull();
     expect(woken).toContainEqual([w.workspaceId, id]);
     expectNear(await w.engine.pause(w.workspaceId, id), 4);
@@ -137,7 +139,7 @@ describe('the pause', () => {
   it('applies to a message that came once a run settled', async () => {
     const w = await world();
     const id = await w.wrote(20);
-    await db.owner`update jobs set next_run_at=clock_timestamp() where id=${id}`;
+    await db.owner`update assignments set next_run_at=clock_timestamp() where id=${id}`;
     const session = required(await w.claim(id));
     await session.open();
     const saved = await session.save({
@@ -191,8 +193,8 @@ describe('a routine beside a chat', () => {
     await w.write(w.from, 'Thanks');
     expect(await w.engine.pause(w.workspaceId, id)).toBeNull();
     expect(await w.claim(id)).toBeDefined();
-    const [left] = await db.owner<{ kind: string }[]>`select kind from job_inbox
-      where job_id=${id} and handled_at is null and run_id is null`;
+    const [left] = await db.owner<{ kind: string }[]>`select kind from assignment_inbox
+      where assignment_id=${id} and handled_at is null and run_id is null`;
     expect(left).toEqual({ kind: 'message' });
   });
 });
@@ -202,19 +204,19 @@ describe('a chat past the workspace’s limit of live runs', () => {
     const w = await world();
     const ids: string[] = [];
     for (let i = 0; i < 5; i++) await w.write(newPhone(), 'Hello');
-    for (const job of await w.jobs(w.agentId)) ids.push(job.id);
+    for (const job of await w.assignments(w.agentId)) ids.push(job.id);
     expect(ids).toHaveLength(5);
-    await db.owner`update job_inbox set received_at=received_at-interval '1 minute'
-      where job_id=any(${ids}::uuid[])`;
-    await db.owner`update jobs set next_run_at=clock_timestamp() where id=any(${ids}::uuid[])`;
+    await db.owner`update assignment_inbox set received_at=received_at-interval '1 minute'
+      where assignment_id=any(${ids}::uuid[])`;
+    await db.owner`update assignments set next_run_at=clock_timestamp() where id=any(${ids}::uuid[])`;
     expect(await w.worker().passOver(w.workspaceId)).toBe(4);
-    const [held] = await db.owner<{ job_id: string; id: string; fence: string }[]>`
-      select job_id,id,fence::text from job_runs where job_id=any(${ids}::uuid[]) limit 1`;
+    const [held] = await db.owner<{ assignment_id: string; id: string; fence: string }[]>`
+      select assignment_id,id,fence::text from assignment_runs where assignment_id=any(${ids}::uuid[]) limit 1`;
     const woken: (string | undefined)[] = [];
     setAgentWake(async (_workspace, assignment) => void woken.push(assignment));
     const run = required(held);
     await w.engine.fail(
-      { workspaceId: w.workspaceId, jobId: run.job_id, runId: run.id, fence: run.fence },
+      { workspaceId: w.workspaceId, jobId: run.assignment_id, runId: run.id, fence: run.fence },
       'run_no_ending',
     );
     expect(woken.length).toBeGreaterThan(0);

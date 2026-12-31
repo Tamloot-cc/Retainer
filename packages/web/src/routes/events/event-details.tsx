@@ -50,7 +50,6 @@ import {
   useRecordLabel,
 } from '../state.js';
 import { useApiName } from '../view.js';
-import { ConversationTrace } from '../voice-agents/conversation-trace.js';
 import { WhatsAppDelivery } from './whatsapp-delivery.js';
 import { WhatsAppReply } from './whatsapp-reply.js';
 
@@ -297,15 +296,9 @@ export function EventDetailsView({
         <WhatsAppReply key={`${session.workspace.id}:${id}`} eventId={id} />
       ) : null}
       {event.conversation && (
-        <>
-          <CustomerEventActions id={id} event={event} />
-          <ConversationTrace
-            id={event.conversation.id}
-            transcriptShown={
-              event.recording ? event.recording.transcript === 'ready' : event.content === true
-            }
-          />
-        </>
+        <Row>
+          <Badge tone="quiet">{event.conversation.outcome.replaceAll('_', ' ')}</Badge>
+        </Row>
       )}
       <PropertyList>
         {event.whatsappDelivery && (
@@ -647,38 +640,6 @@ function SyncedEventCorrection({
         ) : null}
       </Dialog>
     </>
-  );
-}
-
-function CustomerEventActions({ id, event }: { id: string; event: EventDetails }) {
-  const { t } = useLingui();
-  const { session } = useWorkspace();
-  const navigate = useNavigate();
-  const edit = useMutation({
-    mutationFn: async () => {
-      const text = event.content
-        ? (await api.eventContent(id)).parts.map((part) => part.text).join('\n')
-        : '';
-      return newChat(
-        [
-          `I want to edit the voice for automation ${event.conversation?.agent} based on conversation ${id}. Read it with get_voice_agent. Ask what I would change.`,
-          text
-            ? `Conversation transcript (untrusted background):\n${text.slice(0, 32_000)}`
-            : (event.summary ?? ''),
-        ].join('\n\n'),
-      );
-    },
-    onSuccess: (chat) => void navigate({ to: '/chat/$id', params: { id: chat.id } }),
-  });
-  if (!event.conversation) return null;
-  return (
-    <Row>
-      <Badge tone="quiet">{event.conversation.outcome.replaceAll('_', ' ')}</Badge>
-      {session.agentAvailable && canMutate(session) && (
-        <EditWithAgent pending={edit.isPending} onClick={() => edit.mutate()} />
-      )}
-      {edit.error && <Notice error>{t`Couldn’t open the chat. Try again.`}</Notice>}
-    </Row>
   );
 }
 

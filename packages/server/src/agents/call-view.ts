@@ -13,11 +13,11 @@ import type { Tx } from '../db/tx.js';
 export type AgentCallRow = {
   id: string;
   workspace_id: string;
-  plan_id: string | null;
-  plan_version_id: string | null;
+  agent_id: string | null;
+  agent_version_id: string | null;
   run_id: string | null;
-  job_id: string | null;
-  job_action_id: string | null;
+  assignment_id: string | null;
+  assignment_action_id: string | null;
   from_number_id: string;
   caller_number: string | null;
   direction: 'inbound' | 'outbound';
@@ -38,10 +38,8 @@ export type AgentCallRow = {
   event_id: string | null;
 };
 
-/** Tells an agent's call from a voice agent's. Both are kept in one table until step 5. */
-export const isAgentCall = (tx: Tx, of: Fragment = tx``) =>
-  tx`(${of}channel='voice' and ${of}agent_id is null and ${of}preview_by is null
-    and ${of}from_number_id is not null)`;
+/** A real call starts or ends on a workspace number. */
+export const isAgentCall = (tx: Tx, of: Fragment = tx``) => tx`${of}from_number_id is not null`;
 
 type CallRow = {
   id: string;
@@ -51,14 +49,14 @@ type CallRow = {
   outcome: CustomerOutcome | null;
   event_id: string | null;
   run_id: string | null;
-  job_action_id: string | null;
+  assignment_action_id: string | null;
   since: Date;
 };
 
 const callRows = (tx: Tx, workspaceId: string, jobId: string, which: Fragment) =>
   tx<CallRow[]>`select c.id,c.direction,c.caller_number as person,c.status,c.outcome,c.event_id,
-      c.run_id,c.job_action_id,coalesce(c.started_at,c.created_at) as since
-    from customer_conversations c where c.workspace_id=${workspaceId} and c.job_id=${jobId}
+      c.run_id,c.assignment_action_id,coalesce(c.started_at,c.created_at) as since
+    from customer_conversations c where c.workspace_id=${workspaceId} and c.assignment_id=${jobId}
       and ${isAgentCall(tx, tx`c.`)} and ${which}`;
 
 export const callView = ({
@@ -82,12 +80,14 @@ export async function callsOf(tx: Tx, workspaceId: string, jobId: string, ids: r
         tx,
         workspaceId,
         jobId,
-        tx`(c.run_id=any(${[...ids]}::uuid[]) or c.job_action_id=any(${[...ids]}::uuid[]))`,
+        tx`(c.run_id=any(${[...ids]}::uuid[]) or c.assignment_action_id=any(${[...ids]}::uuid[]))`,
       )
     : [];
   return new Map(
     rows.flatMap((row) =>
-      [row.run_id, row.job_action_id].flatMap((id) => (id ? [[id, callView(row)] as const] : [])),
+      [row.run_id, row.assignment_action_id].flatMap((id) =>
+        id ? [[id, callView(row)] as const] : [],
+      ),
     ),
   );
 }
@@ -98,7 +98,7 @@ export async function liveCall(tx: Tx, workspaceId: string, jobId: string) {
     tx,
     workspaceId,
     jobId,
-    tx`exists(select 1 from job_runs line where line.id=c.run_id and line.state='leased')`,
+    tx`exists(select 1 from assignment_runs line where line.id=c.run_id and line.state='leased')`,
   );
   return (
     row && {

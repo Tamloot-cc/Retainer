@@ -25,22 +25,22 @@ import { AgentRuntime } from '../../src/agents/runtime.js';
 import { Agents } from '../../src/agents/service.js';
 import { AgentTriggers } from '../../src/agents/triggers.js';
 import type { AgentWhatsApp } from '../../src/agents/whatsapp-send.js';
+import { AssignmentEngine } from '../../src/assignment-runtime/engine.js';
+import {
+  type AssignmentLease,
+  type JobAccountBinding,
+  type JobAction,
+  type JobActionOutcome,
+  jobThreadAccount,
+} from '../../src/assignment-runtime/types.js';
 import type { Caller } from '../../src/caller.js';
 import { RUNTIME_ROLE, type Sql } from '../../src/db/client.js';
 import { inWorkspace } from '../../src/db/tx.js';
 import { AppError } from '../../src/errors.js';
-import { JobEngine } from '../../src/job-runtime/engine.js';
-import {
-  type JobAccountBinding,
-  type JobAction,
-  type JobActionOutcome,
-  type JobLease,
-  jobThreadAccount,
-} from '../../src/job-runtime/types.js';
 import { agentToolHost } from '../../src/mcp/agent-tools.js';
 import { logEventFor } from '../../src/memory/service.js';
 import { normalizeEmail } from '../../src/records/derive.js';
-import { claimedMessageThread } from '../../src/sources/job-messages.js';
+import { claimedMessageThread } from '../../src/sources/assignment-messages.js';
 import type { TestDatabase } from './db.js';
 import { addMember, type TestMember, workspaceWithMembers } from './members.js';
 
@@ -256,7 +256,7 @@ export type RunResult = {
   ended: AgentRunSettlement;
   turns: ModelTurn[];
   load: AgentRunLoad;
-  lease: JobLease;
+  lease: AssignmentLease;
 };
 
 type Results = Record<string, unknown> & { error?: { code: string } & Record<string, unknown> };
@@ -334,7 +334,7 @@ export async function agentWorld(
   const extensions = options.extensions?.(sql);
   const bind = bindAgentAccounts(mailboxes, extensions);
   const calls = options.calls?.(sql, bind);
-  const engine = new JobEngine(sql, 'agents-test-ending-secret-0123456789', {
+  const engine = new AssignmentEngine(sql, {
     bindMailbox: bind,
     rules: jobRules,
   });
@@ -396,7 +396,7 @@ export async function agentWorld(
     number = 1;
     turns: ModelTurn[] = [];
     load!: AgentRunLoad;
-    constructor(readonly lease: JobLease) {}
+    constructor(readonly lease: AssignmentLease) {}
 
     /** Opens the run. Returns how it ended if the model is not asked. */
     async open(): Promise<AgentRunSettlement | undefined> {
@@ -451,7 +451,7 @@ export async function agentWorld(
   }
 
   async function claim(assignmentId: string) {
-    const claimed = await engine.claim(workspaceId, assignmentId, 'agent');
+    const claimed = await engine.claim(workspaceId, assignmentId);
     return claimed ? new Session(claimed.lease) : undefined;
   }
 
@@ -467,7 +467,7 @@ export async function agentWorld(
     let ended = await session.open();
     for (const next of script) {
       if (ended) {
-        const [failed] = await owner`select failure_code from job_runs
+        const [failed] = await owner`select failure_code from assignment_runs
           where id=${session.lease.runId}`;
         throw new Error(
           `the run ended (${ended.state}) before the script did: ${JSON.stringify(failed)}`,
@@ -540,12 +540,12 @@ export async function agentWorld(
 
   const inbox = (assignmentId: string) =>
     owner<{ seq: string; kind: string; payload: Record<string, unknown>; consumed: boolean }[]>`
-      select seq::text,kind,payload,handled_at is not null as consumed from job_inbox
-      where job_id=${assignmentId} order by seq`;
+      select seq::text,kind,payload,handled_at is not null as consumed from assignment_inbox
+      where assignment_id=${assignmentId} order by seq`;
   const actions = (assignmentId: string) =>
     owner<
       JobAction[]
-    >`select * from job_actions where job_id=${assignmentId} order by created_at,id`;
+    >`select * from assignment_actions where assignment_id=${assignmentId} order by created_at,id`;
   const job = async (assignmentId: string) =>
     required(
       (
@@ -558,7 +558,7 @@ export async function agentWorld(
             state_reason: string | null;
             notes: { text?: string };
           }[]
-        >`select state,send_count,runs_started,next_run_at,state_reason,notes from jobs where id=${assignmentId}`
+        >`select state,send_count,runs_started,next_run_at,state_reason,notes from assignments where id=${assignmentId}`
       )[0],
     );
 
