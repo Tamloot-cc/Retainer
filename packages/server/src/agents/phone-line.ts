@@ -217,7 +217,14 @@ export class PhoneLine {
     key: string,
     input: unknown,
   ): Promise<CustomerActionResult> {
-    const lease = await this.withToken(id, token, leaseOf, false);
+    const lease = await this.withToken(
+      id,
+      token,
+      async (tx, row) => (row.hangup_reason ? null : leaseOf(tx, row)),
+      false,
+    );
+    // Nobody is there to hear it: a mailbox answered, or the assignment was stopped.
+    if (!lease) return { outcome: 'refused', reason: 'The call is ending.' };
     try {
       return await this.runtime.onTheLine(lease, { key, tool, input });
     } catch (error) {

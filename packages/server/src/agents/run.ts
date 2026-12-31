@@ -229,7 +229,12 @@ export class AgentRun {
     const call = last.calls.find(({ tool }) => isEndingTool(tool));
     // Refused when it was first looked at. The model has been, or will be, asked again.
     if (call?.status === 'failed') return;
-    if (call?.kind === 'call' && call.dispatch_state !== 'reserved') return this.called(last);
+    if (call?.kind === 'call' && call.dispatch_state !== 'reserved') {
+      // Asked again while Twilio is answering: only its answer says whether a phone rings.
+      const dialed =
+        dispatchState(call, this.lease) === 'in_flight' ? await this.awaited(call) : call;
+      return dialed.status === 'failed' ? undefined : this.called(last);
+    }
     const read = (await this.events()).at(-1)?.seq ?? '0';
     const refusal: EndingRefusal | null =
       BigInt(last.inbox_seq) < BigInt(read)

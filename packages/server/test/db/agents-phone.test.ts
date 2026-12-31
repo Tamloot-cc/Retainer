@@ -115,9 +115,14 @@ describe('a call an agent places', () => {
 
   it('hangs up on a mailbox and keeps nothing of it', async () => {
     const w = await phoneWorld(db);
-    const { id } = await w.dialed();
+    const { id } = await w.dialed({ definition: w.calling({ tools: ['upsert_record'] }) });
     const speaker = await w.pickUp().claim();
     expect((await w.detect('machine_start')).status).toBe(204);
+    // The stream may go on for a moment, but nothing is done on it any more.
+    expect(
+      await speaker.act('upsert_record', { object: 'task', values: { title: 'Heard a beep' } }),
+    ).toMatchObject({ outcome: 'refused' });
+    expect(await w.actions(id)).toHaveLength(1);
     expect(w.twilio.ended).toEqual([w.twilio.placed[0]?.sid]);
     expect((await speaker.finish()).outcome).toBe('voicemail');
     expect(await w.callEvents(id)).toMatchObject([
@@ -141,6 +146,52 @@ describe('a call an agent places', () => {
     expect(await w.callEvents(id)).toEqual([]);
     expect(await w.onCall(id)).toBe(false);
   });
+
+  it.each(['refuse', 'accept'] as const)(
+    'is asked for twice while Twilio decides to %s it',
+    async (mode) => {
+      const w = await phoneWorld(db);
+      const id = await w.start((await w.agent(w.calling())).id);
+      const session = required(await w.claim(id));
+      await session.open();
+      const saved = await session.save(callTo(newPhone()));
+      if (saved.ended) throw new Error('not saved');
+      const { actionId } = required(saved.calls[0]);
+      let answer = () => {};
+      const asked = new Promise<void>((resolve) => {
+        w.twilio.gate = () => {
+          resolve();
+          return new Promise<void>((go) => {
+            answer = go;
+          });
+        };
+      });
+      w.twilio.mode = mode;
+      const first = w.runtime.carry(session.lease, actionId);
+      await asked;
+      const again = w.runtime.carry(session.lease, actionId);
+      // Long enough for the second to have looked at it.
+      await new Promise((resolve) => setTimeout(resolve, 700));
+      expect((await w.job(id)).state).toBe('running');
+      answer();
+      const both = await Promise.allSettled([first, again]);
+      expect(w.twilio.requests).toBe(1);
+      if (mode === 'accept') {
+        // One settles the run. The other hears that, or that the run is over.
+        expect(both.some((one) => one.status === 'fulfilled' && one.value.ended)).toBe(true);
+        for (const one of both)
+          if (one.status === 'rejected') expect(one.reason).toMatchObject({ code: 'stale_lease' });
+        expect((await w.job(id)).state).toBe('waiting');
+        return;
+      }
+      // Both are told, and the run goes on to the model.
+      for (const one of both)
+        expect(one.status === 'fulfilled' && one.value).toMatchObject({
+          output: { error: { code: 'twilio_21211' } },
+        });
+      expect((await w.job(id)).state).toBe('running');
+    },
+  );
 
   it('is proved by its stream when the answer of Twilio was lost', async () => {
     const w = await phoneWorld(db);
