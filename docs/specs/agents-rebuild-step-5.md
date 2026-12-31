@@ -303,7 +303,7 @@ and Jobs activity from `retrieval/activity.ts`. Keep `whatsapp-channel/`,
 | `runner` | `job`, `job-preview`, `job-sandbox`, `job-types`, `explicit-any`, `member-me`, `api-error`, their `handle.ts` branches and bundled files; `loadMain` in `sandbox-ipc` and `typeCheck` in `sandbox-compiler`, which load a plan's `main` | `index.ts` entry point, `agent`, `agent-sandbox`, `sandbox-*` |
 | `agent` | `customer.ts` and its routes | `assignment.ts`, the chat, tasks |
 | `voice` | `browser-server.ts`, preview and public paths | The phone transport |
-| `web` | `routes/{jobs,voice-agents,automations}`, their chat cards and briefing items | Move `failure`, `segments`, `channel`, shared parts of `jobs/{decision,plain}` to `ui/`. Keep `routes/agents` and move `agent-changes` to Review |
+| `web` | `routes/{jobs,voice-agents,automations}`, their chat cards and briefing items | Move `failure`, `segments`, `channel`, shared parts of `jobs/{decision,plain}` and `jobs/dialog` to `ui/`. Keep `routes/agents` and move `agent-changes` to Review |
 | `sdk`, `cli`, `mcp` | §9 | |
 
 Remove tests and fixtures for deleted features. Replace the `recordWrite` port

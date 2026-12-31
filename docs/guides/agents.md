@@ -43,6 +43,13 @@ those that need someone first, its conversations on every channel, and its setup
 how it reaches people, what it may do and its earlier versions. Turn it on, pause it, give it a
 task and answer its questions there. Questions for you are also on Home.
 
+## Start it from a record
+
+An agent can put a button on the records of one type, such as **Start follow-up** on a person.
+Pressing it opens a box with what the agent will do, and you can change the text before you
+start. A record has one live assignment of that button. Press it again while the work is going
+and your text can go to the agent as a message.
+
 ## The mailbox
 
 An agent has the workspace's Resend Inbox, or no email. A workspace Admin installs the
