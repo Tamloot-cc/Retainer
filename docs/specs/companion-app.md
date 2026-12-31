@@ -451,6 +451,13 @@ call give the workspace two events, as recording.md §5.4 describes.
   connection was lost, and notes stopped". If the call is still on when the
   network returns and the SDK detects it again, the app counts down again,
   and the meeting becomes two events.
+- **A start waits for the server.** While the server does not answer, has an
+  error or cannot be reached, the app says "Can't reach Retainer. Trying
+  again…" and repeats the start call every few seconds with the same ID. It
+  stops when the server accepts or refuses, the detected call closes, the
+  computer sleeps or the member cancels. Nothing is recorded while it waits.
+- **An error message can be dismissed**, unless it is about signing in or
+  carries its own action.
 - **A crash or a forced quit** loses what the SDK had not sent yet. The
   server's periodic check finds the recording (recording.md §14.2).
 
@@ -1072,17 +1079,18 @@ app has one capture, in one of five states:
 | ----------------------------------------- | ---------------------------------------- | ----------------------------------------- | --------------------------- | ------------------------------- | ------------------------------- |
 | A call is detected                        | The checks of §5.1, then → counting down | Nothing: shown in Now                     | Notice: another call        | Notice: another call            | Waits for the end, then as idle |
 | Its title or address arrives              | A held call is checked again (§12.4)     | The notice is updated; a held call → idle | Kept for the start call     | Saved; matched once more (§5.3) | Saved                           |
-| The SDK says the call closed              | The hold's clock starts (§12.4)          | → idle, and the notice closes             | Nothing                     | Nothing: the SDK ends it        | Nothing                         |
+| The SDK says the call closed              | The hold's clock starts (§12.4)          | → idle, and the notice closes             | → idle, if waiting (§5.5)   | Nothing: the SDK ends it        | Nothing                         |
 | The countdown ends, or Start now          | —                                        | → starting                                | —                           | —                               | —                               |
 | Skip                                      | Not offered                              | Hold, → idle                              | Not offered                 | Not offered                     | Not offered                     |
 | The SDK says recording started            | Ignored                                  | Ignored                                   | → recording                 | Ignored                         | Ignored                         |
 | The SDK says recording ended              | Ignored                                  | Ignored                                   | Discard, → idle             | → idle                          | → idle                          |
 | The SDK fails, or its helper exits        | The SDK is started again                 | → idle; the SDK is started again          | Discard, → idle             | → idle, with a notice           | → idle                          |
-| The server refuses or is out of reach     | —                                        | —                                         | → idle, with the reason     | —                               | —                               |
+| The server refuses                        | —                                        | —                                         | → idle, with the reason     | —                               | —                               |
+| The server is out of reach                | —                                        | —                                         | Keeps trying                | —                               | —                               |
 | Stop                                      | Not offered                              | Not offered                               | Not offered                 | Hold, → stopping                | Not offered                     |
 | Discard                                   | Not offered                              | Not offered                               | Noted; discard when settled | Discard owed, hold, → stopping  | Not offered                     |
 | Take notes, in Now or on a call           | → starting                               | → starting                                | Not offered                 | Not offered                     | Not offered                     |
-| The network is lost                       | Nothing                                  | Nothing                                   | As "out of reach"           | The SDK ends it after 2 minutes | Nothing                         |
+| The network is lost                       | Nothing                                  | → idle, and the notice closes             | As "out of reach"           | The SDK ends it after 2 minutes | Nothing                         |
 | The server refuses the app's token        | Asks to sign in again                    | → idle, asks to sign in                   | → idle, asks to sign in     | Goes on; asks to sign in        | Nothing                         |
 | Recording turned off, or app too old      | Found at the next start                  | Found by the start call                   | → idle, with the reason     | Goes on to its end              | Nothing                         |
 | The computer goes to sleep                | Nothing                                  | → idle                                    | Discard, → idle             | → stopping                      | Nothing                         |
@@ -1117,8 +1125,8 @@ app has one capture, in one of five states:
   attention".
 - **Starting** includes preparing a manual source, waiting on the server,
   then waiting for the SDK's first event. Before SDK dispatch, cancellation
-  frees the local capture and reconciles any late server reservation. After
-  dispatch, Stop keeps ownership until the SDK ends or its helper exits.
+  frees the local capture and reconciles any late server reservation. The wait
+  for the server has no deadline (§5.5). After dispatch, Stop keeps ownership until the SDK ends or its helper exits.
   A matching start while stopping is recorded and Stop is sent again.
 - **On sign-out or quit**, the journal flush waits on an in-flight
   reservation before sending its discard. A failed request leaves the
