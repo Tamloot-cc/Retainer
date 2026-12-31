@@ -141,9 +141,9 @@ agent's own among them, so the trigger filters on `medium`.
 | Issue | |
 | --- | --- |
 | #566 item 3: a run out of model answers is retried twice | **In.** It fails without a retry |
-| #566 item 2: work that reaches its cost limit ends with nobody told | **Out.** The clinic's limit is set from the cost the evals measure, with room. The issue stays open |
+| #566 item 2: work that reaches its cost limit ends with nobody told | One last answer for handover, then member attention on failure |
 | #566 item 6, the mailbox poll; #568, where a finish is saved | **Out.** Neither changes with the switch |
-| #504, a schema change that breaks an agent | **Out**, reworded for agents. A stop rule that cannot be read still counts as a match (`agents/rules.ts`): nothing is sent, and live work ends as stopped |
+| #504, a schema change that breaks an agent | Checked at proposal and approval. A broken stop rule holds work for repair |
 
 ## 5. The clinic's agent and its evals
 

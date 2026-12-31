@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { readFile } from 'node:fs/promises';
 import type { AgentTrigger } from '@retainer/shared';
 import { describe, expect, it, vi } from 'vitest';
 import { inWorkspace } from '../../src/db/tx.js';
@@ -590,6 +591,57 @@ describe.concurrent('a routine', () => {
     };
   };
 
+  it('saves a budget question before running a queued routine', async () => {
+    const w = await world();
+    const agent = await w.codeAgent(routine(task('Ready')), {
+      triggers: [w.trigger()],
+      limits: { days: 30, runs: 20, sends: 5, modelUsd: 0.005 },
+    });
+    w.work();
+    const id = await w.start(agent.id, { about: w.dana, key: 'record' });
+    const session = required(await w.claim(id));
+    await session.open();
+    await session.answer(call('notes_update', { notes: 'One' }));
+    await session.answer(call('notes_update', { notes: 'Two' }));
+    await w.book(agent.id);
+    await session.answer(call('ask', { question: 'Please take over?' }));
+    await w.runs(id);
+    expect((await w.agents.getAssignment(w.caller, id)).questionsForYou).toMatchObject([
+      { question: 'Please take over?' },
+    ]);
+  }, 60000);
+
+  it.each([2, 20])(
+    'respects the last run behind a budget hold with %i runs',
+    async (runs) => {
+      const w = await world();
+      const agent = await w.codeAgent(routine(task('Ready')), {
+        triggers: [w.trigger()],
+        limits: { days: 30, runs, sends: 5, modelUsd: 0.005 },
+      });
+      w.work();
+      const id = await w.start(agent.id, { about: w.dana, key: 'record' });
+      const session = required(await w.claim(id));
+      await session.open();
+      await session.answer(call('notes_update', { notes: 'One' }));
+      await session.answer(call('notes_update', { notes: 'Two' }));
+
+      await session.answer(call('ask', { question: 'Please take over?' }));
+      await say(w, id);
+      await w.runs(id);
+      expect(await w.claim(id)).toBeUndefined();
+      expect(await w.book(agent.id)).toBe(id);
+      await w.runs(id);
+      if (runs > 2) {
+        expect(await w.lastRun(id)).toMatchObject({ model_answers: 0 });
+        await w.runs(id);
+      }
+      expect(await w.job(id)).toMatchObject({ state_reason: 'model_budget' });
+      expect(await w.claim(id)).toBeUndefined();
+    },
+    60000,
+  );
+
   it('ends an assignment whose finish only a later run could settle', async () => {
     const w = await world();
     const agent = await w.codeAgent(routine(task('Mine')), { triggers: [w.trigger()] });
@@ -621,6 +673,20 @@ describe.concurrent('a routine', () => {
     await w.book(agent.id);
     await first.answer(finish());
     expect(await w.runs(id)).toMatchObject({ state: 'waiting' });
+    expect(
+      (await w.owner`select model_finish from jobs where id=${id}`)[0]?.model_finish,
+    ).toMatchObject({ outcome: expect.any(String) });
+    // The same assignment across a deploy, after the model settled and before the routine finishes.
+    await w.owner`update jobs set model_finish=null where id=${id}`;
+    await w.owner.unsafe(
+      await readFile(
+        new URL('../../drizzle/0345_backfill_assignment_finish.sql', import.meta.url),
+        'utf8',
+      ),
+    );
+    expect(
+      (await w.owner`select model_finish from jobs where id=${id}`)[0]?.model_finish,
+    ).toMatchObject({ outcome: expect.any(String) });
     // The routine is called again in an hour. Until then a member takes it up once more.
     await say(w, id);
     const session = required(await w.claim(id));
@@ -633,6 +699,9 @@ describe.concurrent('a routine', () => {
       where job_id=${id} and effect_class='send'`;
     await w.owner`update job_threads set created_at=created_at-interval '1 day' where job_id=${id}`;
     await (await endsLater(w, session, id, call('wait', { for: 'reply', note: 'For Dana.' })))();
+    expect(
+      (await w.owner`select model_finish from jobs where id=${id}`)[0]?.model_finish,
+    ).toBeNull();
     await wake(w, id);
     expect(await w.runs(id)).toMatchObject({ state: 'waiting' });
   }, 60_000);

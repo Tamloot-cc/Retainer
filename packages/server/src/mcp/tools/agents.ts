@@ -271,7 +271,7 @@ export function registerAgentTools(server: McpServer, agents: Agents, caller: Ca
     'stop_assignment',
     {
       description:
-        'End an assignment now. A run in progress sends nothing more. It cannot be started again. To hold all of an agent’s work for a while, pause the agent instead.',
+        'End a live assignment now. For an expired model_budget or invalid_stop_rule assignment, acknowledge that you took over and clear it from attention. A run in progress sends nothing more. It cannot be started again. To hold all of an agent’s work for a while, pause the agent instead.',
       inputSchema: assignment,
       annotations: { ...ends, idempotentHint: true },
     },

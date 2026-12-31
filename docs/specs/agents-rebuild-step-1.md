@@ -114,8 +114,12 @@ the new names.
 the token counts the agent role reports and the model proxy's prices.
 Charge once per saved answer, recovered answers included. When an
 assignment's runs sum past `limits.modelUsd`, the saved calls are finished,
-the next model request is refused with `limit_reached` and the assignment
-expires. An answer lost before it was saved can cost money that is not
+then one answer is reserved on the assignment for handover. It counts in
+the run's limit. Ask opens a member question and finish saves the outcome.
+A failed handover expires with model_budget in the recipient's attention list.
+The member clears the notice with stop_assignment after taking over. An ask
+keeps its question and unread deliveries until the budget is raised or the work ends.
+An answer lost before it was saved can cost money that is not
 counted.
 
 Rules the schema and the core must hold, each with a test (§11):

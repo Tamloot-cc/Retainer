@@ -2409,6 +2409,27 @@
       "when": 1798730424941,
       "tag": "0343_conversation_summary",
       "breakpoints": true
+    },
+    {
+      "idx": 344,
+      "version": "7",
+      "when": 1798734486105,
+      "tag": "0344_assignment_finish",
+      "breakpoints": true
+    },
+    {
+      "idx": 345,
+      "version": "7",
+      "when": 1798734489807,
+      "tag": "0345_backfill_assignment_finish",
+      "breakpoints": true
+    },
+    {
+      "idx": 346,
+      "version": "7",
+      "when": 1798734493661,
+      "tag": "0346_assignment_attention",
+      "breakpoints": true
     }
   ]
 }

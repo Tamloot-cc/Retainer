@@ -95,14 +95,24 @@ export async function sendRefusal(
   lease: JobLease,
   checks: JobRules | undefined,
   { checkGap = true }: { checkGap?: boolean } = {},
-): Promise<'stop_rule' | Date | null> {
+): Promise<'stop_rule' | 'invalid_stop_rule' | Date | null> {
   const [job] = await tx<
-    { plan_id: string; focus_record_id: string | null; rules: JobPlanRules | null }[]
+    {
+      plan_kind: string;
+      plan_id: string;
+      focus_record_id: string | null;
+      rules: JobPlanRules | null;
+    }[]
   >`
-    select j.plan_id,j.focus_record_id,v.rules from jobs j join job_plan_versions v
+    select j.plan_kind,j.plan_id,j.focus_record_id,v.rules from jobs j join job_plan_versions v
       on v.workspace_id=j.workspace_id and v.id=j.version_id
     where j.workspace_id=${lease.workspaceId} and j.id=${lease.jobId}`;
   if (!job?.focus_record_id || !job.rules) return null;
+  if (
+    job.plan_kind === 'agent' &&
+    (await checks?.invalidStop(tx, lease.workspaceId, job.rules, job.focus_record_id))
+  )
+    return 'invalid_stop_rule';
   if (checks && (await checks.stopMatches(tx, lease.workspaceId, job.rules, job.focus_record_id)))
     return 'stop_rule';
   if (!checkGap || !job.rules.sendGapHours) return null;

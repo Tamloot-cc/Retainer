@@ -714,3 +714,7 @@ Product choices:
 | 14 | **Dropping the family fence.** Two unrelated patients share a workspace, and the agent answers outsiders. A review argued to keep the fence as an optional runtime rule on context and tools | Drop it, by principle 3. Add "a stranger asks about another patient" to the clinic's eval in step 5. If it fails, bring the fence back as one declared rule (§8), not as a tool check |
 
 The numbers in items 6 and 7 are starting values, not measurements.
+
+## Assignment reliability
+
+Live agents block schema changes that newly invalidate their stop rule, record action, trigger filters or watched fields. Paused agents warn. Repair a held assignment by saving a valid version. The model gets one final answer at its cost limit. The responsible member sees failed handovers and invalid stop rules in attention "mine".

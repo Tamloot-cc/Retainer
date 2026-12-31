@@ -864,6 +864,178 @@ describe('limits', () => {
     expect((await w.agents.getAssignment(w.caller, other)).state).toBe('expired');
   });
 
+  it('keeps an unreadable stop rule for repair and resumes on the corrected version', async () => {
+    const w = await agentWorld(db);
+    const schema = await inWorkspace(w.sql, w.workspaceId, (tx) => getSchema(tx, w.workspaceId));
+    const type = required(schema.objectsByName.get('person'));
+    const key = required(type.fieldsByName.get('jobTitle')).key;
+    const definition = w.definition({
+      stop: { objectTypeId: type.id, filter: { [key]: { eq: 'Stop' } } },
+    });
+    const agent = await w.agent(definition);
+    const id = await w.start(agent.id, { about: await dana(w) });
+    await w.owner`update job_plan_versions set rules=jsonb_set(rules,'{stopWhen,filter}','{"retired":{"eq":"x"}}') where plan_id=${agent.id}`;
+    expect(await w.claim(id)).toBeUndefined();
+    expect(await w.agents.getAssignment(w.caller, id)).toMatchObject({
+      state: 'waiting',
+      reason: 'invalid_stop_rule',
+    });
+    await w.agents.saveVersion(w.caller, agent.id, { definition });
+    await w.run(id, [finish('Recovered')]);
+    expect((await w.agents.getAssignment(w.caller, id)).state).toBe('done');
+  });
+
+  it.each(['refused', 'failed', 'late', 'raised', 'answer cap'] as const)(
+    'keeps a delivery across a %s handover',
+    async (mode) => {
+      const w = await agentWorld(db);
+      const agent = await w.agent({ limits: { days: 30, runs: 20, sends: 5, modelUsd: 0.005 } });
+      const id = await w.start(agent.id);
+      const session = required(await w.claim(id));
+      await session.open();
+      await session.answer(call('notes_update', { notes: 'One' }));
+      if (mode === 'answer cap')
+        await w.owner`update job_runs set model_answers=${RUN_ANSWERS - 1} where id=${session.lease.runId}`;
+      else await session.answer(call('notes_update', { notes: 'Two' }));
+      const save = async () => {
+        const saved = await session.save(call('ask', { question: 'Take over?' }));
+        if (saved.ended) throw new Error('missing handover');
+        return saved;
+      };
+      const saved = mode === 'refused' ? await save() : null;
+      await w.agents.messageAssignment(w.caller, id, {
+        text: 'An extra delivery.',
+        idempotencyKey: 'mid-handover',
+      });
+      if (mode === 'raised')
+        await w.agents.saveVersion(w.caller, agent.id, { definition: w.definition() });
+      if (mode === 'answer cap') {
+        expect(await session.answer(call('notes_update', { notes: 'Last' }))).toMatchObject({
+          state: 'waiting',
+        });
+      } else if (saved) {
+        await w.runtime.carry(session.lease, required(saved.calls[0]).actionId);
+        expect((await w.runtime.next(session.lease, session.seq)).ended).toMatchObject({
+          state: 'waiting',
+        });
+      } else if (mode === 'failed') {
+        expect((await w.engine.fail(session.lease, 'model_failed')).state).toBe('waiting');
+      } else {
+        const result = await w.engine.settle(session.lease, {
+          ending: { kind: 'finish', outcome: 'Complete' },
+          notes: {},
+          log: 'Done',
+          changed: true,
+        });
+        expect(result.state).toBe('waiting');
+      }
+      expect((await w.agents.listAssignments(w.caller, { attention: 'mine' })).items).toMatchObject(
+        [{ id, reason: 'model_budget' }],
+      );
+      if (mode !== 'raised')
+        await w.agents.saveVersion(w.caller, agent.id, { definition: w.definition() });
+      const resumed = await w.run(id, [finish('Read')]);
+      expect(resumed.turns[0]?.context).toContain('An extra delivery.');
+    },
+  );
+
+  it('hands a question to the member and can resume after a budget increase', async () => {
+    const w = await agentWorld(db);
+    const agent = await w.agent({ limits: { days: 30, runs: 2, sends: 5, modelUsd: 0.005 } });
+    const id = await w.start(agent.id);
+    await w.run(id, [
+      call('notes_update', { notes: 'One' }),
+      call('notes_update', { notes: 'Two' }),
+      call('ask', { question: 'Please take over?' }),
+    ]);
+    const question = required((await w.agents.getAssignment(w.caller, id)).questionsForYou[0]);
+    await w.agents.messageAssignment(w.caller, id, {
+      text: 'An update before the question is answered.',
+      idempotencyKey: 'late-budget',
+    });
+    await w.run(id, []);
+    expect((await w.agents.getAssignment(w.caller, id)).questionsForYou).toMatchObject([
+      { id: question.id },
+    ]);
+    await w.agents.answer(w.caller, id, question.id, { text: 'Continue' });
+    await w.run(id, []);
+    expect((await w.agents.getAssignment(w.caller, id)).reason).toBe('model_budget');
+    await w.agents.saveVersion(w.caller, agent.id, { definition: w.definition() });
+    expect((await w.run(id, [finish('Complete')])).ended.state).toBe('done');
+  });
+
+  it('settles a saved handover after losing the worker without buying a fourth answer', async () => {
+    const w = await agentWorld(db);
+    const agent = await w.agent({ limits: { days: 30, runs: 20, sends: 5, modelUsd: 0.005 } });
+    const id = await w.start(agent.id);
+    const session = required(await w.claim(id));
+    await session.open();
+    await session.answer(call('notes_update', { notes: 'One' }));
+    await session.answer(call('notes_update', { notes: 'Two' }));
+    await session.save(finish('Reached a conclusion'));
+    await w.owner`update job_runs set lease_until=clock_timestamp()-interval '1 minute',effects_until=clock_timestamp()-interval '2 minutes' where id=${session.lease.runId}`;
+    expect((await w.run(id, [])).ended.state).toBe('done');
+    expect((await w.agents.getAssignment(w.caller, id)).outcome).toBe('Reached a conclusion');
+  });
+
+  it('keeps a failed last answer visible without retrying the model', async () => {
+    const w = await agentWorld(db);
+    const agent = await w.agent({ limits: { days: 30, runs: 20, sends: 5, modelUsd: 0.005 } });
+    const id = await w.start(agent.id);
+    const session = required(await w.claim(id));
+    await session.open();
+    await session.answer(call('notes_update', { notes: 'One' }));
+    await session.answer(call('notes_update', { notes: 'Two' }));
+    expect(await w.engine.fail(session.lease, 'model_failed')).toMatchObject({
+      state: 'expired',
+      retrying: false,
+    });
+    expect((await w.agents.listAssignments(w.caller, { attention: 'mine' })).items).toMatchObject([
+      { id, reason: 'model_budget' },
+    ]);
+    expect(await w.agents.stop(w.caller, id)).toMatchObject({
+      state: 'expired',
+      reason: 'model_budget',
+      flags: { failing: false },
+    });
+    expect((await w.agents.listAssignments(w.caller, { attention: 'mine' })).items).toHaveLength(0);
+    expect(await w.claim(id)).toBeUndefined();
+  });
+
+  it('shows the member a budget failure when the last allowed answer spent the budget', async () => {
+    const w = await agentWorld(db);
+    const agent = await w.agent({ limits: { days: 30, runs: 20, sends: 5, modelUsd: 0.005 } });
+    const id = await w.start(agent.id);
+    const session = required(await w.claim(id));
+    await session.open();
+    await w.owner`update job_runs set model_answers=${RUN_ANSWERS - 1},model_usd=0.003 where id=${session.lease.runId}`;
+    expect(await session.answer(call('notes_update', { notes: 'Last answer' }))).toMatchObject({
+      state: 'expired',
+    });
+    const detail = await w.agents.getAssignment(w.caller, id);
+    expect(detail).toMatchObject({
+      reason: 'model_budget',
+      flags: { failing: true },
+      actions: expect.arrayContaining(['stop']),
+    });
+    expect((await w.agents.listAssignments(w.caller, { attention: 'mine' })).items).toMatchObject([
+      { id },
+    ]);
+  });
+
+  it('allows a final outcome at the model limit', async () => {
+    const w = await agentWorld(db);
+    const agent = await w.agent({ limits: { days: 30, runs: 20, sends: 5, modelUsd: 0.005 } });
+    const id = await w.start(agent.id);
+    const result = await w.run(id, [
+      call('notes_update', { notes: 'One' }),
+      call('notes_update', { notes: 'Two' }),
+      finish('Complete'),
+    ]);
+    expect(result.ended.state).toBe('done');
+    expect((await w.agents.getAssignment(w.caller, id)).outcome).toBe('Complete');
+  });
+
   it('ends the assignment when the model has cost its limit', async () => {
     const w = await agentWorld(db);
     // One answer of the scripted model costs $0.003.
@@ -872,12 +1044,19 @@ describe('limits', () => {
     const session = required(await w.claim(id));
     await session.open();
     expect(await session.answer(call('notes_update', { notes: 'One.' }))).toBeUndefined();
-    // The second answer passes the limit. Its send is carried out, then the model is not asked again.
-    expect(await session.answer(send('Last one'))).toEqual({ state: 'expired', retrying: false });
+    // The second answer passes the limit. Its send is carried out, then one answer remains for handover.
+    expect(await session.answer(send('Last one'))).toBeUndefined();
+    expect(await session.answer(call('notes_update', { notes: 'Still here' }))).toEqual({
+      state: 'expired',
+      retrying: false,
+    });
     expect(w.mail.accepted.map((mail) => mail.body)).toEqual(['Last one']);
     const detail = await w.agents.getAssignment(w.caller, id);
-    expect(detail).toMatchObject({ state: 'expired', reason: 'limit_reached' });
-    expect(detail.limits.modelUsdUsed).toBeCloseTo(0.006, 6);
+    expect(detail).toMatchObject({ state: 'expired', reason: 'model_budget' });
+    expect((await w.agents.listAssignments(w.caller, { attention: 'mine' })).items).toContainEqual(
+      expect.objectContaining({ id, reason: 'model_budget' }),
+    );
+    expect(detail.limits.modelUsdUsed).toBeCloseTo(0.009, 6);
     expect(await w.claim(id)).toBeUndefined();
   });
 });
@@ -1045,6 +1224,27 @@ describe('continuity', () => {
         return finish();
       },
     ]);
+  });
+
+  it('reserves the first answer of a long thread for handover instead of a summary', async () => {
+    const w = await agentWorld(db);
+    const agent = await w.agent({ limits: { days: 30, runs: 20, sends: 5, modelUsd: 0.005 } });
+    const { id, threadId } = await withThread(w, agent.id);
+    for (let i = 0; i < 90; i++)
+      w.mail.incoming.push({
+        threadId,
+        eventId: randomUUID(),
+        from: 'reply@example.test',
+        at: new Date(Date.now() - (90 - i) * 86400000),
+        title: 'Report',
+        text: 'Follow up. '.repeat(180),
+      });
+    await w.deliver({ threadId, from: DANA, text: 'Can you check again?' });
+    const session = required(await w.claim(id));
+    await session.open();
+    expect(session.load).not.toHaveProperty('compact');
+    expect(session.turns[0]?.context).toContain('model budget');
+    expect((await session.answer(finish('Handed over')))?.state).toBe('done');
   });
 
   it.each([true, false])(

@@ -56,7 +56,7 @@ it('keeps pre-CLI grants, API keys and workspace data live across migration', as
       null::uuid as active_version_id, null::text as status, null::text as kind where false`;
     await db.owner`create view job_plan_versions as select null::uuid as workspace_id,
       null::uuid as plan_id, null::uuid as id, null::timestamptz as approved_at,
-      null::timestamptz as withdrawn_at where false`;
+      null::timestamptz as withdrawn_at, null::text as name, null::jsonb as definition where false`;
     await db.owner`create view job_triggers as select null::uuid as workspace_id,
       null::uuid as plan_id, null::uuid as id, null::text as key_mode, null::jsonb as source_spec,
       null::text as status, null::text as source_kind where false`;

@@ -156,14 +156,9 @@ async function over(
 > {
   // The run that reads what was said on the phone decides.
   if (await isOnCall(tx, jobId)) return { kind: 'wait', for: 'call' };
-  const [model] = await tx<{ finished: boolean; at: string; outcome: string | null }[]>`
-    select reported_ending->>'kind'='finish' as finished,finished_at::text as at,
-      reported_ending->>'outcome' as outcome from job_runs r
-    where workspace_id=${workspaceId} and job_id=${jobId} and kind='run' and state='settled'
-      and not exists(select 1 from job_inbox i where i.workspace_id=r.workspace_id
-        and i.run_id=r.id and i.payload ? 'routine')
-    order by number desc limit 1`;
-  const finish = model?.finished ? model : undefined;
+  const [row] = await tx<{ model_finish: { at: string; outcome: string } | null }[]>`
+    select model_finish from jobs where workspace_id=${workspaceId} and id=${jobId}`;
+  const finish = row?.model_finish;
   const since = finish ? tx`and created_at>${finish.at}::timestamptz` : tx``;
   const [kept] = await tx<{ watch: boolean; answer: boolean; reply: boolean }[]>`select
     exists(select 1 from job_watches where workspace_id=${workspaceId} and job_id=${jobId}
@@ -245,7 +240,7 @@ export async function runRoutine(
     settle(
       lease: JobLease,
       report: JobReport,
-      options?: { testEnding?: JobInput },
+      options?: { routine?: boolean; testEnding?: JobInput },
     ): Promise<JobSettlement>;
     failHandled(lease: JobLease, code: string, message: string): Promise<JobSettlement>;
   },
@@ -275,7 +270,7 @@ export async function runRoutine(
         );
       return { whole: all, testEnding };
     });
-    return engine.settle(lease, whole, testEnding ? { testEnding } : {});
+    return engine.settle(lease, whole, { routine: true, ...(testEnding && { testEnding }) });
   };
   if (call.status === 'done' || call.status === 'failed')
     // Several of its steps may have been settled. This run answers for all of them.

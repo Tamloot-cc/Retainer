@@ -203,7 +203,11 @@ async function activeTarget(tx: Tx, workspaceId: string, job: JobView) {
   if (job.plan_kind === 'one_off' || job.test) return undefined;
   // An assignment first finishes what failed runs decided, on the version they decided it for.
   // One a trigger started still acts for the active version's member meanwhile (step 2 §8.1).
-  if (job.plan_kind === 'agent' && (await hasDecisionsToRecover(tx, workspaceId, job.id))) {
+  if (
+    job.plan_kind === 'agent' &&
+    job.state_reason !== 'invalid_stop_rule' &&
+    (await hasDecisionsToRecover(tx, workspaceId, job.id))
+  ) {
     if (!startedByTrigger(job)) return undefined;
     const [kept] = await tx<JobVersion[]>`select v.*,a.member_user_id from job_plans p
       join job_plan_versions a on a.workspace_id=p.workspace_id and a.id=p.active_version_id
@@ -221,9 +225,69 @@ async function activeTarget(tx: Tx, workspaceId: string, job: JobView) {
   return version;
 }
 
-/** Whether no other run can follow a failed one: a test has one, and so has a job past its time. */
+/** Whether this run holds the last answer the model gets once its budget is spent. */
+const isHandover = (job: JobView, run: JobRun) => job.handover?.runId === run.id;
+// A worker may recover a saved answer. A lost request must never buy another one.
+const handoverPending = (job: JobView, run: JobRun) =>
+  isHandover(job, run) && run.model_answers < (job.handover?.number ?? 0);
+
+// Settlement and worker loss must agree about which events the last answer read.
+// With no saved answer the inbox held at claim was part of the request, but
+// events delivered since then still need a reader. Never hold beyond the last day.
+async function holdAtBudget(
+  tx: Tx,
+  job: JobView,
+  run: JobRun,
+  ending?: JobReport['ending'],
+  late?: Awaited<ReturnType<typeof unclaimedDelivery>>,
+) {
+  if (job.test || run.final_reason === 'time_limit') return false;
+  // A routine can run on its own: honor the model's outcome or member question first.
+  if (late?.routines && ending && ending.kind !== 'wait') return false;
+  if (!job.handover) return hasUnclaimedDelivery(tx, job);
+  if (!isHandover(job, run)) return true;
+  if (handoverPending(job, run)) return hasUnclaimedDelivery(tx, job);
+  const [unread] = await tx`select 1 from job_inbox i where i.workspace_id=${job.workspace_id}
+    and i.job_id=${job.id} and i.handled_at is null
+    and i.seq>coalesce((select d.inbox_seq from job_decisions d
+      where d.workspace_id=i.workspace_id and d.run_id=${run.id}
+        and d.number=${job.handover?.number ?? 0}),0) limit 1`;
+  return !!unread;
+}
+
+/** Whether no other run can follow a failed one: after a test's, a handover, or the job's time. */
 const endsWithRun = async (tx: Tx, job: JobView, run: JobRun) =>
-  !!job.test || (run.final_reason === 'time_limit' && !(await keptByCall(tx, job)));
+  !!job.test ||
+  ((isHandover(job, run) || run.final_reason === 'time_limit') && !(await keptByCall(tx, job)));
+
+// Both holds give back all unread deliveries. Publishing a fixed rule or a
+// higher budget wakes the assignment. A version already published is due now.
+async function holdWork(tx: Tx, job: JobView, reason: 'invalid_stop_rule' | 'model_budget') {
+  const held = await fenceJobRun(tx, job, reason);
+  if (held) {
+    await returnDeliveries(tx, held);
+    if (reason === 'invalid_stop_rule' && handoverPending(job, held))
+      await tx`update jobs set handover=null where id=${job.id}`;
+  }
+  if (job.test) return closeJob(tx, job, 'expired', reason);
+  const [plan] =
+    await tx`select active_version_id from job_plans where workspace_id=${job.workspace_id} and id=${job.plan_id}`;
+
+  const routineWaiting =
+    !held?.final_reason &&
+    reason === 'model_budget' &&
+    (
+      await tx`select 1 from job_inbox
+    where workspace_id=${job.workspace_id} and job_id=${job.id} and handled_at is null
+    and run_id is null and payload ? 'routine' limit 1`
+    ).length > 0;
+  return flagJob(tx, job, reason, {
+    failures: job.failure_streak,
+    retryAt:
+      routineWaiting || plan?.active_version_id !== job.version_id ? await jobClock(tx) : null,
+    newsAt: null,
+  });
+}
 
 export class JobEngine {
   private readonly concurrency: number;
@@ -246,6 +310,16 @@ export class JobEngine {
   ) {
     if (!this.rules || !job.focus_record_id || !version.rules?.stopWhen) return false;
     return this.rules.stopMatches(tx, workspaceId, version.rules, job.focus_record_id);
+  }
+
+  private async invalidStop(
+    tx: Tx,
+    workspaceId: string,
+    job: JobView,
+    version: Pick<JobVersion, 'rules'>,
+  ) {
+    if (!this.rules || job.plan_kind !== 'agent') return false;
+    return this.rules.invalidStop(tx, workspaceId, version.rules, job.focus_record_id);
   }
 
   /**
@@ -427,6 +501,15 @@ export class JobEngine {
       JobVersion[]
     >`select * from job_plan_versions where workspace_id=${workspaceId} and id=${versionId}`;
     if (!version) throw new Error('missing pinned job version');
+    if (await this.invalidStop(tx, workspaceId, job, version)) {
+      await holdWork(tx, job, 'invalid_stop_rule');
+      return null;
+    }
+    if (job.state_reason === 'invalid_stop_rule') {
+      await tx`update jobs set ${noError(tx)} where id=${jobId}`;
+      job.state_reason = null;
+      job.failing_since = null;
+    }
     if (await this.stopMatches(tx, workspaceId, job, version)) {
       if (firstStart && missedStart(job, await jobClock(tx))) return null;
       await closeJob(tx, job, 'stopped', 'stop_rule');
@@ -444,6 +527,16 @@ export class JobEngine {
       job.final_due_at ? deadline : shifted(deadline, REPORT_GRACE_MS),
     );
     if (effectsUntil <= now) return null;
+    if (
+      run &&
+      handoverPending(job, run) &&
+      run.state === 'leased' &&
+      run.lease_until &&
+      run.lease_until <= now
+    ) {
+      await this.endFailedRun(tx, job, run, 'lease_expired');
+      return null;
+    }
     if (run) {
       const resumingPause = run.failure_code === 'plan_paused';
       const spent = !resumingPause && run.attempt >= MAX_ATTEMPTS;
@@ -474,7 +567,14 @@ export class JobEngine {
         where workspace_id=${workspaceId} and job_id=${jobId} and handled_at is null and run_id is null
         order by job_inbox.seq`;
       // The run past the limit is there to read a call, not for a routine that waited longer.
-      const pending = claimable(waiting, !!job.final_due_at || used >= job.limits.maxRuns);
+      const last = !!job.final_due_at || used >= job.limits.maxRuns;
+      // A held model delivery must not starve deterministic routines.
+      const routine =
+        !last &&
+        !finalReason &&
+        job.state_reason === 'model_budget' &&
+        waiting.find((item) => item.routine);
+      const pending = routine ? [routine] : claimable(waiting, last);
       if (!pending.length) {
         // Nothing to run, so nothing left to retry: access is back, or the work was withdrawn.
         await tx`update jobs set next_run_at=null,${noError(tx)} where id=${jobId}`;
@@ -656,6 +756,14 @@ export class JobEngine {
       await closeMissedStart(tx, job);
       return 1;
     }
+    if (
+      job.state_reason === 'invalid_stop_rule' &&
+      job.expires_at <= now &&
+      !(await activeTarget(tx, workspaceId, job))
+    ) {
+      await closeJob(tx, job, 'expired', 'invalid_stop_rule');
+      return 1;
+    }
     if (job.final_due_at) {
       const [finalRun] = await tx<
         Pick<JobRun, 'retry_until'>[]
@@ -817,6 +925,7 @@ export class JobEngine {
     wakes = true,
   ): Promise<JobSettlement> {
     return inWorkspace(this.sql, lease.workspaceId, async (tx) => {
+      await lockSchemaShared(tx, lease.workspaceId);
       const settlement = await end(tx);
       const job = wakes && (await lockJob(tx, lease.workspaceId, lease.jobId));
       if (job) await wakeWaiting(tx, job);
@@ -832,7 +941,12 @@ export class JobEngine {
   async settle(
     lease: JobLease,
     raw: JobReport,
-    options: { questionRecipient?: string; testEnding?: JobInput } = {},
+    options: {
+      budgetSpent?: boolean;
+      routine?: boolean;
+      questionRecipient?: string;
+      testEnding?: JobInput;
+    } = {},
   ): Promise<JobSettlement> {
     const parsed = reportSchema.safeParse(raw);
     if (!parsed.success || Buffer.byteLength(JSON.stringify(raw)) > 65536)
@@ -857,22 +971,32 @@ export class JobEngine {
         if (!(error instanceof AppError) || error.status !== 422) throw error;
         return this.failAttempt(tx, job, run, now, error.code);
       }
+      const rules = await runRules(tx, lease, run, job);
+      if (await this.invalidStop(tx, lease.workspaceId, job, rules)) {
+        const state = await holdWork(tx, job, 'invalid_stop_rule');
+        return { jobId: job.id, runId: run.id, state, retrying: false };
+      }
       const late = await unclaimedDelivery(tx, job);
+      const handover = options.budgetSpent || isHandover(job, run);
+      if (handover && (await holdAtBudget(tx, job, run, ending, late))) {
+        const state = await holdWork(tx, job, 'model_budget');
+        return { jobId: job.id, runId: run.id, state, retrying: false };
+      }
       // A call can come in between the last look at the ending and here. What is said on it
       // is the assignment's, so it neither closes nor asks anybody before the call is over.
       const live = await isOnCall(tx, job.id);
       if (live && ending.kind !== 'wait')
         throw new AppError(409, 'call_in_progress', 'the assignment is on a call');
       let state: JobState = 'waiting';
-      if (job.test) state = 'done';
-      else if (live) state = 'waiting';
+      if (live) state = 'waiting';
+      else if (options.budgetSpent) state = 'expired';
+      else if (job.test) state = 'done';
       else if (ending.kind === 'finish' && !late) state = 'done';
+      else if (handover && ending.kind === 'finish' && late?.routines) state = 'running';
+      else if (handover && ending.kind !== 'ask') state = 'expired';
       else if (run.final_reason && !(await keptByCall(tx, job))) state = 'expired';
       // A send this run was refused by the stop rule ends the job when the run ends (§10.1).
-      else if (
-        await this.stopMatches(tx, lease.workspaceId, job, await runRules(tx, lease, run, job))
-      )
-        state = 'stopped';
+      else if (await this.stopMatches(tx, lease.workspaceId, job, rules)) state = 'stopped';
       else if (late) state = 'running';
       else if (ending.kind === 'ask') state = 'needs_you';
       else if (ending.kind === 'wait') {
@@ -880,11 +1004,20 @@ export class JobEngine {
           await tx`select 1 from job_questions where job_id=${job.id} and closed_at is null`;
         if (question) state = 'needs_you';
       }
+      if (job.test && state === 'expired') {
+        await closeJob(tx, job, 'expired', 'model_budget');
+        return { jobId: job.id, runId: run.id, state: 'stopped', retrying: false };
+      }
       const result = { jobId: job.id, runId: run.id, state, retrying: false };
       await abandonDispatches(tx, run);
       await tx`update job_runs set state='settled',lease_until=null,effects_until=null,finished_at=${now},reported_ending=${tx.json(jsonValue(ending))},
         report_hash=${hash},settlement_result=${tx.json(jsonValue(result))},log_line=${report.log},changed=${report.changed} where id=${run.id}`;
       await tx`update job_inbox set handled_at=${now} where run_id=${run.id} and handled_at is null`;
+      if (job.plan_kind === 'agent' && !options.routine) {
+        const finish =
+          ending.kind === 'finish' ? { at: now.toISOString(), outcome: ending.outcome } : null;
+        await tx`update jobs set model_finish=${finish ? tx.json(finish) : null} where id=${job.id}`;
+      }
       await tx`update jobs set notes=${tx.json(jsonValue(report.notes))},${noError(tx)}
         where id=${job.id}`;
       if (job.test)
@@ -894,13 +1027,13 @@ export class JobEngine {
         await tx`update job_plans set failed_streak=0 where workspace_id=${lease.workspaceId}
           and id=${job.plan_id} and failed_streak<>0`;
       if (state === 'done' || state === 'expired' || state === 'stopped') {
-        await closeJob(
-          tx,
-          job,
-          state,
-          state === 'expired' ? run.final_reason : state === 'stopped' ? 'stop_rule' : null,
-          ending.kind === 'finish' && state === 'done' ? ending.outcome : null,
-        );
+        const reasons = {
+          done: null,
+          expired: handover ? 'model_budget' : run.final_reason,
+          stopped: 'stop_rule',
+        };
+        const outcome = ending.kind === 'finish' && state === 'done' ? ending.outcome : null;
+        await closeJob(tx, job, state, reasons[state], outcome);
         return result;
       }
       // It finished, and only a routine that waited its turn keeps it: what it had set is over.
@@ -970,6 +1103,10 @@ export class JobEngine {
     return this.ending(lease, async (tx) => {
       const { job, run, held, now } = await this.leaseRows(tx, lease);
       this.ensureSettleable(job, run, held, now);
+      if (isHandover(job, run) && (await holdAtBudget(tx, job, run))) {
+        const state = await holdWork(tx, job, 'model_budget');
+        return { jobId: job.id, runId: run.id, state, retrying: false };
+      }
       await abandonDispatches(tx, run);
       await tx`update job_runs set state='failed',lease_until=null,effects_until=null,
         failure_code=${code},log_line=${message.slice(0, 1000)},finished_at=${now} where id=${run.id}`;
@@ -996,7 +1133,12 @@ export class JobEngine {
     now: Date,
     code: string,
   ): Promise<JobSettlement> {
-    if (!job.test && run.attempt < MAX_ATTEMPTS && run.retry_until > now) {
+    if (
+      !job.test &&
+      !handoverPending(job, run) &&
+      run.attempt < MAX_ATTEMPTS &&
+      run.retry_until > now
+    ) {
       await abandonDispatches(tx, run);
       await tx`update job_runs set state='retry_due',lease_until=null,effects_until=null,available_at=${now},failure_code=${code} where id=${run.id}`;
       return { jobId: job.id, runId: run.id, state: 'running', retrying: true };
@@ -1025,6 +1167,10 @@ export class JobEngine {
     run: JobRun,
     code: string,
   ): Promise<JobSettlement> {
+    if (isHandover(job, run) && (await holdAtBudget(tx, job, run))) {
+      const state = await holdWork(tx, job, 'model_budget');
+      return { jobId: job.id, runId: run.id, state, retrying: false };
+    }
     await abandonDispatches(tx, run);
     await tx`update job_runs set state='failed',lease_until=null,effects_until=null,failure_code=${code},finished_at=clock_timestamp() where id=${run.id}`;
     if (job.failure_streak === 0) await this.countPlanFailure(tx, job);

@@ -257,6 +257,8 @@ export type JobDelivery = {
   cause_depth: number;
 };
 export type JobView = {
+  /** The one answer the model still gets once its budget is spent. */
+  handover: { runId: string; number: number } | null;
   id: string;
   workspace_id: string;
   plan_id: string;
@@ -386,6 +388,13 @@ export type JobSettlement = { jobId: string; runId: string; state: JobState; ret
  * compiler lives above this layer, so callers pass it in.
  */
 export type JobRules = {
+  /** Whether the stop rule no longer compiles. An agent then holds its work for repair. */
+  invalidStop(
+    tx: Tx,
+    workspaceId: string,
+    rules: JobPlanRules | null,
+    focusRecordId: string | null,
+  ): Promise<boolean>;
   /** Whether the focus matches the stop rule. A rule that no longer compiles matches. */
   stopMatches(
     tx: Tx,
@@ -423,6 +432,7 @@ export type JobActionRequest = {
  */
 export const SEND_REFUSALS = [
   'effect_unresolved',
+  'invalid_stop_rule',
   'stop_rule',
   'send_gap',
   'channel_off',

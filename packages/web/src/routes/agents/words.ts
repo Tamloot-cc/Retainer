@@ -72,6 +72,8 @@ export function nextText(
 }
 
 const reasonWords: Record<string, MessageDescriptor> = {
+  invalid_stop_rule: msg`Fix the agent’s stop rule to resume this work.`,
+  model_budget: msg`The model budget ran out. Check the conversation and take over.`,
   stop_rule: msg`Its record matches the stop rule.`,
   person_stopped: msg`Stopped on request.`,
   agent_archived: msg`Its agent was archived.`,
@@ -90,6 +92,10 @@ export function reasonText(
   { state, reason }: Pick<AssignmentSummary, 'state' | 'reason'>,
   i18n: I18n = englishI18n(),
 ) {
+  if (reason === 'invalid_stop_rule' && state === 'expired')
+    return t(
+      i18n,
+    )`The work expired while its stop rule was broken. Check the conversation and take over.`;
   const known = reason ? reasonWords[reason] : undefined;
   if (known) return i18n._(known);
   return reason && isLiveAssignment({ state })

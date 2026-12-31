@@ -682,3 +682,7 @@ Three earlier runs did not get there, and changed the product:
 
 Ask before changing §2, the rules of §6.3, §8.1 or §8.2, or anything the plan
 decided.
+
+## Assignment reliability
+
+Settlement stores the latest model finish and its time on the assignment, clearing both on another model ending. Routines read it and leave it intact. Activation checks the current schema under its shared lock. Schema changes hold the exclusive lock and report newly broken references before proposal and again on approval.

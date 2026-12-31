@@ -41,6 +41,17 @@ const asks = (tx: Tx, member: string | null) => tx`exists(select 1 from job_ques
   where q.workspace_id=j.workspace_id and q.job_id=j.id and q.closed_at is null
     and q.recipient_user_id=${member})`;
 
+/** Whether the member has something to do: an open question, or work only a person can go on with. */
+const needsAttention = (
+  tx: Tx,
+  member: string | null,
+) => tx`((${isLive(tx)} and ${asks(tx, member)})
+  or (((j.state_reason in ('invalid_stop_rule','model_budget') and j.ended_at is null) or j.takeover_needed_at is not null)
+    and j.authority->>'questionRecipientUserId'=${member}))`;
+
+/** Whether its last run failed, or its budget ran out before it handed over. */
+const isFailing = (tx: Tx) => tx`(j.failing_since is not null or j.takeover_needed_at is not null)`;
+
 export type AgentCounts = {
   work: number;
   routines: number;
@@ -54,14 +65,14 @@ export type AgentCounts = {
 export const agentCounts = (tx: Tx, member: string | null) => tx`left join lateral (
     select count(*) filter (where x.live and not x.routine)::int as work,
       count(*) filter (where x.live and x.routine)::int as routines,
-      count(*) filter (where x.live and x.failing)::int as failing,
+      count(*) filter (where x.failing)::int as failing,
       count(*) filter (where x.asks)::int as questions,
       count(*) filter (where x.lost)::int as unknown,
       (select count(*)::int from job_triggers t where t.workspace_id=p.workspace_id
         and t.plan_id=p.id and t.status='blocked') as blocked
-    from (select ${isLive(tx)} as live,j.failing_since is not null as failing,
+    from (select ${isLive(tx)} as live,${isFailing(tx)} as failing,
         case when ${isLive(tx)} then ${isRoutine(tx)} else false end as routine,
-        case when ${isLive(tx)} then ${asks(tx, member)} else false end as asks,
+        ${needsAttention(tx, member)} as asks,
         ${hasUnknown(tx)} as lost
       from jobs j where j.workspace_id=p.workspace_id and j.plan_id=p.id and j.test is null) x
   ) counts on true`;
@@ -79,6 +90,7 @@ export type AssignmentRow = {
   about_label: string | null;
   state: AssignmentSummary['state'];
   state_reason: string | null;
+  takeover_needed_at: Date | null;
   outcome: string | null;
   started_by: AssignmentSummary['startedBy'];
   started_at: Date;
@@ -127,9 +139,9 @@ function rows(tx: Tx, workspaceId: string, where: Fragment, limit: number) {
       order by j.started_at desc,j.id desc limit ${limit})
     select j.id,j.plan_id,v.name as agent_name,j.input->>'goal' as goal,
       j.input->>'instructions' as instructions,j.focus_record_id,r.label as about_label,j.state,
-      j.state_reason,j.outcome,j.started_by,j.started_at,j.ended_at,j.expires_at,
+      j.state_reason,j.takeover_needed_at,j.outcome,j.started_by,j.started_at,j.ended_at,j.expires_at,
       j.notes,j.conversation_summary,j.call_brief,j.send_count,j.version_id,own.number as version_number,j.stamp,j.test,
-      j.failing_since is not null as failing,${isRoutine(tx)} as routine,
+      ${isFailing(tx)} as failing,${isRoutine(tx)} as routine,
       ${hasUnknown(tx)} as unknown,question.row as question,last.row as last,
       wake.at as wake_at,wake.reason as wake_reason,line.row as on_call
     from page j join job_plans p on p.workspace_id=j.workspace_id and p.id=j.plan_id
@@ -195,8 +207,8 @@ export async function assignmentPage(
       and ${agent ? tx`j.plan_id=${agent}` : all}
       and ${about ? tx`j.focus_record_id=${about}` : all}
       and ${state ? (state === 'live' ? isLive(tx) : tx`not ${isLive(tx)}`) : all}
-      and ${attention === 'mine' ? tx`${isLive(tx)} and ${asks(tx, member)}` : all}
-      and ${attention === 'failed' ? tx`j.failing_since is not null` : all}
+      and ${attention === 'mine' ? needsAttention(tx, member) : all}
+      and ${attention === 'failed' ? isFailing(tx) : all}
       and ${attention === 'unknown' ? hasUnknown(tx) : all}
       and ${kind ? tx`${isRoutine(tx)}=${kind === 'routine'}` : all}
       and ${after(tx, tx`j.started_at`, tx`j.id`, cursor, true)}`,
@@ -399,6 +411,9 @@ export async function closedQuestions(
 }
 
 const FAILURES: Record<string, string> = {
+  invalid_stop_rule:
+    'The stop rule cannot be checked. Fix the filter and publish the agent to resume.',
+  model_budget: 'The model budget ran out. Check the conversation and take over.',
   stop_rule: 'The record matches the agent’s stop rule, so no run starts.',
   limit_reached: 'The run used up a limit of the agent.',
   person_stopped: 'A member stopped it.',

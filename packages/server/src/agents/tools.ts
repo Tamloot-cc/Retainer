@@ -462,6 +462,7 @@ export async function decideCall(
 const RENAMED: Record<string, string> = {
   job_thread_owned: 'address_owned',
   job_send_limit: 'limit_reached',
+  invalid_stop_rule: 'stopped',
   stop_rule: 'stopped',
   invalid_filter: 'invalid_input',
   validation_error: 'invalid_input',
@@ -478,6 +479,10 @@ const MESSAGES: Record<string, [message: string, fix: string]> = {
   stopped: [
     'The stop rule matches the record this assignment is about.',
     'Send nothing more. End with finish and say why.',
+  ],
+  invalid_stop_rule: [
+    'The stop rule cannot be read.',
+    'Send nothing. Work resumes after the rule is fixed.',
   ],
   send_gap: [
     'The gap this agent keeps between unprompted sends to this person has not passed.',

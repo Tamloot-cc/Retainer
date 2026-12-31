@@ -86,7 +86,13 @@ import { callsOf, liveCall } from './call-view.js';
 import type { AgentCalls } from './calls.js';
 import { builtInCodeTools, checkState, codeTypes, manifestOf } from './code.js';
 import { listConversations, readConversation } from './conversations.js';
-import { checkPhone, checkWhatsApp, conversationType, definitionMailbox } from './definition.js';
+import {
+  checkPhone,
+  checkReferences,
+  checkWhatsApp,
+  conversationType,
+  definitionMailbox,
+} from './definition.js';
 import type { ExtensionTools } from './extension-tools.js';
 import type { Mailboxes } from './mail.js';
 import { createAssignment, lockAbout, versionById } from './start.js';
@@ -712,13 +718,13 @@ export class Agents {
       } else if (!row.active_version_id || checkingFirst(row)) {
         throw unchecked(row);
       } else if (row.status === 'draft') {
-        if (row.definition) await this.checkChannels(tx, ws, row.definition);
+        if (row.definition) await this.checkFits(tx, ws, row.definition);
         await tx`update job_plans set status='active',updated_at=clock_timestamp()
           where workspace_id=${ws} and id=${row.id}`;
         // Its triggers start from now: nothing from before starts work.
         if (row.definition) await syncTriggers(tx, ws, row.id, row.definition, caller.actor);
       } else {
-        if (row.definition) await this.checkChannels(tx, ws, row.definition);
+        if (row.definition) await this.checkFits(tx, ws, row.definition);
         await setPlanPause(tx, ws, row, 'active');
         // What arrived while it was paused is due now.
         wakeAgents(ws);
@@ -729,7 +735,8 @@ export class Agents {
     return agent;
   }
 
-  private async checkChannels(tx: Tx, workspaceId: string, definition: AgentDefinition) {
+  private async checkFits(tx: Tx, workspaceId: string, definition: AgentDefinition) {
+    checkReferences(tx, workspaceId, await getSchema(tx, workspaceId), definition);
     await checkWhatsApp(tx, workspaceId, definition);
     await checkPhone(tx, workspaceId, definition, this.ports);
   }
@@ -1103,7 +1110,13 @@ export class Agents {
       await this.member(tx, caller, 'stop an assignment');
       await lockJobConfiguration(tx, ws);
       const job = await this.assignment(tx, ws, id, true);
-      if (job.state !== 'stopped') {
+      // A member has taken over. Keep the ending and its reason in history.
+      if (
+        job.state === 'expired' &&
+        ['model_budget', 'invalid_stop_rule'].includes(job.state_reason ?? '')
+      ) {
+        await tx`update jobs set takeover_needed_at=null where workspace_id=${ws} and id=${job.id}`;
+      } else if (job.state !== 'stopped') {
         if (!isLiveJob(job.state)) throw ended();
         await closeJob(tx, job, 'stopped', 'person_stopped');
       }
@@ -1193,7 +1206,7 @@ export class Agents {
         actions: acts
           ? [
               ...(live && !row.test ? (['message'] as const) : []),
-              ...(live ? (['stop'] as const) : []),
+              ...(live || row.takeover_needed_at ? (['stop'] as const) : []),
               ...(live && questions.some(({ yours }) => yours) ? (['answer'] as const) : []),
               ...(unknown.length ? (['resolve_action'] as const) : []),
             ]

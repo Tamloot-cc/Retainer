@@ -90,9 +90,15 @@ export async function saveDecision(
   lease: JobLease,
   decision: NewDecision,
 ): Promise<SavedDecision> {
-  await admitJob(tx, lease);
+  const admission = await admitJob(tx, lease);
   const prior = await findDecision(tx, lease, decision.number, decision.hash);
   if (prior) return prior;
+  if (admission.agent && !decision.own) {
+    const [past] = await tx`select 1 from jobs where id=${lease.jobId} and handover is not null
+      and (handover->>'runId'<>${lease.runId} or (handover->>'number')::integer<>${decision.number})`;
+    if (past)
+      throw new AppError(409, 'limit_reached', 'The handover answer has already been saved.');
+  }
   const [run] = await tx<{ answers: number }[]>`update job_runs
     set model_answers=model_answers+${decision.own ? 0 : 1},model_usd=model_usd+${decision.modelUsd ?? 0}::numeric
     where workspace_id=${lease.workspaceId} and id=${lease.runId} returning model_answers as answers`;

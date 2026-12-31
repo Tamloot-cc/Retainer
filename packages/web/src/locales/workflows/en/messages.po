@@ -2850,6 +2850,10 @@ msgstr "Finishing the connection."
 msgid "Fix draft"
 msgstr "Fix draft"
 
+#: src/routes/agents/words.ts
+msgid "Fix the agent’s stop rule to resume this work."
+msgstr "Fix the agent’s stop rule to resume this work."
+
 #: src/routes/automations/one-page.tsx
 msgid "Fix with agent"
 msgstr "Fix with agent"
@@ -3101,6 +3105,10 @@ msgstr "I agree to share qualifying Gmail messages"
 #: src/routes/automations/change.tsx
 msgid "I understand this deletion is permanent."
 msgstr "I understand this deletion is permanent."
+
+#: src/routes/agents/assignment.tsx
+msgid "I’ve taken over"
+msgstr "I’ve taken over"
 
 #: src/routes/automations/setup-tab.tsx
 msgid "If it can’t help"
@@ -6797,6 +6805,10 @@ msgstr "The meeting was imported. Its tasks need a destination."
 msgid "The meeting was imported. Some of its tasks were not."
 msgstr "The meeting was imported. Some of its tasks were not."
 
+#: src/routes/agents/words.ts
+msgid "The model budget ran out. Check the conversation and take over."
+msgstr "The model budget ran out. Check the conversation and take over."
+
 #: src/routes/extensions/run-details.ts
 msgid "The model could not confirm a match."
 msgstr "The model could not confirm a match."
@@ -6904,6 +6916,10 @@ msgstr "The WhatsApp sender is unavailable"
 #: src/routes/jobs/plain.ts
 msgid "The WhatsApp template is unavailable or approval could not be confirmed"
 msgstr "The WhatsApp template is unavailable or approval could not be confirmed"
+
+#: src/routes/agents/words.ts
+msgid "The work expired while its stop rule was broken. Check the conversation and take over."
+msgstr "The work expired while its stop rule was broken. Check the conversation and take over."
 
 #: src/routes/automations/copy.ts
 msgid "Their last runs failed, or they lost access. They keep trying; retry to try again now."

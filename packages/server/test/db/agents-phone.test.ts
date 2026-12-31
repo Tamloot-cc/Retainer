@@ -718,6 +718,23 @@ describe('a call during a run', () => {
     await speaker.finish();
   });
 
+  it('keeps the line open when the last budget answer fails during an incoming call', async () => {
+    const { w, id, to, session } = await during({
+      limits: { days: 30, runs: 20, sends: 5, modelUsd: 0.005 },
+    });
+    await w.owner`update job_runs set model_usd=0.006 where id=${session.lease.runId}`;
+    expect(await session.answer(call('notes_update', { text: 'Take over' }))).toBeUndefined();
+    const speaker = await required(await w.ring(to)).claim();
+    expect(await w.engine.fail(session.lease, 'model_failed')).toMatchObject({
+      state: 'waiting',
+      retrying: false,
+    });
+    await speaker.finish();
+    await w.engine.tick(w.workspaceId);
+    expect((await w.run(id, [])).ended.state).toBe('waiting');
+    expect((await w.job(id)).state_reason).toBe('model_budget');
+  });
+
   it('puts off the retry of a run that failed', async () => {
     const { w, id, to, session } = await during();
     await w.engine.fail(session.lease, 'agent_failed', 'the model did not answer');

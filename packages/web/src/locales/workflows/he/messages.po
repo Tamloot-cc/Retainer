@@ -2850,6 +2850,10 @@ msgstr "משלים את החיבור."
 msgid "Fix draft"
 msgstr "תיקון הטיוטה"
 
+#: src/routes/agents/words.ts
+msgid "Fix the agent’s stop rule to resume this work."
+msgstr "כדי לחדש את העבודה יש לתקן את כלל העצירה של הסוכן."
+
 #: src/routes/automations/one-page.tsx
 msgid "Fix with agent"
 msgstr "תיקון בעזרת הסוכן"
@@ -3101,6 +3105,10 @@ msgstr "אני מסכים לשיתוף הודעות Gmail מתאימות"
 #: src/routes/automations/change.tsx
 msgid "I understand this deletion is permanent."
 msgstr "ברור לי שהמחיקה היא לצמיתות."
+
+#: src/routes/agents/assignment.tsx
+msgid "I’ve taken over"
+msgstr "הטיפול עבר אליי"
 
 #: src/routes/automations/setup-tab.tsx
 msgid "If it can’t help"
@@ -6797,6 +6805,10 @@ msgstr "הפגישה יובאה. למשימות שלה עדיין צריך לב�
 msgid "The meeting was imported. Some of its tasks were not."
 msgstr "הפגישה יובאה, אבל חלק מהמשימות שלה לא."
 
+#: src/routes/agents/words.ts
+msgid "The model budget ran out. Check the conversation and take over."
+msgstr "תקציב המודל נגמר. כדאי לבדוק את השיחה ולהמשיך את הטיפול בעצמך."
+
 #: src/routes/extensions/run-details.ts
 msgid "The model could not confirm a match."
 msgstr "המודל לא הצליח לאשר התאמה."
@@ -6904,6 +6916,10 @@ msgstr "שולח WhatsApp אינו זמין"
 #: src/routes/jobs/plain.ts
 msgid "The WhatsApp template is unavailable or approval could not be confirmed"
 msgstr "תבנית WhatsApp אינה זמינה או שלא ניתן לאשר את אישורה"
+
+#: src/routes/agents/words.ts
+msgid "The work expired while its stop rule was broken. Check the conversation and take over."
+msgstr "זמן העבודה הסתיים כשכלל העצירה לא היה תקין. כדאי לבדוק את השיחה ולהמשיך את הטיפול בעצמך."
 
 #: src/routes/automations/copy.ts
 msgid "Their last runs failed, or they lost access. They keep trying; retry to try again now."

@@ -176,6 +176,7 @@ function Contents({ assignment, agent }: { assignment: AssignmentDetail; agent: 
           writable={can('resolve_action')}
         />
       ))}
+      {!live && can('stop') ? <AcknowledgeBudget id={assignment.id} /> : null}
       {live && (can('message') || can('stop')) ? (
         <Steer assignment={assignment} message={can('message')} stop={can('stop')} />
       ) : null}
@@ -214,6 +215,23 @@ function UsedLimits({ assignment: { limits, versionNumber } }: { assignment: Ass
         t`Model: ${dollars(limits.modelUsdUsed)} of ${dollars(limits.modelUsd)}`,
       ].join(' · ')}
     </p>
+  );
+}
+
+function AcknowledgeBudget({ id }: { id: string }) {
+  const refresh = useRefreshAgents();
+  const clear = useMutation({ mutationFn: () => api.stopAssignment(id), onSettled: refresh });
+  return (
+    <div>
+      <Button touch disabled={clear.isPending} onClick={() => clear.mutate()}>
+        <Trans>I’ve taken over</Trans>
+      </Button>
+      {clear.error ? (
+        <Notice error>
+          <OperationFailure error={clear.error} />
+        </Notice>
+      ) : null}
+    </div>
   );
 }
 
