@@ -54,6 +54,8 @@ describe('receiving', () => {
     expect(prompt).toContain('1. Which day?');
     expect(await requestPrompt()).toBe(prompt);
     expect(await (await w.write(phone, '9', { extra })).text()).toContain('1. Which day?');
+    const third = await w.start(agent.id, { goal: 'Confirm the venue.' });
+    await w.run(third, [call('ask', { question: 'Which venue?' })]);
     const sid = newSid();
     await Promise.all([w.write(phone, '1', { extra, sid }), w.write(phone, '1', { extra, sid })]);
     expect(
@@ -63,12 +65,23 @@ describe('receiving', () => {
     ).toEqual(['Monday']);
     expect(await (await w.write(phone, '2', { extra })).text()).toContain('expired');
     expect((await w.agents.getAssignment(w.caller, second)).openItems.questions).toHaveLength(1);
+    const item = required((await w.agents.getAssignment(w.caller, third)).openItems.questions[0]);
+    await w.agents.answer(w.caller, third, item.id, { text: 'The office' });
     await w.write(phone, '5', { extra });
     expect(
       (await w.inbox(second))
         .filter((row) => row.kind === 'answer')
         .map((row) => row.payload.answer),
     ).toEqual(['5']);
+    const fourth = await w.start(agent.id, { goal: 'Confirm size.' });
+    const fifth = await w.start(agent.id, { goal: 'Confirm colour.' });
+    await w.run(fourth, [call('ask', { question: 'Which size?' })]);
+    await w.run(fifth, [call('ask', { question: 'Which colour?' })]);
+    await w.write(phone, 'Small', { extra });
+    const size = required((await w.agents.getAssignment(w.caller, fourth)).openItems.questions[0]);
+    await w.agents.answer(w.caller, fourth, size.id, { text: 'Large' });
+    expect(await (await w.write(phone, '1', { extra })).text()).toContain('questions changed');
+    expect((await w.agents.getAssignment(w.caller, fifth)).openItems.questions).toHaveLength(1);
   });
 
   it('accepts the recipient once when another member races through the app', async () => {
