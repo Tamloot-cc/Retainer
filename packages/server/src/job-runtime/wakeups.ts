@@ -25,7 +25,8 @@ const wakeupColumns = (tx: Tx) => tx`w.id,w.job_id,w.at,w.reason,
 
 /**
  * `jobs.timer_at` is derived for an assignment: its earliest pending wake-up.
- * The worker's scan and its index read that column, as they do for a job's timer.
+ * The worker's scan and its index read that column, as they do for a job's timer. A test's
+ * wake-ups never come due, so it has none.
  */
 export async function syncTimer(tx: Tx, workspaceId: string, jobId: string) {
   await tx`update jobs j set timer_at=next.at,timer_reason=next.reason,
@@ -36,7 +37,7 @@ export async function syncTimer(tx: Tx, workspaceId: string, jobId: string) {
       (select w.reason from job_wakeups w where w.workspace_id=${workspaceId}
         and w.job_id=${jobId} and w.cancelled_at is null and w.fired_at is null
         order by w.at,w.id limit 1) as reason) next
-    where j.workspace_id=${workspaceId} and j.id=${jobId} and j.ended_at is null
+    where j.workspace_id=${workspaceId} and j.id=${jobId} and j.ended_at is null and j.test is null
       and (j.timer_at is distinct from next.at or j.timer_reason is distinct from next.reason)`;
 }
 

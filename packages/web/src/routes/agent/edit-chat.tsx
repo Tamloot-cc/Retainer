@@ -58,11 +58,15 @@ export function EditWithAgent({ pending, onClick }: { pending: boolean; onClick:
 export function EditChatToggle({
   chat,
   canStart,
+  label: own,
 }: {
   chat: EditChat;
   canStart: boolean | undefined;
+  /** What the button is called instead of "Edit with agent". */
+  label?: string;
 }) {
-  const label = useEditLabel(chat.pending);
+  const edit = useEditLabel(chat.pending);
+  const label = chat.pending ? edit : (own ?? edit);
   if (!canStart && !chat.isOpen) return null;
   return (
     <SidePanelToggle open={chat.isOpen} pending={chat.pending} onClick={chat.toggle}>
@@ -76,9 +80,12 @@ export function EditChatPanel({
   chat,
   name,
   note,
+  label,
 }: {
   chat: EditChat;
   name: string;
+  /** The same label its toggle has. */
+  label?: string;
   note?: string | null | undefined;
 }) {
   const { t } = useLingui();
@@ -86,7 +93,7 @@ export function EditChatPanel({
     <SidePanel
       open={chat.isOpen}
       label={t`${name} chat`}
-      toggleLabel={t`Edit with agent`}
+      toggleLabel={label ?? t`Edit with agent`}
       onClose={chat.close}
     >
       {note ? (

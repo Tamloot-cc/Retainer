@@ -261,6 +261,9 @@ export function agentChatRoutes(
   app.post('/agent/voice-automation-chats/:id', async (c) =>
     c.json(await need().automationChat(c.get('caller'), param(c, 'id'), 'voice_agent')),
   );
+  app.post('/agent/agent-chats/:id', async (c) =>
+    c.json(await need().chatAboutAgent(c.get('caller'), param(c, 'id')), 201),
+  );
   app.post('/agent/page-chats/:id', async (c) =>
     c.json(await need().pageChat(c.get('caller'), param(c, 'id'))),
   );

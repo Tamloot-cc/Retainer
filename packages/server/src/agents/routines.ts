@@ -1,4 +1,4 @@
-import type { AgentManifest } from '@retainer/shared';
+import type { AgentEnding, AgentManifest } from '@retainer/shared';
 import { z } from 'zod';
 import type { Tx } from '../db/tx.js';
 import { AppError } from '../errors.js';
@@ -6,10 +6,11 @@ import { requestHash } from '../idempotency.js';
 import { readAction } from '../job-runtime/actions.js';
 import { admitJob } from '../job-runtime/authority.js';
 import { unknownActions } from '../job-runtime/decisions.js';
-import { isOnCall } from '../job-runtime/state.js';
+import { isOnCall, testOf } from '../job-runtime/state.js';
 import type {
   JobAction,
   JobDelivery,
+  JobInput,
   JobLease,
   JobReport,
   JobSettlement,
@@ -18,7 +19,7 @@ import type {
 import { setWakeup } from '../job-runtime/wakeups.js';
 import type { AgentRun } from './run.js';
 import { toolFailure } from './tools.js';
-import { comingWakes } from './wakes.js';
+import { answersEmail, comingWakes, heldForReply } from './wakes.js';
 
 /**
  * A routine's run (agents-rebuild-step-2 §7): the server saves the decision to
@@ -145,9 +146,16 @@ async function callOf(run: AgentRun, delivery: JobDelivery, manifest: AgentManif
  * these. Once the model's latest run finished, only what came after that keeps it. That run
  * may have settled an answer saved by one that failed.
  */
-async function over(tx: Tx, { workspaceId, jobId }: JobLease, outcome: string) {
+async function over(
+  tx: Tx,
+  { workspaceId, jobId }: JobLease,
+  outcome: string,
+): Promise<
+  | { kind: 'finish'; outcome: string }
+  | { kind: 'wait'; for: Extract<AgentEnding, { kind: 'wait' }>['for'] }
+> {
   // The run that reads what was said on the phone decides.
-  if (await isOnCall(tx, jobId)) return;
+  if (await isOnCall(tx, jobId)) return { kind: 'wait', for: 'call' };
   const [model] = await tx<{ finished: boolean; at: string; outcome: string | null }[]>`
     select reported_ending->>'kind'='finish' as finished,finished_at::text as at,
       reported_ending->>'outcome' as outcome from job_runs r
@@ -157,19 +165,24 @@ async function over(tx: Tx, { workspaceId, jobId }: JobLease, outcome: string) {
     order by number desc limit 1`;
   const finish = model?.finished ? model : undefined;
   const since = finish ? tx`and created_at>${finish.at}::timestamptz` : tx``;
-  const [row] = await tx<{ kept: boolean }[]>`select
+  const [kept] = await tx<{ watch: boolean; answer: boolean; reply: boolean }[]>`select
     exists(select 1 from job_watches where workspace_id=${workspaceId} and job_id=${jobId}
-      and cancelled_at is null and fired_at is null)
-    or exists(select 1 from job_questions where workspace_id=${workspaceId} and job_id=${jobId}
-      and closed_at is null)
-    or exists(select 1 from job_threads where workspace_id=${workspaceId} and job_id=${jobId}
+      and cancelled_at is null and fired_at is null) as watch,
+    exists(select 1 from job_questions where workspace_id=${workspaceId} and job_id=${jobId}
+      and closed_at is null) as answer,
+    exists(select 1 from job_threads where workspace_id=${workspaceId} and job_id=${jobId}
       ${since})
     or exists(select 1 from job_actions where workspace_id=${workspaceId} and job_id=${jobId}
       and effect_class='send' and status='done' ${since}
-      and (provider_thread_id is not null or provider_message_id is not null)) as kept`;
-  if (row?.kept) return;
+      and (${heldForReply(tx)} or provider_thread_id is not null or provider_message_id is not null)) as reply`;
+  const test = await testOf(tx, workspaceId, jobId);
+  if (kept?.answer) return { kind: 'wait', for: 'answer' };
+  if (kept?.reply || answersEmail(test) || test?.addresses?.length)
+    return { kind: 'wait', for: 'reply' };
+  if (kept?.watch) return { kind: 'wait', for: 'watch' };
   const coming = await comingWakes(tx, workspaceId, jobId);
-  if (coming.some(({ kind }) => kind === 'wakeup' || !finish)) return;
+  if (coming.some(({ kind }) => kind === 'wakeup' || !finish))
+    return { kind: 'wait', for: 'wakeup' };
   // The finish ended every call but those of routines that still get their run.
   const unknown = await unknownActions(tx, workspaceId, jobId);
   if (
@@ -179,16 +192,19 @@ async function over(tx: Tx, { workspaceId, jobId }: JobLease, outcome: string) {
         )
       : unknown.length
   )
-    return;
-  return { kind: 'finish' as const, outcome: finish?.outcome ?? outcome };
+    return { kind: 'wait', for: 'routine' };
+  return { kind: 'finish', outcome: finish?.outcome ?? outcome };
 }
 
+type Ended = {
+  ending: JobReport['ending'];
+  log: string;
+  /** What a test is kept with, for a wait. */
+  testEnding?: JobInput;
+};
+
 /** How the run ends, from what the routine returned. */
-async function ending(
-  tx: Tx,
-  lease: JobLease,
-  call: JobAction,
-): Promise<{ ending: JobReport['ending']; log: string }> {
+async function ending(tx: Tx, lease: JobLease, call: JobAction): Promise<Ended> {
   await admitJob(tx, lease);
   const parsed = resultSchema.safeParse(call.result);
   if (!parsed.success)
@@ -210,20 +226,27 @@ async function ending(
       reason,
       actionId: call.id,
     });
-    return { ending: { kind: 'wait' }, log: reason };
+    return {
+      ending: { kind: 'wait' },
+      log: reason,
+      testEnding: { kind: 'wait', for: 'wakeup', at, reason },
+    };
   }
   const log = result?.outcome || `The routine ${call.operation} finished.`;
-  return {
-    ending: (await over(tx, lease, log)) ?? { kind: 'wait' },
-    log,
-  };
+  const end = await over(tx, lease, log);
+  if (end.kind === 'finish') return { ending: end, log };
+  return { ending: { kind: 'wait' }, log, testEnding: { ...end, reason: log } };
 }
 
 /** Carries the routine's call out, or on, and ends its run. */
 export async function runRoutine(
   run: AgentRun,
   engine: {
-    settle(lease: JobLease, report: JobReport): Promise<JobSettlement>;
+    settle(
+      lease: JobLease,
+      report: JobReport,
+      options?: { testEnding?: JobInput },
+    ): Promise<JobSettlement>;
     failHandled(lease: JobLease, code: string, message: string): Promise<JobSettlement>;
   },
   delivery: JobDelivery,
@@ -238,9 +261,9 @@ export async function runRoutine(
     call = await run.carryOut(call.id);
   }
   // In one transaction, so that a report that cannot be saved leaves no wake-up behind.
-  const settle = async (made: (tx: Tx) => Promise<Pick<JobReport, 'ending' | 'log'>>) => {
-    const whole = await run.tx(async (tx) => {
-      const report = await made(tx);
+  const settle = async (made: (tx: Tx) => Promise<Ended>) => {
+    const { whole, testEnding } = await run.tx(async (tx) => {
+      const { testEnding, ...report } = await made(tx);
       const [job] = await tx<{ notes: Record<string, Json> }[]>`select notes from jobs
         where workspace_id=${lease.workspaceId} and id=${lease.jobId}`;
       const all = { ...report, notes: job?.notes ?? {}, changed: true };
@@ -250,9 +273,9 @@ export async function runRoutine(
           'invalid_input',
           'What it returned does not fit beside the assignment’s notes. Return a shorter text.',
         );
-      return all;
+      return { whole: all, testEnding };
     });
-    return engine.settle(lease, whole);
+    return engine.settle(lease, whole, testEnding ? { testEnding } : {});
   };
   if (call.status === 'done' || call.status === 'failed')
     // Several of its steps may have been settled. This run answers for all of them.

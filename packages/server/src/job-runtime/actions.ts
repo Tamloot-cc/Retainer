@@ -37,6 +37,7 @@ import {
   type SendRefusal,
   stepSchema,
 } from './types.js';
+import { withoutWakes } from './wake.js';
 
 /** The most effects one visit may have through capabilities, so a confused agent stops early. */
 const VISIT_EFFECTS = 20;
@@ -928,6 +929,49 @@ export async function claimJobThread(
       set job_id=excluded.job_id,first_action_id=excluded.first_action_id,account_binding=excluded.account_binding
       where job_threads.job_id<>excluded.job_id`;
   await tx`update job_actions set provider_thread_id=${identity.providerThreadId} where id=${actionId}`;
+}
+
+/** What a check of an effect came to: it was refused, or what it would have returned. */
+export type Rehearsal = { refused: JobAction } | { result: Json };
+/** Undoes what a rehearsal did. */
+class Undo extends Error {
+  constructor(readonly result: Json) {
+    super('undone');
+  }
+}
+
+/**
+ * An effect of a test (agents-rebuild-step-4 §5.3). `rehearse` does what the real one does up
+ * to where it would leave Retainer, so it meets every refusal the real one would. All of it is
+ * undone, and the action keeps what was asked for as a proposal. The transaction goes on, so
+ * whoever the effect would have woken once committed is not woken either.
+ */
+export async function holdAction(
+  tx: Tx,
+  lease: JobLease,
+  actionId: string,
+  rehearse: (tx: Tx) => Promise<Rehearsal>,
+): Promise<JobAction> {
+  let result: Json;
+  try {
+    return (await tx.savepoint(async (sp) => {
+      const outcome = await withoutWakes(() => rehearse(sp as unknown as Tx));
+      if ('refused' in outcome) return outcome.refused;
+      throw new Undo(outcome.result);
+    })) as JobAction;
+  } catch (error) {
+    if (!(error instanceof Undo)) throw error;
+    result = error.result;
+  }
+  await admitJob(tx, lease);
+  const now = await readAction(tx, lease.workspaceId, lease.jobId, actionId, true);
+  if (now.status !== 'pending') return now;
+  const [held] = await tx<JobAction[]>`update job_actions set status='done',held=true,
+    result=${tx.json(jsonValue(result))},dispatch_state='reserved',dispatch_nonce=null,
+    dispatch_run_id=null,dispatch_fence=null,dispatch_at=null,finished_at=clock_timestamp()
+    where id=${actionId} returning *`;
+  if (!held) throw notFound('job action');
+  return held;
 }
 
 /** One replacement per Unknown send. One that was refused before dispatch is reserved again. */

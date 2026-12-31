@@ -82,6 +82,7 @@ import { keyLanguage, resolveLocale, type UiLocale } from './locales/preference.
 import { UiLanguageProvider } from './locales/provider.js';
 import { actorName } from './provenance/actor.js';
 import { validateChatsSearch } from './routes/agent/chats-search.js';
+import { useAgentQuestions, validateAgentSearch } from './routes/agents/state.js';
 import { accessRequestsQuery } from './routes/automations/access-requests.js';
 import { validateAutomationSearch } from './routes/automations/one.js';
 import { validateAutomationsSearch } from './routes/automations/search.js';
@@ -396,7 +397,10 @@ function Layout() {
       !settingUp && !!accountState && !accountState.staff && canMutate(session),
     ),
   );
+  // Agents' questions have their own read, so they count with Jobs off too.
+  const agentQuestions = useAgentQuestions(session, { enabled: !settingUp, poll: 60_000 });
   const reviewCount =
+    agentQuestions.questions.length +
     Object.values(inbox.data?.totals ?? {}).reduce((sum, count) => sum + count, 0) +
     (proposals.data?.total ?? 0) +
     (accessRequests.data?.items.length ?? 0);
@@ -499,6 +503,7 @@ function Layout() {
             key={`shell:${preferenceScope}`}
             workspace={session.workspace.name}
             agentAvailable={session.agentAvailable === true}
+            agentsAvailable={session.agentsAvailable === true}
             pagesAvailable={session.pagesAvailable === true}
             whatsappOn={whatsappOn}
             user={{
@@ -577,7 +582,10 @@ function Layout() {
                 visit: homeVisit,
                 loading:
                   !settingUp &&
-                  (inbox.isPending || proposals.isPending || accessRequests.isLoading),
+                  (inbox.isPending ||
+                    proposals.isPending ||
+                    accessRequests.isLoading ||
+                    agentQuestions.query.isLoading),
               }}
             >
               <Outlet />
@@ -696,6 +704,24 @@ const rootRoute = createRootRoute({
     );
   },
   errorComponent: RouteError,
+});
+
+const agentsRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/agents',
+  component: function AgentsLayout() {
+    const { t } = useLingui();
+    const { session } = useAuth();
+    return session.agentsAvailable ? (
+      <Outlet />
+    ) : (
+      <Page title={t`Agents are unavailable`}>
+        <Link to="/">
+          <Trans>Go home</Trans>
+        </Link>
+      </Page>
+    );
+  },
 });
 
 const jobsRoute = createRoute({
@@ -947,6 +973,19 @@ const routeTree = rootRoute.addChildren([
       'ExtensionBindingsPage',
     ),
   }),
+  agentsRoute.addChildren([
+    createRoute({
+      getParentRoute: () => agentsRoute,
+      path: '/',
+      component: lazyRouteComponent(() => import('./routes/agents/list.js'), 'AgentsPage'),
+    }),
+    createRoute({
+      getParentRoute: () => agentsRoute,
+      path: '$id',
+      validateSearch: validateAgentSearch,
+      component: lazyRouteComponent(() => import('./routes/agents/page.js'), 'AgentPage'),
+    }),
+  ]),
   createRoute({
     getParentRoute: () => rootRoute,
     path: '/automations',

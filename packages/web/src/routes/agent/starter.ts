@@ -3,7 +3,7 @@ import { t } from '@lingui/core/macro';
 import type { SchemaDescription, Session } from '@retainer/shared';
 import { englishI18n } from '../../locales/i18n.js';
 import { objectByName } from '../state.js';
-import { type ChatsSearch, canStart } from './chats-search.js';
+import { type ChatsSearch, canStart, newWorkKind } from './chats-search.js';
 import type { SkillSelection } from './skills.js';
 
 export type Starter = {
@@ -24,7 +24,7 @@ export function chatStarter(
   staff = false,
   i18n: I18n = englishI18n(),
 ): Starter | null {
-  const kind = search.new;
+  const kind = search.new === 'automation' ? newWorkKind(session) : search.new;
   if (!kind || !canStart(kind, session)) return null;
   switch (kind) {
     case 'dashboard':
@@ -59,6 +59,13 @@ export function chatStarter(
           i18n,
         )`Say what the page is for and who will see it. The agent makes it, and you get a link to share.`,
         skill: { kind: 'page' },
+      };
+    case 'agent':
+      return {
+        about: t(
+          i18n,
+        )`Say what it should do and when. It is built and tested in the chat, and does nothing until it is turned on.`,
+        skill: { kind: 'agent' },
       };
     case 'automation':
       return {

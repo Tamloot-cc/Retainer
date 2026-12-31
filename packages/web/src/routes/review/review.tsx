@@ -67,6 +67,8 @@ import {
   reviewCategories,
 } from '../../ui/review.js';
 import { usePageShortcuts } from '../../ui/shortcut-page.js';
+import { AssignmentQuestionCard } from '../agents/question.js';
+import { type AskedByAgent, useAgentQuestions } from '../agents/state.js';
 import { AccountAccessRequests, useAccessRequests } from '../automations/access-requests.js';
 import { AgentChangesSection } from '../automations/agent-changes.js';
 import { MergeSuggestionCard } from '../records/merge.js';
@@ -391,7 +393,10 @@ export function ReviewPage({ preview = false }: { preview?: boolean } = {}) {
     }
   });
   const jobsAvailable = session.jobsAvailable === true;
-  const categories = reviewCategories(jobsAvailable, i18n);
+  // Automations and agents both ask. Agents have their own read, which Home's badge shares.
+  const asks = jobsAvailable || session.agentsAvailable === true;
+  const agentQuestions = useAgentQuestions(session);
+  const categories = reviewCategories(asks, i18n);
   const requestedTab = categories.find((item) => item.value === search.tab)?.value;
   const filter = preview
     ? 'all'
@@ -464,7 +469,11 @@ export function ReviewPage({ preview = false }: { preview?: boolean } = {}) {
     } else if (target.opener.isConnected) target.opener.focus({ preventScroll: true });
   });
 
-  const counts = { ...review.data?.totals, schema: changes.data?.total };
+  const counts = {
+    ...review.data?.totals,
+    schema: changes.data?.total,
+    jobQuestions: (review.data?.totals.jobQuestions ?? 0) + agentQuestions.questions.length,
+  };
   const total = categories.reduce((sum, item) => sum + (counts[item.value] ?? 0), 0);
   const deep = useQuery({
     queryKey: [wid, 'assertion', search.assertion],
@@ -727,11 +736,13 @@ export function ReviewPage({ preview = false }: { preview?: boolean } = {}) {
         changes.isSuccess &&
         total === 0 &&
         (!accessRequests.isEnabled || accessRequests.isSuccess) &&
+        agentQuestions.settled &&
         (!preview ||
           Object.values(sources).every((source) => source.isSuccess || !source.isEnabled))
       : !cursor &&
         !pending.some((item) => item.id === search.assertion) &&
         (filter === 'schema' ? changes.isSuccess : review.isSuccess) &&
+        (filter !== 'jobQuestions' || agentQuestions.settled) &&
         counts[filter] === 0;
   const emptyPage =
     !!cursor &&
@@ -741,6 +752,14 @@ export function ReviewPage({ preview = false }: { preview?: boolean } = {}) {
   const questions = [...collection('jobQuestions')];
   for (const { item, at } of answered)
     if (!questions.some(({ id }) => id === item.id)) questions.splice(at, 0, item);
+  // An answered one stays to say what was answered, as those of automations do.
+  const [answeredAgents, setAnsweredAgents] = useState<AskedByAgent[]>([]);
+  const agentsAsk = [
+    ...answeredAgents.filter(
+      ({ question }) => !agentQuestions.questions.some((open) => open.question.id === question.id),
+    ),
+    ...agentQuestions.questions,
+  ];
   const question = (item: JobQuestion, at: number) => (
     <AgentQuestionCard
       key={item.id}
@@ -809,7 +828,7 @@ export function ReviewPage({ preview = false }: { preview?: boolean } = {}) {
         ) : null}
         {!simple && (
           <ReviewQueueFilter
-            jobsAvailable={jobsAvailable}
+            jobsAvailable={asks}
             value={filter}
             counts={counts}
             onChange={changeFilter}
@@ -1183,11 +1202,32 @@ export function ReviewPage({ preview = false }: { preview?: boolean } = {}) {
             </Stack>
           </ReviewGroup>
         ) : null}
-        {jobsAvailable && show('jobQuestions') && questions.length ? (
+        {asks && show('jobQuestions') && agentQuestions.query.error ? (
+          <QueryError
+            error={agentQuestions.query.error}
+            title={t`Couldn’t load agents’ questions`}
+            retry={() => void agentQuestions.query.refetch()}
+            retrying={agentQuestions.query.isFetching}
+          />
+        ) : null}
+        {asks && show('jobQuestions') && questions.length + agentsAsk.length ? (
           <ReviewGroup category="jobQuestions">
             <Stack>
+              {/* On a later page of the automations' questions, agents' were on the first. */}
+              {cursor
+                ? null
+                : agentsAsk.map((asked) => (
+                    <AssignmentQuestionCard
+                      key={asked.question.id}
+                      {...asked}
+                      onAnswered={() => {
+                        setAnsweredAgents((current) => [...current, asked]);
+                        void refresh();
+                      }}
+                    />
+                  ))}
               {questions.map(question)}
-              {more('jobQuestions')}
+              {jobsAvailable ? more('jobQuestions') : null}
             </Stack>
           </ReviewGroup>
         ) : null}

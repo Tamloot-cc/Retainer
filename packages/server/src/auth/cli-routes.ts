@@ -13,10 +13,10 @@ const v1Reads = new RegExp(
 );
 /** Agents and assignments (agents-rebuild-step-1 §9). The routes exist only with RETAINER_AGENTS on. */
 const agentReads = new RegExp(
-  `^/v1/(?:agents(?:/capabilities|/${id}(?:/assignments|/versions/${id}|/triggers/activity)?)?|assignments/${id}(?:/(?:runs|actions))?)$`,
+  `^/v1/(?:agents(?:/capabilities|/${id}(?:/versions(?:/${id})?|/triggers/activity|/conversations(?:/[a-z0-9.-]+)?)?)?|assignments(?:/${id}(?:/(?:runs|actions))?)?)$`,
 );
 const agentWrites = new RegExp(
-  `^/v1/(?:agents(?:/${id}/(?:versions(?:/${id}/restore)?|state|assignments|messages))?|assignments/${id}/(?:messages|stop|questions/${id}/answer|actions/${id}/resolve))$`,
+  `^/v1/(?:agents(?:/${id}/(?:versions(?:/${id}/restore)?|state|test|assignments|messages))?|assignments/${id}/(?:messages|stop|questions/${id}/answer|actions/${id}/resolve))$`,
 );
 const jobReads = new RegExp(
   `^/v1/(job-record-actions|job-drafts/${id}|job-plans(?:/${id}(?:/authoring|/stats|/sweeps|/versions/${id}/preview/${id})?)?|jobs(?:/capabilities|/${id}(?:/(?:runs|actions))?)?)$`,

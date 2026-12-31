@@ -599,9 +599,11 @@ to return timed turns and speaker names.
 
 ## Agents
 
-Agents work on assignments over email ([Agents guide](guides/agents.md)). The routes exist
+Agents work on assignments by themselves, over email, WhatsApp and the phone ([Agents guide](guides/agents.md)). The routes exist
 only where the server sets `RETAINER_AGENTS=true`. Changes need a member, or a connection
-that member lets act for them (`403 trust_required`). Lists take `?limit=` (up to 200) and
+that member lets act for them (`403 trust_required`, whose `details.url` is the page where the
+member does it). Without that trust a connection can still create, change and test its member's
+own drafts. Lists take `?limit=` (up to 200) and
 `?cursor=`. Bodies are the schemas in `@retainer/shared` (`createAgentSchema` and the ones beside it).
 
 | Route                                                   | Scope   | What it does                                                    |
@@ -611,9 +613,13 @@ that member lets act for them (`403 trust_required`). Lists take `?limit=` (up t
 | `POST /v1/agents/:id/versions`                          | `write` | Save a new version and run it; `undo.versionId` is the one before |
 | `POST /v1/agents/:id/versions/:versionId/restore`       | `write` | Run an earlier version again                                    |
 | `POST /v1/agents/:id/state`                             | `write` | Turn on, pause or archive (`{ state: "on" }`, `paused`, `archived`) |
-| `GET /v1/agents/:id/assignments`                        | `read`  | Its assignments, newest first                                   |
+| `GET /v1/agents/:id/versions` · `/:versionId`           | `read`  | Its versions, newest first, or one with its check               |
+| `POST /v1/agents/:id/test`                              | `write` | Run one version once with every send and write held (`{ versionId, idempotencyKey, goal \| trigger \| incoming, about? }`) |
+| `GET /v1/agents/:id/triggers/activity`                  | `read`  | What its triggers started, and what blocked them                |
+| `GET /v1/agents/:id/conversations` · `/:key`            | `read`  | What was said to people on every channel, or one conversation   |
 | `POST /v1/agents/:id/assignments`                       | `write` | Start one (`{ goal, instructions?, about?, key?, idempotencyKey }`) |
 | `POST /v1/agents/:id/messages`                          | `write` | Start one with a message as its goal (`{ text, idempotencyKey }`) |
+| `GET /v1/assignments`                                   | `read`  | Assignments (`?agent=`, `?about=`, `?attention=mine`, `unknown` or `failed`, `?kind=`, `?state=`) |
 | `GET /v1/assignments/:id` · `/runs` · `/actions`        | `read`  | Its state and open items; its runs; every tool call it made     |
 | `POST /v1/assignments/:id/messages`                     | `write` | Tell it something (`{ text, idempotencyKey }`)                  |
 | `POST /v1/assignments/:id/questions/:questionId/answer` | `write` | Answer its question (`{ option }` or `{ text }`)                |

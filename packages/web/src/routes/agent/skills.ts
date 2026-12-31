@@ -1,6 +1,13 @@
 import type { MessageDescriptor } from '@lingui/core';
 import { msg } from '@lingui/core/macro';
-import { ChartNoAxesCombined, FileText, ListFilter, type LucideIcon, Workflow } from 'lucide-react';
+import {
+  Bot,
+  ChartNoAxesCombined,
+  FileText,
+  ListFilter,
+  type LucideIcon,
+  Workflow,
+} from 'lucide-react';
 import type { StarterKind } from './chats-search.js';
 
 type ChatSkill = {
@@ -37,6 +44,14 @@ export const CHAT_SKILLS: Record<StarterKind, ChatSkill> = {
     placeholder: msg`Describe a page…`,
     instruction: 'Make me a page using the pages guide.',
     icon: FileText,
+  },
+  agent: {
+    command: '/agent',
+    label: msg`Agent`,
+    description: msg`Build an agent that works on its own`,
+    placeholder: msg`Describe what it should do…`,
+    instruction: 'Help me build an agent using the agents guide.',
+    icon: Bot,
   },
   automation: {
     command: '/automation',

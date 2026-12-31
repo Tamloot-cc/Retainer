@@ -8,7 +8,7 @@ import { checkLiveAuthority, lockJobAdmission } from '../job-runtime/authority.j
 import { endCallLease, openCallLease } from '../job-runtime/call-lease.js';
 import { lockJobConfiguration, lockPlanRouting } from '../job-runtime/delivery.js';
 import { assignmentAuthority, type EngineOptions } from '../job-runtime/engine.js';
-import { isLiveJob, isOnCall, lockJob } from '../job-runtime/state.js';
+import { answeringVersion, isLiveJob, isOnCall, lockJob } from '../job-runtime/state.js';
 import type {
   JobAction,
   JobAuthority,
@@ -42,7 +42,7 @@ import {
 } from './addresses.js';
 import { closeCall, expireCall, lockCall, settleDial } from './call-end.js';
 import { answeringTrigger, startAnswering } from './inbound.js';
-import type { OutsideService } from './mail.js';
+import type { HoldGrant, OutsideService } from './mail.js';
 import { callAddress, lostNumber, type PhoneEnvelope, phoneEnvelope } from './phone.js';
 import { fitsCall, PHONE_SECONDS } from './speaker.js';
 import { beginStart, Moved, untilStill } from './triggers.js';
@@ -112,10 +112,22 @@ export class AgentCalls implements OutsideService {
   ) {}
 
   /** Places a call, once (§6.2). The call is live from the grant on, before anybody is dialed. */
-  dispatch = async (lease: JobLease, action: JobAction): Promise<JobAction> => {
+  dispatch = async (
+    lease: JobLease,
+    action: JobAction,
+    _until?: number,
+    hold?: HoldGrant,
+  ): Promise<JobAction> => {
     const envelope = phoneEnvelope.parse(action.resolved_input);
     const ws = lease.workspaceId;
     try {
+      if (hold)
+        return await inWorkspace(this.sql, ws, (tx) =>
+          hold(tx, async (inner) => {
+            const { refused } = await this.grant(inner, lease, action, envelope);
+            return refused ?? action;
+          }),
+        );
       const granted = await inWorkspace(this.sql, ws, (tx) =>
         this.grant(tx, lease, action, envelope),
       );
@@ -138,7 +150,7 @@ export class AgentCalls implements OutsideService {
       join job_plan_versions v on v.workspace_id=j.workspace_id and v.id=j.version_id
       join job_plans p on p.workspace_id=j.workspace_id and p.id=j.plan_id
       left join job_plan_versions live on live.workspace_id=p.workspace_id
-        and live.id=p.active_version_id
+        and live.id=${answeringVersion(tx)}
       where j.workspace_id=${ws} and j.id=${lease.jobId}`;
     const phone = version?.definition.channels.phone;
     // A new version may have left the number since this run began. A call back would reach nobody.

@@ -44,6 +44,7 @@ import {
 } from '../../ui/index.js';
 import { DISMISS_SHORTCUT, SAVE_OR_SUBMIT_SHORTCUT, SUBMIT_SHORTCUT } from '../../ui/keyboard.js';
 import { usePageShortcuts } from '../../ui/shortcut-page.js';
+import { RecordAgents } from '../agents/record-agents.js';
 import { CalendarEntryDetails, calendarDate } from '../calendars/record-calendar.js';
 import { useRememberCommand } from '../command-recents.js';
 import { EventDetailsView } from '../events/event-details.js';
@@ -414,6 +415,7 @@ export function RecordView({
                 </PropertyList>
               </Section>
             ) : null}
+            {entity ? <RecordAgents recordId={r.id} /> : null}
             {entity ? <RecordJobs recordId={r.id} /> : null}
             <RecordPages recordId={r.id} />
             <RecordSubmissions recordId={r.id} />

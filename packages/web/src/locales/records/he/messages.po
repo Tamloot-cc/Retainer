@@ -937,6 +937,10 @@ msgstr "לא ניתן לטעון בקשות גישה"
 msgid "Couldn’t load activity"
 msgstr "לא ניתן לטעון את הפעילות"
 
+#: src/routes/review/review.tsx
+msgid "Couldn’t load agents’ questions"
+msgstr "לא הצלחנו לטעון את השאלות של הסוכנים"
+
 #: src/routes/records/comments.tsx
 msgid "Couldn’t load comments"
 msgstr "לא ניתן לטעון תגובות"

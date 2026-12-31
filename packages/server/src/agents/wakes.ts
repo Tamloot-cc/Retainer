@@ -1,5 +1,7 @@
+import type { AgentDefinition } from '@retainer/shared';
 import type { Tx } from '../db/tx.js';
-import { type JobView, liveJobStates } from '../job-runtime/types.js';
+import { nextInZone } from '../job-runtime/cron.js';
+import { type JobTest, type JobView, liveJobStates } from '../job-runtime/types.js';
 import { pendingWakeups } from '../job-runtime/wakeups.js';
 
 /**
@@ -71,7 +73,38 @@ export async function comingWakes(tx: Tx, workspaceId: string, jobId: string) {
       reason: schedule.name,
       routine: schedule.routine,
     });
+  const sampled = await sampledSchedule(tx, workspaceId, jobId);
+  if (sampled) wakes.push(sampled);
   return wakes;
+}
+
+/**
+ * The next tick a test's own assignment would stand for. It is read from the definition: a
+ * draft has no trigger rows, and a paused agent's do not tick.
+ */
+async function sampledSchedule(
+  tx: Tx,
+  workspaceId: string,
+  jobId: string,
+): Promise<ComingWake | undefined> {
+  const [test] = await tx<
+    { name: string; definition: AgentDefinition; zone: string; now: Date; expires_at: Date }[]
+  >`select j.test->>'trigger' as name,v.definition,coalesce(w.settings->>'timeZone','UTC') as zone,
+      clock_timestamp() as now,j.expires_at
+    from jobs j join job_plan_versions v on v.workspace_id=j.workspace_id and v.id=j.version_id
+      join workspaces w on w.id=j.workspace_id
+    where j.workspace_id=${workspaceId} and j.id=${jobId} and j.test->>'trigger' is not null`;
+  const trigger = test?.definition.triggers?.find(({ name }) => name === test.name);
+  if (!test || trigger?.on.kind !== 'schedule' || trigger.key !== 'trigger') return;
+  const at = nextInZone(trigger.on.cron, test.now, test.zone);
+  if (!at || at >= test.expires_at) return;
+  return {
+    kind: 'schedule',
+    id: test.name,
+    at,
+    reason: test.name,
+    routine: 'routine' in trigger.do ? trigger.do.routine : null,
+  };
 }
 
 /**
@@ -90,3 +123,11 @@ export async function routineDue(tx: Tx, workspaceId: string, jobId: string, com
         and request->'operation'->>'role'='routine' and status in ('pending','unknown') limit 1`;
   return row?.name;
 }
+
+/** Whether a test was given an email, made up or real: whoever wrote it may write again. */
+export const answersEmail = (test: JobTest | undefined) =>
+  (test?.sample.incoming as { channel?: string } | undefined)?.channel === 'email';
+
+/** Whether a send that a test held is one that its receiver could have answered. */
+export const heldForReply = (tx: Tx) =>
+  tx`held and (kind='whatsapp' or tool in ('email_send','email_reply'))`;

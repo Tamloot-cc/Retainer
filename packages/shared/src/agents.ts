@@ -339,6 +339,8 @@ const agentName = z.string().trim().min(1).max(JOB_NAME_MAX);
 const agentDescription = z.string().trim().max(1000);
 const idempotencyKey = z.string().trim().min(1).max(200);
 const text = z.string().trim().min(1).max(AGENT_TEXT_MAX);
+const email = z.email().max(320);
+const e164 = z.e164('use the full international number, such as +14155550100');
 
 export const createAgentSchema = z.strictObject({
   name: agentName,
@@ -386,6 +388,125 @@ export const resolveActionSchema = z.strictObject({
 });
 export type ResolveActionInput = z.infer<typeof resolveActionSchema>;
 
+export const AGENT_CHANNELS = ['email', 'whatsapp', 'phone'] as const;
+export type AgentChannel = (typeof AGENT_CHANNELS)[number];
+
+/** What a test pretends came in. A real email of the mailbox can be named instead. */
+export const agentTestIncomingSchema = z
+  .strictObject({
+    channel: z.enum(AGENT_CHANNELS),
+    eventId: z
+      .uuid()
+      .optional()
+      .describe('Email: one this agent’s mailbox received, instead of from, subject and text.'),
+    from: z
+      .string()
+      .trim()
+      .max(320)
+      .optional()
+      .describe('An email address, or a phone number such as +14155550100.'),
+    subject: z
+      .string()
+      .trim()
+      .max(500)
+      .regex(/^[^\r\n]*$/)
+      .optional()
+      .describe('Email.'),
+    text: text.optional().describe('Email and WhatsApp: what the person wrote.'),
+    turns: z
+      .array(z.strictObject({ role: z.enum(['customer', 'agent']), text: text.max(8000) }))
+      .min(1)
+      .max(250)
+      .optional()
+      .describe('Phone: what was said on a call that has ended, in order.'),
+    trigger: z
+      .string()
+      .trim()
+      .min(1)
+      .max(100)
+      .optional()
+      .describe('One of the channel’s triggers, by name. Needed when there are several.'),
+    goal: text.optional().describe('Needed when no trigger answers the channel.'),
+  })
+  .superRefine((input, context) => {
+    const { channel, eventId, from } = input;
+    const named = channel === 'email' && eventId !== undefined;
+    const needs = named
+      ? (['eventId'] as const)
+      : channel === 'email'
+        ? (['from', 'subject', 'text'] as const)
+        : channel === 'whatsapp'
+          ? (['from', 'text'] as const)
+          : (['from', 'turns'] as const);
+    const sample = `An ${channel === 'email' ? 'email' : `incoming ${channel}`} sample takes ${needs.join(', ')}`;
+    for (const field of ['eventId', 'from', 'subject', 'text', 'turns'] as const) {
+      const wanted = (needs as readonly string[]).includes(field);
+      if (wanted === (input[field] !== undefined)) continue;
+      context.addIssue({
+        code: 'custom',
+        path: [field],
+        message: `${sample}${channel === 'email' && !named ? ', or only eventId' : ''}.`,
+      });
+    }
+    if (from === undefined || named) return;
+    const known = channel === 'email' ? email.safeParse(from) : e164.safeParse(from);
+    if (!known.success)
+      context.addIssue({
+        code: 'custom',
+        path: ['from'],
+        message:
+          channel === 'email'
+            ? 'from must be an email address'
+            : 'use the full international number, such as +14155550100',
+      });
+  });
+export type AgentTestIncoming = z.infer<typeof agentTestIncomingSchema>;
+
+/** A test of one version on one sample: `goal`, `trigger` or `incoming`. */
+export const testAgentSchema = z
+  .strictObject({
+    versionId: z
+      .uuid()
+      .describe('The version that would run: the one a save returned, once it passed its check.'),
+    idempotencyKey,
+    goal: text.optional().describe('Sample 1: work a person would start by hand.'),
+    instructions: text.optional().describe('With goal.'),
+    trigger: z
+      .string()
+      .trim()
+      .min(1)
+      .max(100)
+      .optional()
+      .describe('Sample 2: a record change or schedule trigger, by name.'),
+    about: z
+      .uuid()
+      .optional()
+      .describe(
+        'A record. With goal: what the work is about. With trigger: the record that changed, or one the schedule goes over.',
+      ),
+    incoming: agentTestIncomingSchema
+      .optional()
+      .describe('Sample 3: an email, a WhatsApp message or a call that ended.'),
+  })
+  .superRefine((input, context) => {
+    const samples = [input.goal, input.trigger, input.incoming].filter((s) => s !== undefined);
+    if (samples.length !== 1)
+      context.addIssue({ code: 'custom', message: 'Give exactly one of goal, trigger, incoming.' });
+    if (input.instructions !== undefined && input.goal === undefined)
+      context.addIssue({
+        code: 'custom',
+        path: ['instructions'],
+        message: 'instructions goes with goal. A trigger has its own.',
+      });
+    if (input.about !== undefined && input.incoming !== undefined)
+      context.addIssue({
+        code: 'custom',
+        path: ['about'],
+        message: 'An incoming sample is about whoever it is from. Leave about out.',
+      });
+  });
+export type TestAgentInput = z.infer<typeof testAgentSchema>;
+
 /** `ctx.assignment_start`: more work for this same agent. */
 export const assignmentStartInputSchema = z
   .strictObject({
@@ -400,7 +521,6 @@ export type AssignmentStartInput = z.infer<typeof assignmentStartInputSchema>;
 // The tools every assignment has (§6.2).
 
 const reason = z.string().trim().min(1).max(500);
-const email = z.email().max(320);
 
 export const emailSendInputSchema = z.strictObject({
   to: z.array(email).length(1),
@@ -424,7 +544,6 @@ export type EmailReplyInput = z.infer<typeof emailReplyInputSchema>;
 
 /** The most characters one WhatsApp text may have: Twilio's limit. */
 export const AGENT_WHATSAPP_TEXT_MAX = 1600;
-const e164 = z.e164('use the full international number, such as +14155550100');
 
 export const whatsappSendInputSchema = z.strictObject({
   to: e164.describe('The person’s number in international form, such as +14155550100.'),
@@ -528,6 +647,17 @@ export type AgentSummary = {
   pausedReason: string | null;
   versionId: string | null;
   versionNumber: number | null;
+  /** Live assignments. A routine is one its own code runs. */
+  live: { work: number; routines: number };
+  /** Assignments with an open question to the caller. */
+  questionsForYou: number;
+  /** Assignments with an action nobody knows the result of. */
+  unknownResults: number;
+  /** Live assignments whose last run failed. */
+  failing: number;
+  blockedTriggers: number;
+  /** How the check of a newer version stands, while there is one. */
+  pendingCheck: AgentCheckState | null;
   createdAt: string;
   updatedAt: string;
 };
@@ -553,9 +683,27 @@ export type AgentVersionDetail = AgentVersion & {
   description: string | null;
   definition: AgentDefinition;
   /** What the code exports, once it passed. */
-  exports: { tools: string[]; routines: string[]; context: boolean } | null;
+  exports: {
+    tools: { name: string; description: string }[];
+    routines: string[];
+    context: boolean;
+  } | null;
   active: boolean;
   createdAt: string;
+};
+/** One version in an agent's history. */
+export type AgentVersionSummary = {
+  id: string;
+  number: number;
+  name: string;
+  description: string | null;
+  check: AgentCheckState;
+  /** It runs now. */
+  active: boolean;
+  /** It is newer and waits for its check, or did not pass it. */
+  pending: boolean;
+  createdAt: string;
+  createdBy: { type: string; id: string; name?: string };
 };
 export type AgentTriggerStatus = {
   /** Null until the agent is turned on. */
@@ -627,19 +775,52 @@ export type AgentCapabilities = {
 };
 
 export type AgentDetail = AgentSummary & {
+  /** The agent's page, to give to a person. */
+  url: string | null;
   /** A newer version being checked, or the last one that did not pass. */
   pendingVersion: AgentVersion | null;
   triggers: AgentTriggerStatus[];
   definition: AgentDefinition | null;
   mailbox: { provider: AgentMailProvider; accountId: string; label: string | null } | null;
   /** What the caller may do next. */
-  actions: ('turn_on' | 'pause' | 'archive' | 'save_version' | 'start_assignment')[];
+  actions: ('turn_on' | 'pause' | 'archive' | 'save_version' | 'start_assignment' | 'test')[];
+};
+export const ASSIGNMENT_KINDS = ['work', 'routine'] as const;
+export const ASSIGNMENT_ATTENTION = ['mine', 'unknown', 'failed'] as const;
+export const assignmentFilterSchema = z.strictObject({
+  agent: z.uuid().optional().describe('Only this agent’s.'),
+  about: z.uuid().optional().describe('Only those about this record.'),
+  attention: z
+    .enum(ASSIGNMENT_ATTENTION)
+    .optional()
+    .describe(
+      'mine: with an open question to you. unknown: with an action whose result nobody knows. failed: live, and the last run failed.',
+    ),
+  kind: z
+    .enum(ASSIGNMENT_KINDS)
+    .optional()
+    .describe('routine: started for a routine of the agent’s code. work: every other one.'),
+  state: z.enum(['live', 'ended']).optional(),
+});
+export type AssignmentFilter = z.infer<typeof assignmentFilterSchema>;
+export type AssignmentQuestion = {
+  id: string;
+  question: string;
+  options: string[];
+  recipient: { id: string; name: string | null };
+  askedAt: string;
+  /** Whether it was put to the caller. */
+  yours: boolean;
 };
 export type AssignmentState = 'running' | 'waiting' | 'needs_you' | 'done' | 'stopped' | 'expired';
 export type AssignmentSummary = {
   id: string;
   agentId: string;
   agentName: string;
+  /** From its first start, so a routine that gets a reply stays one. */
+  kind: (typeof ASSIGNMENT_KINDS)[number];
+  /** The version it runs. */
+  versionNumber: number | null;
   goal: string;
   about: { id: string; label: string | null } | null;
   state: AssignmentState;
@@ -650,19 +831,55 @@ export type AssignmentSummary = {
   startedAt: string;
   endedAt: string | null;
   expiresAt: string;
-  nextWakeupAt: string | null;
+  /** How its last run ended, and what a wait is for. */
+  lastEnding: { kind: string; text: string; waitsFor: string | null; at: string } | null;
+  /** When it goes on by itself: a wake-up, or the schedule it stands for. */
+  nextWake: { at: string; reason: string | null } | null;
+  /** The person it is on the phone with now, or whose phone rings. */
+  onCall: { person: string | null; since: string } | null;
+  flags: { question: boolean; unknownResult: boolean; failing: boolean };
+  /** The open questions put to the caller. */
+  questionsForYou: AssignmentQuestion[];
+  /** A test of the agent, which did nothing outside itself. */
 };
 export type AssignmentOpenItems = {
-  questions: {
-    id: string;
-    question: string;
-    options: string[];
-    recipient: { id: string; name: string | null };
-    askedAt: string;
-  }[];
+  questions: AssignmentQuestion[];
   wakeups: { id: string; at: string; reason: string }[];
   watches: { id: string; record: { id: string; label: string | null }; reason: string }[];
-  unknownActions: { id: string; tool: string; summary: string; since: string }[];
+  unknownActions: {
+    id: string;
+    tool: string;
+    /** Whom or what it was for: an address, a number or a record. */
+    target: AssignmentTarget | null;
+    input: unknown;
+    since: string;
+    /** What it can be settled as. */
+    outcomes: ResolveActionInput['outcome'][];
+  }[];
+};
+export type AssignmentTarget = {
+  kind: 'email' | 'phone' | 'record';
+  /** The address, the number or the record's ID. */
+  value: string;
+  label: string | null;
+};
+/** A member's message to an assignment. */
+export type AssignmentMessage = {
+  id: string;
+  text: string;
+  by: { type: string; id: string; name?: string };
+  at: string;
+  /** Whether a run has read it. */
+  read: boolean;
+};
+export type AssignmentAnswer = {
+  id: string;
+  question: string;
+  recipient: { id: string; name: string | null };
+  /** Null when it was closed without one. */
+  answer: string | null;
+  askedAt: string;
+  closedAt: string;
 };
 export type AssignmentAddress = {
   channel: 'whatsapp' | 'phone';
@@ -684,6 +901,14 @@ export type AssignmentCall = {
   eventId: string | null;
 };
 export type AssignmentDetail = AssignmentSummary & {
+  /** The assignment on its agent's page, to give to a person. */
+  url: string | null;
+  /** Set for a test: what its one run came to. */
+  test: AssignmentTest | null;
+  /** What members told it, newest first. */
+  messages: AssignmentMessage[];
+  /** Closed questions, newest first. */
+  answers: AssignmentAnswer[];
   instructions: string | null;
   notes: string;
   limits: AgentLimits & { runsUsed: number; sendsUsed: number; modelUsdUsed: number };
@@ -702,6 +927,9 @@ export type AssignmentRun = {
   kind: 'run' | 'call';
   call: AssignmentCall | null;
   number: number;
+  versionNumber: number | null;
+  /** The routine it was for. Null for the model's own run. */
+  routine: string | null;
   state: string;
   attempt: number;
   startedAt: string;
@@ -721,7 +949,12 @@ export type AssignmentAction = {
   effect: 'read' | 'write' | 'send';
   status: 'pending' | 'done' | 'failed' | 'unknown';
   error: string | null;
+  /** In a test: it would have acted, and did not. */
+  held: boolean;
+  target: AssignmentTarget | null;
   input: unknown;
+  /** What the input came to when it was decided, such as the sender and the filled-in template. */
+  resolved: unknown;
   result: unknown;
   /** How far a WhatsApp message got, and why it failed. Null for anything else. */
   delivery: { status: WhatsAppDeliveryStatus; reason: string | null } | null;
@@ -732,6 +965,98 @@ export type AssignmentAction = {
 };
 export type AgentPage<T> = { items: T[]; nextCursor: string | null };
 export type AssignmentReceipt = { assignment: AssignmentSummary; created: boolean };
+/** The tools that build, run and follow agents, as MCP and the Assistant have them. */
+export const AGENT_TOOLS = [
+  'list_agents',
+  'get_agent',
+  'get_agent_capabilities',
+  'get_agent_version',
+  'list_agent_versions',
+  'test_agent',
+  'list_agent_conversations',
+  'get_agent_conversation',
+  'list_agent_trigger_activity',
+  'create_agent',
+  'save_agent_version',
+  'restore_agent_version',
+  'set_agent_state',
+  'start_assignment',
+  'message_agent',
+  'list_assignments',
+  'get_assignment',
+  'list_assignment_runs',
+  'list_assignment_actions',
+  'message_assignment',
+  'answer_assignment_question',
+  'resolve_assignment_action',
+  'stop_assignment',
+] as const;
+
+export const agentConversationFilterSchema = z.strictObject({
+  assignment: z.uuid().optional().describe('Only this assignment’s.'),
+  channel: z.enum(AGENT_CHANNELS).optional(),
+});
+export type AgentConversationFilter = z.infer<typeof agentConversationFilterSchema>;
+/** How far a message got, or how a call ended or stands. */
+export type AgentConversationState =
+  WhatsAppDeliveryStatus | 'unknown' | CustomerOutcome | 'ringing' | 'open';
+/** What an assignment and one person said to each other on one channel. */
+export type AgentConversation = {
+  /** Names it when it is read. */
+  key: string;
+  channel: AgentChannel;
+  /** The address is null for someone who hides their number. */
+  person: { address: string | null; name: string | null };
+  excerpt: string;
+  /** Who said the last thing, or who called. */
+  direction: 'in' | 'out';
+  /** Null for a message that came in. */
+  state: AgentConversationState | null;
+  at: string;
+  assignment: { id: string; goal: string };
+  record: { id: string; label: string | null } | null;
+  /** The timeline event of the last message or the call, once it is logged. */
+  eventId: string | null;
+};
+export type AgentConversationMessage = {
+  id: string;
+  direction: 'in' | 'out';
+  at: string;
+  title: string | null;
+  text: string;
+  state: AgentConversationState | null;
+  eventId: string | null;
+};
+/** The page has the latest messages, in the order they were said. The next one has those before. */
+export type AgentConversationDetail = AgentConversation & AgentPage<AgentConversationMessage>;
+
+/** What came of asking for a test. Read the assignment until it ends. */
+export type AgentTestReceipt =
+  | { result: 'started'; assignmentId: string; url: string | null; created: boolean }
+  /** The trigger would not have fired for the record, so nothing ran. */
+  | { result: 'not_matched'; reason: { code: string; message: string } };
+/** What a test's one run came to. Both are null while it runs. */
+export type AssignmentTest = {
+  ending:
+    | (
+        | Exclude<AgentEnding, { kind: 'ask' | 'wait' }>
+        | {
+            kind: 'ask';
+            question: string;
+            options: string[];
+            recipient: { id: string; name: string | null };
+          }
+        | {
+            kind: 'wait';
+            for: string;
+            note: string;
+            /** When it would go on, for a wake-up or a routine's wait. */
+            at: string | null;
+          }
+      )
+    | null;
+  failure: { code: string; message: string } | null;
+};
 export type AgentVersionSaved = {
   agent: AgentDetail;
   /** The version just saved: live, or being checked while the old one keeps running. */

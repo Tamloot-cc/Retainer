@@ -1,4 +1,4 @@
-import { randomBytes, randomUUID } from 'node:crypto';
+import { randomBytes } from 'node:crypto';
 import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client';
 import { ORIGIN, startAccountsApp } from './accounts.js';
 import { type AgentWorld, agentWorld } from './agents.js';
@@ -23,7 +23,7 @@ export async function agentClients(
     ...(!options.off && { agents: { service: w.agents, runtime: () => w.runtime } }),
   });
   const signIn = (member: TestMember) =>
-    app.signIn({ sub: randomUUID(), email: member.email, name: member.name });
+    app.signIn({ sub: member.id, email: member.email, name: member.name });
 
   /** An MCP app the member connected, with or without "Can act for me". */
   async function mcp(member: TestMember, trust: boolean): Promise<McpTestClient> {
@@ -91,5 +91,5 @@ export async function agentClients(
     }
     return { request, unattended };
   }
-  return { w, app, mcp, cli };
+  return { w, app, signIn, mcp, cli };
 }

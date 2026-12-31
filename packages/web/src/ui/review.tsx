@@ -41,8 +41,9 @@ const JOB_QUESTIONS = {
   explanation: msg`The automation uses your answer on its next run.`,
 } as const;
 const REVIEW_WITH_JOBS = [...REVIEW_CATEGORIES, JOB_QUESTIONS] as const;
-export const reviewCategories = (jobsAvailable = false, i18n?: I18n) =>
-  (jobsAvailable ? REVIEW_WITH_JOBS : REVIEW_CATEGORIES).map((item) => ({
+/** `questions`: whether automations or agents here can ask any. */
+export const reviewCategories = (questions = false, i18n?: I18n) =>
+  (questions ? REVIEW_WITH_JOBS : REVIEW_CATEGORIES).map((item) => ({
     ...item,
     label: i18n ? i18n._(item.label) : (item.label.message ?? ''),
     explanation: i18n ? i18n._(item.explanation) : (item.explanation.message ?? ''),

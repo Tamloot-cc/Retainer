@@ -310,6 +310,15 @@ msgstr "תדריך לסוכן"
 msgid "Agent view"
 msgstr "תצוגת סוכן"
 
+#: src/accounts/simple-sidebar.tsx
+#: src/routes/command.tsx
+msgid "Agents"
+msgstr "סוכנים"
+
+#: src/main.tsx
+msgid "Agents are unavailable"
+msgstr "סוכנים אינם זמינים"
+
 #: src/accounts/cli-approval.tsx
 msgid "Agents controlling this browser can approve requests. Add a passkey in <0>Your account</0> to require device verification."
 msgstr "סוכנים ששולטים בדפדפן הזה יכולים לאשר בקשות. כדי לחייב אימות במכשיר, יש להוסיף מפתח גישה ב<0>חשבון שלך</0>."
@@ -1599,6 +1608,10 @@ msgstr "שם סביבת העבודה שלך"
 #: src/routes/command.tsx
 msgid "Navigate"
 msgstr "ניווט"
+
+#: src/routes/command.tsx
+msgid "New agent"
+msgstr "סוכן חדש"
 
 #: src/routes/command.tsx
 msgid "New automation"

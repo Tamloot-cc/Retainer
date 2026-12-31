@@ -15,6 +15,8 @@ import {
 } from '@retainer/sdk';
 import {
   type AutomationStatus,
+  agentConversationFilterSchema,
+  assignmentFilterSchema,
   automationChangeInput,
   automationChannel,
   automationFilter,
@@ -28,6 +30,7 @@ import {
   pinnedMcpAddress,
   resolveActionSchema,
   type StartAssignmentInput,
+  type TestAgentInput,
 } from '@retainer/shared';
 import { interactiveChat, sendMessage, startFailure } from './agent-chat.js';
 import { commandGroups } from './commands.js';
@@ -98,6 +101,7 @@ const twoArguments = new Set([
   'page use-version',
   'agent restore',
   'agent version',
+  'agent conversation',
   'assignment answer',
   'assignment resolve',
 ]);
@@ -128,6 +132,7 @@ const fileCommands = new Set([
   'agent create',
   'agent save',
   'agent start',
+  'agent test',
 ]);
 
 /** Options that only these commands take. Anywhere else they are refused, never ignored. */
@@ -142,12 +147,17 @@ const ownOptions: Record<string, readonly (keyof Options)[]> = {
   'whatsapp chats': ['unmatched'],
   'assignment answer': ['option'],
   'assignment resolve': ['outcome'],
+  assignments: ['about', 'attention', 'kind'],
+  'agent conversations': ['assignment'],
 };
 /** Every option these commands take, besides the ones all commands share. */
 const onlyOptions: Record<string, readonly (keyof Options)[]> = {
   'whatsapp chats': ['query', 'object', 'unmatched', 'record', 'number', 'cursor'],
   'whatsapp chat': ['cursor'],
   'whatsapp page': [],
+  assignments: ['about', 'attention', 'kind', 'state', 'cursor'],
+  'agent conversations': ['assignment', 'channel', 'cursor'],
+  'agent conversation': ['cursor'],
 };
 const sharedOptions: readonly string[] = [
   'json',
@@ -163,6 +173,7 @@ const needsKey = new Set([
   'job note',
   'job-plan run-now',
   'agent start',
+  'agent test',
   'agent message',
   'assignment message',
 ]);
@@ -186,7 +197,8 @@ function validateArguments(command: string, args: string[], options: Options) {
     command === 'automation preview' ||
     command === 'page push' ||
     (command === 'page pull' && args.length > 0) ||
-    command === 'whatsapp page';
+    command === 'whatsapp page' ||
+    command === 'assignments';
   const many = command === 'record delete' && args.length > 0;
   if (many) required(options.reason, '--reason');
   if (!many && (args.length > expected || (args.length !== expected && !optional)))
@@ -209,6 +221,8 @@ function validateArguments(command: string, args: string[], options: Options) {
   if (options['for-edit'] && command !== 'job-plan show')
     throw new Usage('--for-edit applies to job-plan show.');
   if (needsMessage.has(command)) required(options.message, '--message <text>');
+  if (command === 'assignments' && !args[0] && !options.about && options.attention !== 'mine')
+    throw new Usage('Say which assignments: <agent>, --about <record> or --attention mine.');
   if (command === 'assignment answer' && !options.option === !options.message)
     throw new Usage('Answer with --option <option> or --message <text>.');
   if (
@@ -303,6 +317,10 @@ function parse(argv: string[]) {
       delete: { type: 'boolean' },
       restore: { type: 'boolean' },
       deleted: { type: 'boolean' },
+      about: { type: 'string' },
+      attention: { type: 'string' },
+      kind: { type: 'string' },
+      assignment: { type: 'string' },
       option: { type: 'string' },
       outcome: { type: 'string' },
     },
@@ -318,6 +336,23 @@ type RemoteScreen = Parameters<RetainerAccountClient['remoteLink']>[0];
 const remoteUrl = async (api: RetainerAccountClient, options: Options, screen: RemoteScreen) =>
   (await api.remoteLink(screen, required(options.reason, '--reason'))).url;
 class Usage extends Error {}
+/** The filters given, or what is wrong with one, before anything is asked of the server. */
+function filters<T>(
+  schema: {
+    safeParse(input: unknown): {
+      success: boolean;
+      data?: T;
+      error?: { issues: { path: PropertyKey[]; message: string }[] };
+    };
+  },
+  given: Record<string, string | undefined>,
+): T {
+  const set = Object.fromEntries(Object.entries(given).filter(([, value]) => value !== undefined));
+  const parsed = schema.safeParse(set);
+  if (parsed.success) return parsed.data as T;
+  const [issue] = parsed.error?.issues ?? [];
+  throw new Usage(`Check ${issue?.path.join('.') || 'the options'}: ${issue?.message}`);
+}
 function required(value: string | undefined, name: string) {
   if (!value) throw new Usage(`Give ${name}.`);
   return value;
@@ -1431,6 +1466,31 @@ async function execute(ctx: CommandContext, command: string, args: string[]): Pr
       return wrap(await api.agentCapabilities());
     case 'agent version':
       return wrap(await api.agentVersion(first(), required(args[1], '<version>')));
+    case 'agent versions':
+      return wrap(await api.agentVersions(first(), { cursor: options.cursor }));
+    case 'agent test':
+      return wrap(
+        await api.testAgent(first(), {
+          ...(await readInput<TestAgentInput>()),
+          idempotencyKey: jobRequestKey(),
+        }),
+      );
+    case 'agent conversations':
+      return wrap(
+        await api.agentConversations(first(), {
+          ...filters(agentConversationFilterSchema, {
+            assignment: options.assignment,
+            channel: options.channel,
+          }),
+          cursor: options.cursor,
+        }),
+      );
+    case 'agent conversation':
+      return wrap(
+        await api.agentConversation(first(), required(args[1], '<key>'), {
+          cursor: options.cursor,
+        }),
+      );
     case 'agent triggers':
       return wrap(await api.agentTriggerActivity(first(), { cursor: options.cursor }));
     case 'agent create':
@@ -1465,7 +1525,18 @@ async function execute(ctx: CommandContext, command: string, args: string[]): Pr
       );
     }
     case 'assignments':
-      return wrap(await api.assignments(first(), { cursor: options.cursor }));
+      return wrap(
+        await api.assignments({
+          ...filters(assignmentFilterSchema, {
+            agent: args[0],
+            about: options.about,
+            attention: options.attention,
+            kind: options.kind,
+            state: options.state,
+          }),
+          cursor: options.cursor,
+        }),
+      );
     case 'assignment show':
       return wrap(await api.assignment(first()));
     case 'assignment runs':

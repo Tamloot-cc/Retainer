@@ -937,6 +937,10 @@ msgstr "Couldn't load access requests"
 msgid "Couldn’t load activity"
 msgstr "Couldn’t load activity"
 
+#: src/routes/review/review.tsx
+msgid "Couldn’t load agents’ questions"
+msgstr "Couldn’t load agents’ questions"
+
 #: src/routes/records/comments.tsx
 msgid "Couldn’t load comments"
 msgstr "Couldn’t load comments"

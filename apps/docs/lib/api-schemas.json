@@ -16119,6 +16119,10 @@
           "type": "boolean",
           "const": true
         },
+        "agentsAvailable": {
+          "type": "boolean",
+          "const": true
+        },
         "agentAvailable": {
           "type": "boolean",
           "const": true

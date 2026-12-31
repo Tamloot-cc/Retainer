@@ -5903,6 +5903,8 @@ export const jobs = pgTable(
     endedAt: timestamptz('ended_at'),
     outcome: text('outcome'),
     stateReason: text('state_reason'),
+    /** Set on a test of an agent: what it was given and, once it ended, how. Its effects are held. */
+    test: jsonb('test'),
   },
   (t): PgTableExtraConfigValue[] => [
     unique().on(t.workspaceId, t.id),
@@ -6196,6 +6198,8 @@ export const jobActions = pgTable(
     dispatchFence: bigint('dispatch_fence', { mode: 'bigint' }),
     dispatchState: text('dispatch_state').notNull().default('reserved'),
     dispatchAt: timestamptz('dispatch_at'),
+    /** A test's effect: checked like a real one and kept as a proposal. Nothing was sent or changed. */
+    held: boolean('held').notNull().default(false),
     /** When a worker took a function call of the current dispatch. */
     pickedUpAt: timestamptz('picked_up_at'),
     extensionJobId: uuid('extension_job_id'),
@@ -6251,6 +6255,12 @@ export const jobActions = pgTable(
       .on(t.decisionId, t.position)
       .where(sql`${t.decisionId} is not null`),
     index('job_actions_parent_idx').on(t.parentId).where(sql`${t.parentId} is not null`),
+    // What may have a result nobody knows. Lists of assignments look for it in every row.
+    index('job_actions_unsettled_idx')
+      .on(t.workspaceId, t.jobId)
+      .where(
+        sql`${t.status}='unknown' or (${t.status}='pending' and ${t.dispatchState}='submitted')`,
+      ),
     check(
       'job_action_origin',
       sql`(${t.decisionId} is null)=(${t.position} is null) and
@@ -6275,6 +6285,11 @@ export const jobActions = pgTable(
       'job_action_dispatch',
       sql`(${t.dispatchState}='reserved' and ${t.dispatchNonce} is null) or
     (${t.dispatchState}='submitted' and ${t.dispatchNonce} is not null and ${t.dispatchRunId} is not null and ${t.dispatchFence} is not null)`,
+    ),
+    check(
+      'job_action_held',
+      sql`not ${t.held} or (${t.dispatchState}='reserved' and ${t.status}='done' and
+        num_nonnulls(${t.extensionJobId},${t.providerMessageId},${t.providerThreadId})=0)`,
     ),
     tenantPolicy('job_actions_workspace', t.workspaceId),
   ],

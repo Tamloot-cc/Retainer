@@ -171,7 +171,7 @@ describe('REST transport', () => {
     await client.setAgentState('a1', 'on');
     await client.startAssignment('a1', { goal: 'Ask Dana.', idempotencyKey: 'k-1' });
     await client.messageAgent('a1', { text: 'Ask Dana.', idempotencyKey: 'k-2' });
-    await client.assignments('a1');
+    await client.assignments({ agent: 'a1' });
     await client.assignment('j1');
     await client.assignmentRuns('j1');
     await client.assignmentActions('j1');
@@ -191,7 +191,7 @@ describe('REST transport', () => {
       'POST /v1/agents/a1/state {"state":"on"}',
       'POST /v1/agents/a1/assignments {"goal":"Ask Dana.","idempotencyKey":"k-1"}',
       'POST /v1/agents/a1/messages {"text":"Ask Dana.","idempotencyKey":"k-2"}',
-      'GET /v1/agents/a1/assignments',
+      'GET /v1/assignments?agent=a1',
       'GET /v1/assignments/j1',
       'GET /v1/assignments/j1/runs',
       'GET /v1/assignments/j1/actions',

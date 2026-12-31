@@ -15,7 +15,7 @@ import { promptingDelivery } from '../../src/job-runtime/plan-rules.js';
 import { jobRules } from '../../src/jobs/rules.js';
 import { agentToolHost } from '../../src/mcp/agent-tools.js';
 import { createRecord } from '../../src/records/service.js';
-import { required } from '../helpers/agents.js';
+import { repeated, required } from '../helpers/agents.js';
 import { useTestDatabase } from '../helpers/db.js';
 import { addMember } from '../helpers/members.js';
 import { DOMAIN, resendDeployment } from '../helpers/resend-inbox.js';
@@ -127,6 +127,8 @@ async function world() {
     events,
     process,
     prompt,
+    engine,
+    runtime,
   };
 }
 
@@ -252,6 +254,88 @@ describe('an inbox that was uninstalled', () => {
     await w.process();
     expect(await w.jobs(agent.id)).toHaveLength(1);
   });
+});
+
+it('shows an email once, before the mailbox lists it and after', async () => {
+  const w = await world();
+  const agent = await w.turnOn(
+    await w.draft('Front desk', { tools: ['email_reply', 'email_send'] }),
+  );
+  const { thread } = w.receive('Are you open on Friday?');
+  await w.poll();
+  await w.process();
+  const id = required((await w.jobs(agent.id))[0]).id;
+  const list = async () => (await w.agents.conversations(w.caller, agent.id)).items;
+  const read = (key: string) => w.agents.conversation(w.caller, agent.id, key);
+  const [asked] = await list();
+  expect(asked).toMatchObject({
+    channel: 'email',
+    direction: 'in',
+    person: { address: DANA },
+    excerpt: 'Are you open on Friday?',
+    assignment: { id, goal: 'Answer the email.' },
+    state: null,
+  });
+
+  const { lease } = required(await w.engine.claim(w.workspaceId, id, 'agent'));
+  const load = await repeated(() => w.runtime.load(lease));
+  if (load.ended) throw new Error('expected a run');
+  const replyTo = required(/replyTo ([0-9a-f-]{36})/.exec(required(load.context))?.[1]);
+  const saved = await w.runtime.save(lease, {
+    number: load.nextNumber,
+    calls: [
+      { tool: 'email_reply', input: { replyTo, text: 'We are.' } },
+      {
+        tool: 'email_send',
+        input: { to: ['lee@example.com'], subject: 'Friday', text: 'Please open on Friday.' },
+      },
+    ],
+    seq: load.seq,
+    usage: { model: 'claude-sonnet-5-6', inputTokens: 10, outputTokens: 10 },
+  });
+  if (saved.ended) throw new Error('expected two calls');
+  for (const { actionId } of saved.calls) {
+    let carrying = true;
+    const sent = repeated(() => w.runtime.carry(lease, actionId)).finally(() => {
+      carrying = false;
+    });
+    while (carrying) {
+      await w.drainTools();
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    }
+    expect(JSON.stringify((await sent).output)).not.toContain('error');
+  }
+  const before = await list();
+  expect(before).toMatchObject([
+    { person: { address: 'lee@example.com' }, excerpt: 'Please open on Friday.', state: 'sent' },
+    { key: required(asked).key, direction: 'out', excerpt: 'We are.', state: 'sent' },
+  ]);
+  const messages = async (key: string) =>
+    (await read(key)).items.map(({ direction, text }) => [direction, text]);
+  const said = [
+    ['in', 'Are you open on Friday?'],
+    ['out', 'We are.'],
+  ];
+  expect(await messages(required(asked).key)).toEqual(said);
+
+  // The mailbox lists what was sent, and the first person writes again.
+  w.receive('Thank you.', thread);
+  await w.poll();
+  await w.process();
+  expect(await messages(required(asked).key)).toEqual([...said, ['in', 'Thank you.']]);
+  const after = await list();
+  expect(after).toHaveLength(2);
+  expect(after.find(({ person }) => person.address === 'lee@example.com')?.eventId).toBeTruthy();
+  // The key it was first listed by still finds it.
+  for (const key of [required(before[0]).key, required(after[1]).key])
+    expect(await messages(key)).toEqual([['out', 'Please open on Friday.']]);
+  const first = await w.agents.conversation(w.caller, agent.id, required(asked).key, { limit: 2 });
+  expect(first.items.map(({ text }) => text)).toEqual(['We are.', 'Thank you.']);
+  const rest = await w.agents.conversation(w.caller, agent.id, required(asked).key, {
+    limit: 2,
+    cursor: required(first.nextCursor),
+  });
+  expect(rest).toMatchObject({ items: [{ text: 'Are you open on Friday?' }], nextCursor: null });
 });
 
 describe('the email trigger of a workspace', () => {

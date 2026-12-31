@@ -119,13 +119,18 @@ export async function decideAs(
   throw trustRequired(required, decision);
 }
 
-export const trustRequired = (required: 'admin' | 'editor', decision: string) =>
+export const trustRequired = (
+  required: 'admin' | 'editor',
+  decision: string,
+  /** Where the person does it themselves, or turns the trust on. */
+  { url, settings }: { url?: string | undefined; settings?: string | undefined } = {},
+) =>
   new AppError(
     403,
     'trust_required',
     `Only a workspace ${required === 'admin' ? 'Admin' : 'Editor or Admin'} can ${decision}. ` +
-      'Ask your person to do it in Retainer, or to turn on Can act for me for this connection in Settings, Connections.',
-    { required },
+      `Ask your person to do it ${url ? `at ${url}` : 'in Retainer'}, or to turn on Can act for me for this connection in ${settings ? `Settings, Connections: ${settings}` : 'Settings, Connections.'}`,
+    { required, ...(url && { url }), ...(settings && { settings }) },
   );
 
 export function trustedCaller(caller: Caller, trust: Trust): Caller {

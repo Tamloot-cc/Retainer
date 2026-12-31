@@ -1,11 +1,12 @@
 ---
 title: Build and run agents
-description: Give an agent work over email, follow it, answer its questions and change it.
+description: Build an agent, test it, turn it on, follow its work, answer its questions and change it.
 ---
 
-An agent works on assignments by itself. You write its instructions and give it a
-mailbox. Each assignment is one piece of work, such as following up with one person.
-The agent writes, waits for the reply, for days if it must, and finishes when the goal is met.
+An agent works by itself: when someone gives it work, on a schedule, when a record changes, or
+when someone writes or calls. It can reach people by email, WhatsApp and phone. Each assignment
+is one piece of work, such as following up with one person. The agent acts, waits for the reply,
+for days if it must, and finishes when the goal is met.
 
 Agents are new and off by default. The person who runs your server turns them on with
 `RETAINER_AGENTS=true`. They need the same setup as [Jobs](automations.mdx) and the
@@ -18,11 +19,29 @@ Tell Claude, Codex or another connected agent what you want done:
 > Follow up with patients the day after a visit. Ask how it went and save the answer.
 
 It reads the `agents` guide, looks at your records and past emails, and asks only about
-what it could not find. To build and run agents for you, the connection needs
-**Can act for me**, in **Settings → Connections**. Without it, it can only read them.
+what it could not find. The Assistant in Retainer can do the same: open **Agents** and choose
+**New agent**.
 
-There is no trial run yet: the emails an assignment sends are real. Make the first
-assignment about yourself or a colleague.
+A connected agent can read agents, and create, change and test your own drafts. To turn one on
+or run it for you, the connection needs **Can act for me**, in **Settings → Connections**.
+Without it, your agent gives you a link to the agent's page, where you turn it on yourself.
+
+## Test it
+
+A test runs the agent once on an example: a goal, a record change, one tick of a schedule, an
+email, a WhatsApp message or a call that ended. The model, the code and what it reads are real.
+Everything it would send or write is checked and held, so nobody is contacted and nothing
+changes. A test costs about what one run costs. The agent's page shows what it would have said.
+
+A test ends where the agent would wait for an answer, so it does not show a whole conversation.
+Make the first real assignment about yourself or a colleague.
+
+## The agent's page
+
+**Agents** in the sidebar lists the workspace's agents. An agent's page has its assignments, with
+those that need someone first, its conversations on every channel, and its setup: when it starts,
+how it reaches people, what it may do and its earlier versions. Turn it on, pause it, give it a
+task and answer its questions there. Questions for you are also on Home.
 
 ## The mailbox
 
@@ -48,7 +67,8 @@ done or not done.
 ## Change or stop it
 
 A saved change runs at once, and live assignments follow it from their next run. The answer
-to the save names the version before, so you can go back. Pause holds everything: nothing is
+to the save names the version before, and the page lists earlier versions, so you can go back. To
+try a change first, your agent changes and tests a copy, then saves it here. Pause holds everything: nothing is
 sent, and what arrives is kept. Archive ends every assignment for good.
 
 ## From a script
@@ -56,8 +76,11 @@ sent, and what arrives is kept. Archive ends every assignment for good.
 ```sh
 retainer guide agents
 retainer agent create --file agent.json
+retainer agent test <agent> --file sample.json --idempotency-key test-1
 retainer agent on <agent>
 retainer agent start <agent> --file assignment.json --idempotency-key visit-1
+retainer assignments --attention mine
+retainer agent conversations <agent>
 retainer assignment show <assignment>
 retainer assignment answer <assignment> <question> --option Yes
 retainer assignment actions <assignment>

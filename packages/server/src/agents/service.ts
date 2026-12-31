@@ -1,25 +1,33 @@
 import {
   type AgentCapabilities,
+  type AgentConversation,
+  type AgentConversationDetail,
+  type AgentConversationFilter,
   type AgentDefinition,
   type AgentDetail,
   type AgentMessageInput,
   type AgentPage,
   type AgentState,
   type AgentSummary,
+  type AgentTestReceipt,
   type AgentTriggerActivity,
   type AgentVersionDetail,
   type AgentVersionSaved,
+  type AgentVersionSummary,
   type AnswerQuestionInput,
   type AssignmentAction,
   type AssignmentAddress,
   type AssignmentDetail,
+  type AssignmentFilter,
   type AssignmentReceipt,
   type AssignmentRun,
   type AssignmentSummary,
+  agentConversationFilterSchema,
   agentDefinitionSchema,
   agentMessageSchema,
   agentStateSchema,
   answerQuestionSchema,
+  assignmentFilterSchema,
   type CreateAgentInput,
   createAgentSchema,
   type JsonSchemaSubset,
@@ -29,7 +37,10 @@ import {
   type StartAssignmentInput,
   saveAgentVersionSchema,
   startAssignmentSchema,
+  type TestAgentInput,
+  testAgentSchema,
 } from '@retainer/shared';
+import type { Fragment } from 'postgres';
 import { z } from 'zod';
 import type { RetainerToolHost } from '../agent-sessions/tools.js';
 import type { Caller } from '../caller.js';
@@ -46,7 +57,7 @@ import {
   settleUnknownAction,
 } from '../job-runtime/actions.js';
 import { liveJobMember, lockJobMember } from '../job-runtime/authority.js';
-import { modelSpend, unknownActions } from '../job-runtime/decisions.js';
+import { modelSpend } from '../job-runtime/decisions.js';
 import {
   appendJobInbox,
   createJob,
@@ -59,20 +70,22 @@ import {
 } from '../job-runtime/delivery.js';
 import { setPlanPause } from '../job-runtime/pause.js';
 import { agentAuthority } from '../job-runtime/plan-rules.js';
-import { closeJob, isLiveJob, lockJob, runsUsed } from '../job-runtime/state.js';
+import { closeJob, isLiveJob, jobClock, lockJob, runsUsed } from '../job-runtime/state.js';
 import type { JobAction, JobVersion, JobView } from '../job-runtime/types.js';
 import { wakeAgents } from '../job-runtime/wake.js';
 import { pendingWakeups } from '../job-runtime/wakeups.js';
 import { getSchema } from '../schema/compiled.js';
-import { actForPerson, trustRequired } from '../trust.js';
+import { actForPerson, readTrust, trustConnection, trustRequired } from '../trust.js';
 import { ownedAddresses } from './addresses.js';
 import { callsOf, liveCall } from './call-view.js';
 import type { AgentCalls } from './calls.js';
 import { builtInCodeTools, checkState, codeTypes, manifestOf } from './code.js';
+import { listConversations, readConversation } from './conversations.js';
 import { checkPhone, checkWhatsApp, conversationType, definitionMailbox } from './definition.js';
 import type { ExtensionTools } from './extension-tools.js';
 import type { Mailboxes } from './mail.js';
-import { lockAbout } from './start.js';
+import { createAssignment, lockAbout, versionById } from './start.js';
+import { notMatched, sampleStart } from './test-start.js';
 import { toolOutput } from './tools.js';
 import {
   stopTriggers,
@@ -82,6 +95,21 @@ import {
   triggerTypes,
 } from './triggers.js';
 import { clearPending, insertVersion, restoreVersion } from './versions.js';
+import {
+  type AgentCounts,
+  actionTarget,
+  agentCounts,
+  assignmentPage,
+  assignmentRow,
+  assignmentSummary,
+  closedQuestions,
+  memberMessages,
+  openQuestion,
+  pendingCheck,
+  targetLabels,
+  testResult,
+  unknownItems,
+} from './views.js';
 import { openWindow, templatesOf, workspaceNumbers } from './whatsapp.js';
 import { deliveryOf, keepSettledSend, lockUnknownSend } from './whatsapp-send.js';
 
@@ -100,8 +128,18 @@ type AgentRow = {
   pending_id: string | null;
   pending_number: number | null;
   pending_validation: unknown;
+  /** The member its newest version acts for. */
+  member_id: string | null;
+  /** The member the version it runs, which is the one a test names, acts for. */
+  active_member_id: string | null;
 };
-type Member = { userId: string; name: string };
+type CountedAgentRow = AgentRow & { counts: AgentCounts };
+type Member = {
+  userId: string;
+  name: string;
+  /** Acts as the member. Without it, a connection only prepares its own person's drafts. */
+  trusted: boolean;
+};
 
 const uuid = z.uuid();
 /** The person a message, an answer or a decision is from, as the assignment is told. */
@@ -136,16 +174,31 @@ export type AgentsOptions = {
   voices?: readonly string[] | undefined;
   /** Hangs up on the calls of assignments that were just stopped. */
   hangUp?: AgentCalls['hangUp'] | undefined;
+  /** Where people open Retainer, and whether an address there names the workspace. */
+  web?: { origin: string; slugs: boolean } | undefined;
 };
 
+/** Whom the caller reads for: a member, or the person it works for. */
+const reads = (caller: Caller) => caller.userId ?? caller.cli?.userId ?? caller.person?.id ?? null;
+
 /** An agent with the version it runs, or the one that is to be its first. */
-const agentRows = (tx: Tx) => tx`select p.id,p.status,p.paused_reason,p.active_version_id,
+const agentRows = (
+  tx: Tx,
+  { counts, columns }: { counts: Fragment; columns: Fragment } = { counts: tx``, columns: tx`` },
+) => tx`select p.id,p.status,p.paused_reason,p.active_version_id,
     p.created_at,p.updated_at,v.name,v.description,a.number,v.definition,w.id as pending_id,w.number as pending_number,w.validation as pending_validation,
+    coalesce(w.member_user_id,a.member_user_id) as member_id,
+    a.member_user_id as active_member_id${columns},
     p.created_at::text as stamp
   from job_plans p
+    ${counts}
     left join job_plan_versions a on a.workspace_id=p.workspace_id and a.id=p.active_version_id
     left join job_plan_versions w on w.workspace_id=p.workspace_id and w.id=p.pending_version_id
     left join job_plan_versions v on v.workspace_id=p.workspace_id and v.id=coalesce(a.id,w.id)`;
+
+/** The same with its counts, which read every assignment it had: only where they are shown. */
+const countedRows = (tx: Tx, member: string | null) =>
+  agentRows(tx, { counts: agentCounts(tx, member), columns: tx`,to_jsonb(counts) as counts` });
 
 /**
  * Agents and their assignments (agents-rebuild-step-1 §9). An agent is a plan
@@ -177,7 +230,20 @@ export class Agents {
    * The member who acts: a person, or the person whose agent this is when they
    * trust it (agent-trust spec). An Editor may do everything here.
    */
-  private async member(tx: Tx, caller: Caller, what: string): Promise<Member> {
+  private async member(
+    tx: Tx,
+    caller: Caller,
+    what: string,
+    {
+      agentId,
+      drafts = false,
+    }: {
+      /** What it is about, for the link its person gets. */
+      agentId?: string;
+      /** Also a connection its person does not trust, for their own drafts (step 4 §4.1). */
+      drafts?: boolean;
+    } = {},
+  ): Promise<Member> {
     if (!caller.scopes.includes('write')) throw forbidden('this needs the write scope');
     const acting =
       caller.actor.type === 'user' || caller.trusted
@@ -186,18 +252,59 @@ export class Agents {
           caller.cli?.windowId
           ? { userId: caller.cli.userId }
           : await actForPerson(tx, caller, 'editor');
-    if (!acting?.userId) throw trustRequired('editor', what);
+    const userId = acting?.userId ?? (drafts ? trustConnection(caller)?.userId : undefined);
+    if (!userId) throw await this.needsTrust(tx, caller, what, agentId);
     await lockSchemaShared(tx, caller.workspaceId);
-    await lockJobMember(tx, caller.workspaceId, acting.userId);
-    const live = await liveJobMember(tx, caller.workspaceId, acting.userId);
+    await lockJobMember(tx, caller.workspaceId, userId);
+    const live = await liveJobMember(tx, caller.workspaceId, userId);
     if (!live || live.role === 'viewer')
       throw forbidden(`Only a workspace Editor or Admin can ${what}.`);
     // Only for a window. Trust already holds the login row, and logging out locks in the other order.
     if (caller.cli?.windowId) await recheckCliDataWrite(tx, caller.workspaceId, caller.cli);
-    return { userId: acting.userId, name: live.user_name };
+    return { userId, name: live.user_name, trusted: !!acting?.userId };
   }
 
-  private async row(tx: Tx, workspaceId: string, id: string, lock = false) {
+  /** The refusal, with where the person does it themselves or trusts the connection. */
+  private async needsTrust(tx: Tx, caller: Caller, what: string, agentId?: string) {
+    const known = agentId && uuid.safeParse(agentId).data;
+    return trustRequired('editor', what, {
+      url: (known && (await this.link(tx, caller.workspaceId, known))) || undefined,
+      settings:
+        (await this.address(tx, caller.workspaceId, 'settings?tab=connections')) ?? undefined,
+    });
+  }
+
+  /** What the caller may do here, for what a read offers next. */
+  private async reach(tx: Tx, caller: Caller): Promise<'all' | 'drafts' | 'none'> {
+    // The CLI gets its scope from each route it calls, so its member's role says what it may write.
+    if (!caller.scopes.includes('write') && (!caller.cli || caller.cli.role === 'viewer'))
+      return 'none';
+    if (caller.actor.type === 'user' || caller.trusted || caller.cli?.windowId) return 'all';
+    const connection = trustConnection(caller);
+    if (!connection) return 'none';
+    return (await readTrust(tx, connection)) ? 'all' : 'drafts';
+  }
+
+  private async address(tx: Tx, workspaceId: string, path: string): Promise<string | null> {
+    const { web } = this.options;
+    if (!web) return null;
+    if (!web.slugs) return new URL(`/app/${path}`, web.origin).href;
+    const [workspace] = await tx<{ slug: string }[]>`select slug from workspaces
+      where id=${workspaceId}`;
+    return workspace ? new URL(`/app/w/${workspace.slug}/${path}`, web.origin).href : null;
+  }
+
+  /** The page of an agent, or of one of its assignments, for a person to open. */
+  private link(tx: Tx, workspaceId: string, agentId: string, assignmentId?: string) {
+    return this.address(
+      tx,
+      workspaceId,
+      `agents/${agentId}${assignmentId ? `?assignment=${assignmentId}` : ''}`,
+    );
+  }
+
+  private async row(tx: Tx, caller: Caller, id: string, lock = false) {
+    const { workspaceId } = caller;
     const [row] = await tx<AgentRow[]>`${agentRows(tx)}
       where p.workspace_id=${workspaceId} and p.id=${uuid.parse(id)} and p.kind='agent'
       ${lock ? tx`for update of p` : tx``}`;
@@ -205,7 +312,7 @@ export class Agents {
     return row;
   }
 
-  private summary(row: AgentRow): AgentSummary {
+  private summary(row: CountedAgentRow): AgentSummary {
     return {
       id: row.id,
       name: row.name ?? '',
@@ -214,27 +321,55 @@ export class Agents {
       pausedReason: row.paused_reason,
       versionId: row.active_version_id,
       versionNumber: row.number,
+      live: { work: row.counts.work, routines: row.counts.routines },
+      questionsForYou: row.counts.questions,
+      unknownResults: row.counts.unknown,
+      failing: row.counts.failing,
+      blockedTriggers: row.counts.blocked,
+      pendingCheck: pendingCheck(row.pending_id, row.pending_validation),
       createdAt: row.created_at.toISOString(),
       updatedAt: row.updated_at.toISOString(),
     };
   }
 
-  private async detail(tx: Tx, workspaceId: string, row: AgentRow): Promise<AgentDetail> {
+  private async actionsOn(tx: Tx, caller: Caller, row: AgentRow): Promise<AgentDetail['actions']> {
+    const reach = await this.reach(tx, caller);
+    if (row.status === 'archived' || reach === 'none') return [];
+    const tests = row.active_version_id ? (['test'] as const) : [];
+    if (reach === 'drafts') {
+      const me = reads(caller);
+      if (row.status !== 'draft' || !me) return [];
+      return [
+        ...(row.member_id === me ? (['save_version'] as const) : []),
+        ...(row.active_member_id === me ? tests : []),
+      ];
+    }
+    const checking = checkingFirst(row);
+    return [
+      ...(row.status === 'active'
+        ? (['pause'] as const)
+        : row.active_version_id && !checking
+          ? (['turn_on'] as const)
+          : []),
+      'archive',
+      'save_version',
+      ...(row.status === 'draft' ? [] : (['start_assignment'] as const)),
+      ...tests,
+    ];
+  }
+
+  private async detail(tx: Tx, caller: Caller, id: string): Promise<AgentDetail> {
+    const { workspaceId } = caller;
+    const [row] = await tx<CountedAgentRow[]>`${countedRows(tx, reads(caller))}
+      where p.workspace_id=${workspaceId} and p.id=${uuid.parse(id)} and p.kind='agent'`;
+    if (!row) throw notFound('agent');
     const email = row.definition?.channels.email;
     const named = row.definition
       ? await definitionMailbox(tx, workspaceId, this.mailboxes, row.definition)
       : undefined;
-    const actions: AgentDetail['actions'] =
-      row.status === 'archived'
-        ? []
-        : [
-            ...(row.status === 'active' ? (['pause'] as const) : (['turn_on'] as const)),
-            'archive',
-            'save_version',
-            ...(row.status === 'draft' ? [] : (['start_assignment'] as const)),
-          ];
     return {
       ...this.summary(row),
+      url: await this.link(tx, workspaceId, row.id),
       pendingVersion:
         row.pending_id && row.pending_number
           ? {
@@ -252,7 +387,7 @@ export class Agents {
             label: named?.mailbox?.label ?? null,
           }
         : null,
-      actions,
+      actions: await this.actionsOn(tx, caller, row),
     };
   }
 
@@ -260,7 +395,9 @@ export class Agents {
     this.reader(caller);
     const { cursor, limit } = pageInput.parse(input);
     return this.tx(caller, async (tx) => {
-      const rows = await tx<(AgentRow & { stamp: string })[]>`${agentRows(tx)}
+      const rows = await tx<
+        (CountedAgentRow & { stamp: string })[]
+      >`${countedRows(tx, reads(caller))}
         where p.workspace_id=${caller.workspaceId} and p.kind='agent'
           and ${after(tx, tx`p.created_at`, tx`p.id`, cursor, true)}
         order by p.created_at desc,p.id desc limit ${limit + 1}`;
@@ -271,9 +408,7 @@ export class Agents {
 
   async get(caller: Caller, id: string): Promise<AgentDetail> {
     this.reader(caller);
-    return this.tx(caller, async (tx) =>
-      this.detail(tx, caller.workspaceId, await this.row(tx, caller.workspaceId, id)),
-    );
+    return this.tx(caller, async (tx) => this.detail(tx, caller, id));
   }
 
   /** What fired the agent's triggers, newest first, and why some of it started nothing. */
@@ -285,7 +420,7 @@ export class Agents {
     this.reader(caller);
     const { cursor, limit } = pageInput.parse(input);
     return this.tx(caller, async (tx) => {
-      const agent = await this.row(tx, caller.workspaceId, id);
+      const agent = await this.row(tx, caller, id);
       return triggerActivity(tx, caller.workspaceId, agent.id, cursor, limit);
     });
   }
@@ -295,7 +430,7 @@ export class Agents {
     this.reader(caller);
     const ws = caller.workspaceId;
     // An app, a key or the CLI lists the accounts of the person it works for.
-    const member = caller.userId ?? caller.cli?.userId ?? caller.person?.id ?? null;
+    const member = reads(caller);
     const { recordTypes, extensionTools, ...whatsapp } = await this.tx(caller, async (tx) => ({
       recordTypes: triggerTypes(await getSchema(tx, ws)),
       ...(await this.whatsapp(tx, ws)),
@@ -351,7 +486,7 @@ export class Agents {
   async create(caller: Caller, raw: CreateAgentInput): Promise<AgentDetail> {
     const input = createAgentSchema.parse(raw);
     const { agent, version } = await this.tx(caller, async (tx) => {
-      const member = await this.member(tx, caller, 'create an agent');
+      const member = await this.member(tx, caller, 'create an agent', { drafts: true });
       // Its version may go live in this transaction, which nothing may read half done.
       await lockJobConfiguration(tx, caller.workspaceId, true);
       const [plan] = await tx<{ id: string }[]>`insert into job_plans(workspace_id,kind,created_by)
@@ -368,11 +503,7 @@ export class Agents {
           definition: input.definition,
         },
       );
-      const agent = await this.detail(
-        tx,
-        caller.workspaceId,
-        await this.row(tx, caller.workspaceId, plan.id),
-      );
+      const agent = await this.detail(tx, caller, plan.id);
       return { agent, version };
     });
     await this.checking(caller.workspaceId, version);
@@ -391,11 +522,15 @@ export class Agents {
   ): Promise<AgentVersionSaved> {
     const input = saveAgentVersionSchema.parse(raw);
     const result = await this.tx(caller, async (tx): Promise<AgentVersionSaved> => {
-      const member = await this.member(tx, caller, 'change an agent');
+      const what = 'change an agent';
+      const member = await this.member(tx, caller, what, { drafts: true });
       await lockJobConfiguration(tx, caller.workspaceId, true);
       await lockPlanRouting(tx, caller.workspaceId, uuid.parse(id));
-      const before = await this.row(tx, caller.workspaceId, id, true);
+      const before = await this.row(tx, caller, id, true);
       if (before.status === 'archived') throw archived();
+      // Under the lock, so a draft that is turned on meanwhile is not changed.
+      if (!member.trusted && (before.status !== 'draft' || before.member_id !== member.userId))
+        throw await this.needsTrust(tx, caller, what);
       const version = await insertVersion(
         tx,
         this.ports,
@@ -409,11 +544,7 @@ export class Agents {
       );
       return {
         version: { ...version, check: version.live ? 'passed' : 'checking', problems: [] },
-        agent: await this.detail(
-          tx,
-          caller.workspaceId,
-          await this.row(tx, caller.workspaceId, id),
-        ),
+        agent: await this.detail(tx, caller, id),
         undo: before.active_version_id ? { versionId: before.active_version_id } : null,
       };
     });
@@ -427,7 +558,7 @@ export class Agents {
       const member = await this.member(tx, caller, 'change an agent');
       await lockJobConfiguration(tx, caller.workspaceId, true);
       await lockPlanRouting(tx, caller.workspaceId, uuid.parse(id));
-      const before = await this.row(tx, caller.workspaceId, id, true);
+      const before = await this.row(tx, caller, id, true);
       if (before.status === 'archived') throw archived();
       const version = await restoreVersion(
         tx,
@@ -437,11 +568,7 @@ export class Agents {
         uuid.parse(versionId),
       );
       if (!version) throw notFound('agent version');
-      const agent = await this.detail(
-        tx,
-        caller.workspaceId,
-        await this.row(tx, caller.workspaceId, id),
-      );
+      const agent = await this.detail(tx, caller, id);
       return { agent, version };
     });
     await this.checking(caller.workspaceId, version);
@@ -453,7 +580,7 @@ export class Agents {
     this.reader(caller);
     const ws = caller.workspaceId;
     return this.tx(caller, async (tx) => {
-      const agent = await this.row(tx, ws, id);
+      const agent = await this.row(tx, caller, id);
       const [version] = await tx<
         {
           id: string;
@@ -478,7 +605,7 @@ export class Agents {
         description: version.description,
         definition: version.definition,
         exports: manifest && {
-          tools: manifest.tools.map(({ name }) => name),
+          tools: manifest.tools.map(({ name, description }) => ({ name, description })),
           routines: manifest.routines,
           context: manifest.context,
         },
@@ -488,15 +615,59 @@ export class Agents {
     });
   }
 
+  /** Every version of an agent, newest first. */
+  async versions(
+    caller: Caller,
+    id: string,
+    input: PageInput = {},
+  ): Promise<AgentPage<AgentVersionSummary>> {
+    this.reader(caller);
+    const { cursor, limit } = pageInput.parse(input);
+    const ws = caller.workspaceId;
+    return this.tx(caller, async (tx) => {
+      const agent = await this.row(tx, caller, id);
+      const rows = await tx<
+        {
+          id: string;
+          number: number;
+          name: string;
+          description: string | null;
+          validation: unknown;
+          created_at: Date;
+          created_by: AgentVersionSummary['createdBy'];
+          stamp: string;
+        }[]
+      >`select id,number,name,description,validation,created_at,created_by,created_at::text as stamp
+        from job_plan_versions where workspace_id=${ws} and plan_id=${agent.id}
+          and definition is not null and ${after(tx, tx`created_at`, tx`id`, cursor, true)}
+        order by created_at desc,id desc limit ${limit + 1}`;
+      const { items, nextCursor } = page(rows, limit);
+      return {
+        items: items.map((version) => ({
+          id: version.id,
+          number: version.number,
+          name: version.name,
+          description: version.description,
+          check: checkState(version.validation).check,
+          active: version.id === agent.active_version_id,
+          pending: version.id === agent.pending_id,
+          createdAt: version.created_at.toISOString(),
+          createdBy: version.created_by,
+        })),
+        nextCursor,
+      };
+    });
+  }
+
   /** Turns an agent on, pauses it or archives it. Archiving stops its assignments for good. */
   async setState(caller: Caller, id: string, raw: { state: string }): Promise<AgentDetail> {
     const { state } = agentStateSchema.parse(raw);
     const ws = caller.workspaceId;
     const agent = await this.tx(caller, async (tx) => {
-      await this.member(tx, caller, 'turn an agent on or off');
+      await this.member(tx, caller, 'turn an agent on or off', { agentId: id });
       await lockJobConfiguration(tx, ws, true);
       await lockPlanRouting(tx, ws, uuid.parse(id));
-      const row = await this.row(tx, ws, id, true);
+      const row = await this.row(tx, caller, id, true);
       if (row.status === 'archived') {
         if (state !== 'archived') throw archived();
       } else if (state === 'archived') {
@@ -519,21 +690,8 @@ export class Agents {
           );
         // Runs in flight stop now and start again when it is turned on. The inbox is kept.
         await setPlanPause(tx, ws, row, 'paused');
-      } else if (!row.active_version_id) {
-        const { check, problems } = checkState(row.pending_validation);
-        throw check === 'checking'
-          ? refuse(
-              409,
-              'version_checking',
-              'Its code is still being checked. Read the agent again in a few seconds, then turn it on.',
-              { versionId: row.pending_id },
-            )
-          : refuse(
-              409,
-              'version_check_failed',
-              'Its code did not pass its check. Fix the problems and save a new version.',
-              { versionId: row.pending_id, check, problems },
-            );
+      } else if (!row.active_version_id || checkingFirst(row)) {
+        throw unchecked(row);
       } else if (row.status === 'draft') {
         if (row.definition) await this.checkChannels(tx, ws, row.definition);
         await tx`update job_plans set status='active',updated_at=clock_timestamp()
@@ -546,7 +704,7 @@ export class Agents {
         // What arrived while it was paused is due now.
         wakeAgents(ws);
       }
-      return this.detail(tx, ws, await this.row(tx, ws, id));
+      return this.detail(tx, caller, id);
     });
     if (agent.state === 'archived') await this.options.hangUp?.(ws, { planId: agent.id });
     return agent;
@@ -576,7 +734,7 @@ export class Agents {
       await lockJobConfiguration(tx, ws);
       const found = !input.about || (await lockAbout(tx, ws, input.about));
       await lockPlanRouting(tx, ws, uuid.parse(agentId));
-      const agent = await this.row(tx, ws, agentId);
+      const agent = await this.row(tx, caller, agentId);
       const { idempotencyKey, ...request } = input;
       const key = {
         planId: agent.id,
@@ -587,7 +745,10 @@ export class Agents {
       const hash = requestHash(request);
       const prior = await findReceipt(tx, ws, key, hash);
       if (prior?.jobId)
-        return { assignment: await this.assignmentSummary(tx, ws, prior.jobId), created: false };
+        return {
+          assignment: await this.assignmentSummary(tx, caller, prior.jobId),
+          created: false,
+        };
       if (agent.status === 'draft' || agent.status === 'archived' || !agent.active_version_id)
         throw refuse(
           409,
@@ -604,10 +765,12 @@ export class Agents {
           : undefined;
       if (existing) {
         await saveReceipt(tx, ws, key, hash, 'active_job_conflict', existing.id);
-        return { assignment: await this.assignmentSummary(tx, ws, existing.id), created: false };
+        return {
+          assignment: await this.assignmentSummary(tx, caller, existing.id),
+          created: false,
+        };
       }
-      const [version] = await tx<JobVersion[]>`select * from job_plan_versions
-        where workspace_id=${ws} and id=${agent.active_version_id}`;
+      const version = await versionById(tx, ws, agent.active_version_id);
       if (!version) throw new Error('missing active agent version');
       const job = await createJob(tx, ws, {
         planId: agent.id,
@@ -632,7 +795,109 @@ export class Agents {
         ...(input.instructions && { instructions: input.instructions }),
         by: who(caller, member),
       });
-      return { assignment: await this.assignmentSummary(tx, ws, job.id), created: true };
+      return { assignment: await this.assignmentSummary(tx, caller, job.id), created: true };
+    });
+  }
+
+  /**
+   * Runs one version once on a sample and holds everything it would do
+   * (agents-rebuild-step-4 §5). The same `idempotencyKey` returns what it
+   * returned the first time, also after a newer version.
+   */
+  async test(caller: Caller, agentId: string, raw: TestAgentInput): Promise<AgentTestReceipt> {
+    const input = testAgentSchema.parse(raw);
+    const ws = caller.workspaceId;
+    return this.tx(caller, async (tx): Promise<AgentTestReceipt> => {
+      const what = 'test an agent';
+      const member = await this.member(tx, caller, what, { drafts: true });
+      await lockJobConfiguration(tx, ws);
+      const found = !input.about || (await lockAbout(tx, ws, input.about));
+      await lockPlanRouting(tx, ws, uuid.parse(agentId));
+      const agent = await this.row(tx, caller, agentId);
+      const key = {
+        planId: agent.id,
+        sourceKind: 'test',
+        sourceScope: member.userId,
+        sourceId: input.idempotencyKey,
+      };
+      const { idempotencyKey: _key, ...request } = input;
+      const hash = requestHash(request);
+      const prior = await findReceipt(tx, ws, key, hash);
+      if (prior?.jobId)
+        return {
+          result: 'started',
+          assignmentId: prior.jobId,
+          url: await this.link(tx, ws, agent.id, prior.jobId),
+          created: false,
+        };
+      if (prior) {
+        const [{ code } = { code: '' }] = await tx<{ code: string }[]>`
+          select ignored_reason as code from job_delivery_receipts where id=${prior.id}`;
+        return { result: 'not_matched', reason: notMatched(code) };
+      }
+      if (agent.status === 'archived') throw archived();
+      const version = await versionById(tx, ws, input.versionId);
+      if (agent.pending_id === input.versionId) throw unchecked(agent);
+      if (!version || version.id !== agent.active_version_id)
+        throw refuse(
+          409,
+          'version_changed',
+          agent.active_version_id
+            ? 'This is not the version that would run. Test the current one.'
+            : 'This is not a version that could run.',
+          { versionId: agent.active_version_id, pendingVersionId: agent.pending_id },
+        );
+      // The member of the version tested, which a restore may have changed.
+      if (!member.trusted && (agent.status !== 'draft' || version.member_user_id !== member.userId))
+        throw await this.needsTrust(tx, caller, what);
+      if (!found) throw refuse(422, 'invalid_input', 'There is no record with the ID in about.');
+      const start = await sampleStart(
+        {
+          tx,
+          workspaceId: ws,
+          definition: agentDefinitionSchema.parse(version.definition),
+          mailboxes: this.mailboxes,
+          by: who(caller, member),
+          now: await jobClock(tx),
+        },
+        input,
+      );
+      if ('code' in start) {
+        await saveReceipt(tx, ws, key, hash, 'ignored', null, null, null, start.code);
+        return { result: 'not_matched', reason: start };
+      }
+      const job = await createAssignment(tx, ws, {
+        planId: agent.id,
+        version,
+        goal: start.goal,
+        instructions: start.instructions,
+        focusRecordId: start.record,
+        keyMode: 'occurrence',
+        member: { principalUserId: member.userId, questionRecipientUserId: member.userId },
+        startedBy: caller.actor,
+        test: start.test,
+      });
+      const [first, ...more] = start.events;
+      if (!first) throw new Error('a test needs an event');
+      const accepted = await saveReceipt(tx, ws, key, hash, 'started', job.id);
+      await appendJobInbox(tx, ws, job, accepted, first.kind, first.payload);
+      for (const [index, event] of more.entries()) {
+        const id = { ...key, sourceScope: job.id, sourceId: String(index) };
+        await appendJobInbox(
+          tx,
+          ws,
+          job,
+          await saveReceipt(tx, ws, id, requestHash(event), 'delivered', job.id),
+          event.kind,
+          event.payload,
+        );
+      }
+      return {
+        result: 'started',
+        assignmentId: job.id,
+        url: await this.link(tx, ws, agent.id, job.id),
+        created: true,
+      };
     });
   }
 
@@ -661,6 +926,12 @@ export class Agents {
       const member = await this.member(tx, caller, 'message an assignment');
       await lockJobConfiguration(tx, ws);
       const job = await this.assignment(tx, ws, id);
+      if (job.test)
+        throw refuse(
+          409,
+          'assignment_is_test',
+          'This is a test, which has one run and takes no messages. Test the agent again with another sample.',
+        );
       const receipt = await routeJobDelivery(tx, ws, {
         planId: job.plan_id,
         sourceKind: 'note',
@@ -674,7 +945,7 @@ export class Agents {
         jobIds: [job.id],
       });
       if (receipt.disposition === 'ignored') throw ended();
-      return { delivered: true, assignment: await this.assignmentSummary(tx, ws, job.id) };
+      return { delivered: true, assignment: await this.assignmentSummary(tx, caller, job.id) };
     });
   }
 
@@ -817,47 +1088,37 @@ export class Agents {
         if (!isLiveJob(job.state)) throw ended();
         await closeJob(tx, job, 'stopped', 'person_stopped');
       }
-      return this.assignmentSummary(tx, ws, job.id);
+      return this.assignmentSummary(tx, caller, job.id);
     });
     await this.options.hangUp?.(ws, { jobId: stopped.id });
     return stopped;
   }
 
-  private summaries(tx: Tx, workspaceId: string, where: ReturnType<Tx>, limit: number) {
-    return tx<SummaryRow[]>`select j.id,j.plan_id,v.name as agent_name,j.input->>'goal' as goal,
-        j.input->>'instructions' as instructions,j.focus_record_id,r.label as about_label,j.state,
-        j.state_reason,j.outcome,j.started_by,j.started_at,j.ended_at,j.expires_at,j.timer_at,
-        j.notes,j.call_brief,j.send_count,j.version_id,j.started_at::text as stamp
-      from jobs j join job_plans p on p.workspace_id=j.workspace_id and p.id=j.plan_id
-        left join job_plan_versions v on v.workspace_id=p.workspace_id and v.id=p.active_version_id
-        left join records r on r.workspace_id=j.workspace_id and r.id=j.focus_record_id
-      where j.workspace_id=${workspaceId} and j.plan_kind='agent' and ${where}
-      order by j.started_at desc,j.id desc limit ${limit}`;
-  }
-
-  private async assignmentSummary(tx: Tx, workspaceId: string, id: string) {
-    const [row] = await this.summaries(tx, workspaceId, tx`j.id=${id}`, 1);
+  private async assignmentSummary(tx: Tx, caller: Caller, id: string) {
+    const row = await assignmentRow(tx, caller.workspaceId, id);
     if (!row) throw notFound('assignment');
-    return summary(row);
+    return assignmentSummary(row, reads(caller));
   }
 
+  /**
+   * Assignments, newest first: of one agent, about one record, or those that
+   * ask the caller something. Tests are left out.
+   */
   async listAssignments(
     caller: Caller,
-    agentId: string,
-    input: PageInput = {},
+    input: AssignmentFilter & PageInput,
   ): Promise<AgentPage<AssignmentSummary>> {
     this.reader(caller);
-    const { cursor, limit } = pageInput.parse(input);
-    return this.tx(caller, async (tx) => {
-      const agent = await this.row(tx, caller.workspaceId, agentId);
-      const rows = await this.summaries(
-        tx,
-        caller.workspaceId,
-        tx`j.plan_id=${agent.id} and ${after(tx, tx`j.started_at`, tx`j.id`, cursor, true)}`,
-        limit + 1,
+    const filter = pageInput.extend(assignmentFilterSchema.shape).parse(input);
+    if (!filter.agent && !filter.about && filter.attention !== 'mine')
+      throw refuse(
+        422,
+        'invalid_input',
+        'Say which assignments: give agent, about, or attention "mine".',
       );
-      const { items, nextCursor } = page(rows, limit);
-      return { items: items.map(summary), nextCursor };
+    return this.tx(caller, async (tx) => {
+      if (filter.agent) await this.row(tx, caller, filter.agent);
+      return assignmentPage(tx, caller.workspaceId, reads(caller), filter);
     });
   }
 
@@ -866,26 +1127,11 @@ export class Agents {
     this.reader(caller);
     const ws = caller.workspaceId;
     return this.tx(caller, async (tx) => {
-      const [row] = await this.summaries(tx, ws, tx`j.id=${uuid.parse(id)}`, 1);
+      const row = await assignmentRow(tx, ws, uuid.parse(id));
       if (!row) throw notFound('assignment');
       const [version] = await tx<{ definition: AgentDefinition | null; runs: number }[]>`
         select definition, ${runsUsed(tx, row.id)} as runs from job_plan_versions where workspace_id=${ws} and id=${row.version_id}`;
       const limits = agentDefinitionSchema.shape.limits.parse(version?.definition?.limits);
-      const spent = await modelSpend(tx, ws, row.id);
-      const questions = await tx<
-        {
-          id: string;
-          question: string;
-          options: string[] | null;
-          created_at: Date;
-          recipient_user_id: string;
-          name: string | null;
-        }[]
-      >`select q.id,q.question,q.options,q.created_at,q.recipient_user_id,u.name
-        from job_questions q left join retainer_workspace_members() u
-          on u.user_id=q.recipient_user_id
-        where q.workspace_id=${ws} and q.job_id=${row.id} and q.closed_at is null
-        order by q.created_at`;
       const wakeups = await pendingWakeups(tx, ws, row.id);
       const watches = await tx<
         { id: string; record_id: string; label: string | null; reason: string }[]
@@ -893,56 +1139,86 @@ export class Agents {
           left join records r on r.workspace_id=w.workspace_id and r.id=w.record_id
         where w.workspace_id=${ws} and w.job_id=${row.id} and w.cancelled_at is null
           and w.fired_at is null order by w.created_at,w.id`;
-      const unknown = (await unknownActions(tx, ws, row.id)) as (JobAction & {
-        created_at?: Date;
-      })[];
+      const questions = openQuestion(row, reads(caller));
+      const unknown = await unknownItems(tx, ws, row.id);
       const live = isLiveJob(row.state);
+      const acts = (await this.reach(tx, caller)) === 'all';
       return {
-        ...summary(row),
+        ...assignmentSummary(row, reads(caller)),
+        url: await this.link(tx, ws, row.plan_id, row.id),
+        test: await testResult(tx, ws, row),
         instructions: row.instructions,
         notes: String((row.notes as { text?: unknown }).text ?? ''),
         limits: {
           ...limits,
           runsUsed: version?.runs ?? 0,
           sendsUsed: row.send_count,
-          modelUsdUsed: spent,
+          modelUsdUsed: await modelSpend(tx, ws, row.id),
         },
         openItems: {
-          questions: questions.map((q) => ({
-            id: q.id,
-            question: q.question,
-            options: q.options ?? [],
-            recipient: { id: q.recipient_user_id, name: q.name },
-            askedAt: q.created_at.toISOString(),
-          })),
+          questions,
           wakeups: wakeups.map((w) => ({ id: w.id, at: w.at.toISOString(), reason: w.reason })),
           watches: watches.map((w) => ({
             id: w.id,
             record: { id: w.record_id, label: w.label },
             reason: w.reason,
           })),
-          unknownActions: unknown.map((a) => ({
-            id: a.id,
-            tool: a.tool ?? a.operation,
-            summary: JSON.stringify((a.request as { input?: unknown } | null)?.input ?? null).slice(
-              0,
-              500,
-            ),
-            since: (a.created_at ?? new Date(0)).toISOString(),
-          })),
+          unknownActions: unknown,
         },
+        messages: await memberMessages(tx, ws, row.id),
+        answers: await closedQuestions(tx, ws, row.id),
         addresses: live ? await addressViews(tx, ws, row.id) : [],
         callBrief: row.call_brief,
         liveCall: (await liveCall(tx, ws, row.id)) ?? null,
-        actions: live
+        actions: acts
           ? [
-              'message',
-              'stop',
-              ...(questions.length ? (['answer'] as const) : []),
+              ...(live && !row.test ? (['message'] as const) : []),
+              ...(live ? (['stop'] as const) : []),
+              ...(live && questions.some(({ yours }) => yours) ? (['answer'] as const) : []),
               ...(unknown.length ? (['resolve_action'] as const) : []),
             ]
           : [],
       };
+    });
+  }
+
+  /** What was said to people and by them on every channel, the latest conversation first. */
+  async conversations(
+    caller: Caller,
+    id: string,
+    input: AgentConversationFilter & PageInput = {},
+  ): Promise<AgentPage<AgentConversation>> {
+    this.reader(caller);
+    const { cursor, limit, ...filter } = pageInput
+      .extend(agentConversationFilterSchema.shape)
+      .parse(input);
+    return this.tx(caller, async (tx) => {
+      const agent = await this.row(tx, caller, id);
+      return listConversations(
+        tx,
+        { workspaceId: caller.workspaceId, agentId: agent.id, ...filter },
+        { cursor, limit },
+      );
+    });
+  }
+
+  /** One conversation, its latest messages first. The next page has those before. */
+  async conversation(
+    caller: Caller,
+    id: string,
+    key: string,
+    input: PageInput = {},
+  ): Promise<AgentConversationDetail> {
+    this.reader(caller);
+    const paging = pageInput.parse(input);
+    return this.tx(caller, async (tx) => {
+      const agent = await this.row(tx, caller, id);
+      return readConversation(
+        tx,
+        { workspaceId: caller.workspaceId, agentId: agent.id },
+        key,
+        paging,
+      );
     });
   }
 
@@ -963,16 +1239,24 @@ export class Agents {
           finished_at: Date | null;
           reported_ending: { kind: string } | null;
           log_line: string | null;
+          version_number: number | null;
+          routine: string | null;
           failure_code: string | null;
           model_answers: number;
           model_usd: string;
           stamp: string;
         }[]
-      >`select id,kind,number,state,attempt,claimed_at,finished_at,reported_ending,log_line,failure_code,
-          model_answers,model_usd::text,claimed_at::text as stamp
-        from job_runs where workspace_id=${ws} and job_id=${job.id}
-          and ${after(tx, tx`claimed_at`, tx`id`, cursor, true)}
-        order by claimed_at desc,id desc limit ${limit + 1}`;
+      >`select r.id,r.kind,r.number,r.state,r.attempt,r.claimed_at,r.finished_at,r.reported_ending,
+          r.log_line,r.failure_code,r.model_answers,r.model_usd::text,r.claimed_at::text as stamp,
+          v.number as version_number,
+          (select coalesce(i.payload->'routine'->>'name',i.payload->>'routine') from job_inbox i
+            where i.workspace_id=r.workspace_id and i.run_id=r.id and i.payload ? 'routine'
+            order by i.seq limit 1) as routine
+        from job_runs r left join job_plan_versions v on v.workspace_id=r.workspace_id
+          and v.id=r.version_id
+        where r.workspace_id=${ws} and r.job_id=${job.id}
+          and ${after(tx, tx`r.claimed_at`, tx`r.id`, cursor, true)}
+        order by r.claimed_at desc,r.id desc limit ${limit + 1}`;
       const { items, nextCursor } = page(rows, limit);
       const calls = await callsOf(
         tx,
@@ -986,6 +1270,8 @@ export class Agents {
           kind: run.kind,
           call: calls.get(run.id) ?? null,
           number: run.number,
+          versionNumber: run.version_number,
+          routine: run.routine,
           state: run.state,
           attempt: run.attempt,
           startedAt: run.claimed_at.toISOString(),
@@ -1026,6 +1312,7 @@ export class Agents {
         job.id,
         items.filter(({ kind }) => kind === 'call').map((a) => a.id),
       );
+      const labels = await targetLabels(tx, ws, items);
       return {
         items: items.map((a) => ({
           id: a.id,
@@ -1037,7 +1324,10 @@ export class Agents {
           effect: a.effect_class,
           status: a.status,
           error: a.error_code,
+          held: a.held,
+          target: actionTarget(a, labels),
           input: (a.request as { input?: unknown } | null)?.input ?? null,
+          resolved: a.resolved_input ?? null,
           result: a.status === 'pending' ? null : toolOutput(a),
           createdAt: a.created_at.toISOString(),
           finishedAt: a.finished_at?.toISOString() ?? null,
@@ -1057,7 +1347,8 @@ async function addressViews(
 ): Promise<AssignmentAddress[]> {
   const views: AssignmentAddress[] = [];
   for (const { channel, number, person } of await ownedAddresses(tx, workspaceId, jobId)) {
-    const until = channel === 'whatsapp' ? await openWindow(tx, workspaceId, number, person) : null;
+    const until =
+      channel === 'whatsapp' ? await openWindow(tx, workspaceId, number, person, jobId) : null;
     views.push({
       channel,
       number,
@@ -1068,46 +1359,27 @@ async function addressViews(
   return views;
 }
 
-type SummaryRow = {
-  id: string;
-  plan_id: string;
-  agent_name: string | null;
-  goal: string | null;
-  instructions: string | null;
-  focus_record_id: string | null;
-  about_label: string | null;
-  state: AssignmentSummary['state'];
-  state_reason: string | null;
-  outcome: string | null;
-  started_by: AssignmentSummary['startedBy'];
-  started_at: Date;
-  ended_at: Date | null;
-  expires_at: Date;
-  timer_at: Date | null;
-  notes: unknown;
-  call_brief: string | null;
-  send_count: number;
-  version_id: string;
-  stamp: string;
-};
+/** A draft whose newest version waits for its check: turned on now, an older one would run. */
+const checkingFirst = (row: AgentRow) =>
+  row.status === 'draft' && pendingCheck(row.pending_id, row.pending_validation) === 'checking';
 
-function summary(row: SummaryRow): AssignmentSummary {
-  return {
-    id: row.id,
-    agentId: row.plan_id,
-    agentName: row.agent_name ?? '',
-    goal: row.goal ?? '',
-    about: row.focus_record_id ? { id: row.focus_record_id, label: row.about_label } : null,
-    state: row.state,
-    reason: row.state_reason,
-    outcome: row.outcome,
-    startedBy: row.started_by,
-    startedAt: row.started_at.toISOString(),
-    endedAt: row.ended_at?.toISOString() ?? null,
-    expiresAt: row.expires_at.toISOString(),
-    nextWakeupAt: row.timer_at?.toISOString() ?? null,
-  };
-}
+const unchecked = (row: AgentRow) => {
+  const { check, problems } = checkState(row.pending_validation);
+  const now = { versionId: row.pending_id, activeVersionId: row.active_version_id };
+  return check === 'checking'
+    ? refuse(
+        409,
+        'version_checking',
+        'Its code is still being checked. Read the agent again in a few seconds, then try again.',
+        now,
+      )
+    : refuse(
+        409,
+        'version_check_failed',
+        'Its code did not pass its check. Fix the problems and save a new version.',
+        { ...now, check, problems },
+      );
+};
 
 const archived = () =>
   refuse(409, 'agent_archived', 'This agent is archived. Create a new agent to go on.', {

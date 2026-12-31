@@ -71,6 +71,10 @@ msgstr "Agent briefing"
 msgid "Agent view"
 msgstr "Agent view"
 
+#: src/ui/shell.tsx
+msgid "Agents"
+msgstr "Agents"
+
 #: src/ui/review.tsx
 msgid "All ({total})"
 msgstr "All ({total})"

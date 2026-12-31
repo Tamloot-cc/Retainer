@@ -45,6 +45,8 @@ export type Caller = {
     nonce: string;
     result: (output: unknown) => unknown;
     recordIds: (output: unknown) => string[];
+    /** Set in a test: takes the result of a write that is complete, and throws to undo it. */
+    hold?: (output: unknown) => never;
   };
   /** Browser authority, or the internal reference carried by a staff chat turn. */
   staff?: StaffBinding;

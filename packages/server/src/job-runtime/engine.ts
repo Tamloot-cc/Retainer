@@ -56,6 +56,7 @@ import {
   type FinalReason,
   type JobAuthority,
   type JobDelivery,
+  type JobInput,
   type JobLease,
   type JobReport,
   type JobRules,
@@ -118,9 +119,10 @@ async function lockPlanRow(tx: Tx, workspaceId: string, planId: string | Fragmen
 }
 
 /** Stable for the transaction only after lockJobConfiguration. */
-async function planHoldsExecution(tx: Tx, workspaceId: string, planId: string) {
+async function planHoldsExecution(tx: Tx, workspaceId: string, job: JobView) {
   const [row] = await tx`select 1 from job_plans p where p.workspace_id=${workspaceId}
-    and p.id=${planId} and (p.stop_on_retirement or ${planWaits(tx, tx`p`)})`;
+    and p.id=${job.plan_id} and (p.stop_on_retirement
+      or (${!job.test} and ${planWaits(tx, tx`p`)}))`;
   return !!row;
 }
 
@@ -131,7 +133,7 @@ const dueJobs = (tx: Tx, workspaceId: string, jobId?: string, kind?: 'plan' | 'a
   left join job_runs r on r.job_id=j.id and r.kind='run' and r.state in ('leased','retry_due')
   where j.workspace_id=${workspaceId} and not ${onCall(tx, tx`j.id`)} and (${jobId ?? null}::uuid is null or j.id=${jobId ?? null})
   and (${kind ?? null}::text is null or (p.kind='agent')=(${kind ?? null}::text='agent'))
-  and not p.stop_on_retirement and not ${planWaits(tx, tx`p`)} and j.state in ('running','waiting','needs_you')
+  and not p.stop_on_retirement and (j.test is not null or not ${planWaits(tx, tx`p`)}) and j.state in ('running','waiting','needs_you')
   and (j.start_at is null or j.runs_started>0 or
     (j.start_at<=statement_timestamp() and j.start_at>statement_timestamp()-${startWindow(tx)}))
   and (r.lease_until<=clock_timestamp() or r.available_at<=clock_timestamp() and r.state='retry_due'
@@ -198,7 +200,7 @@ export const assignmentAuthority = (job: JobView, version: JobVersion) =>
 
 /** The plan's active version when a live job should move to it (jobs-upgrade §11.1). */
 async function activeTarget(tx: Tx, workspaceId: string, job: JobView) {
-  if (job.plan_kind === 'one_off') return undefined;
+  if (job.plan_kind === 'one_off' || job.test) return undefined;
   // An assignment first finishes what failed runs decided, on the version they decided it for.
   // One a trigger started still acts for the active version's member meanwhile (step 2 §8.1).
   if (job.plan_kind === 'agent' && (await hasDecisionsToRecover(tx, workspaceId, job.id))) {
@@ -218,6 +220,10 @@ async function activeTarget(tx: Tx, workspaceId: string, job: JobView) {
       and v.approved_at is not null and v.withdrawn_at is null`;
   return version;
 }
+
+/** Whether no other run can follow a failed one: a test has one, and so has a job past its time. */
+const endsWithRun = async (tx: Tx, job: JobView, run: JobRun) =>
+  !!job.test || (run.final_reason === 'time_limit' && !(await keptByCall(tx, job)));
 
 export class JobEngine {
   private readonly concurrency: number;
@@ -307,7 +313,7 @@ export class JobEngine {
       ...(plannedAuthority ? [{ ...plannedAuthority, accounts }] : []),
     ]);
     await lockJobConfiguration(tx, workspaceId);
-    if (await planHoldsExecution(tx, workspaceId, candidate.plan_id)) return null;
+    if (await planHoldsExecution(tx, workspaceId, candidate)) return null;
     await tx`select pg_advisory_xact_lock(21438,hashtext(${workspaceId}))`;
     const [count] = await tx<
       { n: number }[]
@@ -316,7 +322,7 @@ export class JobEngine {
     if (!count || count.n >= this.concurrency) return null;
     await lockPlanRow(tx, workspaceId, candidate.plan_id);
     // A failure that paused the plan may have committed while this claim waited for the row.
-    if (await planHoldsExecution(tx, workspaceId, candidate.plan_id)) return null;
+    if (await planHoldsExecution(tx, workspaceId, candidate)) return null;
     let [job] = await tx<
       JobView[]
     >`select * from jobs where workspace_id=${workspaceId} and id=${jobId} for update skip locked`;
@@ -440,7 +446,8 @@ export class JobEngine {
     if (effectsUntil <= now) return null;
     if (run) {
       const resumingPause = run.failure_code === 'plan_paused';
-      if ((!resumingPause && run.attempt >= MAX_ATTEMPTS) || run.retry_until <= now) {
+      const spent = !resumingPause && run.attempt >= MAX_ATTEMPTS;
+      if (job.test || spent || run.retry_until <= now) {
         await this.endFailedRun(tx, job, run, 'lease_expired');
         return null;
       }
@@ -661,7 +668,7 @@ export class JobEngine {
       return 1;
     }
     if (job.expires_at <= now) {
-      if (paused || !(await hasRunLeft(tx, job))) {
+      if (paused || job.test || !(await hasRunLeft(tx, job))) {
         await closeJob(tx, job, 'expired', 'time_limit');
         return 1;
       }
@@ -819,12 +826,13 @@ export class JobEngine {
 
   /**
    * `questionRecipient` is the member an assignment's `ask` names. Without it
-   * the question goes to the member the job acts for.
+   * the question goes to the member the job acts for. A test ends here whatever
+   * the ending: `testEnding` is what it is kept as, and nobody is asked.
    */
   async settle(
     lease: JobLease,
     raw: JobReport,
-    options: { questionRecipient?: string } = {},
+    options: { questionRecipient?: string; testEnding?: JobInput } = {},
   ): Promise<JobSettlement> {
     const parsed = reportSchema.safeParse(raw);
     if (!parsed.success || Buffer.byteLength(JSON.stringify(raw)) > 65536)
@@ -856,7 +864,8 @@ export class JobEngine {
       if (live && ending.kind !== 'wait')
         throw new AppError(409, 'call_in_progress', 'the assignment is on a call');
       let state: JobState = 'waiting';
-      if (live) state = 'waiting';
+      if (job.test) state = 'done';
+      else if (live) state = 'waiting';
       else if (ending.kind === 'finish' && !late) state = 'done';
       else if (run.final_reason && !(await keptByCall(tx, job))) state = 'expired';
       // A send this run was refused by the stop rule ends the job when the run ends (§10.1).
@@ -878,8 +887,12 @@ export class JobEngine {
       await tx`update job_inbox set handled_at=${now} where run_id=${run.id} and handled_at is null`;
       await tx`update jobs set notes=${tx.json(jsonValue(report.notes))},${noError(tx)}
         where id=${job.id}`;
-      await tx`update job_plans set failed_streak=0 where workspace_id=${lease.workspaceId}
-        and id=${job.plan_id} and failed_streak<>0`;
+      if (job.test)
+        await tx`update jobs set test=test||${tx.json(jsonValue({ ending: options.testEnding ?? ending }))}
+          where id=${job.id}`;
+      else
+        await tx`update job_plans set failed_streak=0 where workspace_id=${lease.workspaceId}
+          and id=${job.plan_id} and failed_streak<>0`;
       if (state === 'done' || state === 'expired' || state === 'stopped') {
         await closeJob(
           tx,
@@ -953,12 +966,10 @@ export class JobEngine {
       await tx`update job_runs set state='failed',lease_until=null,effects_until=null,
         failure_code=${code},log_line=${message.slice(0, 1000)},finished_at=${now} where id=${run.id}`;
       await tx`update job_inbox set handled_at=${now} where run_id=${run.id} and handled_at is null`;
-      if (job.failure_streak === 0) await this.countPlanFailure(tx, job);
       const result = { jobId: job.id, runId: run.id, retrying: false };
-      if (run.final_reason === 'time_limit' && !(await keptByCall(tx, job))) {
-        await closeJob(tx, job, 'expired', code);
-        return { ...result, state: 'expired' };
-      }
+      if (job.failure_streak === 0) await this.countPlanFailure(tx, job);
+      if (await endsWithRun(tx, job, run))
+        return { ...result, state: await closeJob(tx, job, 'expired', code) };
       const late = await hasUnclaimedDelivery(tx, job);
       const state = await flagJob(tx, job, code, {
         failures: job.failure_streak + 1,
@@ -977,7 +988,7 @@ export class JobEngine {
     now: Date,
     code: string,
   ): Promise<JobSettlement> {
-    if (run.attempt < MAX_ATTEMPTS && run.retry_until > now) {
+    if (!job.test && run.attempt < MAX_ATTEMPTS && run.retry_until > now) {
       await abandonDispatches(tx, run);
       await tx`update job_runs set state='retry_due',lease_until=null,effects_until=null,available_at=${now},failure_code=${code} where id=${run.id}`;
       return { jobId: job.id, runId: run.id, state: 'running', retrying: true };
@@ -991,6 +1002,7 @@ export class JobEngine {
    * flight finish. A job that keeps failing counts once, so it can't pause the others.
    */
   private async countPlanFailure(tx: Tx, job: JobView) {
+    if (job.test) return;
     const [plan] = await tx<{ failed_streak: number; status: string }[]>`
       update job_plans set failed_streak=failed_streak+1 where workspace_id=${job.workspace_id}
         and id=${job.plan_id} and kind in ('shared','agent') returning failed_streak,status`;
@@ -1009,10 +1021,8 @@ export class JobEngine {
     await tx`update job_runs set state='failed',lease_until=null,effects_until=null,failure_code=${code},finished_at=clock_timestamp() where id=${run.id}`;
     if (job.failure_streak === 0) await this.countPlanFailure(tx, job);
     const result = { jobId: job.id, runId: run.id, retrying: false };
-    if (run.final_reason === 'time_limit' && !(await keptByCall(tx, job))) {
-      await closeJob(tx, job, 'expired', code);
-      return { ...result, state: 'expired' };
-    }
+    if (await endsWithRun(tx, job, run))
+      return { ...result, state: await closeJob(tx, job, 'expired', code) };
     // What this run did not have, a delivery or a newer version, need not wait the full time.
     const news =
       (await hasUnclaimedDelivery(tx, job)) || (await activeTarget(tx, job.workspace_id, job));

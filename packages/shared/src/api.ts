@@ -31,6 +31,8 @@ export type Session = {
   jobsAvailable?: true;
   /** Present when this deployment can publish calling automations. */
   voiceAvailable?: true;
+  /** Present when this deployment runs agents that work by themselves (`RETAINER_AGENTS`). */
+  agentsAvailable?: true;
   /** Present when this deployment runs the workspace agent's chat (agent spec §6). */
   agentAvailable?: true;
   /** Pages has an origin, so drafts can be previewed, published and shared. */

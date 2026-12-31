@@ -7,7 +7,7 @@ const owned = {
   shell: /^(main\.tsx$|accounts\/|auth\/|routes\/(?:[^/]+$|briefing\/))/,
   records: /^(fields\/|provenance\/|routes\/(records|schema|review)\/)/,
   views: /^routes\/(views|calendars|dashboards|pages)\//,
-  workflows: /^routes\/(automations|jobs|extensions|builds)\//,
+  workflows: /^routes\/(agents|automations|jobs|extensions|builds)\//,
   conversations: /^routes\/(agent|events|recordings|voice-agents|whatsapp)\//,
 };
 

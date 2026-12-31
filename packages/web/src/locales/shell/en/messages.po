@@ -310,6 +310,15 @@ msgstr "Agent briefing"
 msgid "Agent view"
 msgstr "Agent view"
 
+#: src/accounts/simple-sidebar.tsx
+#: src/routes/command.tsx
+msgid "Agents"
+msgstr "Agents"
+
+#: src/main.tsx
+msgid "Agents are unavailable"
+msgstr "Agents are unavailable"
+
 #: src/accounts/cli-approval.tsx
 msgid "Agents controlling this browser can approve requests. Add a passkey in <0>Your account</0> to require device verification."
 msgstr "Agents controlling this browser can approve requests. Add a passkey in <0>Your account</0> to require device verification."
@@ -1599,6 +1608,10 @@ msgstr "Name your workspace"
 #: src/routes/command.tsx
 msgid "Navigate"
 msgstr "Navigate"
+
+#: src/routes/command.tsx
+msgid "New agent"
+msgstr "New agent"
 
 #: src/routes/command.tsx
 msgid "New automation"

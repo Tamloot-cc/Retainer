@@ -898,9 +898,9 @@ export const GUIDES = {
   agents: {
     title: 'Build and run an agent',
     description:
-      'Build an agent that works on assignments over email by itself, start one, follow it and fix it.',
+      'Build an agent that works by itself over email, WhatsApp and the phone, on a schedule or when a record changes. Test it, turn it on, give it work, follow it and fix it.',
     text: agentsGuide,
-    promptIntro: 'Help me build an agent that does work for us over email.',
+    promptIntro: 'Help me build an agent that does work for us by itself.',
   },
   log_from_chat: {
     title: 'Log what your user tells you',

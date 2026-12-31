@@ -35,6 +35,7 @@ import { findJobThreadOwner, lockJobThread } from '../job-runtime/delivery.js';
 import {
   type JobAccountBinding,
   type JobAction,
+  type JobTest,
   type JobThreadIdentity,
   type Json,
   jobAccountTarget,
@@ -176,6 +177,8 @@ export type DecideContext = {
   extensions?: readonly ListedTool[];
   /** What the version's code exports. */
   manifest?: AgentManifest | null;
+  /** Set in a test, which claims no thread and may have been given a made-up email. */
+  test?: JobTest | undefined;
   /** Asked for by the agent's code, which may use every built-in tool of its `ctx`. */
   code?: boolean;
 };
@@ -380,10 +383,13 @@ export async function decideCall(
       : emailReplyInputSchema.safeParse(input);
   if (!parsed.success) return bad(z.prettifyError(parsed.error));
   try {
-    const mail = await ctx.mail.adapter.resolve(tx, ctx.workspaceId, ctx.mail.account, {
-      tool,
-      input: parsed.data,
-    } as Parameters<MailAdapter['resolve']>[3]);
+    const mail = await ctx.mail.adapter.resolve(
+      tx,
+      ctx.workspaceId,
+      ctx.mail.account,
+      { tool, input: parsed.data } as Parameters<MailAdapter['resolve']>[3],
+      ctx.test?.email,
+    );
     if (mail.thread) {
       // Held until this transaction ends, so two assignments cannot both take the thread.
       await lockJobThread(tx, ctx.workspaceId, mail.thread.identity);
@@ -411,7 +417,7 @@ export async function decideCall(
         rules: jobRules,
         call,
       },
-      ...(mail.thread && { thread: mail.thread }),
+      ...(mail.thread && !ctx.test && { thread: mail.thread }),
     };
   } catch (error) {
     if (!(error instanceof AppError) || endsRun(error)) throw error;

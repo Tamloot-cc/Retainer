@@ -252,12 +252,14 @@ export function stepResult(action: JobAction): AgentStepResult {
   if (action.status === 'failed') return { status: 'failed', ...toolFailure(action) };
   const result = (action.request as { settled?: true }).settled
     ? { settled: true }
-    : action.tool === 'email_send' || action.tool === 'email_reply' || action.kind === 'whatsapp'
-      ? {
-          sent: true,
-          ...(action.provider_message_id && { messageId: action.provider_message_id }),
-        }
-      : (action.result ?? null);
+    : action.held
+      ? action.result
+      : action.tool === 'email_send' || action.tool === 'email_reply' || action.kind === 'whatsapp'
+        ? {
+            sent: true,
+            ...(action.provider_message_id && { messageId: action.provider_message_id }),
+          }
+        : (action.result ?? null);
   const size = JSON.stringify(result).length;
   if (size > AGENT_CODE_LIMITS.resultBytes)
     return {

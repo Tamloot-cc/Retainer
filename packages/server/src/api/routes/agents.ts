@@ -2,16 +2,19 @@ import {
   AGENT_CODE_LIMITS,
   AGENT_FUNCTION_PREFIX,
   AGENT_RUN_PREFIX,
+  agentConversationFilterSchema,
   agentMessageSchema,
   agentRunFailSchema,
   agentRunStepSchema,
   agentStateSchema,
   agentStepRequestSchema,
   answerQuestionSchema,
+  assignmentFilterSchema,
   createAgentSchema,
   resolveActionSchema,
   saveAgentVersionSchema,
   startAssignmentSchema,
+  testAgentSchema,
 } from '@retainer/shared';
 import type { Context, Hono } from 'hono';
 import { z } from 'zod';
@@ -55,6 +58,9 @@ export function agentRoutes(app: Hono<AppEnv>, agents: Agents) {
       201,
     ),
   );
+  app.get('/agents/:id/versions', read, async (c) =>
+    c.json(await agents.versions(c.get('caller'), idParam(c), page(c))),
+  );
   app.get('/agents/:id/versions/:versionId', read, async (c) =>
     c.json(await agents.version(c.get('caller'), idParam(c), idParam(c, 'versionId'))),
   );
@@ -69,6 +75,28 @@ export function agentRoutes(app: Hono<AppEnv>, agents: Agents) {
       await agents.setState(c.get('caller'), idParam(c), await readBody(c, agentStateSchema, 1024)),
     ),
   );
+  app.post('/agents/:id/test', write, async (c) => {
+    const receipt = await agents.test(
+      c.get('caller'),
+      idParam(c),
+      await readBody(c, testAgentSchema, BODY),
+    );
+    return c.json(receipt, receipt.result === 'started' && receipt.created ? 201 : 200);
+  });
+  app.get('/agents/:id/conversations', read, async (c) =>
+    c.json(
+      await agents.conversations(
+        c.get('caller'),
+        idParam(c),
+        readQuery(c, paging.extend(agentConversationFilterSchema.shape)),
+      ),
+    ),
+  );
+  app.get('/agents/:id/conversations/:key', read, async (c) =>
+    c.json(
+      await agents.conversation(c.get('caller'), idParam(c), c.req.param('key') ?? '', page(c)),
+    ),
+  );
   app.post('/agents/:id/assignments', write, async (c) => {
     const receipt = await agents.start(
       c.get('caller'),
@@ -77,9 +105,6 @@ export function agentRoutes(app: Hono<AppEnv>, agents: Agents) {
     );
     return c.json(receipt, receipt.created ? 201 : 200);
   });
-  app.get('/agents/:id/assignments', read, async (c) =>
-    c.json(await agents.listAssignments(c.get('caller'), idParam(c), page(c))),
-  );
   app.post('/agents/:id/messages', write, async (c) => {
     const receipt = await agents.messageAgent(
       c.get('caller'),
@@ -89,6 +114,14 @@ export function agentRoutes(app: Hono<AppEnv>, agents: Agents) {
     return c.json(receipt, receipt.created ? 201 : 200);
   });
 
+  app.get('/assignments', read, async (c) =>
+    c.json(
+      await agents.listAssignments(
+        c.get('caller'),
+        readQuery(c, paging.extend(assignmentFilterSchema.shape)),
+      ),
+    ),
+  );
   app.get('/assignments/:id', read, async (c) =>
     c.json(await agents.getAssignment(c.get('caller'), idParam(c))),
   );

@@ -86,8 +86,15 @@ export function createMcpServer(
   );
   registerExtensionTools(server, extensions, caller);
   registerFileTools(server, new Files(sql, options.fileStorage, options.fileQuota), caller);
-  // The Assistant has a fixed tool list, so only connected agents get these.
-  const agents = options.buildSurface === 'mcp' ? options.agents : undefined;
+  // For connected agents, and for the Assistant where a member types. Not in WhatsApp or a task.
+  const check = caller.person?.check;
+  const agents =
+    options.buildSurface === 'mcp' ||
+    (options.buildSurface === 'chat' &&
+      !caller.agent?.task &&
+      !(check?.kind === 'agent' && check.surface !== 'chat'))
+      ? options.agents
+      : undefined;
   registerSetupTools(server, sql, caller, options.publicOrigin, guideNames(!!agents));
   registerReadTools(server, sql, caller);
   server.registerTool(

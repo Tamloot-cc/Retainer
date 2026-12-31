@@ -129,7 +129,7 @@ export function recentSends(tx: Tx, recordIds: readonly string[], exceptJob: str
     (select a.kind,a.operation,a.status,a.created_at as at from jobs j
       join job_actions a on a.workspace_id=j.workspace_id and a.job_id=j.id
       where j.focus_record_id=any(${ids}::uuid[]) and a.effect_class='send'
-        and a.status<>'failed' and a.created_at>now()-interval '7 days'
+        and a.status<>'failed' and a.created_at>now()-interval '7 days' and j.test is null
         and j.id is distinct from ${exceptJob}::uuid
       order by a.created_at desc limit 5)
     union all

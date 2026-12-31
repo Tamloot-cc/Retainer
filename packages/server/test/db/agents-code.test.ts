@@ -170,7 +170,10 @@ describe.concurrent('the check', () => {
       created.id,
       required((await w.agents.get(w.caller, created.id)).versionId),
     );
-    expect(version).toMatchObject({ check: 'passed', exports: { tools: ['act'], context: false } });
+    expect(version).toMatchObject({
+      check: 'passed',
+      exports: { tools: [{ name: 'act', description: 'Do the thing.' }], context: false },
+    });
   }, 30_000);
 
   it('says so where there is no sandbox, and after three failures of one', async () => {

@@ -295,6 +295,15 @@ export async function resendDeployment(
       }
       throw new Error('queue did not drain');
     }
+    /** Carries out the tool calls that wait, such as an agent's sends. */
+    async function drainTools() {
+      const waiting = await db.owner<{ id: string }[]>`select id from extension_jobs
+        where installation_id=${id} and status='queued' and trigger_kind='tool'`;
+      for (const { id: job } of waiting) {
+        const claimed = await queue.claim(workspace.id, job, 'resend-inbox-tool');
+        if (claimed) await executor.execute(claimed);
+      }
+    }
     /** The scheduler firing the minute poll, then every import it queued. */
     async function tick() {
       await queue.scheduleTick(workspace.id, id);
@@ -379,6 +388,7 @@ export async function resendDeployment(
       rename,
       change,
       drain,
+      drainTools,
       poll,
       pollOnly,
       run,

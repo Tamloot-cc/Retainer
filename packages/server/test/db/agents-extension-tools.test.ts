@@ -204,6 +204,68 @@ describe.concurrent('extension tools', () => {
     ]);
   }, 60_000);
 
+  it('in a test, are asked what they read, and a booking is held', async () => {
+    const f = await fixture();
+    f.w.work();
+    const agent = await f.w.codeAgent(BOOK, { extensionTools: both(f.clinicId) });
+    const receipt = await f.w.agents.test(f.w.caller, agent.id, {
+      versionId: required(agent.versionId),
+      goal: 'Book.',
+      idempotencyKey: 'book',
+    });
+    if (receipt.result !== 'started') throw new Error('expected a test');
+    await f.w.run(receipt.assignmentId, [
+      call('book', {}),
+      (turn) => {
+        expect(turn.results[0]).toBe('settled');
+        return finish();
+      },
+    ]);
+    expect(f.asked).toEqual([{ tool: 'find_slots', input: {} }]);
+    const { items } = await f.w.agents.actions(f.w.caller, receipt.assignmentId);
+    expect(items.find(({ step }) => step === 'book')).toMatchObject({
+      tool: 'book_slot',
+      held: true,
+      status: 'done',
+      input: { at: 'find_slots' },
+    });
+  }, 60_000);
+
+  it('in a test of a routine, a booking is held too', async () => {
+    const f = await fixture();
+    f.w.work();
+    const agent = await f.w.codeAgent(
+      `export const routines = {
+        async morning(_event: RoutineEvent, ctx: Ctx) {
+          const free = await ctx.find_slots('free', {});
+          await ctx.book_slot('book', { at: free.at });
+          return;
+        },
+      };`,
+      {
+        extensionTools: both(f.clinicId),
+        triggers: [
+          {
+            name: 'daily',
+            on: { kind: 'schedule', cron: '0 9 * * *' },
+            do: { routine: 'morning' },
+          },
+        ],
+      },
+    );
+    const receipt = await f.w.agents.test(f.w.caller, agent.id, {
+      versionId: required(agent.versionId),
+      trigger: 'daily',
+      idempotencyKey: 'morning',
+    });
+    if (receipt.result !== 'started') throw new Error('expected a test');
+    const session = required(await f.w.claim(receipt.assignmentId));
+    expect(await session.open()).toMatchObject({ state: 'done' });
+    expect(f.asked).toEqual([{ tool: 'find_slots', input: {} }]);
+    const { items } = await f.w.agents.actions(f.w.caller, receipt.assignmentId);
+    expect(items.find(({ step }) => step === 'book')).toMatchObject({ held: true, status: 'done' });
+  }, 60_000);
+
   it('holds the next booking while one is unknown, and asks a lost read again', async () => {
     const f = await fixture();
     f.w.work();

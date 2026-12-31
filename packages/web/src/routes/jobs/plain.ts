@@ -177,7 +177,16 @@ export type JobObjects = ReadonlyMap<
 
 /** Joins the capabilities' IDs and field keys to the schema's labels and options. */
 export function jobObjects(
-  capabilities: Pick<JobCapabilities, 'objects'> | undefined,
+  capabilities:
+    | {
+        objects: readonly {
+          id: string;
+          name: string;
+          event?: boolean;
+          fields: readonly { key: string; name: string; type?: string }[];
+        }[];
+      }
+    | undefined,
   schema: Pick<SchemaDescription, 'objects'>,
 ): JobObjects {
   const result = new Map<string, { view: ObjectView; names: Map<string, string> }>();

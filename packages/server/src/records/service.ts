@@ -174,6 +174,7 @@ export async function withWrite<T>(
               notice,
             );
           }
+          assignment?.hold?.(result);
           if (assignment) {
             await completeLocalWrite(
               tx,

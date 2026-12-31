@@ -4,7 +4,14 @@ import type { Tx } from '../db/tx.js';
 import { AppError } from '../errors.js';
 import { dispatchState } from './dispatch.js';
 import type { JobAction } from './types.js';
-import { type JobLease, type JobRun, type JobState, type JobView, liveJobStates } from './types.js';
+import {
+  type JobLease,
+  type JobRun,
+  type JobState,
+  type JobTest,
+  type JobView,
+  liveJobStates,
+} from './types.js';
 
 export const isLiveJob = (state: JobState) => liveJobStates.some((live) => live === state);
 export const staleLease = () =>
@@ -61,6 +68,17 @@ export async function isOnCall(tx: Tx, jobId: string) {
   const [row] = await tx<{ live: boolean }[]>`select ${onCall(tx, jobId)} as live`;
   return !!row?.live;
 }
+
+/** What a test was given (agents-rebuild-step-4 §5), or nothing for work that is real. */
+export async function testOf(tx: Tx, workspaceId: string, jobId: string) {
+  const [job] = await tx<{ test: JobTest | null }[]>`select test from jobs
+    where workspace_id=${workspaceId} and id=${jobId}`;
+  return job?.test ?? undefined;
+}
+
+/** The version whose channels the assignment `j` of the plan `p` answers on: a test keeps its own. */
+export const answeringVersion = (tx: Tx) =>
+  tx`case when j.test is null then p.active_version_id else j.version_id end`;
 
 /** A submitted operation can still receive evidence using its original nonce. */
 export async function abandonDispatches(tx: Tx, run: JobRun) {
@@ -134,21 +152,25 @@ export async function fenceJobRun(tx: Tx, job: JobView, reason: string, recover 
   return run;
 }
 
+/** Closes a live job and gives the state it has then. */
 export async function closeJob(
   tx: Tx,
   job: JobView,
   state: 'done' | 'stopped' | 'expired',
   reason: string | null,
   outcome: string | null = null,
-) {
-  if (!isLiveJob(job.state)) return;
+): Promise<JobState> {
+  if (!isLiveJob(job.state)) return job.state;
   await fenceJobRun(tx, job, reason ?? state);
   await cancelWaits(tx, job);
   await tx`update job_actions set status='failed',error_code='job_closed_before_dispatch',finished_at=clock_timestamp()
     where job_id=${job.id} and status='pending' and dispatch_state='reserved'`;
-  await tx`update jobs set state=${state},state_reason=${reason},outcome=${outcome},ended_at=clock_timestamp(),
+  // A test ends done, or stopped with what kept it from an ending.
+  const ended = job.test && state === 'expired' ? 'stopped' : state;
+  await tx`update jobs set state=${ended},state_reason=${reason},outcome=${outcome},ended_at=clock_timestamp(),
     timer_at=null,timer_reason=null,timer_generation=timer_generation+1,next_run_at=null,retry_after=null,
     failing_since=null where id=${job.id}`;
+  return ended;
 }
 
 /** The retirement fence stays set while the worker closes jobs in bounded transactions. */
@@ -263,6 +285,7 @@ const chatMessage = (tx: Tx) => tx`i.payload->>'channel'='whatsapp'`;
  */
 const unreadDue = (tx: Tx, job: Fragment) => tx`(select case
     when count(*)=0 then null
+    when ${job}.test is not null then clock_timestamp()
     when (array_agg(i.payload ? 'routine' order by i.seq))[1]
       or count(*) filter (where ${chatMessage(tx)})=0 then clock_timestamp()
     else least(max(i.received_at) filter (where ${chatMessage(tx)})+${CHAT_PAUSE_SECONDS}*interval '1 second',
@@ -315,17 +338,14 @@ export async function returnDeliveries(tx: Tx, run: Pick<JobRun, 'id'>) {
  * The job may not act now: its member left, its account is gone, or its plan
  * moved to a version that member has not agreed to. No run starts, but claims
  * keep looking, so it resumes once access is back or a new version fixes it.
- * In its last window there is nothing left to wait for.
+ * A test, and a job in its last window, has nothing left to wait for.
  */
 export async function loseAccess(
   tx: Tx,
   job: JobView,
   reason: 'job_authority_lost' | 'job_version_refused' = 'job_authority_lost',
 ): Promise<JobState> {
-  if (job.final_due_at) {
-    await closeJob(tx, job, 'expired', reason);
-    return 'expired';
-  }
+  if (job.test || job.final_due_at) return closeJob(tx, job, 'expired', reason);
   const run = await fenceJobRun(tx, job, reason);
   if (run) await returnDeliveries(tx, run);
   return flagJob(tx, job, reason, {

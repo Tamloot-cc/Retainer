@@ -15,18 +15,23 @@ import type { Sql } from '../db/client.js';
 import { isUuid } from '../db/ids.js';
 import { inWorkspace, type Tx } from '../db/tx.js';
 import { AppError } from '../errors.js';
-import { readAction, resolveJobAction, settleUnknownAction } from '../job-runtime/actions.js';
+import {
+  holdAction,
+  readAction,
+  resolveJobAction,
+  settleUnknownAction,
+} from '../job-runtime/actions.js';
 import { admitJob, lockJobAdmission } from '../job-runtime/authority.js';
 import { endsRun } from '../job-runtime/decisions.js';
 import { lockPlanRouting, routeJobDelivery } from '../job-runtime/delivery.js';
-import { lockJob } from '../job-runtime/state.js';
+import { lockJob, testOf } from '../job-runtime/state.js';
 import type { JobAction, JobActionOutcome, JobLease, Json } from '../job-runtime/types.js';
 import { cancelWakeup, setWakeup } from '../job-runtime/wakeups.js';
 import { cancelWatch, feedPosition, markSeen, setWatch } from '../job-runtime/watches.js';
 import { recordMatchesFilter } from '../records/filter-match.js';
 import { getSchema } from '../schema/compiled.js';
 import { readCall, readHistory } from './context.js';
-import type { Mailboxes } from './mail.js';
+import { type Mailboxes, pretendBody } from './mail.js';
 import { lockAbout, startFromStep } from './start.js';
 import { isAssignmentTool } from './tools.js';
 import { whatsappInfo } from './whatsapp.js';
@@ -37,6 +42,18 @@ const NOTES_MAX_BYTES = 40_000;
 
 /** A tool result larger than this is cut, and says so (§6.2). */
 export const TOOL_RESULT_MAX = 60_000;
+
+/** The tools that change or read only the assignment that calls them. A test runs them as they are. */
+const STAYS: ReadonlySet<string> = new Set([
+  'notes_update',
+  'call_brief_update',
+  'wakeup_set',
+  'wakeup_cancel',
+  'watch_set',
+  'watch_cancel',
+  'history_read',
+  AGENT_WHATSAPP_INFO,
+]);
 
 const matches = async (tx: Tx, workspaceId: string, recordId: string, condition: unknown) =>
   recordMatchesFilter(
@@ -121,6 +138,7 @@ export function localTools(ports: LocalToolPorts) {
   /**
    * Runs a tool's effect and its result in one transaction, under the lease. `before` takes
    * the routing lock for an effect on another job, after the locks a member's edit takes first.
+   * A test holds the effect of every tool but those that stay on its own assignment.
    */
   async function settle(
     lease: JobLease,
@@ -137,6 +155,16 @@ export function localTools(ports: LocalToolPorts) {
         return resolveJobAction(tx, lease.workspaceId, action.id, nonce, await outcome(tx));
       });
     try {
+      if (!STAYS.has(action.operation)) {
+        const held = await inWorkspace(sql, lease.workspaceId, async (tx) => {
+          if (!(await testOf(tx, lease.workspaceId, lease.jobId))) return undefined;
+          await before?.(tx);
+          return holdAction(tx, lease, action.id, async (inner) => ({
+            result: await effect(inner),
+          }));
+        });
+        if (held) return held;
+      }
       return await run(async (tx) => ({ status: 'done', result: await effect(tx) }));
     } catch (error) {
       if (endsRun(error)) throw error;
@@ -279,7 +307,8 @@ export function localTools(ports: LocalToolPorts) {
               where j.workspace_id=${ws} and j.id=${lease.jobId}`;
             const [other] = await tx<{ id: string; plan_id: string }[]>`select id,plan_id from jobs
               where workspace_id=${ws} and id=${input.assignmentId} and plan_kind='agent'
-                and id<>${lease.jobId} and state in ('running','waiting','needs_you')`;
+                and id<>${lease.jobId} and test is null
+                and state in ('running','waiting','needs_you')`;
             if (!me || !other)
               throw new AppError(
                 404,
@@ -386,6 +415,14 @@ export function localTools(ports: LocalToolPorts) {
       throw new AppError(409, 'job_runtime_unavailable', `${action.operation} has no runtime`);
     const input = (action.request as { input: unknown }).input;
     const read = AGENT_READ_TOOLS.some((name) => name === action.operation);
+    const pretends = action.operation === 'get_event_content';
+    // Any other read is the same in a test.
+    const test =
+      read && !pretends
+        ? undefined
+        : await inWorkspace(sql, lease.workspaceId, (tx) =>
+            testOf(tx, lease.workspaceId, lease.jobId),
+          );
     const resolve = (outcome: JobActionOutcome, seen?: { ids: string[]; position: string }) =>
       inWorkspace(sql, lease.workspaceId, async (tx) => {
         await admitJob(tx, lease);
@@ -402,6 +439,24 @@ export function localTools(ports: LocalToolPorts) {
         },
       }) satisfies JobActionOutcome;
 
+    if (test?.email && pretends) {
+      const { eventId, from, subject, text } = test.email;
+      if ((input as { event?: unknown } | null)?.event === eventId)
+        return resolve({
+          status: 'done',
+          result: {
+            parts: [
+              {
+                id: eventId,
+                occurredAt: action.created_at.toISOString(),
+                originalDate: null,
+                text: pretendBody({ from, subject, text }),
+              },
+            ],
+            nextAfter: null,
+          },
+        });
+    }
     if (read) {
       // Taken before the read: a change after it is newer than what the model was shown.
       const position = await inWorkspace(sql, lease.workspaceId, (tx) =>
@@ -420,11 +475,18 @@ export function localTools(ports: LocalToolPorts) {
         { ids: recordsRead(input, result.output), position },
       );
     }
+    let held: { result: Json } | undefined;
     const result = await host.call(
       await ports.caller(lease, {
         lease,
         actionId: action.id,
         nonce,
+        ...(test && {
+          hold: (output) => {
+            held = { result: capped(output) };
+            throw new AppError(409, 'held_in_test', 'A test keeps this write as a proposal.');
+          },
+        }),
         result: (output) => capped(output),
         recordIds: (output) => recordsRead(input, output),
       }),
@@ -434,6 +496,8 @@ export function localTools(ports: LocalToolPorts) {
     return inWorkspace(sql, lease.workspaceId, async (tx) => {
       const now = await readAction(tx, lease.workspaceId, lease.jobId, action.id);
       if (now.status === 'done') return now;
+      const kept = held;
+      if (kept) return holdAction(tx, lease, action.id, async () => kept);
       // A refused write is settled as a child: the agent's routing comes before the job.
       await lockJobAdmission(tx, lease, { settleChild: true });
       await admitJob(tx, lease);

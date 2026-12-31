@@ -20,6 +20,8 @@ import {
   RelativeTime,
 } from '../../ui/index.js';
 import { MessageScroller, MessageScrollerItem } from '../../ui/message.js';
+import { AgentBreadcrumbs } from '../agents/parts.js';
+import { agentsKey } from '../agents/state.js';
 import { dashboardKey } from '../dashboards/keys.js';
 import { useDraft } from '../draft.js';
 import { jobsKey } from '../jobs/model.js';
@@ -110,8 +112,9 @@ export function ChatsPage() {
   );
   // Removing the preset returns to the normal composer, keeping the typed draft.
   const kind = draft?.value.skill === undefined ? starter?.skill.kind : draft.value.skill?.kind;
-  const creating = kind === starter?.skill.kind && kind === 'automation';
-  const title = creating ? t`New automation` : t`Chat`;
+  const creating =
+    kind === starter?.skill.kind && (kind === 'automation' || kind === 'agent') ? kind : undefined;
+  const title = creating === 'agent' ? t`New agent` : creating ? t`New automation` : t`Chat`;
   const chats = useQuery({
     queryKey: [...agentKey(session.workspace.id), 'chats'],
     queryFn: ({ signal }) => api.agentChats(signal),
@@ -142,7 +145,13 @@ export function ChatsPage() {
   return (
     <Page
       title={title}
-      breadcrumbs={creating ? <AutomationBreadcrumbs /> : undefined}
+      breadcrumbs={
+        creating === 'agent' ? (
+          <AgentBreadcrumbs />
+        ) : creating ? (
+          <AutomationBreadcrumbs />
+        ) : undefined
+      }
       hint={(kind === starter?.skill.kind && starter?.about) || i18n._(ABOUT)}
       actions={
         !creating && (
@@ -166,16 +175,14 @@ export function ChatsPage() {
         {creating && !draft?.value.text.trim() && (
           <div className="flex flex-wrap gap-2">
             {[
-              ...(session.jobsAvailable ? [t`Follow up with someone`] : []),
-              ...(session.voiceAvailable ? [t`Answer customer calls`] : []),
+              ...(creating === 'agent' || session.jobsAvailable ? [t`Follow up with someone`] : []),
+              ...(creating === 'agent' || session.voiceAvailable ? [t`Answer customer calls`] : []),
             ].map((example) => (
               <Button
                 key={example}
                 touch
                 variant="outline"
-                onClick={() =>
-                  write({ text: example, mentions: [], skill: { kind: 'automation' } })
-                }
+                onClick={() => write({ text: example, mentions: [], skill: { kind: creating } })}
               >
                 {example}
               </Button>
@@ -414,6 +421,7 @@ function Conversation({
       refresh(),
       client.invalidateQueries({ queryKey: [...jobsKey(session.workspace.id), 'draft'] }),
       client.invalidateQueries({ queryKey: [session.workspace.id, 'automations'] }),
+      client.invalidateQueries({ queryKey: agentsKey(session.workspace.id) }),
       client.invalidateQueries({ queryKey: [session.workspace.id, 'views'] }),
       client.invalidateQueries({ queryKey: dashboardKey(session.workspace.id) }),
     ]);

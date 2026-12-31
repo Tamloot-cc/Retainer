@@ -128,7 +128,7 @@ missing one returns `forbidden` with the scope it needs.
 | Pages           | Draft, preview, publish and share an HTML page, and read the answers people send                                | `read`, `write`                            |
 | WhatsApp chats  | Read the chats on the workspace's WhatsApp numbers while the page is on; turn the page on or off for an Admin   | `read`                                     |
 | Automations     | Find, test, turn on, edit and control Jobs and voice agents; inspect jobs and their runs                          | `read`, `write` to prepare                 |
-| Agents          | Build agents that work over email, start and follow their assignments. Only where the server turns them on       | `read`, `write`                            |
+| Agents          | Build and test agents that work by themselves, give them work and follow it. Only where the server turns them on       | `read`, `write`                            |
 | Record actions  | Preview a merge or bulk delete, or ask for a deletion, for a person to confirm in the browser                    | `read`                                     |
 
 `describe_schema` returns `valueFormats`: how to write a value of each field

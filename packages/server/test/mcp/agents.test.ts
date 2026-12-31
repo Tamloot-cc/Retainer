@@ -1,6 +1,6 @@
 import { checkAgentCode } from '@retainer/runner/agent';
 import type { AgentCapabilities } from '@retainer/shared';
-import { FIELD_TYPES } from '@retainer/shared';
+import { AGENT_TOOLS, FIELD_TYPES } from '@retainer/shared';
 import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { codeSurface } from '../../src/agents/surface.js';
 import { AgentChecks } from '../../src/agents/versions.js';
@@ -22,28 +22,8 @@ const keep = (client: McpTestClient) => {
   return client;
 };
 
-const AGENT_TOOLS = [
-  'list_agents',
-  'get_agent',
-  'get_agent_capabilities',
-  'get_agent_version',
-  'list_agent_trigger_activity',
-  'create_agent',
-  'save_agent_version',
-  'restore_agent_version',
-  'set_agent_state',
-  'start_assignment',
-  'message_agent',
-  'list_assignments',
-  'get_assignment',
-  'list_assignment_runs',
-  'list_assignment_actions',
-  'message_assignment',
-  'answer_assignment_question',
-  'resolve_assignment_action',
-  'stop_assignment',
-];
-const READS = AGENT_TOOLS.filter((name) => /^(?:list|get)_/.test(name));
+const isAgentTool = (name: string) => (AGENT_TOOLS as readonly string[]).includes(name);
+const READS: string[] = AGENT_TOOLS.filter((name) => /^(?:list|get)_/.test(name));
 
 /** Calls a tool that must work, and gives back its answer. */
 async function ok<T = any>(client: McpTestClient, name: string, args?: Record<string, unknown>) {
@@ -62,7 +42,7 @@ describe('agents over MCP', () => {
     const f = await agentClients(db, { off: true });
     const client = keep(await f.mcp(f.w.ada, true));
     const { tools } = await client.listTools();
-    expect(tools.map(({ name }) => name).filter((name) => AGENT_TOOLS.includes(name))).toEqual([]);
+    expect(tools.map(({ name }) => name).filter((name) => isAgentTool(name))).toEqual([]);
     expect(JSON.stringify(tools)).not.toContain('get_guide(\\"agents\\")');
     const guide = required(tools.find(({ name }) => name === 'get_guide'));
     expect((guide.inputSchema.properties as { name: { enum: string[] } }).name.enum).toEqual(
@@ -80,8 +60,8 @@ describe('agents over MCP', () => {
     const client = keep(await f.mcp(f.w.ada, true));
     const { tools } = await client.listTools();
     const names = tools.map(({ name }) => name);
-    expect(names.filter((name) => AGENT_TOOLS.includes(name))).toEqual(AGENT_TOOLS);
-    for (const tool of tools.filter(({ name }) => AGENT_TOOLS.includes(name)))
+    expect(names.filter((name) => isAgentTool(name))).toEqual(AGENT_TOOLS);
+    for (const tool of tools.filter(({ name }) => isAgentTool(name)))
       expect(tool.annotations?.readOnlyHint, tool.name).toBe(READS.includes(tool.name));
 
     const text = await ok<string>(client, 'get_guide', { name: 'agents' });
@@ -103,6 +83,8 @@ describe('agents over MCP', () => {
         'phone_call',
         'call_brief_update',
         'dispatch_unconfirmed',
+        'send_gap',
+        'not_matched',
       ],
       // Kinds of triggers, and what blocks one.
       ...['record_change', 'member_access_lost'],
@@ -112,10 +94,22 @@ describe('agents over MCP', () => {
     // The definition it shows is one the server takes.
     const example = JSON.parse(required(/```json\n([\s\S]+?)\n```/.exec(text)?.[1]));
     example.definition.channels.email.accountId = f.w.definition().channels.email?.accountId;
-    expect(await ok(client, 'create_agent', example)).toMatchObject({
-      name: 'Visit follow-up',
-      state: 'draft',
-    });
+    const made = await ok(client, 'create_agent', example);
+    expect(made).toMatchObject({ name: 'Visit follow-up', state: 'draft' });
+    // The test it shows runs, with the IDs filled in.
+    const test = [...text.matchAll(/```json\n([\s\S]+?)\n```/g)]
+      .map(([, json]) => JSON.parse(required(json)))
+      .find((block) => block.idempotencyKey && block.versionId);
+    expect(
+      await ok(client, 'test_agent', {
+        ...required(test),
+        agentId: made.id,
+        versionId: made.versionId,
+        about: (
+          await createRecord(f.w.sql, f.w.caller, 'person', { name: { first: 'Dana', last: 'L' } })
+        ).record.id,
+      }),
+    ).toMatchObject({ result: 'started', assignmentId: expect.any(String) });
   });
 
   it('builds one with code and a trigger, reads the check, and finds out why nothing started', async () => {
@@ -319,7 +313,7 @@ describe('agents over MCP', () => {
         return finish('Dana gets a refund.');
       },
     ]);
-    expect(await ok(client, 'list_assignments', { agentId })).toMatchObject({
+    expect(await ok(client, 'list_assignments', { agent: agentId })).toMatchObject({
       items: [{ id: assignmentId, state: 'done', outcome: 'Dana gets a refund.' }],
     });
 
@@ -405,6 +399,130 @@ describe('agents over MCP', () => {
       error: { code: 'trust_required' },
     });
     expect(await ok(client, 'get_agent', { agentId })).toMatchObject({ state: 'on' });
+  });
+
+  it('lets it prepare its person’s own drafts, and hand them over with a link', async () => {
+    const f = await agentClients(db);
+    const { w } = f;
+    const live = await w.agent();
+    const [workspace] = await w.owner`select slug from workspaces where id=${w.workspaceId}`;
+    const page = (id: string) =>
+      `https://retainer.example.test/app/w/${workspace?.slug}/agents/${id}`;
+    const eve = keep(await f.mcp(w.eve, false));
+    const draft = await ok(eve, 'create_agent', { name: 'Mine', definition: w.definition() });
+    expect(draft).toMatchObject({ state: 'draft', url: page(draft.id) });
+    expect(draft.actions).toEqual(['save_version', 'test']);
+    const saved = await ok(eve, 'save_agent_version', {
+      agentId: draft.id,
+      definition: w.definition({ sendGapHours: 1 }),
+    });
+    const sample = { goal: 'Try.', idempotencyKey: 'one' };
+    const tested = await ok(eve, 'test_agent', {
+      agentId: draft.id,
+      versionId: saved.version.id,
+      ...sample,
+    });
+    expect(tested).toMatchObject({
+      result: 'started',
+      created: true,
+      url: `${page(draft.id)}?assignment=${tested.assignmentId}`,
+    });
+    // Everything else stays with its person, who is told where.
+    expect(await refusal(eve, 'set_agent_state', { agentId: draft.id, state: 'on' })).toMatchObject(
+      {
+        error: {
+          code: 'trust_required',
+          message: expect.stringContaining(page(draft.id)),
+          details: { url: page(draft.id) },
+        },
+      },
+    );
+    const adas = await w.agents.create(w.caller, { name: 'Ada’s', definition: w.definition() });
+    for (const agent of [adas, live]) {
+      for (const [tool, input] of [
+        ['save_agent_version', { definition: w.definition() }],
+        ['test_agent', { versionId: agent.versionId, ...sample }],
+        ['start_assignment', sample],
+      ] as const)
+        expect(await refusal(eve, tool, { agentId: agent.id, ...input }), tool).toMatchObject({
+          error: {
+            code: 'trust_required',
+            details: { settings: expect.stringContaining('settings?tab=connections') },
+          },
+        });
+      expect(await ok(eve, 'get_agent', { agentId: agent.id })).toMatchObject({ actions: [] });
+    }
+    // Its person turns it on themselves. From then on it is theirs to change.
+    await w.agents.setState(w.callerOf(w.eve), draft.id, { state: 'on' });
+    expect(
+      await refusal(eve, 'save_agent_version', { agentId: draft.id, definition: w.definition() }),
+    ).toMatchObject({ error: { code: 'trust_required' } });
+
+    // A Viewer has nobody's drafts to prepare.
+    await w.owner`update workspace_members set role='viewer'
+      where workspace_id=${w.workspaceId} and user_id=${w.eve.id}`;
+    expect(
+      await eve.call('create_agent', { name: 'No', definition: w.definition() }),
+    ).toMatchObject({ isError: true });
+  });
+
+  it('does not let it test another member’s version of its person’s draft', async () => {
+    const f = await agentClients(db);
+    const { w } = f;
+    const draft = await w.agents.create(w.caller, { name: 'Ours', definition: w.definition() });
+    const mine = required(draft.versionId);
+    // Eve's newer version is still checked, so hers is the draft now and Ada's the one that runs.
+    const saved = await w.agents.saveVersion(w.callerOf(w.eve), draft.id, {
+      definition: w.definition({ code: 'export async function context() { return "x"; }' }),
+    });
+    const eve = keep(await f.mcp(w.eve, false));
+    expect(
+      await refusal(eve, 'test_agent', {
+        agentId: draft.id,
+        versionId: mine,
+        goal: 'Try.',
+        idempotencyKey: 'a',
+      }),
+    ).toMatchObject({ error: { code: 'trust_required' } });
+    expect(
+      await refusal(eve, 'test_agent', {
+        agentId: draft.id,
+        versionId: saved.version.id,
+        goal: 'Try.',
+        idempotencyKey: 'b',
+      }),
+    ).toMatchObject({ error: { code: 'version_checking' } });
+    // Each is offered what the other is refused: Eve's version is the one a save replaces.
+    const ada = keep(await f.mcp(w.ada, false));
+    expect(await ok(eve, 'get_agent', { agentId: draft.id })).toMatchObject({
+      actions: ['save_version'],
+    });
+    expect(await ok(ada, 'get_agent', { agentId: draft.id })).toMatchObject({ actions: ['test'] });
+    // Turned on now, the version before would run. So it waits for the check.
+    await expect(w.agents.setState(w.caller, draft.id, { state: 'on' })).rejects.toMatchObject({
+      code: 'version_checking',
+    });
+  });
+
+  it('lets a draft be saved or turned on first, never both ways at once', async () => {
+    const f = await agentClients(db);
+    const { w } = f;
+    const eve = keep(await f.mcp(w.eve, false));
+    for (let round = 0; round < 4; round++) {
+      const draft = await ok(eve, 'create_agent', { name: 'Race', definition: w.definition() });
+      const [on, save] = await Promise.all([
+        w.agents.setState(w.callerOf(w.eve), draft.id, { state: 'on' }),
+        eve.call('save_agent_version', {
+          agentId: draft.id,
+          definition: w.definition({ sendGapHours: 2 }),
+        }),
+      ]);
+      const now = await w.agents.get(w.caller, draft.id);
+      expect(now.state).toBe('on');
+      // Either the save came first and is what was turned on, or it was refused.
+      expect(now.versionId).toBe(on.versionId);
+      expect(now.versionNumber).toBe(save.isError ? 1 : 2);
+    }
   });
 
   it('refuses a wrong shape before it reaches the service', async () => {
