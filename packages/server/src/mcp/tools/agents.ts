@@ -90,7 +90,7 @@ export function registerAgentTools(server: McpServer, agents: Agents, caller: Ca
     'test_agent',
     {
       description:
-        'Run one version of an agent once on a sample, on or off. The model and the code run for real, reads are real, and everything that would send or write is held: nothing goes out and nothing changes. Give versionId and one sample: goal, trigger (with about for the record), or incoming, an email, WhatsApp message or finished call. It needs no permission from your person for their own draft. It returns at once with assignmentId: get_assignment has test.ending when it is over, and list_assignment_actions has each call, with held: true for what it would have done. not_matched means the trigger would not fire for this sample, and why. The same idempotencyKey returns the same test.',
+        'Run one version of an agent once on a sample, on or off. The model and the code run for real, reads are real, and everything that would send or write is held: nothing goes out and nothing changes. Give versionId and one sample: goal, trigger (with about for the record), or incoming, an email, WhatsApp message or finished call. It needs no permission from your person for their own draft. Read review even when the run finishes successfully. It returns at once with assignmentId: get_assignment has test.ending when it is over, and list_assignment_actions has each call, with held: true for what it would have done. not_matched means the trigger would not fire for this sample, and why. The same idempotencyKey returns the same test.',
       inputSchema: testAgentSchema.safeExtend(agent.shape),
       annotations: { ...write, idempotentHint: true },
     },
@@ -133,7 +133,7 @@ export function registerAgentTools(server: McpServer, agents: Agents, caller: Ca
     'create_agent',
     {
       description:
-        'Create an agent as a draft. It does nothing until set_agent_state turns it on. You may create a draft, change it and test it for your person also when they have not turned on Can act for me: give them url, and they turn it on there. For email, set channels.email to the workspace’s Resend Inbox: provider resend_inbox, and accountId, its installation ID from list_extensions. For WhatsApp, set channels.whatsapp to a numberId from get_agent_capabilities. Creating twice makes two agents, so after a lost answer check list_agents first.',
+        'Create an agent as a draft. Read warnings for direct tools that bypass code. It does nothing until set_agent_state turns it on. You may create a draft, change it and test it for your person also when they have not turned on Can act for me: give them url, and they turn it on there. For email, set channels.email to the workspace’s Resend Inbox: provider resend_inbox, and accountId, its installation ID from list_extensions. For WhatsApp, set channels.whatsapp to a numberId from get_agent_capabilities. Creating twice makes two agents, so after a lost answer check list_agents first.',
       inputSchema: createAgentSchema,
       annotations: write,
     },
@@ -143,7 +143,7 @@ export function registerAgentTools(server: McpServer, agents: Agents, caller: Ca
     'save_agent_version',
     {
       description:
-        'Change an agent. Send the whole definition: read it with get_agent, edit it and send it back, because what you leave out is removed. Without code it runs at once. With code it is checked first, and version.check says checking: read pendingVersion with get_agent until it is gone, which means it runs, or says failed. The version before keeps running meanwhile. Live assignments move to the new one at their next run. undo.versionId is the version that ran before: pass it to restore_agent_version to undo.',
+        'Change an agent. Review agent.warnings for direct tools that bypass code. Send the whole definition: read it with get_agent, edit it and send it back, because what you leave out is removed. Without code it runs at once. With code it is checked first, and version.check says checking: read pendingVersion with get_agent until it is gone, which means it runs, or says failed. The version before keeps running meanwhile. Live assignments move to the new one at their next run. undo.versionId is the version that ran before: pass it to restore_agent_version to undo.',
       inputSchema: saveAgentVersionSchema.extend(agent.shape),
       annotations: write,
     },

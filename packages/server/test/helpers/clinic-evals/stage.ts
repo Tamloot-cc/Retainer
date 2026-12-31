@@ -475,6 +475,7 @@ export async function openStage(db: TestDatabase, clock: Clock, name: string) {
     w,
     clock,
     portable,
+    local,
     employ,
     restart,
     quiet,

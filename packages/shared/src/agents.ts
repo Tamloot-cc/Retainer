@@ -812,6 +812,8 @@ export type AgentCapabilities = {
 };
 
 export type AgentDetail = AgentSummary & {
+  /** On create and save only, review prompts for the submitted definition. These do not block activation. */
+  warnings?: string[];
   /** The agent's page, to give to a person. */
   url: string | null;
   /** A newer version being checked, or the last one that did not pass. */
@@ -1084,7 +1086,13 @@ export type AgentConversationDetail = AgentConversation & AgentPage<AgentConvers
 
 /** What came of asking for a test. Read the assignment until it ends. */
 export type AgentTestReceipt =
-  | { result: 'started'; assignmentId: string; url: string | null; created: boolean }
+  | {
+      result: 'started';
+      review?: string;
+      assignmentId: string;
+      url: string | null;
+      created: boolean;
+    }
   /** The trigger would not have fired for the record, so nothing ran. */
   | { result: 'not_matched'; reason: { code: string; message: string } };
 /** What a test's one run came to. Both are null while it runs. */

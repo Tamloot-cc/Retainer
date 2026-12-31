@@ -3,6 +3,10 @@ import Anthropic from '@anthropic-ai/sdk';
 import { type ModelUsage, modelUsd } from '../../src/agents/prices.js';
 import type { McpTestClient } from './app.js';
 
+type BuilderClient = Pick<McpTestClient, 'listTools' | 'getInstructions'> & {
+  call(name: string, args: Record<string, unknown>): Promise<{ body: unknown; isError: boolean }>;
+};
+
 const MODEL = 'claude-sonnet-5-6';
 export const usageOf = (model: string, usage: Anthropic.Usage): ModelUsage => ({
   model,
@@ -21,7 +25,7 @@ export type Built = {
 };
 
 /** An outside agent: a real model with every MCP tool of a member's app, and nothing else. */
-export function outsideBuilder(client: McpTestClient, maxTurns = 90) {
+export function outsideBuilder(client: BuilderClient, maxTurns = 90) {
   const messages: Anthropic.MessageParam[] = [];
   return async (request: string): Promise<Built> => {
     const anthropic = new Anthropic({ maxRetries: 5 });

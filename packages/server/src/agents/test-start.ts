@@ -37,10 +37,11 @@ export type TestStart = {
 export type NotMatched = { code: NotMatchedCode; message: string };
 
 const NOT_MATCHED = {
-  record_type_mismatch: 'The record is not of the type this trigger watches.',
+  record_type_mismatch: 'Use the ID of a record of the type this trigger watches in about.',
   value_mismatch:
     'The record does not have the value the trigger waits for. Test with a record as it is after the change.',
-  filter_mismatch: 'The record does not match the trigger’s filter.',
+  filter_mismatch:
+    'Read the trigger filter on this version and choose a record matching all its conditions after the change.',
 };
 type NotMatchedCode = keyof typeof NOT_MATCHED;
 export const notMatched = (code: string): NotMatched => ({

@@ -574,7 +574,8 @@ A person says what they want. The building agent:
 
 1. Reads the schema, the tools, the connected accounts and the guide.
 2. Writes the definition, the code file and the triggers.
-3. Tests it on a real record. A test run sends nothing and writes nothing:
+3. Reviews direct send tools that can bypass code and tests allowed and
+   disallowed requests on a real record. A test run sends nothing and writes nothing:
    each send and write returns what it would have done, and the result is
    that list. Today's preview does this for a plan.
 4. Turns it on, if it is trusted to act for its person

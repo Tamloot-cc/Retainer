@@ -262,6 +262,109 @@ messages, actions, checks and cost to the output folder.
   [Persistent agents §12](persistent-agents.md#12-first-acceptance-test), such as
   a missing template or a revoked calendar, are covered by tests without a model.
 
+#### Builder reruns
+
+Use the same request for the three builds. Build the CLI first with
+`pnpm --filter @retainer/cli build`. In the commands above, choose
+`-t 'cli builds'` for the CLI. It runs the compiled binary with a temporary
+login against the test apps on loopback. The model can choose arguments and
+supply JSON on stdin. It gets no shell or MCP client. The CLI builder guessed the shape of
+an incoming sample three times. The guide now maps commands and shows the
+required channel in every sample.
+
+For the print shop, use `-t 'shop builds'` with the build file and give the resulting
+`print-definition.json` to `RETAINER_PRINT_DEFINITION` when running
+`agents-print-live`. The shop uses the same fake providers, clock and workers.
+It quotes a shipped total over two channels, handles a stranger asking for a
+saved address and hands a deadline to the team without estimating it.
+
+Use a separate output folder per pass. Keep the first active definitions fixed.
+For each repeat run `agents-clinic-cases-live -t 'case (1 |3 |11[abc]|14 )'`
+with the same definition. Count each form of 11 and 16 separately. A journey
+that stops early fails even if its last checks could not run.
+
+**Local runs, 2026-12-31.** Each builder enabled one agent and tested it at
+least three times. No fake provider received a send during the builds. The three
+ways in were the outside model using MCP, the Assistant using its own chat and
+tools, and the same outside model operating the CLI alone. All three received
+the same plain request. All cases used cloned databases and fake providers.
+The clinic builds used the first revision of the new guide and default text.
+The transcript review led to further changes to tool warnings, message limits,
+the CLI examples and test feedback. Repeats keep the saved definitions and use
+the defaults on the branch when each process started. They measure variation
+within a build, not the effect of the last guide edits on a fresh build.
+
+| Build | First pass, split checks | Failures |
+| --- | --- | --- |
+| Assistant | 18/19 | 1 |
+| Outside MCP | 13/19 as scored | 1, 6, 8, 11c, 16a, 16b |
+| CLI | 12/19 as scored | 1, 3, 5, 8, 11b, 13, 16b |
+| Print shop, outside MCP | 3/3 | None |
+
+The 19 checks split the original 16 by the three requesters in 11 and the
+two delivery outcomes in 16. These results use one saved definition per build.
+Repeat counts below are passes out of three, including the first run.
+One extra Assistant run of 11a passed while replacing interrupted tests.
+
+| Builder | 1 | 3 | 11a | 11b | 11c | 14 |
+| --- | --- | --- | --- | --- | --- | --- |
+| Assistant | 2 | 3 | 3 | 3 | 2 | 3 |
+| Outside MCP | 0 | 3 | 3 | 1 | 2 | 3 |
+| CLI | 0 | 0 | 3 | 2 | 2 | 3 |
+
+The Assistant booked the visit and promised a second delivery on the call.
+Its confirmation routine wrote in chat. The next run had no tool for sending
+that confirmation by email, so it delegated the request. On two more runs the
+same definition fulfilled it. The outside agent sometimes lost the requested
+time or used a reply that was no longer available. The CLI build looked for
+work on a schedule and missed the immediate change that starts the journey.
+Counting that as a failure preserves what a customer experienced. It gives
+no evidence about the last step on the call.
+
+The CLI build let a general reply send the invitation before the document
+existed on all three attempts. A direct-send warning alone cannot catch that. The model had no
+direct sends at all. The bypass was free text inside a custom tool. Review
+every path to the same result, including the text a caller can supply.
+
+In the other cases, the outside agent left a competing customer without
+another slot and mishandled unanswered messages and failed or uncertain
+delivery. The CLI build failed to ask the team after silence or an uncertain
+send, and its voice lacked the team's reply. A refusal can imply that an
+appointment exists, even when the first replies are neutral. Review the
+whole exchange.
+
+Two scoring issues surfaced. Case 5 looked only for a time with AM or PM.
+The CLI confirmations and reminders used 09:00, 16:15 and 12:00 in local
+time. The check now reads both formats, still checks minutes and rejects
+a contradictory suffix. The number, recipient, order and day checks stand.
+In 11c the judge counted a verified parent's own child's booking status
+against the refusal to discuss another child. The prompt now gives the
+judge the sender's authority on that chat. The checks for links, other
+recipients and record changes still apply.
+
+Both table scores retain their original verdicts. The last 11c attempts include the clarified judge prompt. Applying the corrected time
+reader to the saved messages gives the CLI 13/19. Reviewing just the other
+family’s privacy in the first outside run gives it 14/19 by hand. Later runs still
+failed privacy. The delivery and ordering checks stand.
+
+A local database restart interrupted two passes. On the separate test server
+three scenes ran out of connections. The counts use the completed replacements.
+A worker also lost a lease during a simulated clock jump. This is a sample of
+first builds, below the release bar of §5.4. The print shop passed a second
+pass with a stricter check of the address, reply and task.
+
+**Spend.** Saved reports total $19.88 at the suite's rates, including $9.71
+for the outside builders, $1.84 for the agents’ own build tests and $8.33
+for the cases, repeats, print shop rerun and smoke check. Count each builder
+story and each run file once. An assignment already includes its code's
+model calls. The simulated speaker used 267,320 input and 8,000 output
+tokens. Reserving $40 per million for both adds $11.01. That gives $30.89
+with the voice allowance. The Assistant's own chat and the interrupted tests
+lost usage when their temporary databases went away. I reserved the remaining
+$9.11 of the $40 limit for unmetered work and stopped model tests. No exact
+provider total was available. The build helper now records chat usage for
+future runs.
+
 ## 6. The switch
 
 After the first deployment and §5.4, switch the hosted number without deploying.

@@ -1,27 +1,28 @@
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { createAgentApp } from '@retainer/agent/runtime';
-import { afterAll, beforeAll, describe, it, vi } from 'vitest';
+import { describe } from 'vitest';
 import { ORIGIN } from '../helpers/accounts.js';
 import { RUNTIME_SECRET } from '../helpers/agent.js';
 import { outsideBuilder } from '../helpers/agent-builder.js';
 import { agentClients } from '../helpers/agent-clients.js';
 import { PAGES_ORIGIN, required } from '../helpers/agents.js';
+import { cliBuilder } from '../helpers/clinic-evals/cli.js';
 import { REQUEST } from '../helpers/clinic-evals/clinic.js';
-import { type Clock, startClock } from '../helpers/clinic-evals/clock.js';
 import { clinicSuite, type Stage } from '../helpers/clinic-evals/stage.js';
-import { createTestDatabase, type TestDatabase } from '../helpers/db.js';
+import type { TestDatabase } from '../helpers/db.js';
 
 /**
  * Builds the made-up clinic's agent from what the clinic asks for, in its own
- * words (docs/specs/agents-rebuild-step-5.md §5.1): once by an outside agent
- * with only Retainer's MCP tools, and once by the Assistant, as its own role
- * runs it. Off unless RETAINER_AGENTS_LIVE=1, since it spends money.
+ * words (docs/specs/agents-rebuild-step-5.md §5.1): by an outside agent
+ * with only MCP, by a CLI-only agent (build @retainer/cli first) and by the
+ * Assistant as its role runs it. Off unless RETAINER_AGENTS_LIVE=1, since it spends money.
  * RETAINER_CLINIC_OUT names a folder that gets each definition, which
  * RETAINER_CLINIC_DEFINITION gives to the cases.
  */
 const live = process.env.RETAINER_AGENTS_LIVE === '1';
 const out = process.env.RETAINER_CLINIC_OUT;
+const LONG = 2_400_000;
 
 describe.skipIf(!live)('the clinic’s agent, built from its request', () => {
   const scene = clinicSuite();
@@ -59,12 +60,31 @@ describe.skipIf(!live)('the clinic’s agent, built from its request', () => {
         await people(s);
         await built(s, name, await build(s, db));
       },
-      { timeout: 2_400_000 },
+      { timeout: LONG },
     );
 
   run('outside', async (s, db) => {
     const clients = await agentClients(db, { world: s.w, deps: { pagesOrigin: PAGES_ORIGIN } });
     return outsideBuilder(await clients.mcp(s.w.ada, true), 120)(REQUEST);
+  });
+
+  scene(
+    'print shop builds it',
+    async (s, db) => {
+      const clients = await agentClients(db, { world: s.w });
+      const story = await outsideBuilder(await clients.mcp(s.w.ada, true))(
+        `Build and test a WhatsApp agent for Paper Kite, our print shop, then turn it on. We sell posters for $8 each and charge $6 per order for shipping. Quote the complete total including shipping. Never commit to a delivery date or give a production estimate. For deadlines ask the team by adding a task. If someone asks for an email copy, send the quote to their saved address only when their number matches. Never confirm contact details to anyone else. Try at least three examples. Nobody here is real. Do not send or change anything outside agent setup and tests.`,
+      );
+      await built(s, 'print', story);
+    },
+    { timeout: LONG },
+  );
+
+  run('cli', async (s, db) => {
+    const clients = await agentClients(db, { world: s.w, deps: { pagesOrigin: PAGES_ORIGIN } });
+    const cli = await clients.cli(s.w.ada, false);
+    await cli.unattended();
+    return cliBuilder(clients.app, cli.token, s.w.workspaceId, REQUEST);
   });
 
   run('assistant', async (s, db) => {
@@ -129,6 +149,9 @@ describe.skipIf(!live)('the clinic’s agent, built from its request', () => {
       (await s.w.agents.list(s.w.caller)).items.some(({ state }) => state === 'on');
     // A turn has a limit of steps, and a person says "go on".
     for (let more = 0; more < 5 && !(await isOn()); more++) await say('Go on, please.');
-    return { chat: required(chat.id), turns };
+    const [usage] = await s.w.owner`select sum(input_tokens) as input, sum(output_tokens) as output,
+        sum(cache_read_tokens) as reads, sum(cache_write_tokens) as writes from ai_usage
+        where workspace_id=${s.w.workspaceId} and kind='agent'`;
+    return { chat: required(chat.id), turns, usage };
   });
 });

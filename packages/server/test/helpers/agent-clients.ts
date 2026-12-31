@@ -95,7 +95,7 @@ export async function agentClients(
       });
       return id;
     }
-    return { request, unattended };
+    return { request, unattended, token };
   }
   return { w, app, signIn, mcp, cli };
 }
