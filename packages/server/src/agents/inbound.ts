@@ -2,7 +2,6 @@ import { linkedTeammate } from '../agent-runtime/whatsapp.js';
 import type { Sql } from '../db/client.js';
 import { jsonValue, lockSchemaShared, type Tx } from '../db/tx.js';
 import { requestHash } from '../idempotency.js';
-import { lockJobMember } from '../job-runtime/authority.js';
 import { lockPlanRouting, routeJobDelivery, saveReceipt } from '../job-runtime/delivery.js';
 import type { JobInput, JobView } from '../job-runtime/types.js';
 import { keepReceived, lockChat, type ReceivedMessage } from '../whatsapp-channel/messages.js';
@@ -89,9 +88,14 @@ async function receive(tx: Tx, workspaceId: string, message: ReceivedMessage) {
     ? await tx<{ user_id: string }[]>`select user_id from agent_whatsapp_links
         where workspace_id=${workspaceId} and phone=${phone} and phone_match`
     : [];
-  if (candidate) await lockJobMember(tx, workspaceId, candidate.user_id);
   // Without a trigger there is no agent, and only the locks of the configuration are taken.
-  const version = await beginStart(tx, workspaceId, answering?.plan_id ?? null, []);
+  const version = await beginStart(
+    tx,
+    workspaceId,
+    answering?.plan_id ?? null,
+    [],
+    candidate?.user_id,
+  );
   // The configuration is locked now, and an operator changes a number only under that lock.
   if ((await receiving())?.id !== number.id) throw new Moved();
   const chat = await lockChat(tx, workspaceId, {

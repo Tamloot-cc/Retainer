@@ -163,29 +163,37 @@ async function readReply(
   message: ReceivedMessage,
 ): Promise<Reply | string | undefined> {
   const said = { body: message.body.trim(), sid: message.sid };
+  const numeric = /^\d+$/.test(said.body) && !message.attachment;
   if (message.quotedSid !== undefined) {
     const [quoted, another] = await tx<{ id: string | null }[]>`select author->>'id' as id
       from whatsapp_number_messages where workspace_id=${ws} and chat_id=${chat}
         and direction='out' and author->>'type'='agent' and status='sent'
         and provider_message_id=${message.quotedSid} limit 2`;
     if (quoted?.id && !another) return { ...said, target: quoted.id };
-    // TwiML prompts have no stored outbound SID. Never let an unknown quote select work.
-    if (message.quotedSid && /^\d+$/.test(said.body))
-      return 'Please send your message again without quoting. Then type the number without quoting the list.';
-    return;
+    if (!numeric) return;
   }
-  if (!/^\d+$/.test(said.body) || message.attachment) return said;
+  if (!numeric && !message.attachment) return said;
   // Only the immediately preceding inbound row can offer choices. A pick leaves
   // one used marker: reject a second pick once, then accept ordinary numbers again.
   const [prior] = await tx<{ reply_choices: WhatsAppReplyChoices | null; fresh: boolean }[]>`
-    select reply_choices,created_at>clock_timestamp()-interval '15 minutes' as fresh
-    from whatsapp_number_messages where workspace_id=${ws} and chat_id=${chat}
-      and key<>${said.sid} and direction='in' order by id desc limit 1`;
+    select m.reply_choices,original.created_at>clock_timestamp()-interval '15 minutes' as fresh
+    from whatsapp_number_messages m left join whatsapp_number_messages original
+      on original.workspace_id=m.workspace_id and original.chat_id=m.chat_id
+        and original.key=m.reply_choices->>'original'
+    where m.workspace_id=${ws} and m.chat_id=${chat} and m.key<>${said.sid} and m.direction='in'
+    order by m.id desc limit 1`;
   const choices = prior?.reply_choices;
-  if (!prior || !choices) return said;
-  if (choices.member !== teammate.id || choices.plan !== plan) return said;
-  // Never reinterpret a stale pick as an answer or a new list, even if new work arrived.
-  if (choices.used || !prior.fresh) return 'That list has expired. Please send your message again.';
+  const ordinary = message.quotedSid === undefined ? said : undefined;
+  if (!prior || !choices || choices.member !== teammate.id || choices.plan !== plan)
+    return ordinary;
+  // Neither a photo nor a quote of an unknown SID can pick or replace an outstanding list.
+  if (message.quotedSid !== undefined || message.attachment) {
+    await tx`update whatsapp_number_messages set reply_choices=${tx.json(choices)}
+      where workspace_id=${ws} and chat_id=${chat} and key=${said.sid}`;
+    return 'Please type just the number without quoting the list.';
+  }
+  if (choices.used || !prior.fresh)
+    return 'That list has expired. Please send the original answer again, not the list number.';
   await tx`update whatsapp_number_messages set reply_choices=${tx.json({ ...choices, used: true })}
     where workspace_id=${ws} and chat_id=${chat} and key=${said.sid}`;
   const [original] = await tx<{ text: string | null }[]>`select text from whatsapp_number_messages

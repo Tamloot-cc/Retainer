@@ -56,6 +56,18 @@ describe('receiving', () => {
     expect(await (await w.write(phone, '9', { extra })).text()).toContain('1. Which day?');
     const third = await w.start(agent.id, { goal: 'Confirm the venue.' });
     await w.run(third, [call('ask', { question: 'Which venue?' })]);
+    expect(
+      await (
+        await w.write(phone, '1', { extra: { ...extra, OriginalRepliedMessageSid: newSid() } })
+      ).text(),
+    ).toContain('without quoting');
+    expect(
+      await (
+        await w.write(phone, '', {
+          extra: { ...extra, NumMedia: '1', MediaContentType0: 'image/png' },
+        })
+      ).text(),
+    ).toContain('just the number');
     const sid = newSid();
     await Promise.all([w.write(phone, '1', { extra, sid }), w.write(phone, '1', { extra, sid })]);
     expect(
