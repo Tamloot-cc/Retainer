@@ -109,7 +109,7 @@ describe('the built-in tools', () => {
 
   it('are refused when the definition names what a call cannot do', async () => {
     const w = await phoneWorld(db);
-    for (const name of ['email_send', 'phone_call', 'finish', 'missing_tool', 'voicemail'])
+    for (const name of ['email_send', 'phone_call', 'finish', 'missing_tool'])
       await expect(w.agent(w.answers({ tools: [name] }))).rejects.toMatchObject({
         code: 'invalid_input',
       });
@@ -136,6 +136,13 @@ describe('a function', () => {
     expect(next.turns[0]?.context).toContain('Your voice did: book');
     expect(w.errors).toEqual([]);
   }, 60_000);
+
+  it('cannot take the name of the tool that hangs up on a mailbox', async () => {
+    await expect(onTheLine(tool('voicemail', 'return 1;'), ['voicemail'])).rejects.toMatchObject({
+      code: 'invalid_input',
+      message: expect.stringContaining('hangs up on a mailbox'),
+    });
+  });
 
   it('that is slow is told as unknown, and its result is an event', async () => {
     const { w, id, speaker, titles } = await onTheLine(

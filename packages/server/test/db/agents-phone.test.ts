@@ -1,9 +1,10 @@
 import { randomUUID } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import { recordingOptions } from '../../src/api/app.js';
-import { inWorkspace } from '../../src/db/tx.js';
+import { inWorkspace, type Tx } from '../../src/db/tx.js';
 import { storeLateTranscript } from '../../src/recordings/log.js';
 import type { RecordingRow } from '../../src/recordings/types.js';
+import { lockPhoneBudget } from '../../src/voice-agent-runtime/phone-lock.js';
 import { RecordingMaintenance } from '../../src/worker/recordings.js';
 import { callTo, phoneWorld } from '../helpers/agent-calls.js';
 import { newCallSid, newPhone } from '../helpers/agent-whatsapp.js';
@@ -526,8 +527,22 @@ describe('a call to an assignment that is there already', () => {
     const from = newPhone();
     for (let made = 0; made < 5; made++)
       await (await required(await w.ring(from)).claim()).finish();
-    const rings = await Promise.all([w.ring(from), w.ring(from, { to: second.number })]);
-    expect(rings.filter(Boolean)).toHaveLength(1);
+    // Both get as far as the budget before either is counted.
+    const rings = await w.owner.begin(async (tx) => {
+      await lockPhoneBudget(tx as unknown as Tx);
+      const both = Promise.all([w.ring(from), w.ring(from, { to: second.number })]);
+      await expect
+        .poll(
+          async () =>
+            (
+              await db.owner`select 1 from pg_locks where locktype='advisory' and not granted
+                and database=(select oid from pg_database where datname=current_database())`
+            ).length,
+        )
+        .toBe(2);
+      return { both };
+    });
+    expect((await rings.both).filter(Boolean)).toHaveLength(1);
   });
 });
 
