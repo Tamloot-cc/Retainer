@@ -17,7 +17,7 @@ import { getSchema } from '../schema/compiled.js';
 import { readWorkspaceBindings } from '../schema/workspace-bindings.js';
 import type { ExtensionTools } from './extension-tools.js';
 import type { MailAdapter, Mailbox, Mailboxes } from './mail.js';
-import { leavesRoomForBrief } from './speaker.js';
+import { leavesRoomForBrief, VOICEMAIL_TOOL } from './speaker.js';
 import { agentNumber } from './whatsapp.js';
 
 /** The model an agent runs on unless its definition names one. */
@@ -142,16 +142,19 @@ export async function checkPhone(
   for (const name of tools) {
     if (builtIn.includes(name)) continue;
     const extension = definition.extensionTools?.find((tool) => tool.name === name);
-    const problem = known.includes(name)
-      ? 'sends, calls or manages the assignment, which a run does after the call'
-      : extension?.codeOnly
-        ? 'is only for the agent’s code'
-        : listed.find((tool) => tool.name === name)?.tool.effect === 'send'
-          ? 'sends something, which a run does after the call'
-          : // What the code exports is checked with the code.
-            extension || definition.code
-            ? undefined
-            : 'is no tool of this agent';
+    const problem =
+      name === VOICEMAIL_TOOL
+        ? 'has the name of the tool that hangs up on a mailbox. Give it another'
+        : known.includes(name)
+          ? 'sends, calls or manages the assignment, which a run does after the call'
+          : extension?.codeOnly
+            ? 'is only for the agent’s code'
+            : listed.find((tool) => tool.name === name)?.tool.effect === 'send'
+              ? 'sends something, which a run does after the call'
+              : // What the code exports is checked with the code.
+                extension || definition.code
+                ? undefined
+                : 'is no tool of this agent';
     if (problem)
       throw phoneRefused('invalid_input', `channels.phone.tools: ${name} ${problem}.`, {
         tool: name,

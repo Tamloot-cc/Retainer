@@ -154,6 +154,9 @@ async function releaseOne(
     and not exists(select 1 from job_inbox i where i.workspace_id=t.workspace_id
       and i.job_id=t.job_id and i.payload->>'channel'=${address.channel}
       and i.payload->>'from'=${address.person})
+    and not exists(select 1 from customer_conversations c where ${address.channel === 'phone'}
+      and c.workspace_id=t.workspace_id and c.job_id=t.job_id and c.direction='inbound'
+      and c.from_number_id=${address.numberId} and c.caller_number=${address.person})
     and not exists(select 1 from job_actions a where a.workspace_id=t.workspace_id
       and a.job_id=t.job_id and a.id<>${actionId} and a.effect_class='send'
       and a.dispatch_state='submitted' and a.status<>'failed'

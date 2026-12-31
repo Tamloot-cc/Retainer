@@ -80,18 +80,23 @@ async function asked(
 ): Promise<JobAction> {
   const { lease } = run;
   const hash = requestHash({ key, tool, input });
+  const saved = async () => {
+    const [row] = await tx<{ id: string; hash: string }[]>`
+      select a.id,d.request_hash as hash from job_actions a
+        join job_decisions d on d.workspace_id=a.workspace_id and d.id=a.decision_id
+      where a.workspace_id=${lease.workspaceId} and a.job_id=${lease.jobId}
+        and d.run_id=${lease.runId} and a.tool_call_id=${key}`;
+    if (row && row.hash !== hash)
+      throw new AppError(409, 'idempotency_conflict', 'This key was used for another request.');
+    return row && readAction(tx, lease.workspaceId, lease.jobId, row.id);
+  };
+  // What was asked for before is told also when nothing new may be done.
+  const before = await saved();
+  if (before) return before;
   await lockJobAdmission(tx, lease);
   await admitJob(tx, lease);
-  const [saved] = await tx<{ id: string; hash: string }[]>`
-    select a.id,d.request_hash as hash from job_actions a
-      join job_decisions d on d.workspace_id=a.workspace_id and d.id=a.decision_id
-    where a.workspace_id=${lease.workspaceId} and a.job_id=${lease.jobId}
-      and d.run_id=${lease.runId} and a.tool_call_id=${key}`;
-  if (saved) {
-    if (saved.hash !== hash)
-      throw new AppError(409, 'idempotency_conflict', 'This key was used for another request.');
-    return readAction(tx, lease.workspaceId, lease.jobId, saved.id);
-  }
+  const meanwhile = await saved();
+  if (meanwhile) return meanwhile;
   const line = onTheLine(tools);
   const context: DecideContext = {
     workspaceId: lease.workspaceId,
@@ -157,17 +162,21 @@ export async function askOnTheLine(
   const { run } = ports;
   const until = Date.now() + (ports.wait ?? LINE_WAIT_MS);
   const action = await run.tx(async (tx) => asked(tx, run, request, await ports.tools(tx)));
+  if (action.status === 'done' || action.status === 'failed') return answer(action);
+  let refused: AppError | undefined;
   try {
     return answer(await run.carryOut(action.id, until));
   } catch (error) {
-    if (!(error instanceof Pending)) throw error;
+    // Its agent may have been paused after a part of it was done.
+    if (error instanceof AppError && error.status < 500) refused = error;
+    else if (!(error instanceof Pending)) throw error;
   }
   // The voice goes on without it, so its result is an event for whoever continues the work.
   const { workspaceId, jobId } = run.lease;
   return answer(
     await run.tx(async (tx) => {
-      await admitJob(tx, run.lease);
       const now = await readAction(tx, workspaceId, jobId, action.id, true);
+      if (refused && now.dispatch_state === 'reserved') throw refused;
       if (now.status === 'pending')
         await tx`update job_actions set request=request || '{"told":true}'::jsonb
           where workspace_id=${workspaceId} and id=${action.id}`;

@@ -8,7 +8,7 @@ import { readAction, resolveJobAction, submitJobAction } from '../job-runtime/ac
 import { lockJobAdmission } from '../job-runtime/authority.js';
 import { endCallLease, openCallLease } from '../job-runtime/call-lease.js';
 import { lockJobConfiguration, lockPlanRouting, saveReceipt } from '../job-runtime/delivery.js';
-import type { EngineOptions } from '../job-runtime/engine.js';
+import { assignmentAuthority, type EngineOptions } from '../job-runtime/engine.js';
 import { isLiveJob, isOnCall, lockJob } from '../job-runtime/state.js';
 import type {
   JobAction,
@@ -497,18 +497,17 @@ export class AgentCalls implements OutsideService {
     if (!job) return missed();
     // It is on the line with somebody else, or its agent is paused.
     if (!phone || !usable || !bound || (await isOnCall(tx, job.id))) return missed(job.id);
+    const maxSeconds = phone.maxSeconds ?? PHONE_SECONDS;
+    if (!(await takePlace(tx, ws, maxSeconds, this.options, 'inbound'))) return missed(job.id);
+    // Counted under the same lock, since they may call two of the numbers at once.
     const [recent] = await tx<{ calls: number }[]>`select count(*)::int as calls
       from customer_conversations where workspace_id=${ws} and direction='inbound'
         and provider_call_sid is not null and caller_number is not distinct from ${person}::text
         and created_at>=now()-interval '1 hour'`;
-    const maxSeconds = phone.maxSeconds ?? PHONE_SECONDS;
-    if (
-      (recent?.calls ?? 0) >= CALLS_PER_HOUR ||
-      !(await takePlace(tx, ws, maxSeconds, this.options, 'inbound'))
-    )
-      return missed(job.id);
+    if ((recent?.calls ?? 0) >= CALLS_PER_HOUR) return missed(job.id);
     const until = new Date(Date.now() + maxSeconds * 1000);
-    const authority: JobAuthority = { ...job.authority, ...bound };
+    // The member the version acts for, who may not be the one of the last run.
+    const authority: JobAuthority = { ...assignmentAuthority(job, version), ...bound };
     const line = await openCallLease(tx, job, {
       versionId: version.id,
       authority,

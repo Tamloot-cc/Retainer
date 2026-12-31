@@ -2,7 +2,11 @@ import type { AgentPhone, CustomerModel, CustomerSession, CustomerTool } from '@
 import type { Tx } from '../db/tx.js';
 import { getSchema } from '../schema/compiled.js';
 import { joined } from '../voice-agent-runtime/prompt.js';
-import { fitOutboundBrief, fitsOutboundPrompt } from '../voice-agents/prompt-budget.js';
+import {
+  fitOutboundBrief,
+  fitsOutboundPrompt,
+  fitsRoughly,
+} from '../voice-agents/prompt-budget.js';
 import { memberNames } from '../voice-agents/scope.js';
 import { timeContext } from '../voice-agents/times.js';
 import { comingWakes } from './wakes.js';
@@ -34,9 +38,11 @@ const OUTGOING = [
 const INCOMING =
   'This person called you. A phone number alone does not prove who is speaking, so do not read details out unasked. If you were told nothing about the person, you do not know them: ask who they are and what they need.';
 
+/** No tool of an agent may have this name on the phone. */
+export const VOICEMAIL_TOOL = 'voicemail';
 /** Ends a call the agent placed, in silence. */
 const VOICEMAIL: CustomerTool = {
-  name: 'voicemail',
+  name: VOICEMAIL_TOOL,
   description: 'Hang up in silence because a mailbox, a recording or a beep answered.',
   parameters: { type: 'object', properties: {}, required: [], additionalProperties: false },
   effect: 'none',
@@ -93,8 +99,23 @@ function compile(call: SpokenCall, told: string): CustomerSession {
   };
 }
 
+/** Lengths a tool's description is cut to when all of them are too long to speak from. */
+const DESCRIPTION_CUTS = [400, 120, 0];
+
+/** The voice's tools were not known when the instructions were checked, so they give way. */
+function withinBudget(call: SpokenCall): SpokenCall {
+  const cut = (length: number) => ({
+    ...call,
+    tools: call.tools.map((tool) => ({ ...tool, description: tool.description.slice(0, length) })),
+  });
+  const fits = (tried: SpokenCall) => fitsRoughly(compile(tried, '[]'));
+  if (fits(call)) return call;
+  return DESCRIPTION_CUTS.map(cut).find(fits) ?? cut(0);
+}
+
 /** The session of a call. What is known goes in by its order, as far as it fits. */
-export async function speakerSession(call: SpokenCall, known: readonly unknown[] = []) {
+export async function speakerSession(spoken: SpokenCall, known: readonly unknown[] = []) {
+  const call = withinBudget(spoken);
   if (call.outgoing || !known.length) return compile(call, '[]');
   const told = await fitOutboundBrief((brief) => compile(call, brief), JSON.stringify(known), true);
   return compile(call, told);

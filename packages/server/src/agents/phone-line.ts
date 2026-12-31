@@ -19,7 +19,7 @@ import {
   verifyCustomerSecret,
 } from '../voice-agent-runtime/credentials.js';
 import { workspaceZone } from '../voice-agents/times.js';
-import { closeCall, lockCall } from './call-end.js';
+import { closeCall, lockCall, settleDial } from './call-end.js';
 import { callActor } from './call-log.js';
 import { type AgentCallRow, isAgentCall } from './call-view.js';
 import type { AgentCalls } from './calls.js';
@@ -34,6 +34,8 @@ import { knownOnCall, PHONE_SECONDS, speakerSession } from './speaker.js';
 
 /** Leaves time for the answer within the voice runtime's one second. */
 const CLAIM_MS = 800;
+/** Waiting for the assignment's lock may take this long. */
+const SETTLE_MS = 100;
 /** Reading what is known of the person may take this long. The call is answered without it. */
 const KNOWN_MS = 250;
 
@@ -161,6 +163,16 @@ export class PhoneLine {
           and least(deadline,admission_expires_at)>clock_timestamp() returning id`;
       if (!claimed) throw customerUnauthorized();
       await extendCallLease(tx, ws, lease.runId, deadline);
+      // The stream proves that the phone rang, also when Twilio's answer was lost. If the
+      // assignment is busy the end of the call says it: nobody waits on the line for it.
+      if (row.direction === 'outbound')
+        await tx
+          .savepoint(async (sp) => {
+            const bounded = sp as unknown as Tx;
+            await bounded.unsafe(`set local lock_timeout = '${SETTLE_MS}ms'`);
+            await settleDial(bounded, { ...row, started_at: new Date() });
+          })
+          .catch(() => undefined);
       ensureTime();
       return { token: token.token, turn: row.turns, session };
     });

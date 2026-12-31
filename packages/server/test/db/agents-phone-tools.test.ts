@@ -97,15 +97,19 @@ describe('the built-in tools', () => {
       definition: w.definition(w.answers({ tools: [] })),
     });
     expect(await write('Under the old version')).toMatchObject({ outcome: 'done' });
+    const saved = { object: 'task', values: { title: 'Saved' } };
+    const before = await speaker.act('upsert_record', saved, 'saved');
     await w.agents.setState(w.caller, agent.id, { state: 'paused' });
     expect(await write('Paused')).toMatchObject({ outcome: 'refused' });
+    // What was done before is still told as done.
+    expect(await speaker.act('upsert_record', saved, 'saved')).toEqual(before);
     await w.agents.setState(w.caller, agent.id, { state: 'on' });
     expect(await write('Back on')).toMatchObject({ outcome: 'done' });
   });
 
   it('are refused when the definition names what a call cannot do', async () => {
     const w = await phoneWorld(db);
-    for (const name of ['email_send', 'phone_call', 'finish', 'missing_tool'])
+    for (const name of ['email_send', 'phone_call', 'finish', 'missing_tool', 'voicemail'])
       await expect(w.agent(w.answers({ tools: [name] }))).rejects.toMatchObject({
         code: 'invalid_input',
       });
@@ -148,6 +152,20 @@ describe('a function', () => {
     expect((await w.inbox(id)).map(({ kind }) => kind)).toContain('resolved');
     expect(w.errors).toEqual([]);
   }, 60_000);
+
+  it('that did a part before a pause is told as unknown, also when asked again', async () => {
+    const { w, agent, speaker, titles } = await onTheLine(
+      tool('book', `${task('Booked')} ${PAUSE} ${task('Confirmed')}`),
+      ['book'],
+    );
+    const asked = speaker.act('book', {}, 'one');
+    await expect.poll(titles).toEqual(['Booked']);
+    await w.agents.setState(w.caller, agent.id, { state: 'paused' });
+    expect(await asked).toMatchObject({ outcome: 'unknown' });
+    expect(await speaker.act('book', {}, 'one')).toMatchObject({ outcome: 'unknown' });
+    expect(await titles()).toEqual(['Booked']);
+    expect(await speaker.act('book', {}, 'two')).toMatchObject({ outcome: 'refused' });
+  });
 
   it('that outlasts the call is continued once, with its saved steps', async () => {
     const { w, id, speaker, titles } = await onTheLine(

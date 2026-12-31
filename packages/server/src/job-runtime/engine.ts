@@ -184,7 +184,7 @@ const startedByTrigger = (job: JobView) =>
   job.plan_kind === 'agent' && job.started_by.type === 'system' && !!job.input.triggerId;
 
 /** Whom an assignment acts for on a version: its starter, or for a trigger's the version's member. */
-const assignmentAuthority = (job: JobView, version: JobVersion) =>
+export const assignmentAuthority = (job: JobView, version: JobVersion) =>
   agentAuthority(
     startedByTrigger(job) && version.member_user_id
       ? {
@@ -854,12 +854,12 @@ export class JobEngine {
       }
       const late = await unclaimedDelivery(tx, job);
       // A call can come in between the last look at the ending and here. What is said on it
-      // is the assignment's, so nothing closes it before the call is over.
+      // is the assignment's, so it neither closes nor asks anybody before the call is over.
       const live = await isOnCall(tx, job.id);
-      if (live && ending.kind === 'finish')
+      if (live && ending.kind !== 'wait')
         throw new AppError(409, 'call_in_progress', 'the assignment is on a call');
       let state: JobState = 'waiting';
-      if (live) state = ending.kind === 'ask' ? 'needs_you' : 'waiting';
+      if (live) state = 'waiting';
       else if (ending.kind === 'finish' && !late) state = 'done';
       else if (run.final_reason) state = 'expired';
       // A send this run was refused by the stop rule ends the job when the run ends (§10.1).

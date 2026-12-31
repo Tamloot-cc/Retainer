@@ -144,7 +144,10 @@ describe('a call an agent places', () => {
     expect(await w.actions(id)).toMatchObject([
       { status: 'unknown', error_code: 'dispatch_unconfirmed' },
     ]);
-    await (await w.pickUp().claim()).finish();
+    const speaker = await w.pickUp().claim();
+    // Nobody can say meanwhile that it did not happen.
+    expect(await w.actions(id)).toMatchObject([{ status: 'done' }]);
+    await speaker.finish();
     expect(await w.actions(id)).toMatchObject([{ status: 'done' }]);
     expect(await w.callEvents(id)).toMatchObject([{ outcome: 'answered', reason: null }]);
     expect((await w.inbox(id)).map(({ kind }) => kind)).toEqual(['start', 'call']);
@@ -467,6 +470,67 @@ describe('a call that comes in', () => {
   });
 });
 
+describe('a call to an assignment that is there already', () => {
+  it('acts for the member of the version in use, not of the last run', async () => {
+    const w = await phoneWorld(db);
+    const definition = w.answers({ tools: ['upsert_record'] });
+    const agent = await w.agent(definition);
+    const from = newPhone();
+    await (await required(await w.ring(from)).claim()).finish();
+    const id = required((await w.jobs(agent.id))[0]).id;
+    await w.agents.saveVersion(w.callerOf(w.eve), agent.id, {
+      definition: w.definition(definition),
+    });
+    await w.owner`delete from workspace_members where workspace_id=${w.workspaceId}
+      and user_id=${w.ada.id}`;
+    const speaker = await required(await w.ring(from)).claim();
+    expect(await w.jobs(agent.id)).toHaveLength(1);
+    expect(
+      await speaker.act('upsert_record', { object: 'task', values: { title: 'Call back' } }),
+    ).toMatchObject({ outcome: 'done' });
+    const [line] = await w.owner<{ member: string }[]>`
+      select authority->>'principalUserId' as member from job_runs
+      where job_id=${id} and kind='call' order by number desc limit 1`;
+    expect(line?.member).toBe(w.eve.id);
+    await speaker.finish();
+  });
+
+  it('keeps the address that a refused message had taken', async () => {
+    const w = await phoneWorld(db);
+    const to = newPhone();
+    const { id: templateId } = await w.template();
+    const both = { channels: { ...w.channel().channels, phone: w.phone() } };
+    const id = await w.start((await w.agent({ ...w.channel(), ...both })).id);
+    w.twilio.mode = 'refuse';
+    w.twilio.gate = async () => {
+      await required(await w.ring(to)).claim();
+    };
+    await w.run(id, [
+      call('whatsapp_template_send', { to, templateId, variables: { 1: 'Dana' } }),
+      (turn) => {
+        expectError(turn, 'twilio_21211');
+        return onCall;
+      },
+    ]);
+    expect(
+      await w.owner`select provider from job_threads where job_id=${id}
+      and provider_thread_id=${to}`,
+    ).toEqual([{ provider: 'phone' }]);
+  });
+
+  it('is one of six in an hour, whichever numbers they call', async () => {
+    const w = await phoneWorld(db);
+    const second = await w.addNumber();
+    await w.agent(w.answers());
+    await w.agent(w.answers({ numberId: second.id }));
+    const from = newPhone();
+    for (let made = 0; made < 5; made++)
+      await (await required(await w.ring(from)).claim()).finish();
+    const rings = await Promise.all([w.ring(from), w.ring(from, { to: second.number })]);
+    expect(rings.filter(Boolean)).toHaveLength(1);
+  });
+});
+
 describe('the gap between messages', () => {
   it('does not hold back a call back or a message to somebody who just called', async () => {
     const w = await phoneWorld(db);
@@ -532,6 +596,21 @@ describe('a call during a run', () => {
     await speaker.finish();
     await w.run(id, [finish()]);
     expect((await w.job(id)).state).toBe('done');
+  });
+
+  it.each([
+    ['a question', { kind: 'ask' as const, question: 'Which day?' }],
+    ['a finish', { kind: 'finish' as const, outcome: 'All done.' }],
+  ])('that comes in just before the run settles %s keeps it open', async (_name, ending) => {
+    const { w, id, to, session } = await during();
+    const speaker = await required(await w.ring(to)).claim();
+    // Past the look at the ending, which came before the ring.
+    await expect(
+      w.engine.settle(session.lease, { ending, notes: {}, log: 'Over.', changed: true }),
+    ).rejects.toMatchObject({ code: 'call_in_progress' });
+    expect(await w.owner`select 1 from job_questions where job_id=${id}`).toHaveLength(0);
+    expect(await session.answer(onCall)).toMatchObject({ state: 'waiting' });
+    await speaker.finish();
   });
 
   it('puts off the retry of a run that failed', async () => {

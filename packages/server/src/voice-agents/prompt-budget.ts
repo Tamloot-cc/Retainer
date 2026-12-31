@@ -25,6 +25,10 @@ export async function fitsOutboundPrompt(session: CustomerSession) {
 const roughTokens = (text: string) =>
   text.length / 2 + (text.match(/[\u0800-\uffff]/g)?.length ?? 0) * 1.5;
 
+/** Without the vocabulary, for someone who is waiting. It may say no to a prompt that fits. */
+export const fitsRoughly = (session: CustomerSession) =>
+  roughTokens(liveInstructions(session)) <= 15000;
+
 // Brief entries are ordered by priority, handles first. Never cut JSON or a goal.
 // Trims incoming calls too. The hosted deploy's smoke test calls it by this name.
 export async function fitOutboundBrief(
