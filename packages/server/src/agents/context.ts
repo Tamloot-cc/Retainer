@@ -161,7 +161,8 @@ export function conversationWindow(
   const input = previous ? [previous] : [];
   let count = 0;
   let size = tokens(previous);
-  for (const item of recent) {
+  // Keep the newest message verbatim even when it alone exceeds the target.
+  for (const item of recent.slice(0, -1)) {
     const remaining = CONVERSATION_TOKENS * 2 - size;
     if (tokens(item) > remaining) {
       if (!count) {
@@ -178,7 +179,7 @@ export function conversationWindow(
     if (used - size <= CONVERSATION_TOKENS / 2) break;
   }
   const through = conversation[start + count - 1];
-  if (!through) return { previous, recent };
+  if (!count || !through) return { previous, recent };
   return {
     previous,
     recent,

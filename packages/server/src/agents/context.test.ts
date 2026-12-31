@@ -115,13 +115,43 @@ describe('the context of a run', () => {
 
   it('can advance beyond an oversized first email without silently claiming the whole body', () => {
     const compact = conversationWindow(
-      [{ at: at(1), from: 'thread', title: null, text: 'A'.repeat(256000) }],
+      [
+        { at: at(1), from: 'thread', title: null, text: 'A'.repeat(256000) },
+        { at: at(2), from: 'thread', title: null, text: 'Newest message.' },
+      ],
       null,
       'UTC',
     ).compact;
     expect(compact?.cursor.count).toBe(1);
     expect(compact?.input).toContain('cut for size');
     expect(compact?.input.length).toBeLessThan(240000);
+  });
+
+  it('keeps a long newest reply word for word even past the target for recent messages', () => {
+    const reply = {
+      at: at(8),
+      from: 'thread' as const,
+      title: null,
+      text: `${'q'.repeat(64_000)} Correction at the end.`,
+    };
+    const messages = [
+      ...Array.from({ length: 6 }, (_, i) => ({
+        ...reply,
+        at: at(i + 1),
+        text: 'x'.repeat(16_000),
+      })),
+      reply,
+    ];
+    const first = conversationWindow(messages, null, 'UTC').compact;
+    if (!first) throw new Error('Expected compaction');
+    expect(first.cursor.count).toBe(6);
+    const saved = { ...first.cursor, text: 'Prior discussion.' };
+    const window = conversationWindow(messages, saved, 'UTC');
+    expect(window.compact).toBeUndefined();
+    expect(renderContext(parts({ conversation: window }))).toContain(reply.text);
+    expect(
+      conversationWindow([{ ...reply, text: 'A'.repeat(256000) }], null, 'UTC').compact,
+    ).toBeUndefined();
   });
 
   it('extends a saved summary only on overflow, and notices a late import at a tied timestamp', () => {

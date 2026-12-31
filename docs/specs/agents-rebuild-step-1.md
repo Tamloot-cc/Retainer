@@ -493,7 +493,8 @@ action log. Messages are de-duplicated by mailbox and provider message ID.
 Starting sizes, to tune later: 60,000 tokens for parts 2 to 7, of which the
 conversation may take 30,000. At the start of a run over that share, ask
 the pinned model without tools to combine the saved summary with the oldest
-messages, aiming to leave 15,000 tokens verbatim. Save the summary on the
+messages, aiming to leave 15,000 tokens verbatim. Keep the newest message
+out of the summary even when it alone exceeds this target. Save the summary on the
 assignment with its timestamp, message count and a digest of that prefix.
 Only reuse it on a matching prefix so late imports are included. This first
 answer and its charge commit with the summary under the run lease. On failure
