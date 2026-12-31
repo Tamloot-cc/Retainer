@@ -155,6 +155,9 @@ export const toolLabels: Record<AgentCatalogTool, MessageDescriptor> = {
   email_reply: msg`Reply to emails`,
   whatsapp_send: msg`Send WhatsApp messages`,
   whatsapp_template_send: msg`Send approved WhatsApp templates`,
+  phone_call: msg`Make phone calls`,
+  page_link: msg`Give links to published pages`,
+  get_calendar: msg`See when people are busy`,
 };
 
 const actionNames: Record<string, MessageDescriptor> = {

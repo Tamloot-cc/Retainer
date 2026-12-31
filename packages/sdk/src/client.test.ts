@@ -160,7 +160,7 @@ describe('REST transport', () => {
       },
     });
     const definition = { instructions: 'Follow up.', tools: [], channels: {} };
-    await client.agents({ limit: 5 });
+    await client.agents({ limit: 5, objectType: 't1' });
     await client.agent('a 1');
     await client.agentCapabilities();
     await client.agentVersion('a1', 'v1');
@@ -180,7 +180,7 @@ describe('REST transport', () => {
     await client.resolveAssignmentAction('j1', 'x1', { outcome: 'done' } as never);
     await client.stopAssignment('j1');
     expect(requests).toEqual([
-      'GET /v1/agents?limit=5',
+      'GET /v1/agents?limit=5&objectType=t1',
       'GET /v1/agents/a%201',
       'GET /v1/agents/capabilities',
       'GET /v1/agents/a1/versions/v1',

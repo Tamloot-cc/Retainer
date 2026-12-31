@@ -34,6 +34,7 @@ import {
   usePointMenu,
   usePointMenuOpening,
 } from '../../ui/index.js';
+import { AgentRecordStart, type AgentStart, useAgentStarts } from '../agents/record-start.js';
 import { isEventColumn } from '../events/event-list.js';
 import {
   ExtensionRunWatch,
@@ -81,6 +82,7 @@ type HostDialog =
   | { kind: 'delete'; record: PresentedRecord; isEvent: boolean }
   | { kind: 'bulkDelete'; ids: string[]; noun: [string, string] }
   | { kind: 'jobStart'; action: JobRecordAction; recordIds: string[] }
+  | { kind: 'agentStart'; start: AgentStart; record: PresentedRecord }
   | { kind: 'history'; recordId: string; field: FieldView };
 
 /** What outlives a menu: its dialogs and the runs it started (spec §2). */
@@ -99,6 +101,7 @@ const extensionRunKey = (button: ExtensionRecordButton, recordId: string) =>
 export type ActionContext = {
   canWrite: boolean;
   jobButtons: JobRecordAction[];
+  agentStarts: AgentStart[];
   extensionButtons: ExtensionRecordButton[];
   /** A record's page: its full address. */
   pageAddress: (record: PresentedRecord, isEvent: boolean) => string;
@@ -194,7 +197,16 @@ export function recordActions(
       group: 'run',
       run: () => host.open({ kind: 'jobStart', action, recordIds: ids }),
     });
-  // Extension buttons take one record.
+  // An agent's work is about one record, and an extension's button takes one.
+  if (one)
+    for (const start of context.agentStarts)
+      actions.push({
+        id: `agent:${start.agentId}`,
+        label: start.action.label,
+        icon: Play,
+        group: 'run',
+        run: () => host.open({ kind: 'agentStart', start, record: one }),
+      });
   if (one)
     for (const button of context.extensionButtons)
       actions.push({
@@ -242,7 +254,7 @@ export function recordActions(
   return actions;
 }
 
-/** `recordActions` for this person, with the object's job and extension buttons. */
+/** `recordActions` for this person, with the object's job, agent and extension buttons. */
 export function useRecordActions(target: ActionTarget | null, host: ActionHost): RecordAction[] {
   const { t, i18n } = useLingui();
   const { session } = useWorkspace();
@@ -251,6 +263,7 @@ export function useRecordActions(target: ActionTarget | null, host: ActionHost):
   const report = useReport();
   const objectName = target?.object?.nameSingular ?? target?.records[0]?.object ?? '';
   const jobButtons = useJobRecordActions(objectName, !!target).data?.items;
+  const agentStarts = useAgentStarts(objectName, !!target);
   const extensionButtons = useExtensionButtons(objectName, !!target);
   return useMemo(() => {
     if (!target) return [];
@@ -260,6 +273,7 @@ export function useRecordActions(target: ActionTarget | null, host: ActionHost):
       {
         canWrite: canMutate(session),
         jobButtons: jobButtons ?? [],
+        agentStarts: agentStarts ?? [],
         extensionButtons,
         pageAddress: (record, isEvent) => {
           const location = router.buildLocation({
@@ -284,6 +298,7 @@ export function useRecordActions(target: ActionTarget | null, host: ActionHost):
     host,
     session,
     jobButtons,
+    agentStarts,
     extensionButtons,
     router,
     report,
@@ -393,6 +408,9 @@ export function useActionHost({
       ) : null}
       {dialog?.kind === 'jobStart' ? (
         <JobRecordStart action={dialog.action} recordIds={dialog.recordIds} onClose={close} />
+      ) : null}
+      {dialog?.kind === 'agentStart' ? (
+        <AgentRecordStart start={dialog.start} record={dialog.record} onClose={close} />
       ) : null}
       {runs.map((r) =>
         r.runId ? (

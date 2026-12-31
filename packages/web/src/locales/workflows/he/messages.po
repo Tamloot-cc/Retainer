@@ -1376,6 +1376,7 @@ msgid "Can’t run"
 msgstr "לא יכול לפעול"
 
 #: src/routes/agents/parts.tsx
+#: src/routes/agents/record-start.tsx
 #: src/routes/automations/change.tsx
 #: src/routes/automations/manage.tsx
 #: src/routes/automations/pause-dialog.tsx
@@ -2878,6 +2879,10 @@ msgstr "עבור כל {who}."
 msgid "For example: offer only morning visits"
 msgstr "לדוגמה: להציע רק ביקורי בוקר"
 
+#: src/routes/agents/setup.tsx
+msgid "For these people it does not look at a connected calendar."
+msgstr "עבור האנשים האלה הוא לא בודק יומן מחובר."
+
 #: src/routes/extensions/run-details.ts
 msgid "Found a direct match and submitted enrichment values."
 msgstr "נמצאה התאמה ישירה והוגשו ערכי העשרה."
@@ -2889,6 +2894,10 @@ msgstr "נמצאה התאמה בוודאות גבוהה והוגשו ערכי ה
 #: src/routes/extensions/run-details.ts
 msgid "Found a medium-confidence match and submitted enrichment values."
 msgstr "נמצאה התאמה בוודאות בינונית והוגשו ערכי העשרה."
+
+#: src/routes/agents/setup.tsx
+msgid "Free times from records only"
+msgstr "זמנים פנויים לפי רשומות בלבד"
 
 #: src/routes/jobs/record-start.tsx
 msgid "From"
@@ -2936,6 +2945,10 @@ msgstr "צריך לחבר מספר טלפון או קישור אינטרנט."
 #: src/routes/agents/page.tsx
 msgid "Give it a task"
 msgstr "מתן משימה לסוכן"
+
+#: src/routes/agents/words.ts
+msgid "Give links to published pages"
+msgstr "לתת קישורים לעמודים שפורסמו"
 
 #: src/routes/extensions/connections.tsx
 msgid "Gmail access ended. Disconnect this account and connect it again."
@@ -3883,7 +3896,7 @@ msgstr "יצירת קישור לדף"
 msgid "Make a personal page link"
 msgstr "יצירת קישור אישי לדף"
 
-#: src/routes/agents/setup.tsx
+#: src/routes/agents/words.ts
 msgid "Make phone calls"
 msgstr "ביצוע שיחות טלפון"
 
@@ -3955,6 +3968,10 @@ msgstr "חברים וסוכנים עם גישה לשיחות יראו את הט�
 
 #: src/routes/jobs/plain.ts
 msgid "message"
+msgstr "הודעה"
+
+#: src/routes/agents/record-start.tsx
+msgid "Message"
 msgstr "הודעה"
 
 #: src/routes/jobs/plain.ts
@@ -4870,6 +4887,10 @@ msgstr "פתיחת השיחה"
 #: src/routes/jobs/draft-decision.tsx
 msgid "Open the newer draft"
 msgstr "פתיחת הטיוטה החדשה יותר"
+
+#: src/routes/agents/record-start.tsx
+msgid "Open the work"
+msgstr "פתיחת העבודה"
 
 #. placeholder {0}: whenText(review.expiresAt, new Date(), undefined, i18n, false)
 #: src/routes/jobs/bulk-review.tsx
@@ -5844,6 +5865,10 @@ msgstr "הצגת הגרסה"
 msgid "See what failed"
 msgstr "מה נכשל"
 
+#: src/routes/agents/words.ts
+msgid "See when people are busy"
+msgstr "לראות מתי אנשים תפוסים"
+
 #: src/routes/automations/copy.ts
 msgid "See why"
 msgstr "למה"
@@ -5881,6 +5906,10 @@ msgstr "שליחת תבניות WhatsApp מאושרות"
 #: src/routes/agents/words.ts
 msgid "Send emails"
 msgstr "שליחת אימיילים"
+
+#: src/routes/agents/record-start.tsx
+msgid "Send message"
+msgstr "שליחת הודעה"
 
 #: src/routes/jobs/detail.tsx
 msgid "Send note"
@@ -6137,6 +6166,11 @@ msgstr "נכנסת שיחה"
 msgid "Someone gives it a task"
 msgstr "הסוכן מקבל משימה"
 
+#. placeholder {0}: isolate(button.label)
+#: src/routes/agents/setup.tsx
+msgid "Someone presses “{0}”"
+msgstr "מישהו לוחץ על “{0}”"
+
 #: src/routes/jobs/draft-review.tsx
 msgid "Someone starts it, from a record or a chat."
 msgstr "אדם מפעיל אותה מרשומה או מצ׳אט."
@@ -6179,6 +6213,7 @@ msgid "start"
 msgstr "התחלה"
 
 #: src/routes/agents/page.tsx
+#: src/routes/agents/record-start.tsx
 #: src/routes/jobs/batch-approval.tsx
 #: src/routes/jobs/bulk-review.tsx
 #: src/routes/jobs/draft-decision.tsx
@@ -6269,6 +6304,7 @@ msgstr "התחיל כאשר הרשומה השתנתה"
 msgid "Started."
 msgstr "התחיל."
 
+#: src/routes/agents/record-start.tsx
 #: src/routes/jobs/plan-controls.tsx
 #: src/routes/jobs/preview.tsx
 #: src/routes/jobs/record-start.tsx
@@ -6565,6 +6601,10 @@ msgstr "הסוכן יכול לזהות את הסיבה. האוטומציה תח�
 msgid "The agent hasn’t finished setting it up. Tell it here what is missing."
 msgstr "הסוכן טרם סיים את ההגדרה. ספרו לו כאן מה חסר."
 
+#: src/routes/agents/record-start.tsx
+msgid "The agent is already working on this, so nothing new started and it did not get your text. You can send it as a message."
+msgstr "הסוכן כבר עובד על זה, אז לא התחיל שום דבר חדש והטקסט שלך לא הגיע אליו. אפשר לשלוח אותו כהודעה."
+
 #: src/routes/jobs/detail.tsx
 msgid "The agent reads it as soon as its current run ends."
 msgstr "הסוכן יקרא אותה מיד לאחר סיום ההרצה הנוכחית."
@@ -6628,6 +6668,11 @@ msgstr "האוטומציה הגיעה למגבלת העבודה בתהליך."
 #: src/routes/jobs/plain.ts
 msgid "The automation was closed while paused."
 msgstr "האוטומציה נסגרה בזמן שהייתה מושהית."
+
+#. placeholder {0}: isolate(buttonOn)
+#: src/routes/agents/setup.tsx
+msgid "The button is on: {0}"
+msgstr "הכפתור מופיע על: {0}"
 
 #: src/routes/jobs/plain.ts
 msgid "the calendar"
@@ -7680,6 +7725,10 @@ msgstr "מה הסוכן יכול לעשות"
 #: src/routes/extensions/detail.tsx
 msgid "What the app uses to reach this workspace. It can’t read personal memory."
 msgstr "מה שהאפליקציה משתמשת בו כדי להתחבר לסביבת העבודה. אין לו גישה לזיכרון אישי."
+
+#: src/routes/agents/record-start.tsx
+msgid "What to do"
+msgstr "מה לעשות"
 
 #: src/routes/agents/assignments.tsx
 #: src/routes/automations/people.tsx

@@ -1,7 +1,7 @@
 import type { AgentDefinition } from '@retainer/shared';
 import { describe, expect, it } from 'vitest';
-import { phoneWorld } from '../helpers/agent-calls.js';
 import { agentsGuide } from '../../src/agents/guide.js';
+import { phoneWorld } from '../helpers/agent-calls.js';
 import { clinicOf, inDays, later } from '../helpers/agent-clinic.js';
 import { codeWorld } from '../helpers/agent-code.js';
 import { newPhone } from '../helpers/agent-whatsapp.js';
