@@ -852,6 +852,7 @@ export type AssignmentOpenItems = {
     /** Whom or what it was for: an address, a number or a record. */
     target: AssignmentTarget | null;
     input: unknown;
+    names: Record<string, string>;
     since: string;
     /** What it can be settled as. */
     outcomes: ResolveActionInput['outcome'][];
@@ -953,6 +954,8 @@ export type AssignmentAction = {
   held: boolean;
   target: AssignmentTarget | null;
   input: unknown;
+  /** The names of the records and members its saved values point to, by ID. */
+  names: Record<string, string>;
   /** What the input came to when it was decided, such as the sender and the filled-in template. */
   resolved: unknown;
   result: unknown;
