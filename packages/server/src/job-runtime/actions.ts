@@ -952,3 +952,8 @@ export async function reserveActionReplacement(
   if (!replacement) throw notFound('job action');
   return replacement;
 }
+
+/** Marks actions somebody was told are unknown, so that their result is an event once it is known. */
+export const markTold = (tx: Tx, workspaceId: string, ids: readonly string[]) =>
+  tx`update job_actions set request=request || '{"told":true}'::jsonb
+    where workspace_id=${workspaceId} and id=any(${[...ids]}::uuid[])`;

@@ -2,6 +2,7 @@ import type { Sql } from '../db/client.js';
 import { inWorkspace, type Tx } from '../db/tx.js';
 import { AppError } from '../errors.js';
 import {
+  markTold,
   readAction,
   refuseReserved,
   reopenAction,
@@ -142,9 +143,7 @@ export class AgentRun {
         order by a.id`;
       // The model reads that these are unknown, so it is told when they end.
       const stopped = open.filter((call) => call.stopped).map(({ id }) => id);
-      if (stopped.length)
-        await tx`update job_actions set request=request || '{"told":true}'::jsonb
-          where id=any(${stopped}::uuid[])`;
+      if (stopped.length) await markTold(tx, this.lease.workspaceId, stopped);
       return open.filter((call) => !call.stopped);
     });
     const ended: JobAction[] = [];

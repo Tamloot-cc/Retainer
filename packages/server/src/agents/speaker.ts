@@ -1,9 +1,15 @@
-import type { AgentPhone, CustomerModel, CustomerSession, CustomerTool } from '@retainer/shared';
+import {
+  type AgentPhone,
+  type CustomerModel,
+  type CustomerSession,
+  type CustomerTool,
+  cutText,
+} from '@retainer/shared';
 import type { Tx } from '../db/tx.js';
 import { memberNamesForCustomers } from '../records/members.js';
 import { getSchema } from '../schema/compiled.js';
 import { joined } from '../voice-agent-runtime/prompt.js';
-import { timeContext } from '../voice-agent-runtime/times.js';
+import { localTime, timeContext, workspaceZone } from '../voice-agent-runtime/times.js';
 import {
   fitOutboundBrief,
   fitsOutboundPrompt,
@@ -100,13 +106,13 @@ function compile(call: SpokenCall, told: string): CustomerSession {
 }
 
 /** Lengths a tool's description is cut to when all of them are too long to speak from. */
-const DESCRIPTION_CUTS = [400, 120, 0];
+const DESCRIPTION_CUTS = [400, 120];
 
 /** The voice's tools were not known when the instructions were checked, so they give way. */
 function withinBudget(call: SpokenCall): SpokenCall {
   const cut = (length: number) => ({
     ...call,
-    tools: call.tools.map((tool) => ({ ...tool, description: tool.description.slice(0, length) })),
+    tools: call.tools.map((tool) => ({ ...tool, description: cutText(tool.description, length) })),
   });
   const fits = (tried: SpokenCall) => fitsRoughly(compile(tried, '[]'));
   if (fits(call)) return call;
@@ -116,7 +122,7 @@ function withinBudget(call: SpokenCall): SpokenCall {
 /** The session of a call. What is known goes in by its order, as far as it fits. */
 export async function speakerSession(spoken: SpokenCall, known: readonly unknown[] = []) {
   const call = withinBudget(spoken);
-  if (call.outgoing || !known.length) return compile(call, '[]');
+  if (!known.length) return compile(call, '[]');
   const told = await fitOutboundBrief((brief) => compile(call, brief), JSON.stringify(known), true);
   return compile(call, told);
 }
@@ -153,7 +159,13 @@ const VALUE_MAX = 500;
 const VALUES_MAX = 60;
 
 /** The key values of the one record that has this number. Nothing when none or several do. */
-async function personValues(tx: Tx, workspaceId: string, person: string, focus: string | null) {
+async function personValues(
+  tx: Tx,
+  workspaceId: string,
+  person: string,
+  focus: string | null,
+  timeZone: string,
+) {
   const { records } = await personTargets(tx, workspaceId, person);
   const known = records.length === 1 ? records[0] : records.find(({ id }) => id === focus);
   if (!known) return [];
@@ -166,13 +178,18 @@ async function personValues(tx: Tx, workspaceId: string, person: string, focus: 
   const names = await memberNamesForCustomers(tx, object.activeFields, [row.data]);
   const values = object.activeFields
     .flatMap((field) => {
-      // Other records are IDs here, which say nothing to a speaker.
-      if (field.type === 'relation') return [];
+      // Other records and files are IDs here, which say nothing to a speaker.
+      if (field.type === 'relation' || field.type === 'files') return [];
       const value =
         field.type === 'member' ? names(field, row.data[field.key]) : row.data[field.key];
       if (value === null || value === undefined || value === '') return [];
-      const text = typeof value === 'string' ? value : JSON.stringify(value);
-      return [`${field.label}: ${text.slice(0, VALUE_MAX)}`];
+      const text =
+        typeof value !== 'string'
+          ? JSON.stringify(value)
+          : field.type === 'date_time'
+            ? localTime(value, timeZone)
+            : value;
+      return [`${field.label}: ${cutText(text, VALUE_MAX)}`];
     })
     .slice(0, VALUES_MAX);
   return [
@@ -195,7 +212,8 @@ export async function knownOnCall(
         where r.workspace_id=j.workspace_id and r.job_id=j.id and r.kind='run') as fresh
     from jobs j where workspace_id=${workspaceId} and id=${jobId}`;
   if (!job) return [];
-  const values = () => personValues(tx, workspaceId, person, job.focus);
+  const timeZone = await workspaceZone(tx, workspaceId);
+  const values = () => personValues(tx, workspaceId, person, job.focus, timeZone);
   if (job.fresh) return values();
   const said = await tx<
     { kind: string; payload: Record<string, unknown>; question: string | null }[]
@@ -220,7 +238,7 @@ export async function knownOnCall(
     ...coming
       .filter(({ kind }) => kind === 'wakeup')
       .slice(0, 5)
-      .map(({ at, reason }) => ({ planned: reason, at: at?.toISOString() })),
+      .map(({ at, reason }) => ({ planned: reason, at: at && localTime(at, timeZone) })),
     ...(await values()),
   ];
 }

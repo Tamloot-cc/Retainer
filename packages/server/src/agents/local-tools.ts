@@ -366,7 +366,10 @@ export function localTools(ports: LocalToolPorts) {
   const whatsApp = (lease: JobLease, action: JobAction) =>
     settle(lease, action, async (tx) => {
       const [version] = await tx<{ definition: AgentDefinition }[]>`select v.definition from jobs j
-        join job_plan_versions v on v.workspace_id=j.workspace_id and v.id=j.version_id
+        left join job_runs line on line.workspace_id=j.workspace_id and line.id=${lease.runId}
+          and line.kind='call'
+        join job_plan_versions v on v.workspace_id=j.workspace_id
+          and v.id=coalesce(line.version_id,j.version_id)
         where j.workspace_id=${lease.workspaceId} and j.id=${lease.jobId}`;
       if (!version) throw new AppError(409, 'stale_lease', 'the assignment is gone');
       const { input } = action.request as { input: unknown };

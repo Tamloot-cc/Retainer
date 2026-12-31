@@ -1,13 +1,12 @@
 import { randomUUID } from 'node:crypto';
-import type { AgentDefinition, AgentPhone, CustomerModel, CustomerOutcome } from '@retainer/shared';
+import type { AgentDefinition, CustomerModel, CustomerOutcome } from '@retainer/shared';
 import type { Sql } from '../db/client.js';
 import { inWorkspace, jsonValue, lockSchemaShared, type Tx } from '../db/tx.js';
 import { AppError } from '../errors.js';
-import { requestHash } from '../idempotency.js';
 import { readAction, resolveJobAction, submitJobAction } from '../job-runtime/actions.js';
 import { lockJobAdmission } from '../job-runtime/authority.js';
 import { endCallLease, openCallLease } from '../job-runtime/call-lease.js';
-import { lockJobConfiguration, lockPlanRouting, saveReceipt } from '../job-runtime/delivery.js';
+import { lockJobConfiguration, lockPlanRouting } from '../job-runtime/delivery.js';
 import { assignmentAuthority, type EngineOptions } from '../job-runtime/engine.js';
 import { isLiveJob, isOnCall, lockJob } from '../job-runtime/state.js';
 import type {
@@ -19,7 +18,6 @@ import type {
   JobView,
 } from '../job-runtime/types.js';
 import { jobRules } from '../jobs/rules.js';
-import { lockJobFocus } from '../jobs/sources.js';
 import { log } from '../log.js';
 import { discardCallAudio } from '../recordings/service.js';
 import { customerNumber } from '../records/phone-matches.js';
@@ -30,6 +28,7 @@ import {
   type CallStatus,
   type CustomerDialer,
   CustomerSendRefused,
+  voiceModel,
 } from '../voice-agent-runtime/provider.js';
 import {
   type Address,
@@ -42,19 +41,11 @@ import {
   takeAddress,
 } from './addresses.js';
 import { closeCall, expireCall, lockCall, settleDial } from './call-end.js';
-import { answeringTrigger } from './inbound.js';
+import { answeringTrigger, startAnswering } from './inbound.js';
 import type { OutsideService } from './mail.js';
 import { callAddress, lostNumber, type PhoneEnvelope, phoneEnvelope } from './phone.js';
 import { fitsCall, PHONE_SECONDS } from './speaker.js';
-import {
-  beginStart,
-  type Fired,
-  Moved,
-  memberLost,
-  startOrWake,
-  triggerRow,
-  untilStill,
-} from './triggers.js';
+import { beginStart, Moved, untilStill } from './triggers.js';
 import { agentNumber, personTargets } from './whatsapp.js';
 
 /**
@@ -94,11 +85,6 @@ const STATUS_OUTCOME: Record<CallStatus, CustomerOutcome> = {
 const CALLS_PER_HOUR = 6;
 /** How long an answered call may go unclaimed by the voice runtime. */
 const ADMISSION_SECONDS = 60;
-
-export const phoneVoice = (options: Pick<AgentCallOptions, 'voice'>, phone: AgentPhone) => {
-  const { model, voices } = options.voice;
-  return phone.voice && voices?.includes(phone.voice) ? { ...model, voice: phone.voice } : model;
-};
 
 /** The minutes and the places of the installation and the workspace. Taken last of all locks. */
 async function takePlace(
@@ -200,7 +186,7 @@ export class AgentCalls implements OutsideService {
       values(${id},${ws},${job.plan_id},${job.version_id},${line.runId},'voice','outbound',
         ${envelope.to},${envelope.numberId},'ringing',${admission.hash},
         now()+make_interval(secs=>${ring}),${until},
-        ${tx.json(jsonValue(phoneVoice(this.options, phone)))},${envelope.brief},${job.id},${action.id})`;
+        ${tx.json(jsonValue(voiceModel(this.options.voice, phone.voice)))},${envelope.brief},${job.id},${action.id})`;
     return {
       call: {
         id,
@@ -249,14 +235,10 @@ export class AgentCalls implements OutsideService {
     if (answer instanceof CustomerSendRefused)
       return this.neverRang(ws, actionId, call, answer.code);
     const { action, hangUp } = await inWorkspace(this.sql, ws, async (tx) => {
-      await lockSchemaShared(tx, ws);
-      await lockJobConfiguration(tx, ws);
-      const row = await lockCall(tx, ws, call.id);
-      if (answer && row) {
-        await tx`update customer_conversations
-          set provider_call_sid=coalesce(provider_call_sid,${answer.callSid}) where id=${call.id}`;
-        await settleDial(tx, { ...row, provider_call_sid: answer.callSid });
-      } else if (row) await settleDial(tx, row);
+      const row = answer
+        ? await this.called(tx, ws, call.id, answer.callSid)
+        : await this.locked(tx, ws, call.id);
+      if (row) await settleDial(tx, row);
       const [job] = await tx<{ state: string }[]>`select state from jobs
         where workspace_id=${ws} and id=${call.jobId}`;
       return {
@@ -277,9 +259,7 @@ export class AgentCalls implements OutsideService {
     code: number | undefined,
   ) {
     return inWorkspace(this.sql, ws, async (tx) => {
-      await lockSchemaShared(tx, ws);
-      await lockJobConfiguration(tx, ws);
-      const row = await lockCall(tx, ws, call.id);
+      const row = await this.locked(tx, ws, call.id);
       const address = callAddress(call.envelope);
       await lockAddress(tx, ws, address);
       if (row?.plan_id) await lockPlanRouting(tx, ws, row.plan_id);
@@ -317,11 +297,15 @@ export class AgentCalls implements OutsideService {
       );
   }
 
-  /** The call a callback names, with its SID kept if the dial's answer was lost. */
-  private async called(tx: Tx, ws: string, id: string, callSid: string) {
+  private async locked(tx: Tx, ws: string, id: string) {
     await lockSchemaShared(tx, ws);
     await lockJobConfiguration(tx, ws);
-    const row = await lockCall(tx, ws, id);
+    return lockCall(tx, ws, id);
+  }
+
+  /** The call a callback names, with its SID kept if the dial's answer was lost. */
+  private async called(tx: Tx, ws: string, id: string, callSid: string) {
+    const row = await this.locked(tx, ws, id);
     if (row?.direction !== 'outbound') return;
     if (row.provider_call_sid && row.provider_call_sid !== callSid) return;
     if (!row.provider_call_sid)
@@ -464,8 +448,10 @@ export class AgentCalls implements OutsideService {
       return { missed: id };
     };
     if (!version || !planId) return missed();
-    const phone = (version.definition as unknown as AgentDefinition).channels.phone;
-    const usable = !!bound && version.status === 'active' && phone?.numberId === number.id;
+    const { phone: channel } = (version.definition as unknown as AgentDefinition).channels;
+    // Without it the agent is paused, or has left the number.
+    const phone =
+      version.status === 'active' && channel?.numberId === number.id ? channel : undefined;
 
     let job: JobView | undefined;
     if (expected) {
@@ -473,34 +459,23 @@ export class AgentCalls implements OutsideService {
       job = await lockJob(tx, ws, expected.jobId);
       if (!job || !isLiveJob(job.state)) throw new Moved();
     } else if (answering) {
-      const [only, another] = records;
-      const record = await lockJobFocus(tx, ws, (!another && only?.id) || null);
-      await lockPlanRouting(tx, ws, planId);
-      const trigger = await triggerRow(tx, ws, answering.id);
-      if (trigger.status !== 'enabled') throw new Moved();
-      const key = { planId, sourceKind: 'phone', sourceScope: trigger.id, sourceId: call.callSid };
-      const hash = requestHash({ trigger: trigger.id });
-      const fired: Fired = {
-        trigger,
+      const started = await startAnswering(tx, ws, {
+        answering,
         version,
+        sourceKind: 'phone',
+        sourceId: call.callSid,
         at: new Date(),
-        record,
+        records,
         // Without a channel: what was said, if anything was, is what the call's own event tells.
         said: jsonValue({ callId: id, from: person, records, targets }) as JobInput,
-      };
-      const started = (await memberLost(tx, ws, fired))
-        ? 'member_access_lost'
-        : await startOrWake(tx, ws, fired, key, hash, undefined);
-      if (typeof started === 'string') {
-        await saveReceipt(tx, ws, key, hash, 'ignored', null, null, null, started);
-        return missed();
-      }
-      if (address) await takeAddress(tx, ws, address, started.id);
+        address,
+      });
+      if (!started) return missed();
       job = await lockJob(tx, ws, started.id);
     }
     if (!job) return missed();
     // It is on the line with somebody else, or its agent is paused.
-    if (!phone || !usable || !bound || (await isOnCall(tx, job.id))) return missed(job.id);
+    if (!phone || !bound || (await isOnCall(tx, job.id))) return missed(job.id);
     const maxSeconds = phone.maxSeconds ?? PHONE_SECONDS;
     if (!(await takePlace(tx, ws, maxSeconds, this.options, 'inbound'))) return missed(job.id);
     // Counted under the same lock, since they may call two of the numbers at once.
@@ -525,7 +500,7 @@ export class AgentCalls implements OutsideService {
       values(${id},${ws},${planId},${version.id},${line.runId},${job.id},'voice','inbound',${person},
         ${number.id},${call.callSid},'ringing',${admission.hash},
         now()+make_interval(secs=>${ADMISSION_SECONDS}),${until},
-        ${tx.json(jsonValue(phoneVoice(this.options, phone)))})`;
+        ${tx.json(jsonValue(voiceModel(this.options.voice, phone.voice)))})`;
     return { id };
   }
 }

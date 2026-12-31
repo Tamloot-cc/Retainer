@@ -107,14 +107,6 @@ export const customerActor = (row: ConversationRow, name: string): Actor => ({
   via: `voice_agent:${row.version_id ?? 'preview'}:${row.id}`,
 });
 
-/** The runtime's model, with the agent's own voice when the runtime offers it. */
-export function voiceModel(
-  runtime: NonNullable<VoiceAgents['options']['voice']>,
-  { voice: { voice } }: VoiceAgentDefinition,
-) {
-  return voice && runtime.voices?.includes(voice) ? { ...runtime.model, voice } : runtime.model;
-}
-
 /** A WhatsApp message conversation, as opposed to a call or a typed preview. */
 export const isLineText = (row: Pick<ConversationRow, 'line_id' | 'channel'>) =>
   !!row.line_id && row.channel === 'text';

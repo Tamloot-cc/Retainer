@@ -89,12 +89,20 @@ export class PhoneLine {
         throw customerUnauthorized();
       return row;
     };
-    const lease = await inWorkspace(this.sql, ws, async (tx) => {
+    const { lease, inbound, person } = await inWorkspace(this.sql, ws, async (tx) => {
       const [row] = await tx<AgentCallRow[]>`select * from customer_conversations
         where workspace_id=${ws} and id=${id} and ${isAgentCall(tx)}`;
-      return leaseOf(tx, check(row));
+      const call = check(row);
+      return {
+        lease: await leaseOf(tx, call),
+        inbound: call.direction === 'inbound',
+        person: call.caller_number,
+      };
     });
-    const tools = await this.runtime.speakerTools(lease);
+    const [tools, known] = await Promise.all([
+      this.runtime.speakerTools(lease),
+      inbound ? this.known(lease, person) : [],
+    ]);
     return inWorkspace(this.sql, ws, async (tx) => {
       await tx.unsafe(`set local statement_timeout = '${CLAIM_MS}ms'`);
       await lockSchemaShared(tx, ws);
@@ -115,23 +123,6 @@ export class PhoneLine {
         where j.workspace_id=${ws} and j.id=${row.job_id}`;
       const phone = version?.definition.channels.phone;
       if (!phone || version.stopped) throw customerUnauthorized();
-      const known =
-        row.direction === 'inbound'
-          ? await tx
-              .savepoint(async (sp) => {
-                const bounded = sp as unknown as Tx;
-                await bounded.unsafe(`set local statement_timeout = '${KNOWN_MS}ms'`);
-                const found = await knownOnCall(bounded, {
-                  workspaceId: ws,
-                  jobId: lease.jobId,
-                  person: row.caller_number,
-                });
-                await bounded.unsafe(`set local statement_timeout = '${CLAIM_MS}ms'`);
-                return found;
-              })
-              // Whatever went wrong, the person on the phone gets an answer.
-              .catch(() => [])
-          : [];
       const deadline =
         row.direction === 'outbound'
           ? // A call that rang has its full length from the moment it is answered.
@@ -180,6 +171,19 @@ export class PhoneLine {
 
   private records(phone: { record?: boolean | undefined }) {
     return phone.record !== false && this.speechAvailable;
+  }
+
+  /** What is known of who calls. Whatever goes wrong, the person on the phone gets an answer. */
+  private async known(lease: JobLease, person: string | null): Promise<unknown[]> {
+    let timer: NodeJS.Timeout | undefined;
+    const late = new Promise<unknown[]>((resolve) => {
+      timer = setTimeout(resolve, KNOWN_MS, []);
+    });
+    const read = inWorkspace(this.sql, lease.workspaceId, async (tx) => {
+      await tx.unsafe(`set local statement_timeout = '${KNOWN_MS}ms'`);
+      return knownOnCall(tx, { workspaceId: lease.workspaceId, jobId: lease.jobId, person });
+    }).catch(() => []);
+    return Promise.race([read, late]).finally(() => clearTimeout(timer));
   }
 
   /** The call a token is for, locked, while it lasts and for the minute it has to end in. */

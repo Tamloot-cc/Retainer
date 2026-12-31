@@ -2,7 +2,7 @@ import type { Sql } from '../db/client.js';
 import { jsonValue, type Tx } from '../db/tx.js';
 import { requestHash } from '../idempotency.js';
 import { lockPlanRouting, routeJobDelivery, saveReceipt } from '../job-runtime/delivery.js';
-import type { JobInput } from '../job-runtime/types.js';
+import type { JobInput, JobView } from '../job-runtime/types.js';
 import { lockJobFocus } from '../jobs/sources.js';
 import { keepReceived, lockChat, type ReceivedMessage } from '../whatsapp-channel/messages.js';
 import { type Address, addressOwner, lockAddress, takeAddress } from './addresses.js';
@@ -110,6 +110,39 @@ async function receive(tx: Tx, workspaceId: string, message: ReceivedMessage) {
     return;
   }
   if (!answering || !version) return;
+  await startAnswering(tx, workspaceId, {
+    answering,
+    version,
+    sourceKind: 'whatsapp',
+    sourceId: message.sid,
+    at: message.at,
+    records,
+    said,
+    address,
+  });
+}
+
+/**
+ * Starts the assignment that answers a person who has none, and gives it their
+ * address. The caller holds the address. Undefined when nobody answers: the
+ * trigger's activity then says why.
+ */
+export async function startAnswering(
+  tx: Tx,
+  workspaceId: string,
+  first: {
+    answering: { id: string; plan_id: string };
+    version: Fired['version'];
+    sourceKind: 'whatsapp' | 'phone';
+    sourceId: string;
+    at: Date;
+    records: readonly { id: string }[];
+    said: JobInput;
+    /** None for a caller who hides their number. */
+    address: Address | null;
+  },
+): Promise<JobView | undefined> {
+  const { answering, version, records, address } = first;
   // About the person only when exactly one record has the number.
   const [only, another] = records;
   const record = await lockJobFocus(tx, workspaceId, (!another && only?.id) || null);
@@ -118,17 +151,19 @@ async function receive(tx: Tx, workspaceId: string, message: ReceivedMessage) {
   if (trigger.status !== 'enabled') throw new Moved();
   const key = {
     planId: answering.plan_id,
-    sourceKind: 'whatsapp',
+    sourceKind: first.sourceKind,
     sourceScope: trigger.id,
-    sourceId: message.sid,
+    sourceId: first.sourceId,
   };
   const hash = requestHash({ trigger: trigger.id });
-  const fired: Fired = { trigger, version, at: message.at, record, said };
+  const fired: Fired = { trigger, version, at: first.at, record, said: first.said };
   const started = (await memberLost(tx, workspaceId, fired))
     ? 'member_access_lost'
     : await startOrWake(tx, workspaceId, fired, key, hash, undefined);
-  // Nobody answers. The message stays in the chat, and the trigger's activity says why.
-  if (typeof started === 'string')
+  if (typeof started === 'string') {
     await saveReceipt(tx, workspaceId, key, hash, 'ignored', null, null, null, started);
-  else await takeAddress(tx, workspaceId, address, started.id);
+    return undefined;
+  }
+  if (address) await takeAddress(tx, workspaceId, address, started.id);
+  return started;
 }

@@ -34,6 +34,7 @@ import {
   verifyCustomerSecret,
 } from '../voice-agent-runtime/credentials.js';
 import { lockPhoneIngress } from '../voice-agent-runtime/phone-lock.js';
+import { voiceModel } from '../voice-agent-runtime/provider.js';
 import { workspaceZone } from '../voice-agent-runtime/times.js';
 import { recordUsage } from '../voice-agent-runtime/usage.js';
 import { memberChoices, requireDefinition } from './definition.js';
@@ -48,7 +49,6 @@ import {
   customerActor,
   isLineText,
   lockConversation,
-  voiceModel,
 } from './row.js';
 import { prepareBrief, previousTurns, resolveScope } from './scope.js';
 import {
@@ -101,7 +101,8 @@ export class CustomerConversations {
       ? phoneAdmission(workspace, id, inputs.phone.callSid, inputs.phone.key)
       : mintAdmission(workspace, id);
     const { voice } = this.agents.options;
-    const model = channel === 'voice' && voice ? voiceModel(voice, definition) : runtime.model;
+    const model =
+      channel === 'voice' && voice ? voiceModel(voice, definition.voice.voice) : runtime.model;
     await tx`insert into customer_conversations
       (id,workspace_id,agent_id,version_id,line_id,provider_call_sid,preview_by,preview_definition,tester_person_id,tester_staff,
        channel,caller_number,status,admission_hash,admission_expires_at,deadline,model,turns)

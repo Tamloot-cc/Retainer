@@ -1,6 +1,7 @@
 import type { CustomerFinish } from '@retainer/shared';
 import { agentTaskDriver } from '../agent-sessions/dispatch.js';
 import { expireCall } from '../agents/call-end.js';
+import { isAgentCall } from '../agents/call-view.js';
 import { type Config, customerApiConfig } from '../config.js';
 import type { Sql } from '../db/client.js';
 import { inWorkspace, jsonValue, lockSchemaShared } from '../db/tx.js';
@@ -48,7 +49,7 @@ export async function sweepVoiceAgents(sql: Sql, stopped?: () => boolean, lines?
       sql,
       workspace,
       (tx) => tx<{ id: string; status: string; outcome: string | null; agents: boolean }[]>`
-      select c.id,c.status,c.outcome,c.agent_id is null and c.preview_by is null as agents
+      select c.id,c.status,c.outcome,${isAgentCall(tx, tx`c.`)} as agents
       from customer_conversations c
       left join recordings r on r.workspace_id=c.workspace_id and r.id=c.id and r.source='call'
       where (c.status='ended' and c.agent_id is not null and c.event_id is null and c.outcome='missed')

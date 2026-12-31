@@ -316,6 +316,7 @@ describe('a call that comes in', () => {
     const { id } = await owned(w, { to });
     await w.run(id, [
       call('call_brief_update', { text: 'Dana wants Tuesday. Confirm ten in the morning.' }),
+      call('wakeup_set', { inMinutes: 60, reason: 'Look again.' }),
       call('ask', { question: 'Is Tuesday at ten free?', options: ['Yes', 'No'] }),
     ]);
     const [question] = (await w.agents.getAssignment(w.caller, id)).openItems.questions;
@@ -324,6 +325,8 @@ describe('a call that comes in', () => {
     expect(speaker.session.instructions).toContain('Confirm ten in the morning.');
     expect(speaker.session.instructions).toContain('Is Tuesday at ten free?');
     expect(speaker.session.instructions).toMatch(/Yes/);
+    // Every time is said in the workspace's own zone, never as UTC to convert.
+    expect(speaker.session.instructions).toMatch(/"Look again\.","at":"\w+day \d{4}-\d\d-\d\d /);
     expect(speaker.session.instructions).toContain('Dana');
   });
 
@@ -652,6 +655,22 @@ describe('a call during a run', () => {
     const last = await w.run(id, [finish()]);
     expect(last.turns[0]?.context).toContain('last day');
     expect(last.turns[0]?.context).toContain('Tuesday works');
+  });
+
+  it('that comes in during the last run gives the assignment another', async () => {
+    const w = await phoneWorld(db);
+    const { id, to } = await owned(w);
+    await w.owner`update jobs set expires_at=now()-interval '1 minute' where id=${id}`;
+    await w.engine.tick(w.workspaceId);
+    const session = required(await w.claim(id));
+    await session.open();
+    const speaker = await required(await w.ring(to)).claim();
+    expect(await session.answer(onCall)).toMatchObject({ state: 'waiting' });
+    await speaker.finish();
+    await w.engine.tick(w.workspaceId);
+    const last = await w.run(id, [finish()]);
+    expect(last.turns[0]?.context).toContain('Tuesday works');
+    expect((await w.job(id)).state).toBe('done');
   });
 
   it('holds what an unknown result holds, across the channels', async () => {

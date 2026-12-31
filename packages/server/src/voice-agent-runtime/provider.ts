@@ -1,3 +1,5 @@
+import type { CustomerModel } from '@retainer/shared';
+
 /** What Twilio is asked for and answers, whichever agent asks. `twilio.ts` carries it out. */
 
 /** A provider refusal: `retry` when it was only a rate limit, so the stored reply may be sent again. */
@@ -45,3 +47,9 @@ export type CustomerDialer = {
 /** Twilio's terminal call statuses (spec §6). */
 export const CALL_STATUSES = ['completed', 'busy', 'no-answer', 'failed', 'canceled'] as const;
 export type CallStatus = (typeof CALL_STATUSES)[number];
+
+/** The runtime's model, with the agent's own voice when the runtime offers it. */
+export const voiceModel = (
+  { model, voices }: { model: CustomerModel; voices?: readonly string[] | undefined },
+  voice: string | undefined,
+): CustomerModel => (voice && voices?.includes(voice) ? { ...model, voice } : model);

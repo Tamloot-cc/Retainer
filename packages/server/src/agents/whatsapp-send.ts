@@ -134,19 +134,17 @@ export async function lockUnknownSend(tx: Tx, ws: string, jobId: string, actionI
 
 /** That word reaches the chat, and frees an address taken for a message that never went out. */
 export async function keepSettledSend(tx: Tx, ws: string, action: JobAction) {
+  const { kind, resolved_input: input } = action;
+  if (kind !== 'whatsapp' && kind !== 'call') return;
   const failed = action.status === 'failed';
-  if (action.kind === 'call' && failed)
-    await releaseAddress(tx, ws, callAddress(phoneEnvelope.parse(action.resolved_input)), {
-      jobId: action.job_id,
-      actionId: action.id,
-    });
-  if (action.kind !== 'whatsapp') return;
-  await keepSendResult(tx, ws, action.id, { status: failed ? 'failed' : 'sent' });
-  if (failed)
-    await releaseAddress(tx, ws, envelopeAddress(whatsappEnvelope.parse(action.resolved_input)), {
-      jobId: action.job_id,
-      actionId: action.id,
-    });
+  if (kind === 'whatsapp')
+    await keepSendResult(tx, ws, action.id, { status: failed ? 'failed' : 'sent' });
+  if (!failed) return;
+  const address =
+    kind === 'call'
+      ? callAddress(phoneEnvelope.parse(input))
+      : envelopeAddress(whatsappEnvelope.parse(input));
+  await releaseAddress(tx, ws, address, { jobId: action.job_id, actionId: action.id });
 }
 
 export class AgentWhatsApp implements OutsideService {

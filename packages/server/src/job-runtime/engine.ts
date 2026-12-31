@@ -194,12 +194,6 @@ export const assignmentAuthority = (job: JobView, version: JobVersion) =>
       : job.authority,
   );
 
-/** The last run ended while the assignment was on the phone. It gets another once the call is over. */
-async function giveLastRunBack(tx: Tx, job: JobView, run: JobRun) {
-  if (run.final_reason === 'time_limit')
-    await tx`update jobs set final_due_at=null,final_run_id=null where id=${job.id}`;
-}
-
 /** The plan's active version when a live job should move to it (jobs-upgrade §11.1). */
 async function activeTarget(tx: Tx, workspaceId: string, job: JobView) {
   if (job.plan_kind === 'one_off') return undefined;
@@ -913,7 +907,6 @@ export class JobEngine {
       await tx`update jobs set state=${state},next_run_at=${late ? now : null},
         timer_generation=timer_generation+${next ? 1 : 0},timer_at=coalesce(${next?.at ?? null}::timestamptz,timer_at),
         timer_reason=coalesce(${next?.reason ?? null},timer_reason) where id=${job.id}`;
-      if (live) await giveLastRunBack(tx, job, run);
       if (job.plan_kind === 'agent') {
         await syncTimer(tx, lease.workspaceId, job.id);
         if (late) await scheduleUnread(tx, job);
@@ -964,7 +957,6 @@ export class JobEngine {
         await closeJob(tx, job, 'expired', code);
         return { ...result, state: 'expired' };
       }
-      if (live) await giveLastRunBack(tx, job, run);
       const late = await hasUnclaimedDelivery(tx, job);
       const state = await flagJob(tx, job, code, {
         failures: job.failure_streak + 1,
@@ -1020,7 +1012,6 @@ export class JobEngine {
       await closeJob(tx, job, 'expired', code);
       return { ...result, state: 'expired' };
     }
-    if (live) await giveLastRunBack(tx, job, run);
     // What this run did not have, a delivery or a newer version, need not wait the full time.
     const news =
       (await hasUnclaimedDelivery(tx, job)) || (await activeTarget(tx, job.workspace_id, job));

@@ -1,4 +1,4 @@
-import type { Actor, CustomerOutcome } from '@retainer/shared';
+import { type Actor, type CustomerOutcome, cutText, EVENT_CONTENT_MAX } from '@retainer/shared';
 import { ChangeCollector } from '../changes/collect.js';
 import type { Tx } from '../db/tx.js';
 import { log } from '../log.js';
@@ -56,7 +56,7 @@ export async function logCall(tx: Tx, row: AgentCallRow): Promise<string | null>
         type: type.name,
         channel: CHANNEL,
         externalId: row.id,
-        title: `${row.direction === 'inbound' ? 'Call from' : 'Call to'} ${name}`.slice(0, 200),
+        title: cutText(`${row.direction === 'inbound' ? 'Call from' : 'Call to'} ${name}`, 200),
         summary: summary || UNANSWERED[outcome] || 'A phone call.',
         occurredAt: occurredAt.toISOString(),
         fields: mediumFields(type, 'call'),
@@ -72,7 +72,7 @@ export async function logCall(tx: Tx, row: AgentCallRow): Promise<string | null>
         eventId: id,
         threadId: null,
         occurredAt,
-        body: withoutPageAddresses(transcriptText(transcript)),
+        body: cutText(withoutPageAddresses(transcriptText(transcript)), EVENT_CONTENT_MAX),
       });
     await placeCallNotes(tx, ws, row.id, schema, type.id);
     return id;

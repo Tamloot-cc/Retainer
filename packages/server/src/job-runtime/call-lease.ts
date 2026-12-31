@@ -22,13 +22,6 @@ export type CallLease = {
   causeDepth?: number;
 };
 
-/** The call an assignment is on, whether it rings or is open. The caller holds the job. */
-export async function liveCallOf(tx: Tx, workspaceId: string, jobId: string) {
-  const [run] = await tx<JobRun[]>`select * from job_runs where workspace_id=${workspaceId}
-    and job_id=${jobId} and kind='call' and state='leased'`;
-  return run;
-}
-
 /** Puts an assignment on the line. The caller holds the job and knows it is on no other call. */
 export async function openCallLease(tx: Tx, job: JobView, call: CallLease): Promise<JobLease> {
   const [run] = await tx<{ id: string; fence: string }[]>`

@@ -10,8 +10,8 @@ import {
 import type { Tx } from '../db/tx.js';
 import { AppError } from '../errors.js';
 import { requestHash } from '../idempotency.js';
-import { readAction } from '../job-runtime/actions.js';
-import { admitJob, lockJobAdmission } from '../job-runtime/authority.js';
+import { markTold, readAction } from '../job-runtime/actions.js';
+import { admitJob } from '../job-runtime/authority.js';
 import { saveDecision } from '../job-runtime/decisions.js';
 import type { JobAction, Json } from '../job-runtime/types.js';
 import type { ListedTool } from './extension-tools.js';
@@ -36,24 +36,12 @@ export type LineTools = {
   extensions: readonly ListedTool[];
 };
 
-/** What the agent's voice may use: only what `channels.phone.tools` names. */
+/** What a call can offer at all. Which of it the voice may use is what `channels.phone.tools` names. */
 export function onTheLine({ definition, manifest, extensions }: LineTools): LineTools {
-  const allowed = new Set(definition.channels.phone?.tools ?? []);
   return {
-    definition: {
-      ...definition,
-      tools: [...AGENT_READ_TOOLS, ...AGENT_WRITE_TOOLS].filter((name) => allowed.has(name)),
-      extensionTools: definition.extensionTools?.filter(
-        ({ name, codeOnly }) => !codeOnly && allowed.has(name),
-      ),
-    },
-    manifest: manifest && {
-      ...manifest,
-      tools: manifest.tools.filter(({ name }) => allowed.has(name)),
-    },
-    extensions: extensions.filter(
-      ({ name, codeOnly, tool }) => !codeOnly && tool.effect !== 'send' && allowed.has(name),
-    ),
+    definition: { ...definition, tools: [...AGENT_READ_TOOLS, ...AGENT_WRITE_TOOLS] },
+    manifest,
+    extensions: extensions.filter(({ tool }) => tool.effect !== 'send'),
   };
 }
 
@@ -93,7 +81,6 @@ async function asked(
   // What was asked for before is told also when nothing new may be done.
   const before = await saved();
   if (before) return before;
-  await lockJobAdmission(tx, lease);
   await admitJob(tx, lease);
   const meanwhile = await saved();
   if (meanwhile) return meanwhile;
@@ -177,9 +164,7 @@ export async function askOnTheLine(
     await run.tx(async (tx) => {
       const now = await readAction(tx, workspaceId, jobId, action.id, true);
       if (refused && now.dispatch_state === 'reserved') throw refused;
-      if (now.status === 'pending')
-        await tx`update job_actions set request=request || '{"told":true}'::jsonb
-          where workspace_id=${workspaceId} and id=${action.id}`;
+      if (now.status === 'pending') await markTold(tx, workspaceId, [action.id]);
       return now;
     }),
   );

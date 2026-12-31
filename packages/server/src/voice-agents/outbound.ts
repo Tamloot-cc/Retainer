@@ -33,11 +33,15 @@ import { cutoffs, phoneBudgetLeft } from '../voice-agent-runtime/budget.js';
 import { mintAdmission } from '../voice-agent-runtime/credentials.js';
 import { lockPhoneBudget } from '../voice-agent-runtime/phone-lock.js';
 import type { CallStatus } from '../voice-agent-runtime/provider.js';
-import { type CustomerDialer, CustomerSendRefused } from '../voice-agent-runtime/provider.js';
+import {
+  type CustomerDialer,
+  CustomerSendRefused,
+  voiceModel,
+} from '../voice-agent-runtime/provider.js';
 import { memberChoices } from './definition.js';
 import { fitsOutboundPrompt } from './prompt-budget.js';
 import { sameVoiceAccountUse } from './publication-scope.js';
-import { type ConversationRow, conversationVersion, customerActor, voiceModel } from './row.js';
+import { type ConversationRow, conversationVersion, customerActor } from './row.js';
 import { callableNumbers, scopeOfCall } from './scope.js';
 import { loadAgent, loadCustomerVersion, type VoiceAgents } from './service.js';
 import { compileCustomerSession } from './session.js';
@@ -266,7 +270,7 @@ export class OutboundCalls {
       '[]',
       [],
       new Date(),
-      voiceModel(voice, definition),
+      voiceModel(voice, definition.voice.voice),
       false,
       false,
       'UTC',
@@ -315,7 +319,7 @@ export class OutboundCalls {
        admission_expires_at,deadline,model,scope,called_record_id,from_number_id,goal,job_id,job_action_id)
       values(${randomUUID()},${workspace},${grant.agentId},${version.id},'voice','outbound',${to},'ringing',
         now()+make_interval(secs=>${ring}),now()+make_interval(secs=>${seconds}),
-        ${tx.json(voiceModel(voice, definition))},${tx.json(jsonValue(scope))},${record.id},${grant.numberId},
+        ${tx.json(voiceModel(voice, definition.voice.voice))},${tx.json(jsonValue(scope))},${record.id},${grant.numberId},
         ${input.goal},${lease.jobId},${actionId})`;
   }
 

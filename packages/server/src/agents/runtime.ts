@@ -343,27 +343,24 @@ export class AgentRuntime {
         spent: await modelSpend(tx, lease.workspaceId, lease.jobId),
       };
     });
-    if (state.spent >= definition.limits.modelUsd)
-      return this.tx(lease, async (tx) => {
+    if (state.spent >= definition.limits.modelUsd) {
+      const closed = await this.tx(lease, async (tx) => {
         await admitJob(tx, lease);
         const job = await lockJob(tx, lease.workspaceId, lease.jobId);
         // It ends after the call it is on: the run that reads the call finds the same.
-        if (!job || (await isOnCall(tx, lease.jobId))) return undefined;
+        if (!job || (await isOnCall(tx, lease.jobId))) return false;
         await closeJob(tx, job, 'expired', 'limit_reached');
-        return { ended: { state: 'expired' as const, retrying: false } };
-      }).then(
-        async (ended) =>
-          ended ?? {
-            ended: view(
-              await this.options.engine.settle(lease, {
-                ending: { kind: 'wait' },
-                notes: await this.notes(lease),
-                log: 'The model budget is used up. Waiting for the call to end.',
-                changed: false,
-              }),
-            ),
-          },
-      );
+        return true;
+      });
+      if (closed) return { ended: { state: 'expired' as const, retrying: false } };
+      const settled = await this.options.engine.settle(lease, {
+        ending: { kind: 'wait' },
+        notes: await this.notes(lease),
+        log: 'The model budget is used up. Waiting for the call to end.',
+        changed: false,
+      });
+      return { ended: view(settled) };
+    }
     if (state.answers >= RUN_ANSWERS) return { ended: view(await run.fail(noEnding())) };
     return { answersLeft: RUN_ANSWERS - state.answers };
   }
@@ -701,17 +698,14 @@ export class AgentRuntime {
     );
   }
 
-  private async lineTools(tx: Tx, lease: JobLease): Promise<LineTools> {
-    const { definition, manifest } = await this.definition(tx, lease);
-    return { definition, manifest, extensions: await this.listed(tx, lease, definition) };
+  private async lineTools(tx: Tx, lease: JobLease): Promise<LineTools & { name: string }> {
+    const { name, definition, manifest } = await this.definition(tx, lease);
+    return { name, definition, manifest, extensions: await this.listed(tx, lease, definition) };
   }
 
   /** What the agent's voice is offered on a call. */
   async speakerTools(lease: JobLease): Promise<CustomerTool[]> {
-    const { name, tools } = await this.tx(lease, async (tx) => ({
-      name: (await this.definition(tx, lease)).name,
-      tools: await this.lineTools(tx, lease),
-    }));
+    const { name, ...tools } = await this.tx(lease, (tx) => this.lineTools(tx, lease));
     const allowed = tools.definition.channels.phone?.tools ?? [];
     if (!allowed.length) return [];
     const { definition, manifest, extensions } = onTheLine(tools);

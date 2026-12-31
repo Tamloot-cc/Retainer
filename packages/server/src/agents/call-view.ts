@@ -39,8 +39,9 @@ export type AgentCallRow = {
 };
 
 /** Tells an agent's call from a voice agent's. Both are kept in one table until step 5. */
-export const isAgentCall = (tx: Tx) =>
-  tx`channel='voice' and agent_id is null and preview_by is null and from_number_id is not null`;
+export const isAgentCall = (tx: Tx, of: Fragment = tx``) =>
+  tx`(${of}channel='voice' and ${of}agent_id is null and ${of}preview_by is null
+    and ${of}from_number_id is not null)`;
 
 type CallRow = {
   id: string;
@@ -58,7 +59,7 @@ const callRows = (tx: Tx, workspaceId: string, jobId: string, which: Fragment) =
   tx<CallRow[]>`select c.id,c.direction,c.caller_number as person,c.status,c.outcome,c.event_id,
       c.run_id,c.job_action_id,coalesce(c.started_at,c.created_at) as since
     from customer_conversations c where c.workspace_id=${workspaceId} and c.job_id=${jobId}
-      and c.plan_id is not null and ${which}`;
+      and ${isAgentCall(tx, tx`c.`)} and ${which}`;
 
 export const callView = ({
   id,
