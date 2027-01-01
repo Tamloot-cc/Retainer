@@ -1499,6 +1499,10 @@ msgstr "אורך {0}"
 msgid "Let {name} use your account?"
 msgstr "לאפשר ל־{name} להשתמש בחשבון שלך?"
 
+#: src/routes/agent/model.ts
+msgid "Linked an event"
+msgstr "קושר אירוע"
+
 #: src/routes/events/feed-filters.tsx
 msgid "Linked record"
 msgstr "רשומה מקושרת"
@@ -1506,6 +1510,10 @@ msgstr "רשומה מקושרת"
 #: src/routes/events/activity.tsx
 msgid "Linked to"
 msgstr "מקושר אל"
+
+#: src/routes/agent/model.ts
+msgid "Linking an event"
+msgstr "קישור אירוע"
 
 #: src/routes/events/activity.tsx
 #: src/routes/events/event-details.tsx

@@ -107,6 +107,7 @@ const TOOLS = [
   'list_members',
   'list_templates',
   'list_views',
+  'link_event',
   'list_workspaces',
   'log_event',
   'move_events',
@@ -646,6 +647,31 @@ describe('the log_from_chat guide', () => {
 });
 
 describe('describe_schema, list_templates and apply_template', () => {
+  it('describes only the objects asked for, over MCP and REST, and names them all when one is unknown', async () => {
+    const all = await agent.call('describe_schema');
+    const one = await agent.call('describe_schema', { objects: ['person'] });
+    expect(one.body.objects).toEqual([
+      all.body.objects.find((o: { nameSingular: string }) => o.nameSingular === 'person'),
+    ]);
+    expect(Object.keys(one.body.valueFormats).length).toBeLessThan(
+      Object.keys(all.body.valueFormats).length,
+    );
+    const rest = await t.request('/v1/schema?objects=person,task', { key: salesAgentKey });
+    expect(rest.body.objects.map((o: { nameSingular: string }) => o.nameSingular).sort()).toEqual([
+      'person',
+      'task',
+    ]);
+    const plural = await agent.call('describe_schema', { objects: ['people'] });
+    expect(plural.body.objects).toEqual(one.body.objects);
+    // A misspelled filter is refused, not answered with everything.
+    expect((await t.request('/v1/schema?object=person', { key: salesAgentKey })).status).toBe(400);
+    const unknown = await agent.call('describe_schema', { objects: ['persn'] });
+    expect(unknown.body.error).toMatchObject({
+      code: 'not_found',
+      details: { objects: expect.arrayContaining(['person', 'task']) },
+    });
+  });
+
   it('shows a new workspace as not initialized, then applies a template', async () => {
     const before = await fresh.call('describe_schema');
     expect(before.isError).toBe(false);

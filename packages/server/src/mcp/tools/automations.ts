@@ -13,13 +13,7 @@ import { missingScope } from '../../auth/middleware.js';
 import type { Automations } from '../../automations/service.js';
 import type { BuildSurface } from '../../builds/service.js';
 import type { Caller } from '../../caller.js';
-import { zodError } from '../../http/request.js';
-import { run } from '../shared.js';
-
-function parsed<T>(result: z.ZodSafeParseResult<T>): T {
-  if (!result.success) throw zodError(result.error);
-  return result.data;
-}
+import { parsed, run } from '../shared.js';
 
 export function registerAutomationTools(
   server: McpServer,

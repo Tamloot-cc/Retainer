@@ -21,8 +21,11 @@ export const AGENT_INSTRUCTIONS_MAX = 200_000;
 export const AGENT_NOTES_MAX = 20_000;
 export const AGENT_TEXT_MAX = 8000;
 
+/** What records look like here. Every agent has it, whether or not its tools list it. */
+export const AGENT_SCHEMA_TOOL = 'describe_schema';
 /** Tools a definition can list. Every agent also has the assignment tools below. */
 export const AGENT_READ_TOOLS = [
+  AGENT_SCHEMA_TOOL,
   'search',
   'query_records',
   'get_context',
@@ -30,7 +33,7 @@ export const AGENT_READ_TOOLS = [
   'get_event_content',
   'get_calendar',
 ] as const;
-export const AGENT_WRITE_TOOLS = ['upsert_record', 'remember', 'log_event'] as const;
+export const AGENT_WRITE_TOOLS = ['upsert_record', 'remember', 'log_event', 'link_event'] as const;
 export const AGENT_EMAIL_TOOLS = ['email_send', 'email_reply'] as const;
 export const AGENT_WHATSAPP_TOOLS = ['whatsapp_send', 'whatsapp_template_send'] as const;
 export type AgentWhatsAppTool = (typeof AGENT_WHATSAPP_TOOLS)[number];

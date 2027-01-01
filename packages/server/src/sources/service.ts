@@ -23,7 +23,7 @@ import {
 import { cancelRuns } from '../extension-runtime/locks.js';
 import { requestHash } from '../idempotency.js';
 import { storeEventBody } from '../memory/event-bodies.js';
-import { logEvent, retractEventClaims } from '../memory/events.js';
+import { logEvent, retractEventClaims, settleSourceLinks } from '../memory/events.js';
 import { phoneTail } from '../records/derive.js';
 import { withRead, withWrite } from '../records/service.js';
 import { normalizeFieldValue, prepareValues } from '../records/values.js';
@@ -1099,6 +1099,7 @@ export class Sources {
             },
             { resolveHandles: false },
           );
+          await settleSourceLinks(tx, context, event.id, current?.event_id);
           if (input.event.content !== undefined)
             await storeEventBody(tx, caller.workspaceId, {
               eventId: event.id,

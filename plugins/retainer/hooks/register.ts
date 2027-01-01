@@ -132,7 +132,7 @@ export function connectionText(state: ServerState): string {
 export function activity(tool: string): string {
   const name = tool.slice(tool.lastIndexOf('__') + 2);
   if (/^(search|query_records|aggregate_records)$/.test(name)) return 'searching';
-  if (name === 'log_event' || name === 'move_events') return 'logging';
+  if (/^(log_event|link_event|move_events)$/.test(name)) return 'logging';
   if (name === 'remember') return 'remembering';
   if (
     /^(upsert_records?|name_speakers|finalize_file|create_file_upload|apply_template)$/.test(name)

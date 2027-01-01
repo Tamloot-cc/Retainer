@@ -26,6 +26,7 @@ export const RETAINER_WRITE_TOOL_NAMES = [
   'upsert_record',
   'upsert_records',
   'log_event',
+  'link_event',
   'remember',
 ] as const;
 export const RETAINER_TOOL_NAMES: readonly string[] = [

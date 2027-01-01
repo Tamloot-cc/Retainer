@@ -103,7 +103,10 @@ export const tools = {
 `;
 
 /** What a new meeting starts. Its test runs it as it stands, on an import and on a recording. */
-const MEETING_CODE = `export const routines = {
+const MEETING_CODE = `// Your own team, so that none of them is taken for somebody new.
+const TEAM = ['organizer@example.com'];
+
+export const routines = {
   async fillCard(event: RoutineEvent, ctx: Ctx) {
     if (!event.record) return { outcome: 'No meeting.' };
     const found = await ctx.query_records('meeting', {
@@ -111,10 +114,25 @@ const MEETING_CODE = `export const routines = {
       filter: { id: { eq: event.record.id } },
     });
     const meeting = found.records[0];
-    // Those who have a record. A new person has none until somebody creates it.
-    const people: string[] = (meeting?.event?.participants.matched ?? []).map(
-      ({ recordId }: { recordId: string }) => recordId,
-    );
+    const { matched = [], unmatched = [] } = meeting?.event?.participants ?? {};
+    const people: string[] = matched.map(({ recordId }: { recordId: string }) => recordId);
+    const unknown = unmatched.filter(({ handle }: { handle: string }) => !TEAM.includes(handle));
+    // One new person, known by email: create the record, then show the meeting on its timeline.
+    if (!people.length && unknown.length === 1 && unknown[0].reason === 'no_match') {
+      const { handle, role } = unknown[0];
+      const created = await ctx.upsert_record('new person', {
+        object: 'person',
+        match: { emails: handle },
+        ifMissing: 'create',
+        values: { emails: handle },
+        source: event.record.id,
+      });
+      await ctx.link_event('link', {
+        event: event.record.id,
+        participants: [{ handle, recordId: created.id, ...(role && { role }) }],
+      });
+      people.push(created.id);
+    }
     if (people.length !== 1) {
       await ctx.upsert_record('ask', {
         object: 'task',
@@ -237,7 +255,7 @@ export const agentsGuide = [
   ),
   '```',
   '- instructions: write them for a capable colleague who knows nothing about this business. Say what a good result is, what to do when nobody answers, what to write to Retainer and where, and when to ask a member. Do not explain how to wait, take notes or finish: every agent is told that.',
-  '- tools: list only what the work needs. The context names a record’s earlier emails and conversations without their text, so add get_event_content if the agent must read them. Use post_update({ text }) to publish a report of up to 4,000 characters to everyone in this workspace. Leave out private details. It always gets the text of an email that starts or wakes it. Every agent can also set wake-ups, watch a record, keep notes, ask a member and finish. Those are not listed.',
+  '- tools: list only what the work needs. The context names a record’s earlier emails and conversations without their text, so add get_event_content if the agent must read them. Use post_update({ text }) to publish a report of up to 4,000 characters to everyone in this workspace. Leave out private details. It always gets the text of an email that starts or wakes it. Every agent can also read the fields, value formats and options of record types with describe_schema, set wake-ups, watch a record, keep notes, ask a member and finish. Those are not listed.',
   '- limits are for one assignment: how many days it may stay open, runs, messages sent, and what the model may cost in US dollars. At a limit it wraps up or expires, so leave room for a long conversation.',
   '- sendGapHours: the fewest hours between messages it starts by itself. An answer to a reply does not wait, and neither does the first run of work a person started.',
   '- stop {objectTypeId, filter}: ends an assignment, and refuses its sends, when the record it is about matches. Use it for an opt-out field. It looks only at the record in about: work about a visit does not see that the patient opted out, so a function that writes to the patient has to read the patient first and refuse. The filter is keyed by field key: recordTypes in get_agent_capabilities has the IDs and field keys.',
@@ -314,6 +332,9 @@ export const agentsGuide = [
   '```ts',
   MEETING_CODE,
   '```',
+  '- Creating a person does not put the meeting on their timeline. link_event {event, participants, about} does, by the event’s ID, also for an imported one. Add it to tools for the model, or call ctx.link_event. For a participant the meeting already lists as unmatched, pass the same handle and role with the recordId. For somebody it does not list, pass their recordId in participants if they took part, or in about if it is only about them. Calling it again with the same values adds nothing, and when an imported meeting is edited at its source the links move to the new version.',
+  '- The agent is told the names of the record types and looks up a type’s fields with describe_schema, so do not copy fields or options into the instructions: they change. Say what belongs in which field when the descriptions of the fields do not. Code gets the same from ctx.describe_schema(step, {objects: ["person"]}).',
+  '- A refused write names the field and its allowed values or format, to the model and in the error that code catches. The agent corrects it and calls again.',
   '- To fill fields from what was said, read the text with ctx.get_event_content and ask ctx.model for the values. Look at get_agent_capabilities for its inputs. Send nothing from here: a person looks at the card first, or a trigger on one of its fields starts the follow-up.',
   'Read warnings on create_agent and agent.warnings on save_agent_version. A direct channel tool can act without calling your code. The warning is a prompt to review, not proof of a violation.',
   '## 3. Test it',

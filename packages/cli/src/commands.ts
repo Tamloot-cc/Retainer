@@ -229,7 +229,7 @@ export const commandGroups = [
         'Workspace · read calendar and object overlays',
         'calendar --file calendar.json',
       ],
-      ['schema', '', 'Workspace · read', 'schema'],
+      ['schema', '[--object <name,name>]', 'Workspace · read', 'schema --object person'],
       ['search', '<query>', 'Workspace · read', 'search Acme'],
       [
         'records query',

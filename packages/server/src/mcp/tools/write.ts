@@ -15,20 +15,53 @@ import {
   upsertRecordsInput,
   writeRecord,
 } from '../../http/record-upserts.js';
-import { MAX_PARTICIPANTS, participantInputSchema } from '../../memory/event-links.js';
+import {
+  addLinksInputSchema,
+  MAX_PARTICIPANTS,
+  participantInputSchema,
+} from '../../memory/event-links.js';
 import { logEventInputSchema } from '../../memory/events.js';
 import { rememberInputSchema } from '../../memory/facts.js';
 import { moveEventsInputSchema } from '../../memory/move.js';
-import { logEventFor, moveEventsFor, remember } from '../../memory/service.js';
+import { addEventLinksFor, logEventFor, moveEventsFor, remember } from '../../memory/service.js';
 import { nameEventSpeakers } from '../../recordings/service.js';
 import { decideAssertion, dismissSuggestion } from '../../records/service.js';
 import { requestSchemaChange, schemaChangeRequestSchema } from '../../schema-engine/service.js';
 import { correctSourceEvent } from '../../sources/corrections.js';
-import { run } from '../shared.js';
+import { parsed, run } from '../shared.js';
 
 const syncedEventsReadOnly =
   'Synced events are read-only here. Ask a workspace admin to use Correct synced event in the web app ' +
   'to change their title or summary.';
+
+/** Who took part in an event and what it is about, as `log_event` and `link_event` take them. */
+const linkInputs = {
+  participants: z
+    .array(
+      z.strictObject({
+        handle: participantInputSchema.shape.handle.describe('An email address or phone number.'),
+        recordId: participantInputSchema.shape.recordId.describe(
+          'The record of this participant, when you know it. Needed to link a participant ' +
+            'known only by phone.',
+        ),
+        role: participantInputSchema.shape.role.describe(
+          'The part they played, in your words, e.g. "customer", "from", "attendee".',
+        ),
+      }),
+    )
+    .max(MAX_PARTICIPANTS)
+    .default([])
+    .describe(
+      'Who took part (people only); each needs a handle, a recordId, or both. Records the ' +
+        'event concerns, such as a company or project, go in about.',
+    ),
+  about: logEventInputSchema.shape.about.describe(
+    'IDs of the entities the event is about: the company, project, deal or tasks it ' +
+      "concerns. It then shows in those records' get_context and query_records with linked. " +
+      'Unknown or deleted IDs fail the call, and an event fails with invalid_link: an event ' +
+      'is not linked to another event.',
+  ),
+};
 
 const logEventInput = z.strictObject({
   ...logEventInputSchema.shape,
@@ -60,31 +93,12 @@ const logEventInput = z.strictObject({
       'or { "deal": "<record id>" } for a type with a deal relation. Title and summary go at ' +
       'the top level, not here.',
   ),
-  participants: z
-    .array(
-      z.strictObject({
-        handle: participantInputSchema.shape.handle.describe('An email address or phone number.'),
-        recordId: participantInputSchema.shape.recordId.describe(
-          'The record of this participant, when you know it. Needed to link a participant ' +
-            'known only by phone.',
-        ),
-        role: participantInputSchema.shape.role.describe(
-          'The part they played, in your words, e.g. "customer", "from", "attendee".',
-        ),
-      }),
-    )
-    .max(MAX_PARTICIPANTS)
-    .default([])
-    .describe(
-      'Who took part (people only); each needs a handle, a recordId, or both. Records the ' +
-        'event concerns, such as a company or project, go in about.',
-    ),
-  about: logEventInputSchema.shape.about.describe(
-    'IDs of the entities the event is about: the company, project, deal or tasks it ' +
-      "concerns. It then shows in those records' get_context and query_records with linked. " +
-      'Unknown or deleted IDs fail the call, and an event fails with invalid_link: an event ' +
-      'is not linked to another event.',
-  ),
+  ...linkInputs,
+});
+
+const linkEventInput = z.strictObject({
+  event: z.uuid().describe('The event ID.'),
+  ...linkInputs,
 });
 
 const rememberInput = z.strictObject({
@@ -249,8 +263,8 @@ export function registerWriteTools(server: McpServer, sql: Sql, caller: Caller):
         'upsert_record and remember.\n\n' +
         'Participants are matched by email to existing records. The response lists matched ' +
         'participants with their recordId, and unmatched ones with a reason: "no_match" (no ' +
-        'record has this email; create the person with upsert_record if worth keeping, then re-log ' +
-        'the same event with the same handle and role plus the new recordId), ' +
+        'record has this email; create the person with upsert_record if worth keeping, then call ' +
+        'link_event with the same handle and role plus the new recordId), ' +
         '"phone_only" (phones never match on their own; pass recordId if you know it), ' +
         '"deleted_record" (the email belongs to a deleted record; a person will review it) ' +
         'or "ambiguous" (several records claim it; candidates lists them). Retainer never ' +
@@ -268,6 +282,35 @@ export function registerWriteTools(server: McpServer, sql: Sql, caller: Caller):
       annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false },
     },
     (input) => run(caller, 'write', () => logEventFor(sql, caller, input)),
+  );
+
+  server.registerTool(
+    'link_event',
+    {
+      title: 'Link an event to records',
+      description:
+        'Links an event that is already logged to records, by its ID, so it shows on their ' +
+        'timelines. Works for imported events too. Give participants for people who took part, ' +
+        'about for the records it concerns, or both. To link a participant the event already ' +
+        'lists as unmatched, pass their handle and role exactly as the event shows them, plus ' +
+        'the recordId: that row is linked in place. A role is part of who took part, so the ' +
+        'same record with another role is listed twice. Repeating a call adds nothing. ' +
+        'Returns the event, with what this call added in added. A record in about that now takes ' +
+        'part is listed only as a participant. When the source of an imported event sends a new ' +
+        'version, the links move to it; a replaced version answers source_superseded with the ' +
+        'currentEventId to use.',
+      inputSchema: linkEventInput,
+      annotations: {
+        readOnlyHint: false,
+        destructiveHint: false,
+        idempotentHint: true,
+        openWorldHint: false,
+      },
+    },
+    ({ event, ...input }) =>
+      run(caller, 'write', async () =>
+        addEventLinksFor(sql, caller, event, parsed(addLinksInputSchema.safeParse(input))),
+      ),
   );
 
   server.registerTool(

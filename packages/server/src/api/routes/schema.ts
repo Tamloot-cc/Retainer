@@ -1,4 +1,5 @@
 import type { Hono } from 'hono';
+import { z } from 'zod';
 import { requireScope } from '../../auth/middleware.js';
 import type { Sql } from '../../db/client.js';
 import { after, page } from '../../db/pagination.js';
@@ -6,7 +7,7 @@ import { SCHEMA_CHANGE_STATUSES } from '../../db/schema.js';
 import { inWorkspace, lockSchemaShared } from '../../db/tx.js';
 import { AppError } from '../../errors.js';
 import { admitCaller } from '../../extension-runtime/admission.js';
-import { idParam, limitParam, readBody } from '../../http/request.js';
+import { idParam, limitParam, readBody, readQuery } from '../../http/request.js';
 import type { AppEnv } from '../../http/response.js';
 import {
   decideSchemaChange,
@@ -27,11 +28,14 @@ function statusFor(result: SchemaChangeResult): 200 | 202 | 409 {
   return 200;
 }
 
+const schemaQuery = z.strictObject({ objects: z.string().optional() });
+
 export function schemaRoutes(app: Hono<AppEnv>, sql: Sql) {
-  /** describe_schema: the workspace and its objects and fields (5). */
-  app.get('/schema', requireScope('read'), async (c) =>
-    c.json(await describeSchema(sql, c.get('caller'))),
-  );
+  /** describe_schema: the workspace and its objects and fields (5), or those of `objects`. */
+  app.get('/schema', requireScope('read'), async (c) => {
+    const { objects } = readQuery(c, schemaQuery);
+    return c.json(await describeSchema(sql, c.get('caller'), { objects: objects?.split(',') }));
+  });
 
   app.post('/schema/changes', requireScope('schema:write'), async (c) => {
     const body = await readBody(c, schemaChangeRequestSchema);

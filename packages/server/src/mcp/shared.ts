@@ -1,4 +1,5 @@
 import type { CallToolResult } from '@modelcontextprotocol/server';
+import type { z } from 'zod';
 import { missingScope } from '../auth/middleware.js';
 import type { Caller } from '../caller.js';
 import type { ApiKeyScope } from '../db/schema.js';
@@ -8,6 +9,7 @@ import {
   maintenanceBody,
   readOnlyViolation,
 } from '../http/maintenance.js';
+import { zodError } from '../http/request.js';
 import { errorBody, toAppError } from '../http/response.js';
 
 export { objectName } from '../http/request.js';
@@ -31,6 +33,12 @@ function failure(error: AppError): CallToolResult {
     content: [{ type: 'text', text: JSON.stringify(body) }],
     structuredContent: body,
   };
+}
+
+/** What a schema made of a tool's input, or the error REST gives for it. */
+export function parsed<T>(result: z.ZodSafeParseResult<T>): T {
+  if (!result.success) throw zodError(result.error);
+  return result.data;
 }
 
 /** Checks the key's scope, runs the call and maps errors like REST does. */

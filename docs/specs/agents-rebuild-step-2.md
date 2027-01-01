@@ -151,8 +151,8 @@ names and inputs, plus a step name in front:
 
 | `ctx.<name>(step, input)`                            | Effect | Note                                   |
 | ---------------------------------------------------- | ------ | -------------------------------------- |
-| `search`, `query_records`, `get_context`, `get_timeline` | read | The Retainer tools of the same names |
-| `upsert_record`, `remember`, `log_event`             | write  |                                        |
+| `describe_schema`, `search`, `query_records`, `get_context`, `get_timeline` | read | The Retainer tools of the same names |
+| `upsert_record`, `remember`, `log_event`, `link_event` | write |                                        |
 | `email_send`, `email_reply`                          | send   | Same ownership, gap, stop and limit rules |
 | `history_read`                                       | read   |                                        |
 | `post_update` | workspace | Plain text, 1–4,000 characters. A completed action is one update. Tests hold it. |
@@ -173,7 +173,7 @@ This settles "the core refuses reads as steps": a read step is an
 `agent_tool`. No `record_read` action is needed.
 
 A step that is refused or fails throws an error with its `code` and
-`message`. Code may catch it and go on. It cannot go on past an `unknown`
+`message`, which has the details too: the field, and its allowed values or format. Code may catch it and go on. It cannot go on past an `unknown`
 step (§6.3).
 
 ## 5. The check

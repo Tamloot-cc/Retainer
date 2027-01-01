@@ -1232,8 +1232,11 @@ Participants are resolved synchronously when the event is logged:
 handles are normalized (lowercased email, E.164 phone) and matched against
 unique identifiers in `record_identifiers`. Matched participants are linked;
 the response lists the unmatched ones so the agent can create those people
-itself or leave them. After creating a person, the agent re-logs the same event
-with the same handle and role plus the new record ID to link that participant.
+itself or leave them. After creating a person, the agent calls `link_event` with
+the event's ID, the same handle and role and the new record ID to link that
+participant. It works for any event, also an imported one without an external ID.
+When a source sends a new version of an event, the import carries these links over;
+a link to a replaced version is refused (`source_superseded`) with the current ID.
 Recording notes can create a person for a guest identified by a unique email. Phones are not unique (numbers are shared and reassigned), so a participant known only
 by phone stays unresolved unless the agent passes its record ID. Source
 extensions are the exception: when a contact's emails match nobody, the importer
@@ -1867,7 +1870,7 @@ the tool list without limit and break clients' tool caching.
 | --- | --- |
 | Setup and schema | `describe_schema`, `list_workspaces`, `list_templates`, `apply_template`, `get_guide`, `propose_schema_change`, `move_events` |
 | Reading | `list_members`, `query_records`, `aggregate_records`, `get_record`, `search`, `get_context`, `get_timeline`, `list_facts`, `list_comments`, `get_event_content`, `get_calendar` |
-| Writing | `upsert_record`, `upsert_records`, `log_event`, `remember`, `correct_synced_event`, `name_speakers`, `decide_review` |
+| Writing | `upsert_record`, `upsert_records`, `log_event`, `link_event`, `remember`, `correct_synced_event`, `name_speakers`, `decide_review` |
 | Asking a person | `request_deletion`, `preview_record_action`, `preview_bulk_delete` |
 | Views, dashboards and voice agents | `list_views`, `get_view`, `check_view`, `list_dashboards`, `get_dashboard`, `check_dashboard`, `get_voice_agent`, `get_voice_agent_capabilities`, `check_voice_agent`, `get_voice_conversation`, `save_view`, `delete_view`, `save_dashboard`, `delete_dashboard`, `prepare_build`, `get_build_status` |
 | WhatsApp chats | `list_whatsapp_chats`, `get_whatsapp_chat`, `get_whatsapp_page`, `set_whatsapp_page` |

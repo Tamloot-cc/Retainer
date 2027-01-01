@@ -368,7 +368,8 @@ An agent's definition lists tool names. Step 1 offers:
 | Tool                | Does                                                    | Effect class |
 | ------------------- | ------------------------------------------------------- | ------------ |
 | `search`, `query_records`, `get_context`, `get_timeline` | Read the workspace, as the MCP tools of the same names | read |
-| `upsert_record`, `remember`, `log_event` | Write, each with an undo, with the agent as the actor | write   |
+| `describe_schema`   | The fields, value formats and options of the record types named in `objects`. Every agent has it, listed or not; a phone call only when `channels.phone.tools` names it | read |
+| `upsert_record`, `remember`, `log_event`, `link_event` | Write, each with an undo, with the agent as the actor | write   |
 | `email_send`        | Start a thread from the agent's account                 | send         |
 | `email_reply`       | Reply in a thread the assignment owns                   | send         |
 
@@ -376,6 +377,16 @@ Read and write tools call the same operations the MCP tools do, so the
 same validation and permissions apply. Extension tools join in step 2.
 Every write records the actor as the agent, with the assignment and run as
 its source.
+
+`link_event` adds participants and `about` records to a logged event by its
+ID, through the operation behind `POST /v1/events/:id/links`. `log_event`
+finds an event only by channel and external ID, and an imported event may have
+none. Repeating a link adds nothing.
+
+The system prompt names the workspace's record types and nothing more about
+them. Their fields can be many and change, so the agent reads the types it
+needs with `describe_schema`, which is always current. The names change only
+with the schema, so the cached prefix stays the same from run to run.
 
 `email_send` takes one address in `to`, a subject, text and optional HTML.
 `email_reply` takes plain text and `replyTo`: the email's event ID, or the
@@ -436,6 +447,11 @@ the loop goes on. Codes in step 1: `address_owned`, `limit_reached`
 `intent_conflict`, `effect_unresolved` (a send is
 held by an unresolved one), `wait_without_wake`, `unread_events`,
 `invalid_input`.
+
+A refusal of Retainer's own tools keeps its code and has `details` too, as
+MCP gives them: for `invalid_values`, each field with what was wrong and the
+allowed values or format. Details over 3,000 characters are cut, longest
+lists first, and say so. Code gets them in the error's message.
 
 The core's own codes are renamed where the tool returns them:
 `job_thread_owned` to `address_owned`, `job_send_limit` to `limit_reached`

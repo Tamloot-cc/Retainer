@@ -7,6 +7,7 @@ import {
   AGENT_PAGE_LINK,
   AGENT_PHONE_CALL,
   AGENT_READ_TOOLS,
+  AGENT_SCHEMA_TOOL,
   AGENT_WHATSAPP_INFO,
   AGENT_WHATSAPP_TEXT_MAX,
   AGENT_WHATSAPP_TOOLS,
@@ -115,6 +116,10 @@ const PAGE_LINK_DESCRIPTION =
 /** The model's caller for Retainer's own tools: the agent, acting in its assignment. */
 export type ToolCaller = (assignment?: Caller['assignment']) => Caller;
 
+/** Every agent can read what the record types look like, whatever its tools list. */
+const hasTool = (definition: AgentDefinition, name: string) =>
+  name === AGENT_SCHEMA_TOOL || includes(definition.tools, name);
+
 /** What the model is offered, in a fixed order so the prompt's prefix stays the same. */
 export async function toolList(
   host: RetainerToolHost | undefined,
@@ -124,7 +129,7 @@ export async function toolList(
   own: { manifest?: AgentManifest | null; extensions?: readonly ListedTool[] } = {},
 ): Promise<AgentRunTool[]> {
   const listed = [...AGENT_READ_TOOLS, ...AGENT_WRITE_TOOLS].filter((name) =>
-    definition.tools.includes(name),
+    hasTool(definition, name),
   );
   const retainer = host && listed.length ? await host.list(caller, listed) : [];
   return [
@@ -371,7 +376,7 @@ export async function decideCall(
       },
     };
   }
-  if (ctx.code ? !includes(AGENT_CATALOG_TOOLS, tool) : !includes(ctx.definition.tools, tool))
+  if (ctx.code ? !includes(AGENT_CATALOG_TOOLS, tool) : !hasTool(ctx.definition, tool))
     return bad(ctx.code ? `ctx has no ${tool}.` : `This agent has no tool named ${tool}.`);
   if (tool === AGENT_PAGE_LINK) {
     const parsed = pageLinkInputSchema.safeParse(input ?? {});
@@ -638,11 +643,13 @@ export function toolOutput(action: JobAction): unknown {
   }
   const raw = action.error_code ?? 'failed';
   const code = RENAMED[raw] ?? raw;
+  const { message: said, ...rest } = details;
   const [message, fix] = MESSAGES[code] ?? [
     'The call failed.',
-    'Do not repeat it unchanged. Try another way or ask a member.',
+    rest.details
+      ? 'Read details, correct the input and call the tool again. If it cannot be corrected, try another way or ask a member.'
+      : 'Do not repeat it unchanged. Try another way or ask a member.',
   ];
-  const { message: said, ...rest } = details;
   const error: AgentToolError & Record<string, unknown> = {
     code,
     message: typeof said === 'string' && said ? said : message,
@@ -655,12 +662,17 @@ export function toolOutput(action: JobAction): unknown {
 
 /** A failed call's code, and what went wrong with it in one text. */
 export function toolFailure(action: JobAction) {
-  const { error } = toolOutput(action) as { error: AgentToolError & { details?: unknown } };
+  const { error } = toolOutput(action) as {
+    error: AgentToolError & { details?: Record<string, unknown> };
+  };
+  // Retainer's tools give their facts in details, the agent's own tools beside the message.
+  const { code, message, fix, details, ...beside } = error;
+  const facts = { ...beside, ...details };
   const text = [
-    error.message,
-    error.details ? JSON.stringify(error.details) : '',
+    message,
+    Object.keys(facts).length ? JSON.stringify(facts) : '',
     // The general advice is for a model. Code has its own way on.
-    MESSAGES[error.code] ? error.fix : '',
+    MESSAGES[code] ? fix : '',
   ];
-  return { code: error.code, message: cutText(text.filter(Boolean).join(' '), 4000) };
+  return { code, message: cutText(text.filter(Boolean).join(' '), 4000) };
 }

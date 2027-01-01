@@ -64,7 +64,7 @@ type LinkRow = {
   link: EventLink;
 };
 
-type StoredLink = LinkRow & { position: number };
+type StoredLink = LinkRow & { position: number; added_as: EventLink | null; record_named: boolean };
 
 /** Parses every handle, listing all invalid participants in one error. */
 export function normalizeParticipants(input: readonly ParticipantInput[]): NormalizedParticipant[] {
@@ -242,7 +242,8 @@ export async function loadLinks(
   eventId: string,
 ): Promise<StoredLink[]> {
   return tx<StoredLink[]>`
-    select id, position, handle, role, response, record_id, unmatched_reason, link
+    select id, position, handle, role, response, record_id, unmatched_reason, link, added_as,
+      record_named
     from event_links
     where workspace_id = ${workspaceId} and event_id = ${eventId}
     order by position`;
@@ -421,6 +422,17 @@ export async function lockLinkTargets(
 }
 
 /**
+ * Remembers on a record's remaining link that someone added the event as
+ * `about` it, when that link stands in for the one they added.
+ */
+export async function keepAddedAbout(tx: Tx, eventId: string, recordIds: readonly string[]) {
+  if (!recordIds.length) return;
+  await tx`update event_links set added_as = 'about'
+    where event_id = ${eventId} and record_id = any(${[...recordIds]}::uuid[])
+      and added_as is null`;
+}
+
+/**
  * Adds participants and `about` records to an event whose links are
  * `stored` (1.3). A participant already stored (by handle, or by record when
  * it has none) is not added again. Eligible unmatched rows are re-resolved
@@ -514,7 +526,8 @@ export async function addLinks(
     const resolution = retryResolutions[index] as Resolution;
     if (!('recordId' in resolution)) continue;
     const [updated] = await tx<LinkRow[]>`
-      update event_links set record_id = ${resolution.recordId}, unmatched_reason = null
+      update event_links set record_id = ${resolution.recordId}, unmatched_reason = null,
+        record_named = ${retry.participant.recordId !== null}
       where id = ${retry.row.id}
       returning id, handle, role, record_id, unmatched_reason, link`;
     if (updated) resolved.push(updated);
@@ -531,6 +544,8 @@ export async function addLinks(
     : stored.filter((r) => r.link === 'about' && attending.has(survivor(r.record_id) as string));
   if (replaced.length > 0) {
     await tx`delete from event_links where id = any(${replaced.map((r) => r.id)}::uuid[])`;
+    const added = replaced.flatMap((r) => (r.added_as && r.record_id ? r.record_id : []));
+    await keepAddedAbout(tx, eventId, added.map(survivor) as string[]);
   }
 
   // About records: known and live, not linked already, each once.
@@ -541,6 +556,7 @@ export async function addLinks(
   const errors: { index: number; recordId: string; message: string }[] = [];
   let toEvent = false;
   const newAbout: string[] = [];
+  const already: string[] = [];
   input.about.forEach((id, index) => {
     if (id === eventId) {
       toEvent = true;
@@ -552,7 +568,10 @@ export async function addLinks(
       errors.push({ index, recordId: id, message: 'no record with this ID' });
       return;
     }
-    if (linked.has(record.id)) return;
+    if (linked.has(record.id)) {
+      already.push(record.id);
+      return;
+    }
     if (record.isEvent) {
       toEvent = true;
       errors.push({
@@ -580,6 +599,7 @@ export async function addLinks(
   if (errors.length > 0) {
     throw new AppError(422, 'invalid_about', 'some about records cannot be used', { errors });
   }
+  await keepAddedAbout(tx, eventId, already);
 
   let position = Math.max(-1, ...stored.map((r) => r.position)) + 1;
   const inserts = [
@@ -595,6 +615,8 @@ export async function addLinks(
         record_id: matched ? resolution.recordId : null,
         unmatched_reason: matched ? null : resolution.reason,
         link: 'participant',
+        added_as: 'participant',
+        record_named: p.recordId !== null,
       };
     }),
     ...newAbout.map((recordId) => ({
@@ -606,6 +628,8 @@ export async function addLinks(
       record_id: recordId,
       unmatched_reason: null,
       link: 'about',
+      added_as: 'about',
+      record_named: false,
     })),
   ];
   const changed =

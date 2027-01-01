@@ -4,10 +4,11 @@ import { type Caller, readPerson, seesMemberEmails } from '../caller.js';
 import type { Sql } from '../db/client.js';
 import { inWorkspace, lockSchemaShared } from '../db/tx.js';
 import { readWorkspace } from '../db/workspaces.js';
+import { notFound } from '../errors.js';
 import { admitCaller } from '../extension-runtime/admission.js';
 import { readOnlyFieldsFor } from '../extension-runtime/owned-fields.js';
 import { describeMembers } from '../records/members.js';
-import { getSchema } from '../schema/compiled.js';
+import { getSchema, objectNamed } from '../schema/compiled.js';
 import { presentWorkspaceBindings, readWorkspaceBindings } from '../schema/workspace-bindings.js';
 import { readTrust, trustConnection } from '../trust.js';
 import { BUILT_INS, memoryBuiltIn } from './built-ins.js';
@@ -19,9 +20,14 @@ export type { SchemaDescription } from '@retainer/shared';
 
 /**
  * describe_schema and GET /v1/schema: the workspace, its objects and fields,
- * and the built-in facts (5).
+ * and the built-in facts (5). With `objects`, only those: a large workspace's
+ * whole schema is more than an agent needs to write one record.
  */
-export async function describeSchema(sql: Sql, caller: Caller): Promise<SchemaDescription> {
+export async function describeSchema(
+  sql: Sql,
+  caller: Caller,
+  { objects: names }: { objects?: readonly string[] | undefined } = {},
+): Promise<SchemaDescription> {
   const { workspaceId } = caller;
   return inWorkspace(sql, workspaceId, async (tx) => {
     await lockSchemaShared(tx, workspaceId);
@@ -33,11 +39,21 @@ export async function describeSchema(sql: Sql, caller: Caller): Promise<SchemaDe
       readOnlyFieldsFor(tx, caller),
       readWorkspaceBindings(tx, workspaceId),
     ]);
-    const objects = presentSchema(schema, readOnly);
-    const members = await describeMembers(tx, schema, {
-      emails: seesMemberEmails(caller),
-      person: readPerson(caller)?.id,
-    });
+    const unknown = names?.filter((name) => !objectNamed(schema, name)) ?? [];
+    if (unknown.length)
+      throw notFound(`object ${unknown.map((name) => `"${name}"`).join(', ')}`, {
+        objects: [...schema.objectsByName.keys()],
+      });
+    const wanted = names && new Set(names.map((name) => objectNamed(schema, name)?.name));
+    const objects = presentSchema(schema, readOnly).filter(
+      ({ nameSingular }) => !wanted || wanted.has(nameSingular),
+    );
+    const members = await describeMembers(
+      tx,
+      schema,
+      { emails: seesMemberEmails(caller), person: readPerson(caller)?.id },
+      wanted,
+    );
     const connection = trustConnection(caller);
     // Reading trust locks its row, which a read-only (maintenance) database refuses.
     const [mode] = connection
@@ -46,6 +62,8 @@ export async function describeSchema(sql: Sql, caller: Caller): Promise<SchemaDe
       : [];
     const trust = connection && !mode?.readonly ? await readTrust(tx, connection) : undefined;
     return {
+      // What was asked for comes first: a reader may cut a long answer.
+      ...(names && { objects }),
       ...(connection &&
         !mode?.readonly && {
           canActForYourPerson: trust

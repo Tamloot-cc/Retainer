@@ -20,7 +20,7 @@ import {
 import type { RetainerToolHost } from '../agent-sessions/tools.js';
 import type { Caller } from '../caller.js';
 import type { Sql } from '../db/client.js';
-import { inWorkspace, type Tx } from '../db/tx.js';
+import { inWorkspace, lockSchemaShared, type Tx } from '../db/tx.js';
 import { AppError } from '../errors.js';
 import { requestHash } from '../idempotency.js';
 import { claimJobThread, readAction, reserveJobAction } from '../job-runtime/actions.js';
@@ -38,6 +38,7 @@ import type {
   Json,
 } from '../job-runtime/types.js';
 import { feedPosition, markSeen, pendingWatches } from '../job-runtime/watches.js';
+import { getSchema } from '../schema/compiled.js';
 import { isAddress, ownedAddresses } from './addresses.js';
 import { liveCallNote } from './call-view.js';
 import type { AgentCalls } from './calls.js';
@@ -474,7 +475,14 @@ export class AgentRuntime {
       const { host } = this.options;
       const caller = await this.caller(lease, undefined, { name, definition });
       const said = manifest?.context ? await this.contextText(run) : undefined;
-      const extensions = await this.tx(lease, (tx) => this.listed(tx, lease, definition));
+      const { extensions, recordTypes } = await this.tx(lease, async (tx) => {
+        await lockSchemaShared(tx, lease.workspaceId);
+        const schema = await getSchema(tx, lease.workspaceId);
+        return {
+          extensions: await this.listed(tx, lease, definition),
+          recordTypes: [...schema.objectsByName.keys()],
+        };
+      });
       const tools = await toolList(host, caller, definition, !!mail, { manifest, extensions });
       const deliveries = await run.events();
       // Taken before the records are read: a later change is newer than what the model saw.
@@ -555,7 +563,7 @@ export class AgentRuntime {
       const until = claimed.run.effects_until ?? claimed.run.lease_until ?? claimed.now;
       return {
         model: definition.model ?? DEFAULT_AGENT_MODEL,
-        system: systemPrompt(name, definition, tools),
+        system: systemPrompt(name, definition, tools, recordTypes),
         context,
         ...(compact && { compact }),
         tools,

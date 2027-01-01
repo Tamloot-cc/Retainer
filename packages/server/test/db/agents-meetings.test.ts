@@ -3,6 +3,7 @@ import { afterAll, beforeAll, expect, it, vi } from 'vitest';
 import { agentsGuide } from '../../src/agents/guide.js';
 import { createApiKey } from '../../src/auth/keys.js';
 import { inWorkspace } from '../../src/db/tx.js';
+import { logEventFor } from '../../src/memory/service.js';
 import { createRecord } from '../../src/records/service.js';
 import { getSchema } from '../../src/schema/compiled.js';
 import { type NotesJob, RecordingNotesWorker } from '../../src/worker/recording-notes.js';
@@ -179,7 +180,7 @@ it('a recording starts it once, when its notes are written', async () => {
   expect(w.mail.requests).toEqual([]);
 });
 
-it('a meeting it cannot place goes to the team', async () => {
+it('an imported meeting with one new person creates them and shows on their timeline, also when it is edited', async () => {
   const w = await clinic((objectTypeId) => ({
     kind: 'record_change',
     objectTypeId,
@@ -187,6 +188,43 @@ it('a meeting it cannot place goes to the team', async () => {
   }));
   const source = await granola.setup(false, w.workspaceId);
   await source.drain();
+  const linked = () =>
+    w.owner<{ event_id: string; record_id: string | null }[]>`select event_id,record_id
+      from event_links where workspace_id=${w.workspaceId} and handle='attendee@example.com'
+      order by event_id`;
+  const [job] = await w.settle();
+  expect(await w.agents.getAssignment(w.caller, required(job).id)).toMatchObject({
+    outcome: 'Filled the card.',
+  });
+  const [first] = await linked();
+  expect(first).toEqual({
+    event_id: required(job).focus_record_id,
+    record_id: expect.any(String),
+  });
+  source.setVersion(2);
+  await source.sync();
+  expect(await w.settle()).toHaveLength(2);
+  const both = await linked();
+  expect(both).toHaveLength(2);
+  expect(new Set(both.map(({ record_id }) => record_id))).toEqual(new Set([first?.record_id]));
+  expect(w.mail.requests).toEqual([]);
+});
+
+it('a meeting it cannot place goes to the team', async () => {
+  const w = await clinic((objectTypeId) => ({
+    kind: 'record_change',
+    objectTypeId,
+    operation: 'create',
+  }));
+  await logEventFor(w.sql, w.caller, {
+    type: 'conversation',
+    channel: 'zoom',
+    occurredAt: '2026-12-01T09:00:00Z',
+    title: 'Who is who',
+    fields: {},
+    participants: [{ handle: 'robin@example.test' }, { handle: 'kim@example.test' }],
+    about: [],
+  });
   const [job] = await w.settle();
   expect(await w.agents.getAssignment(w.caller, required(job).id)).toMatchObject({
     outcome: 'Left to the team.',

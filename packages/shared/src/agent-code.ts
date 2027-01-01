@@ -175,6 +175,7 @@ export type AgentCodeTool = {
 };
 
 const RESULTS: Record<string, string> = {
+  describe_schema: 'SchemaDescription',
   search: 'SearchHits',
   query_records: 'RecordList',
   get_context: 'RecordContext',
@@ -184,6 +185,7 @@ const RESULTS: Record<string, string> = {
   upsert_record: 'Written',
   remember: 'Written',
   log_event: 'Written',
+  link_event: 'Written',
   email_send: '{ sent: true; messageId?: string } | Settled',
   email_reply: '{ sent: true; messageId?: string } | Settled',
   whatsapp_send: '{ sent: true; messageId?: string } | Settled',
@@ -251,6 +253,27 @@ type Settled = { settled: true };
 type FieldValues = { [field: string]: any };
 type RecordRow = { id: string; object?: string; label?: string | null; fields: FieldValues; [key: string]: any };
 type RecordList = { records: RecordRow[]; nextCursor?: string | null; [key: string]: any };
+type SchemaDescription = {
+  objects: {
+    nameSingular: string;
+    class: string;
+    description: string | null;
+    fields: {
+      name: string;
+      label: string;
+      description: string | null;
+      type: string;
+      settings: { options?: { value: string; label: string; [key: string]: any }[]; [key: string]: any };
+      isNullable: boolean;
+      readOnly: boolean;
+      [key: string]: any;
+    }[];
+    [key: string]: any;
+  }[];
+  /** How to write a value of each field type. */
+  valueFormats: { [type: string]: string };
+  [key: string]: any;
+};
 type RecordContext = {
   /** Each field is { value, writtenBy, observedAt }. */
   record: { id: string; object: string; label: string | null; fields: { [field: string]: { value: any; observedAt: string } } };
