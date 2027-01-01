@@ -23,7 +23,13 @@ import {
 import { cancelRuns } from '../extension-runtime/locks.js';
 import { requestHash } from '../idempotency.js';
 import { storeEventBody } from '../memory/event-bodies.js';
-import { carryEventLinks, logEvent, retractEventClaims } from '../memory/events.js';
+import {
+  carryEventLinks,
+  logEvent,
+  retractEventClaims,
+  type SourceLinks,
+  sourceLinks,
+} from '../memory/events.js';
 import { phoneTail } from '../records/derive.js';
 import { withRead, withWrite } from '../records/service.js';
 import { normalizeFieldValue, prepareValues } from '../records/values.js';
@@ -101,10 +107,12 @@ type SourceProjection = {
     { field: ValueField; values: Record<string, string>; canonicalKey?: string }
   >;
 };
+/** What a receipt keeps: how the input was read, and the links it gave the event. */
+type StoredProjection = SourceProjection & { links?: SourceLinks };
 type SourceReceipt = {
   content_digest: string;
   response: SourceResult;
-  projection: SourceProjection | null;
+  projection: StoredProjection | null;
 };
 const conflict = (code: string, message: string) => new AppError(409, code, message);
 const emptyInvalidation = () => ({
@@ -1022,6 +1030,7 @@ export class Sources {
           }
         }
         let result: SourceResult;
+        let links: SourceLinks | undefined;
         if (current && unchanged) {
           await linkAwaited(tx, context, policy, item.id);
           result = {
@@ -1099,6 +1108,7 @@ export class Sources {
             },
             { resolveHandles: false },
           );
+          links = await sourceLinks(tx, context, event.id);
           if (input.event.content !== undefined)
             await storeEventBody(tx, caller.workspaceId, {
               eventId: event.id,
@@ -1117,7 +1127,17 @@ export class Sources {
           if (!revision) throw new Error('source revision insert returned no row');
           if (current) {
             await carrySourceEventCorrections(tx, context, current.event_id, event.id);
-            await carryEventLinks(tx, context, current.event_id, event.id);
+            const [from] = await tx<{ links: SourceLinks | null }[]>`
+              select projection->'links' as links from source_receipts
+              where workspace_id=${caller.workspaceId} and item_id=${item.id}
+                and projection ? 'links' and response->>'eventId'=${current.event_id}`;
+            await carryEventLinks(
+              tx,
+              context,
+              current.event_id,
+              event.id,
+              from?.links ?? undefined,
+            );
           }
           if (
             await thread?.settle(event.id, {
@@ -1141,7 +1161,7 @@ export class Sources {
           };
         }
         await tx`update source_items set state='live',provider_revision=${input.providerRevision ?? item.provider_revision},updated_at=clock_timestamp() where id=${item.id}`;
-        await tx`insert into source_receipts(workspace_id,item_id,key,content_digest,response,projection) values(${caller.workspaceId},${item.id},${key},${normalized.digest},${tx.json(jsonValue(result))},${normalized.projection ? tx.json(jsonValue(normalized.projection)) : null})`;
+        await tx`insert into source_receipts(workspace_id,item_id,key,content_digest,response,projection) values(${caller.workspaceId},${item.id},${key},${normalized.digest},${tx.json(jsonValue(result))},${tx.json(jsonValue({ ...normalized.projection, links }))})`;
         return result;
       },
       { asPerson: false },

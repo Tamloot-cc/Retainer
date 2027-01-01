@@ -558,8 +558,8 @@ describe('managed source evidence with real RLS Postgres', () => {
           body: { values: { name: { first, last: 'Stone' } } },
         })
       ).body.id as string;
-    const [guest, host, subject, gone] = await Promise.all(
-      ['Robin', 'Kim', 'Alex', 'Sam'].map(create),
+    const [guest, host, subject, gone, colleague] = await Promise.all(
+      ['Robin', 'Kim', 'Alex', 'Sam', 'Noa'].map(create),
     );
     const both = [{ email: 'guest@example.test' }, { email: 'left@example.test' }];
     const first = (await h.sync(source.key, source.itemId, '1', null, h.event('First', both))).body;
@@ -570,6 +570,9 @@ describe('managed source evidence with real RLS Postgres', () => {
         { handle: 'guest@example.test', recordId: guest },
         { handle: 'left@example.test', recordId: gone },
         { recordId: host, role: 'host' },
+        // Like the source's own, but the source never sent them.
+        { handle: 'colleague@example.test', recordId: colleague },
+        { handle: 'nobody@example.test' },
       ],
       about: [subject],
     });
@@ -583,17 +586,29 @@ describe('managed source evidence with real RLS Postgres', () => {
       h.event('Edited', [{ email: 'guest@example.test' }]),
     );
     expect(edited.status, JSON.stringify(edited.body)).toBe(200);
-    const links = await db.owner`select link,handle,role,record_id from event_links
-      where event_id=${edited.body.eventId} order by position`;
+    const links = (event: string) => db.owner`select link,handle,role,record_id from event_links
+      where event_id=${event} order by position`;
     // The source dropped one of its own, so that one is not carried.
-    expect(links).toEqual([
+    const kept = [
       { link: 'participant', handle: 'guest@example.test', role: null, record_id: guest },
       { link: 'participant', handle: null, role: 'host', record_id: host },
+      { link: 'participant', handle: 'colleague@example.test', role: null, record_id: colleague },
+      { link: 'participant', handle: 'nobody@example.test', role: null, record_id: null },
       { link: 'about', handle: null, role: null, record_id: subject },
-    ]);
+    ];
+    expect(await links(edited.body.eventId)).toEqual(kept);
+    // The same from the second version to the third, which drops everyone it had.
+    const third = await h.sync(
+      source.key,
+      source.itemId,
+      '3',
+      edited.body.revisionId,
+      h.event('Again', []),
+    );
+    expect(await links(third.body.eventId)).toEqual(kept.slice(1));
     expect((await link(first.eventId, { about: [gone] })).body.error).toMatchObject({
       code: 'source_superseded',
-      details: { currentEventId: edited.body.eventId },
+      details: { currentEventId: third.body.eventId },
     });
   });
 
