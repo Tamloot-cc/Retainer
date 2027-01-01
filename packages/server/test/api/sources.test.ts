@@ -657,6 +657,68 @@ describe('managed source evidence with real RLS Postgres', () => {
     }
   });
 
+  it('keeps a record named for the source’s own participant, and follows an address nobody named one for', async () => {
+    const h = await setup(),
+      source = await h.item();
+    const person = async (first: string, emails?: string) => {
+      const made = await h.app.request('/v1/objects/person/records', {
+        key: h.keys.admin,
+        body: { values: { name: { first, last: 'Stone' }, ...(emails && { emails }) } },
+      });
+      expect(made.status, JSON.stringify(made.body)).toBe(201);
+      return made.body.id as string;
+    };
+    const office = { email: 'office@example.test' };
+    const named = await person('Kim');
+    const before = await person('Robin', 'shared@example.test');
+    const first = (await h.sync(source.key, source.itemId, '1', null, h.event('First', [office])))
+      .body;
+    const response = await h.app.request(`/v1/events/${first.eventId}/links`, {
+      key: h.keys.admin,
+      body: {
+        participants: [
+          { handle: 'office@example.test', recordId: named },
+          { handle: 'shared@example.test' },
+        ],
+      },
+    });
+    expect(response.body.added.participants.unmatched).toEqual([]);
+    // Each address now belongs to someone else.
+    await person('Alex', 'office@example.test');
+    const moved = await h.app.request(`/v1/records/${before}`, {
+      method: 'PATCH',
+      key: h.keys.admin,
+      body: { values: { emails: 'robin@example.test' } },
+    });
+    expect(moved.status, JSON.stringify(moved.body)).toBe(200);
+    const after = await person('Sam', 'shared@example.test');
+
+    let current = first;
+    for (const revision of ['2', '3']) {
+      const next = await h.sync(
+        source.key,
+        source.itemId,
+        revision,
+        current.revisionId,
+        h.event(`Version ${revision}`, [office, { email: 'shared@example.test' }]),
+      );
+      expect(next.status, JSON.stringify(next.body)).toBe(200);
+      current = next.body;
+      expect(
+        await db.owner`select handle,record_id,added_as,record_named from event_links
+          where event_id=${current.eventId} order by handle`,
+      ).toEqual([
+        { handle: 'office@example.test', record_id: named, added_as: null, record_named: true },
+        {
+          handle: 'shared@example.test',
+          record_id: after,
+          added_as: 'participant',
+          record_named: false,
+        },
+      ]);
+    }
+  });
+
   it('keeps an about record added here through an attendance, a merge and their end', async () => {
     const h = await setup(),
       source = await h.item();

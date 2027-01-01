@@ -1232,6 +1232,8 @@ export const eventLinks = pgTable(
      * only its source sent, which the source's next version decides about.
      */
     addedAs: text('added_as').$type<EventLink>(),
+    /** Someone named this participant's record, so no match by address replaces it. */
+    recordNamed: boolean('record_named').notNull().default(false),
     /**
      * The person this row is private to (personal memory spec 4.2), or null
      * for a shared row. Set by the server, never by a client; a restrictive

@@ -1167,7 +1167,8 @@ People and agents can link the current revision to records, as any event. Import
 carries what they added to the next revision. `event_links.added_as`
 says what someone here added a link as, also when the source sends the same one. It is
 empty on a link only the source sent: of those the next revision decides, and only the
-record found for a participant it still lists is carried. A link to a superseded revision is refused with
+record found for a participant it still lists is carried. `record_named` says that
+someone named the participant's record, which then outranks the source's own match. A link to a superseded revision is refused with
 `source_superseded` and the current event's ID. A person can remove a link; a
 participant the source still lists comes back with its next revision.
 Map source identity to `(registration, stable provider account, external ID)`

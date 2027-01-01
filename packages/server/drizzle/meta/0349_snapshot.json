@@ -1,5 +1,5 @@
 {
-  "id": "4a93a30e-ae64-4741-965a-94f3f32f4b80",
+  "id": "95cde636-d58a-481f-b369-5a4baa8b083b",
   "prevId": "a6860d57-4821-438a-9982-fbc5d4ea2aae",
   "version": "7",
   "dialect": "postgresql",
@@ -7462,6 +7462,13 @@
           "type": "text",
           "primaryKey": false,
           "notNull": false
+        },
+        "record_named": {
+          "name": "record_named",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
         },
         "private_to_user": {
           "name": "private_to_user",

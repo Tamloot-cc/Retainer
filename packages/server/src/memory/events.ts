@@ -419,8 +419,17 @@ export async function settleSourceLinks(
         ...(role && { role }),
       })),
     );
-  const stored = await loadLinks(tx, workspaceId, eventId);
-  const listed = new Set(stored.flatMap(({ handle }) => handle ?? []));
+  const listed = new Set(
+    (await loadLinks(tx, workspaceId, eventId)).flatMap(({ handle }) => handle ?? []),
+  );
+  // A record someone named for a participant outranks the source's match.
+  const named = usable.flatMap((row) => (row.record_named && row.handle ? row.id : []));
+  if (named.length)
+    await tx`delete from event_links n using event_links p
+      where n.workspace_id = ${workspaceId} and n.event_id = ${eventId} and n.link = 'participant'
+        and p.workspace_id = ${workspaceId} and p.id = any(${named}::uuid[])
+        and n.handle = p.handle and n.role is not distinct from p.role
+        and n.record_id is distinct from p.record_id`;
   const matched = usable.filter(
     (row) =>
       row.link === 'participant' &&
@@ -429,35 +438,32 @@ export async function settleSourceLinks(
       listed.has(row.handle ?? ''),
   );
   if (matched.length)
-    await addLinks(tx, workspaceId, schema, eventId, stored, {
+    await addLinks(tx, workspaceId, schema, eventId, await loadLinks(tx, workspaceId, eventId), {
       participants: asParticipants(matched),
       about: [],
       resolveHandles: false,
     });
-  await tx`update event_links set added_as = null
+  await tx`update event_links set added_as = null, record_named = false
     where workspace_id = ${workspaceId} and event_id = ${eventId}`;
+  if (!usable.length) return;
 
   const participants = usable.filter((row) => row.added_as === 'participant');
   const about = usable.flatMap((row) =>
     row.added_as === 'about' && row.record_id ? (targets.get(row.record_id)?.id ?? []) : [],
   );
-  if (!participants.length && !about.length) return;
-  // A record someone named for a participant outranks the source's match.
-  const named = participants.flatMap((row) => (row.record_id && row.handle ? row.id : []));
-  await tx`delete from event_links n using event_links p
-    where n.workspace_id = ${workspaceId} and n.event_id = ${eventId} and n.link = 'participant'
-      and p.workspace_id = ${workspaceId} and p.id = any(${named}::uuid[])
-      and n.handle = p.handle and n.role is not distinct from p.role
-      and n.record_id is distinct from p.record_id`;
   await addLinks(tx, workspaceId, schema, eventId, await loadLinks(tx, workspaceId, eventId), {
     participants: asParticipants(participants),
     about,
   });
-  // The source may send the same ones now. They stay added here as well.
-  await tx`update event_links n set added_as = 'participant' from event_links p
+  // The source may send the same ones now. They stay added here as well, and
+  // only a record someone named counts as named.
+  await tx`update event_links n
+    set added_as = coalesce(nullif(p.added_as, 'about'), n.added_as),
+      record_named = p.record_named and n.record_id is not distinct from p.record_id
+    from event_links p
     where n.workspace_id = ${workspaceId} and n.event_id = ${eventId} and n.link = 'participant'
-      and p.workspace_id = ${workspaceId} and p.event_id = ${previous ?? null}
-      and p.added_as = 'participant' and n.role is not distinct from p.role
+      and p.workspace_id = ${workspaceId} and p.id = any(${usable.map((row) => row.id)}::uuid[])
+      and p.link = 'participant' and n.role is not distinct from p.role
       and n.handle is not distinct from p.handle
       and (n.handle is not null or n.record_id = p.record_id)`;
 }

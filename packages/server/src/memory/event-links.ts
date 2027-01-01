@@ -64,7 +64,7 @@ type LinkRow = {
   link: EventLink;
 };
 
-type StoredLink = LinkRow & { position: number; added_as: EventLink | null };
+type StoredLink = LinkRow & { position: number; added_as: EventLink | null; record_named: boolean };
 
 /** Parses every handle, listing all invalid participants in one error. */
 export function normalizeParticipants(input: readonly ParticipantInput[]): NormalizedParticipant[] {
@@ -242,7 +242,8 @@ export async function loadLinks(
   eventId: string,
 ): Promise<StoredLink[]> {
   return tx<StoredLink[]>`
-    select id, position, handle, role, response, record_id, unmatched_reason, link, added_as
+    select id, position, handle, role, response, record_id, unmatched_reason, link, added_as,
+      record_named
     from event_links
     where workspace_id = ${workspaceId} and event_id = ${eventId}
     order by position`;
@@ -525,7 +526,8 @@ export async function addLinks(
     const resolution = retryResolutions[index] as Resolution;
     if (!('recordId' in resolution)) continue;
     const [updated] = await tx<LinkRow[]>`
-      update event_links set record_id = ${resolution.recordId}, unmatched_reason = null
+      update event_links set record_id = ${resolution.recordId}, unmatched_reason = null,
+        record_named = ${retry.participant.recordId !== null}
       where id = ${retry.row.id}
       returning id, handle, role, record_id, unmatched_reason, link`;
     if (updated) resolved.push(updated);
@@ -614,6 +616,7 @@ export async function addLinks(
         unmatched_reason: matched ? null : resolution.reason,
         link: 'participant',
         added_as: 'participant',
+        record_named: p.recordId !== null,
       };
     }),
     ...newAbout.map((recordId) => ({
@@ -626,6 +629,7 @@ export async function addLinks(
       unmatched_reason: null,
       link: 'about',
       added_as: 'about',
+      record_named: false,
     })),
   ];
   const changed =
