@@ -49,6 +49,7 @@ export function onTheLine({ definition, manifest, extensions }: LineTools): Line
 export const spokenTools = (
   tools: readonly AgentRunTool[],
   allowed: readonly string[],
+  extensions: readonly ListedTool[],
 ): CustomerTool[] =>
   tools
     .filter(({ name }) => allowed.includes(name))
@@ -56,7 +57,13 @@ export const spokenTools = (
       name,
       description: description.slice(0, 1000),
       parameters: inputSchema as CustomerTool['parameters'],
-      effect: 'write',
+      effect:
+        AGENT_READ_TOOLS.some((read) => read === name) ||
+        name === 'history_read' ||
+        name === 'whatsapp_info' ||
+        extensions.some((e) => e.name === name && e.tool.effect === 'read')
+          ? 'read'
+          : 'write',
     }));
 
 /** Saves the request, or finds it saved. Under the assignment's lock, so it is saved once. */

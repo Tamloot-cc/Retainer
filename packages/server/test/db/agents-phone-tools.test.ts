@@ -64,10 +64,22 @@ async function onTheLine(
 describe('the built-in tools', () => {
   it('are only those the phone names, and a repeated write commits once', async () => {
     const w = await phoneWorld(db);
-    const agent = await w.agent({ ...w.answers({ tools: ['upsert_record'] }), tools: ['search'] });
+    const agent = await w.agent({
+      ...w.answers({
+        tools: ['upsert_record', 'query_records'],
+        toolInstructions: 'Save a task only on request.',
+      }),
+      tools: ['search'],
+    });
     const speaker = await required(await w.ring(newPhone())).claim();
     const id = required((await w.jobs(agent.id))[0]).id;
-    expect(speaker.session.tools.map(({ name }) => name)).toEqual(['upsert_record']);
+    expect(speaker.session.tools.map(({ name, effect }) => [name, effect])).toEqual([
+      ['query_records', 'read'],
+      ['upsert_record', 'write'],
+    ]);
+    expect(speaker.session.instructions).not.toContain('Save a task only on request.');
+    expect(speaker.session.backendInstructions).toContain('Save a task only on request.');
+    expect(speaker.session.backendInstructions).not.toContain('Speak warmly and briefly.');
     const write = { object: 'task', values: { title: 'Call back' } };
     const answers = await Promise.all([
       speaker.act('upsert_record', write, 'one'),

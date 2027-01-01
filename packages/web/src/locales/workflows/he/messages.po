@@ -7193,6 +7193,10 @@ msgstr "מחר"
 msgid "Tool call"
 msgstr "קריאה לכלי"
 
+#: src/routes/agents/setup.tsx
+msgid "Tool instructions for calls"
+msgstr "הנחיות להפעלת כלים בשיחות"
+
 #: src/routes/automations/setup.tsx
 #: src/routes/jobs/draft-review.tsx
 msgid "Tried"

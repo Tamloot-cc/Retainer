@@ -186,6 +186,13 @@ export function AgentSetup({ agent }: { agent: AgentDetail }) {
               </p>
             </Disclosure>
           ) : null}
+          {phone?.toolInstructions ? (
+            <Disclosure summary={t`Tool instructions for calls`}>
+              <p dir="auto" className="w-fit max-w-full whitespace-pre-wrap py-1 wrap-anywhere">
+                {phone.toolInstructions}
+              </p>
+            </Disclosure>
+          ) : null}
           {agentView && definition.code ? (
             <CodeBlock code={definition.code} summary={t`Code`} />
           ) : null}

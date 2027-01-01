@@ -15,7 +15,8 @@ it('gives every live voice the turn-taking and ending rules, even with no action
   expect(text).toMatch(/^Workspace rules\./);
   expect(text).toContain('Backchannel policy:');
   expect(text).toContain('Interruption policy:');
-  expect(text).toContain('Do not wait for them when the backend returns a result');
+  expect(text).toContain('let them finish speaking first');
+  expect(text).toContain('give the result without waiting for another question');
   expect(text).toContain('Finishing your task does not end the call.');
   expect(text).toMatch(/say one short goodbye, once\.$/);
   expect(text).not.toContain('Delegation policy:');

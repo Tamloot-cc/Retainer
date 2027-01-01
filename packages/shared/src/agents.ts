@@ -187,6 +187,15 @@ export const agentPhoneSchema = z.strictObject({
     .describe(
       'How to speak on a call, and what to do with a stranger. The speaker does not see the agent’s own instructions.',
     ),
+  toolInstructions: z
+    .string()
+    .trim()
+    .min(1)
+    .max(12000)
+    .optional()
+    .describe(
+      'Complete phone tool policy, including permissions and required checks. Replaces the speaking instructions for the backend only. Defaults to the same instructions.',
+    ),
   greeting: z.string().trim().min(1).max(1000).describe('The first words of an incoming call.'),
   language: z.string().trim().min(1).max(100),
   voice: z

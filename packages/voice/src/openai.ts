@@ -71,6 +71,21 @@ const functions = (tools: CustomerTool[]) =>
 const SEARCHING =
   ' You run web_search yourself: when that is what the conversation needs, search, then report what you found in one or two short sentences, with the name of the site and no address or formatting.';
 
+function backendInstructions(session: CustomerSession) {
+  return [
+    'You execute tools for a live phone conversation. Return short facts to the speaker. Do not greet, narrate work, or script dialogue.',
+    'Use only the authorized action needed now. Check the latest corrections and the results already received. If required information is missing, state the one missing detail. Never infer gender from a name or voice. Use neutral wording when uncertain.',
+    'For an update, preserve identifiers and include only new or corrected facts in the note unless a tool requires a full replacement. Omit explanations already given to the caller.',
+    'After a tool returns, report its outcome and only the necessary facts. Only done means success. Preserve pending_review, refused and unknown. Never repeat pending, successful or uncertain writes.',
+    DATES,
+    session.tools.some(({ webSearch }) => webSearch) && SEARCHING,
+    'Workspace policy and context. Apply the action rules. Leave speaking style and turn taking to the speaker.',
+    session.backendInstructions ?? session.instructions,
+  ]
+    .filter(Boolean)
+    .join('\n');
+}
+
 /**
  * A GPT-Live conversation (voice agents spec §6.1). The model listens while
  * it speaks, decides when to answer, and sends its audio in real time, silence
@@ -95,6 +110,11 @@ export function connectOpenAI(
   const send = (event: object) => {
     if (socket.readyState === WebSocket.OPEN) socket.send(JSON.stringify(event));
   };
+  // Responses controls its own delegations. Session-wide silent context lets
+  // the speaker keep talking without treating a request as a receipt.
+  const progress = (content: string) =>
+    send({ type: 'session.thinking.append', delegation_id: null, content });
+  const writes = new Map<string, string>();
   const finishSocket = (confirmed: boolean) => {
     if (closed) return;
     closed = true;
@@ -121,7 +141,8 @@ export function connectOpenAI(
           type: 'responses',
           responses: {
             model: BACKEND_MODEL,
-            instructions: `You run the actions of a voice agent during its call. Call the one action the conversation needs now, with what the customer really said, and report its outcome in a few words. If something it needs is missing, say what to ask.${session.tools.some(({ webSearch }) => webSearch) ? SEARCHING : ''} ${DATES} The voice agent follows these instructions:\n\n${session.instructions}`,
+            instructions: backendInstructions(session),
+            reasoning: { effort: 'low' },
             tools: functions(session.tools),
             tool_choice: 'auto',
             parallel_tool_calls: false,
@@ -164,8 +185,18 @@ export function connectOpenAI(
         // Wait for success before executing side effects, even though Live accepts early results.
         const actions = asked.get(id);
         asked.delete(id);
-        if (actions) emit({ type: 'actions', actions });
-        else handOff(id, 'completed');
+        if (actions) {
+          for (const action of actions) {
+            const tool = session.tools.find((t) => t.name === action.name);
+            if (tool?.effect === 'write' || tool?.effect === 'send') {
+              writes.set(action.id, tool.name);
+              progress(
+                `The current ${tool.name} request is PENDING. Nothing is confirmed for this request yet. Answer independent questions only. Do not predict, promise or announce the result.`,
+              );
+            }
+          }
+          emit({ type: 'actions', actions });
+        } else handOff(id, 'completed');
         break;
       }
       case 'response.failed':
@@ -234,11 +265,19 @@ export function connectOpenAI(
       if (words) send({ type: 'session.commentary.append', delegation_id: null, content: words });
     },
     results(results) {
-      for (const { id, result } of results)
+      for (const { id, result } of results) {
+        const tool = writes.get(id);
+        if (tool) {
+          writes.delete(id);
+          progress(
+            `The current ${tool} tool returned ${result.outcome}. Wait for the backend's final details before describing what happened. A refusal may be corrected. Never infer success or retry an uncertain action.`,
+          );
+        }
         send({
           type: 'response.item.create',
           item: { type: 'function_call_output', call_id: id, output: JSON.stringify(result) },
         });
+      }
       send({ type: 'response.create' });
     },
     review: (transcript, signal, saved) => review(key, transcript, signal, saved),
@@ -324,9 +363,9 @@ async function review(
             properties: {
               state: {
                 type: 'string',
-                enum: ['open', 'over', 'mailbox'],
+                enum: ['open', 'stalled', 'over', 'mailbox'],
                 description:
-                  'mailbox: only a voicemail greeting, a recording or an automatic announcement answered, and no person spoke. over: the agent said goodbye, and no question or request is left unanswered. open: anything else, such as a person thinking or the agent about to reply.',
+                  'mailbox: only a voicemail greeting, a recording or an automatic announcement answered, and no person spoke. over: the agent said goodbye, and no question or request is left unanswered. stalled: the caller just acknowledged an answer and needs the agent to guide the next step. Exclude a goodbye, a pause to think, a request to wait, a pending lookup, or an unanswered question from the agent. open: anything else.',
               },
               summary: {
                 type: 'string',

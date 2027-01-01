@@ -38,9 +38,10 @@ const parameters: CustomerSession['tools'][number]['parameters'] = {
   additionalProperties: false,
 };
 
-function fixture(started = true) {
+function fixture(started = true, backendInstructions?: string) {
   const session: CustomerSession = {
     instructions: 'Answer customer questions.',
+    ...(backendInstructions && { backendInstructions }),
     opening: { greeting: 'Hello.' },
     tools: [
       { name: 'book', description: 'Book a visit', effect: 'write', parameters },
@@ -165,6 +166,16 @@ it('asks for an action once its response is complete, and then returns the resul
   ]);
   model.results([{ id: 'c1', result: { outcome: 'done' } }]);
   expect(sent).toEqual([
+    {
+      type: 'session.thinking.append',
+      delegation_id: null,
+      content: expect.stringContaining('book request is PENDING'),
+    },
+    {
+      type: 'session.thinking.append',
+      delegation_id: null,
+      content: expect.stringContaining('book tool returned done'),
+    },
     {
       type: 'response.item.create',
       item: { type: 'function_call_output', call_id: 'c1', output: '{"outcome":"done"}' },
@@ -419,3 +430,44 @@ it('gives the backend OpenAI’s own web search instead of a function', () => {
     },
   });
 });
+
+it('keeps tool procedures off the live prompt and speech style out of the executor', () => {
+  const { start } = fixture(true, 'Updates include only new details.');
+  const { session } = start as unknown as {
+    session: { instructions: string; delegation: { responses: { instructions: string } } };
+  };
+  const backend = session.delegation.responses;
+  expect(backend).toMatchObject({ reasoning: { effort: 'low' }, parallel_tool_calls: false });
+  expect(backend.instructions).toContain('Updates include only new details.');
+  expect(backend.instructions).not.toContain('Answer customer questions.');
+  expect(session.instructions).not.toContain('Updates include only new details.');
+  expect(session.instructions).toContain('Keep listening and answering independent questions');
+});
+
+it.each(['refused', 'unknown'] as const)(
+  'redirects an unconfirmed write (%s) without exposing input or replaying it',
+  (outcome) => {
+    const { model, sent, receive } = fixture();
+    const item = {
+      type: 'function_call',
+      call_id: 'c2',
+      name: 'note',
+      arguments: '{"detail":"private"}',
+    };
+    receive({
+      type: 'response.event',
+      delegation_id: 'd',
+      event: { type: 'response.output_item.done', item },
+    });
+    receive({ type: 'response.event', delegation_id: 'd', event: { type: 'response.completed' } });
+    model.results([{ id: 'c2', result: { outcome } }]);
+    expect(sent.map((e) => e.type)).toEqual([
+      'session.thinking.append',
+      'session.thinking.append',
+      'response.item.create',
+      'response.create',
+    ]);
+    expect(sent[1]?.content).toContain(outcome);
+    expect(JSON.stringify(sent)).not.toContain('private');
+  },
+);

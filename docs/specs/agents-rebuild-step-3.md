@@ -101,6 +101,9 @@ channels: {
 - `phone.instructions` is separate from the agent's instructions, which are
   written for the text loop and can be far too long for speech. Saving fails
   when they leave no room for a brief (`prompt-budget.ts`).
+- Optional `phone.toolInstructions` replaces the speaking prompt for the tool
+  backend. Include all action rules and privacy checks. Both models receive
+  the same caller context. Existing versions share their phone instructions.
 - `phone.tools` names built-in reads and writes, extension tools and the
   agent's own functions. Tools that send, call or manage the assignment are
   refused there, and so is a `codeOnly` entry.
@@ -294,6 +297,11 @@ reads the chat without waiting for this. An agent's sends skip the event that
 ## 6. Calls
 
 ### 6.1 What the speaker starts with
+
+The speaker answers independent questions during tool work. It groups routine
+updates and confirms successful work once. Each handoff records its start,
+action times, completion and the next voiced audio frame when available.
+That frame can be unrelated to the result and does not prove playback.
 
 Fixed voice rules, `phone.instructions`, and:
 
