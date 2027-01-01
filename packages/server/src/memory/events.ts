@@ -442,12 +442,18 @@ export async function settleSourceLinks(
     row.added_as === 'about' && row.record_id ? (targets.get(row.record_id)?.id ?? []) : [],
   );
   if (!participants.length && !about.length) return;
+  // A record someone named for a participant outranks the source's match.
+  const named = participants.flatMap((row) => (row.record_id && row.handle ? row.id : []));
+  await tx`delete from event_links n using event_links p
+    where n.workspace_id = ${workspaceId} and n.event_id = ${eventId} and n.link = 'participant'
+      and p.workspace_id = ${workspaceId} and p.id = any(${named}::uuid[])
+      and n.handle = p.handle and n.role is not distinct from p.role
+      and n.record_id is distinct from p.record_id`;
   await addLinks(tx, workspaceId, schema, eventId, await loadLinks(tx, workspaceId, eventId), {
     participants: asParticipants(participants),
     about,
   });
-  // The source may send the same links now. They stay added here as well.
-  await keepAddedAbout(tx, eventId, about);
+  // The source may send the same ones now. They stay added here as well.
   await tx`update event_links n set added_as = 'participant' from event_links p
     where n.workspace_id = ${workspaceId} and n.event_id = ${eventId} and n.link = 'participant'
       and p.workspace_id = ${workspaceId} and p.event_id = ${previous ?? null}

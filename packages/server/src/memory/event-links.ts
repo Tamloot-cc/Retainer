@@ -554,6 +554,7 @@ export async function addLinks(
   const errors: { index: number; recordId: string; message: string }[] = [];
   let toEvent = false;
   const newAbout: string[] = [];
+  const already: string[] = [];
   input.about.forEach((id, index) => {
     if (id === eventId) {
       toEvent = true;
@@ -565,7 +566,10 @@ export async function addLinks(
       errors.push({ index, recordId: id, message: 'no record with this ID' });
       return;
     }
-    if (linked.has(record.id)) return;
+    if (linked.has(record.id)) {
+      already.push(record.id);
+      return;
+    }
     if (record.isEvent) {
       toEvent = true;
       errors.push({
@@ -593,6 +597,7 @@ export async function addLinks(
   if (errors.length > 0) {
     throw new AppError(422, 'invalid_about', 'some about records cannot be used', { errors });
   }
+  await keepAddedAbout(tx, eventId, already);
 
   let position = Math.max(-1, ...stored.map((r) => r.position)) + 1;
   const inserts = [

@@ -612,6 +612,51 @@ describe('managed source evidence with real RLS Postgres', () => {
     });
   });
 
+  it('keeps an about record the source had too, and the record named for a participant', async () => {
+    const h = await setup(),
+      source = await h.item();
+    const person = async (first: string, emails?: string) => {
+      const made = await h.app.request('/v1/objects/person/records', {
+        key: h.keys.admin,
+        body: { values: { name: { first, last: 'Stone' }, ...(emails && { emails }) } },
+      });
+      expect(made.status, JSON.stringify(made.body)).toBe(201);
+      return made.body.id as string;
+    };
+    const guest = await person('Robin', 'robin@example.test');
+    const assistant = await person('Kim');
+    await person('Alex', 'office@example.test');
+    let current = (
+      await h.sync(source.key, source.itemId, '1', null, {
+        ...h.event('First', [{ email: 'robin@example.test' }]),
+      })
+    ).body;
+    const response = await h.app.request(`/v1/events/${current.eventId}/links`, {
+      key: h.keys.admin,
+      body: {
+        about: [guest],
+        participants: [{ handle: 'office@example.test', recordId: assistant }],
+      },
+    });
+    expect(response.status, JSON.stringify(response.body)).toBe(200);
+    // The source invites the same address, which is Alex's, and drops the guest.
+    for (const [revision, event] of [
+      ['2', h.event('Office', [{ email: 'office@example.test' }])],
+      ['3', h.event('Nobody')],
+    ] as const) {
+      const next = await h.sync(source.key, source.itemId, revision, current.revisionId, event);
+      expect(next.status, JSON.stringify(next.body)).toBe(200);
+      current = next.body;
+      expect(
+        await db.owner`select link,handle,record_id from event_links
+          where event_id=${current.eventId} order by link`,
+      ).toEqual([
+        { link: 'about', handle: null, record_id: guest },
+        { link: 'participant', handle: 'office@example.test', record_id: assistant },
+      ]);
+    }
+  });
+
   it('keeps an about record added here through an attendance, a merge and their end', async () => {
     const h = await setup(),
       source = await h.item();
