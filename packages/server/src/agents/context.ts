@@ -6,6 +6,7 @@ import {
   type ConversationSummary,
   type CustomerFinish,
   cutText,
+  type RecordReference,
 } from '@retainer/shared';
 import { isUuid } from '../db/ids.js';
 import type { Tx } from '../db/tx.js';
@@ -320,9 +321,9 @@ const triggered = (payload: Record<string, unknown>) =>
 
 /** Which records have the number an event is from. */
 function known(payload: Record<string, unknown>) {
-  const records = (payload.records ?? []) as { id: string; label: string | null }[];
+  const records = (payload.records ?? []) as Partial<RecordReference>[];
   return records.length
-    ? `, the number of ${records.map((r) => `${r.label ?? 'a record'} (${r.id})`).join(' and ')}`
+    ? `, the number of ${records.map((r) => `${r.label ?? 'a record'} (${r.object ? `${r.object} ` : ''}${r.id})`).join(' and ')}`
     : ', a number no record has';
 }
 

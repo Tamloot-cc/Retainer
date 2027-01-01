@@ -161,8 +161,9 @@ names and inputs, plus a step name in front:
 | each listed extension tool                           | its own | On the bound account                  |
 | `model`                                              | read   | The request `retainer.model` takes in Jobs. Its cost counts in the assignment's `modelUsd` |
 
-Also `ctx.assignment` (`id`, `goal`, `about`, `notes`), `ctx.now` and
-`ctx.timeZone`, which are values and not steps. They are saved with the call
+Also `ctx.assignment` (`id`, `goal`, `about`, `notes`, and `contacts`: the
+number of each person it talks to, with the records that have it), `ctx.now`
+and `ctx.timeZone`, which are values and not steps. They are saved with the call
 when it first starts, so a second attempt sees the same ones.
 
 A step goes through the same decision code as the model's call of that tool

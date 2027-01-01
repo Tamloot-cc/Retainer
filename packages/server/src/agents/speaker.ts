@@ -7,7 +7,8 @@ import {
 } from '@retainer/shared';
 import type { Tx } from '../db/tx.js';
 import { memberNamesForCustomers } from '../records/members.js';
-import { getSchema } from '../schema/compiled.js';
+import { firstMatches } from '../records/phone-matches.js';
+import { type CompiledObject, getSchema } from '../schema/compiled.js';
 import { joined } from '../voice-agent-runtime/prompt.js';
 import {
   fitOutboundBrief,
@@ -42,7 +43,7 @@ const OUTGOING = [
 ].join('\n');
 
 const INCOMING =
-  'This person called you. A phone number alone does not prove who is speaking, so do not read details out unasked. If you were told nothing about the person, you do not know them: ask who they are and what they need.';
+  'This person called you. A phone number alone does not prove who is speaking, so do not read details out unasked. If you were told nothing about the person, you do not know them: ask who they are and what they need. If several records have their number, they can be people who share it, or work that keeps it: decide from what they say which one it is.';
 
 /** No tool of an agent may have this name on the phone. */
 export const VOICEMAIL_TOOL = 'voicemail';
@@ -167,8 +168,14 @@ export async function leavesRoomForBrief(phone: AgentPhone) {
 
 const VALUE_MAX = 500;
 const VALUES_MAX = 60;
+/** Records of one number the voice is told of. It is told how many more there are. */
+const RECORDS_MAX = 30;
 
-/** The key values of the one record that has this number. Nothing when none or several do. */
+/**
+ * Every record that has this number, then their key values. Several can: people
+ * who share it, and a task that keeps it to call back. Which one matters is for
+ * the agent to decide, so this does not choose. The `about` record goes first.
+ */
 async function personValues(
   tx: Tx,
   workspaceId: string,
@@ -177,16 +184,55 @@ async function personValues(
   timeZone: string,
 ) {
   const { records } = await personTargets(tx, workspaceId, person);
-  const known = records.length === 1 ? records[0] : records.find(({ id }) => id === focus);
-  if (!known) return [];
+  if (!records.length) return [];
   const schema = await getSchema(tx, workspaceId);
-  const [row] = await tx<{ type: string; label: string | null; data: Record<string, unknown> }[]>`
-    select object_type_id as type,label,data from records where workspace_id=${workspaceId}
-      and id=${known.id} and deleted_at is null`;
-  const object = row && schema.objectsById.get(row.type);
-  if (!row || !object) return [];
-  const names = await memberNamesForCustomers(tx, object.activeFields, [row.data]);
-  const values = object.activeFields
+  const first = firstMatches(
+    records.toSorted((a, b) => Number(b.id === focus) - Number(a.id === focus)),
+    RECORDS_MAX,
+  );
+  const rows = await tx<KnownRow[]>`
+    select id,object_type_id as type,label,data from records where workspace_id=${workspaceId}
+      and id=any(${first.map(({ id }) => id)}::uuid[]) and deleted_at is null`;
+  const values = new Map<string, string[]>();
+  for (const type of new Set(rows.map((row) => row.type))) {
+    const object = schema.objectsById.get(type);
+    if (!object) continue;
+    const same = rows.filter((row) => row.type === type);
+    // Names are read once for each type: a caller is waiting for an answer.
+    const names = await memberNamesForCustomers(
+      tx,
+      object.activeFields,
+      same.map(({ data }) => data),
+    );
+    for (const row of same) values.set(row.id, keyValues(row, object, names, timeZone));
+  }
+  const more = records.length - first.length;
+  return [
+    ...first.map(({ id, object, label }) => ({
+      [schema.objectsByName.get(object)?.state.labelSingular ?? object]: label ?? 'no name',
+      id,
+    })),
+    ...(more ? [{ otherRecordsWithThisNumber: more }] : []),
+    ...first.flatMap(({ id }) =>
+      (values.get(id) ?? []).map((value) => (first.length > 1 ? { of: id, value } : { value })),
+    ),
+  ];
+}
+
+type KnownRow = {
+  id: string;
+  type: string;
+  label: string | null;
+  data: Record<string, unknown>;
+};
+
+function keyValues(
+  row: KnownRow,
+  object: CompiledObject,
+  names: Awaited<ReturnType<typeof memberNamesForCustomers>>,
+  timeZone: string,
+) {
+  return object.activeFields
     .flatMap((field) => {
       // Other records and files are IDs here, which say nothing to a speaker.
       if (field.type === 'relation' || field.type === 'files') return [];
@@ -202,10 +248,6 @@ async function personValues(
       return [`${field.label}: ${cutText(text, VALUE_MAX)}`];
     })
     .slice(0, VALUES_MAX);
-  return [
-    { [object.state.labelSingular]: row.label ?? 'no name', id: known.id },
-    ...values.map((value) => ({ value })),
-  ];
 }
 
 /**

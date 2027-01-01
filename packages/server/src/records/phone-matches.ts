@@ -71,6 +71,23 @@ export async function matchPeople(
   return people;
 }
 
+/**
+ * The first records to tell an agent of when a number is on many: one of each
+ * type in turn, so that a hundred tasks never hide the one person.
+ */
+export function firstMatches(records: readonly RecordReference[], max: number): RecordReference[] {
+  const seen = new Map<string, number>();
+  return records
+    .map((record) => {
+      const turn = seen.get(record.object) ?? 0;
+      seen.set(record.object, turn + 1);
+      return { record, turn };
+    })
+    .toSorted((a, b) => a.turn - b.turn)
+    .slice(0, max)
+    .map(({ record }) => record);
+}
+
 /** Refuses an object no chat can match, rather than listing nothing. */
 export function requirePhoneObject(schema: CompiledSchema, name: string): void {
   const objects = phoneObjects(schema);

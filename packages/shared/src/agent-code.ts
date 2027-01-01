@@ -112,6 +112,19 @@ export const agentFunctionInputsSchema = z.strictObject({
     goal: z.string(),
     about: z.uuid().nullable(),
     notes: z.string(),
+    /** Who its conversations are with. A call saved before this existed has none. */
+    contacts: z
+      .array(
+        z.strictObject({
+          channel: z.enum(['whatsapp', 'phone']),
+          number: z.string(),
+          records: z.array(
+            z.strictObject({ id: z.uuid(), object: z.string(), label: z.string().nullable() }),
+          ),
+          total: z.number().int(),
+        }),
+      )
+      .default([]),
   }),
 });
 export type AgentFunctionInputs = z.infer<typeof agentFunctionInputsSchema>;
@@ -338,7 +351,9 @@ export function agentCodeDeclarations(tools: readonly AgentCodeTool[]): string {
     });
   return `${SHARED_TYPES}
 type Ctx = {
-  readonly assignment: { readonly id: string; readonly goal: string; readonly about: string | null; readonly notes: string };
+  readonly assignment: { readonly id: string; readonly goal: string; readonly about: string | null; readonly notes: string;
+    /** Who its WhatsApp chats and phone calls are with: their number, and the records of any type that have it. At most 100 of them, some of every type: total says how many there are. A number alone does not prove who is there. */
+    readonly contacts: readonly { readonly channel: 'whatsapp' | 'phone'; readonly number: string; readonly records: readonly { readonly id: string; readonly object: string; readonly label: string | null }[]; readonly total: number }[] };
   /** When this call first started. It is the same on every attempt. */
   readonly now: string;
   readonly timeZone: string;
