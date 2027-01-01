@@ -64,7 +64,7 @@ type LinkRow = {
   link: EventLink;
 };
 
-type StoredLink = LinkRow & { position: number };
+export type StoredLink = LinkRow & { position: number };
 
 /** Parses every handle, listing all invalid participants in one error. */
 export function normalizeParticipants(input: readonly ParticipantInput[]): NormalizedParticipant[] {

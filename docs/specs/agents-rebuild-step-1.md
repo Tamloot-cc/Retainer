@@ -368,7 +368,7 @@ An agent's definition lists tool names. Step 1 offers:
 | Tool                | Does                                                    | Effect class |
 | ------------------- | ------------------------------------------------------- | ------------ |
 | `search`, `query_records`, `get_context`, `get_timeline` | Read the workspace, as the MCP tools of the same names | read |
-| `describe_schema`   | The fields, value formats and options of the record types named in `objects`. Every agent has it, listed or not | read |
+| `describe_schema`   | The fields, value formats and options of the record types named in `objects`. Every agent has it, listed or not; a phone call only when `channels.phone.tools` names it | read |
 | `upsert_record`, `remember`, `log_event`, `link_event` | Write, each with an undo, with the agent as the actor | write   |
 | `email_send`        | Start a thread from the agent's account                 | send         |
 | `email_reply`       | Reply in a thread the assignment owns                   | send         |

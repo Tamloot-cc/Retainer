@@ -661,10 +661,8 @@ describe('describe_schema, list_templates and apply_template', () => {
       'person',
       'task',
     ]);
-    const repeated = await t.request('/v1/schema?objects=person&objects=task', {
-      key: salesAgentKey,
-    });
-    expect(repeated.body.objects).toHaveLength(2);
+    const plural = await agent.call('describe_schema', { objects: ['people'] });
+    expect(plural.body.objects).toEqual(one.body.objects);
     // A misspelled filter is refused, not answered with everything.
     expect((await t.request('/v1/schema?object=person', { key: salesAgentKey })).status).toBe(400);
     const unknown = await agent.call('describe_schema', { objects: ['persn'] });

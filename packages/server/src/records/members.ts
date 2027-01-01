@@ -373,19 +373,24 @@ async function formerHolders(tx: Tx, schema: CompiledSchema, object?: CompiledOb
 /**
  * `members` in `describe_schema` (§11): who a member field can hold, when a
  * visible object has one. Cut at a page; `list_members` finds the others.
- * `person` marks the reader, as this read's transaction isn't theirs.
+ * `person` marks the reader, as this read's transaction isn't theirs. With
+ * `objects`, only those count.
  */
 export async function describeMembers(
   tx: Tx,
   schema: CompiledSchema,
   options: { emails: boolean; person: string | undefined },
+  objects?: ReadonlySet<string | undefined>,
 ): Promise<{ members?: WorkspaceMember[]; membersTruncated?: true }> {
-  const fixed = [...schema.objectsByName.values()].flatMap(({ state }) =>
-    state.calendar?.blocks && 'member' in state.calendar.blocks
-      ? [state.calendar.blocks.member]
-      : [],
-  );
-  if (memberFields(schema).length === 0 && !fixed.length) return {};
+  const shown = (object: CompiledObject) => !objects || objects.has(object.name);
+  const fixed = [...schema.objectsByName.values()]
+    .filter(shown)
+    .flatMap(({ state }) =>
+      state.calendar?.blocks && 'member' in state.calendar.blocks
+        ? [state.calendar.blocks.member]
+        : [],
+    );
+  if (!memberFields(schema).some(({ object }) => shown(object)) && !fixed.length) return {};
   const { members, nextCursor } = await listMembers(tx, schema, {}, options);
   const extra = await memberReferences(
     tx,

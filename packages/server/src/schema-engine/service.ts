@@ -8,7 +8,7 @@ import { notFound } from '../errors.js';
 import { admitCaller } from '../extension-runtime/admission.js';
 import { readOnlyFieldsFor } from '../extension-runtime/owned-fields.js';
 import { describeMembers } from '../records/members.js';
-import { getSchema } from '../schema/compiled.js';
+import { getSchema, objectNamed } from '../schema/compiled.js';
 import { presentWorkspaceBindings, readWorkspaceBindings } from '../schema/workspace-bindings.js';
 import { readTrust, trustConnection } from '../trust.js';
 import { BUILT_INS, memoryBuiltIn } from './built-ins.js';
@@ -39,25 +39,21 @@ export async function describeSchema(
       readOnlyFieldsFor(tx, caller),
       readWorkspaceBindings(tx, workspaceId),
     ]);
-    const unknown = names?.filter((name) => !schema.objectsByName.has(name)) ?? [];
+    const unknown = names?.filter((name) => !objectNamed(schema, name)) ?? [];
     if (unknown.length)
       throw notFound(`object ${unknown.map((name) => `"${name}"`).join(', ')}`, {
         objects: [...schema.objectsByName.keys()],
       });
+    const wanted = names && new Set(names.map((name) => objectNamed(schema, name)?.name));
     const objects = presentSchema(schema, readOnly).filter(
-      ({ nameSingular }) => !names || names.includes(nameSingular),
+      ({ nameSingular }) => !wanted || wanted.has(nameSingular),
     );
-    const holdMembers = objects.some(
-      ({ fields, calendar }) =>
-        fields.some(({ type }) => type === 'member') ||
-        (calendar?.blocks && 'member' in calendar.blocks),
+    const members = await describeMembers(
+      tx,
+      schema,
+      { emails: seesMemberEmails(caller), person: readPerson(caller)?.id },
+      wanted,
     );
-    const members = holdMembers
-      ? await describeMembers(tx, schema, {
-          emails: seesMemberEmails(caller),
-          person: readPerson(caller)?.id,
-        })
-      : {};
     const connection = trustConnection(caller);
     // Reading trust locks its row, which a read-only (maintenance) database refuses.
     const [mode] = connection
@@ -66,6 +62,8 @@ export async function describeSchema(
       : [];
     const trust = connection && !mode?.readonly ? await readTrust(tx, connection) : undefined;
     return {
+      // What was asked for comes first: a reader may cut a long answer.
+      ...(names && { objects }),
       ...(connection &&
         !mode?.readonly && {
           canActForYourPerson: trust

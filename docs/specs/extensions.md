@@ -1167,7 +1167,8 @@ People and agents can link the current revision to records, as any event. Import
 carries those links to the next revision: every `about` record, participants with
 a role or without a handle, which no source sends, and the record of a participant
 the source still lists. A link to a superseded revision is refused with
-`source_superseded` and the current event's ID.
+`source_superseded` and the current event's ID. A person can remove a link; a
+participant the source still lists comes back with its next revision.
 Map source identity to `(registration, stable provider account, external ID)`
 or `(registration, reviewed provider-wide namespace, external ID)` for a
 global-resource provider; keep it across reinstall. This is a deliberate change from the proposal's promise

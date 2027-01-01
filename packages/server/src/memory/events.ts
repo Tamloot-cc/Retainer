@@ -50,6 +50,7 @@ import {
   lockLinkTargets,
   normalizeParticipants,
   presentLinks,
+  type StoredLink,
 } from './event-links.js';
 
 /**
@@ -385,11 +386,11 @@ async function lockEvent(
 }
 
 /**
- * Keeps the links people and agents added when an import replaces an event.
- * The source decides who of its own took part: a participant it no longer
- * lists is not carried. Its participants have a handle and no role, so one
- * with a role or without a handle was added here. The importer calls this
- * with both events locked.
+ * Keeps an event's links when an import replaces it: every `about` record, and
+ * the participants people and agents added or matched. The source decides who
+ * of its own took part, so one it no longer lists is left behind. Its
+ * participants have a handle and no role; any other was added here. The
+ * importer calls this with both events locked.
  */
 export async function carryEventLinks(
   tx: Tx,
@@ -398,36 +399,36 @@ export async function carryEventLinks(
   next: string,
 ): Promise<void> {
   const { workspaceId, schema } = context;
-  const old = (await loadLinks(tx, workspaceId, previous)).filter((row) => row.record_id);
-  if (!old.length) return;
   const stored = await loadLinks(tx, workspaceId, next);
   const listed = new Set(stored.flatMap(({ handle }) => handle ?? []));
+  const same = (a: StoredLink, b: StoredLink) =>
+    a.link === b.link && a.handle === b.handle && a.role === b.role && a.record_id === b.record_id;
+  const missing = (await loadLinks(tx, workspaceId, previous)).flatMap((row) =>
+    row.record_id &&
+    (row.link === 'about' || row.role || !row.handle || listed.has(row.handle)) &&
+    !stored.some((other) => same(row, other))
+      ? [{ ...row, recordId: row.record_id }]
+      : [],
+  );
+  if (!missing.length) return;
   const targets = await lockLinkTargets(
     tx,
     workspaceId,
     schema,
-    old.flatMap(({ record_id }) => record_id ?? []),
+    missing.map(({ recordId }) => recordId),
   );
-  // A record deleted since is left behind: it must not stop the import.
-  const kept = old.filter(({ record_id }) => {
-    const target = targets.get(record_id ?? '');
-    return target && !target.deleted && !target.isEvent;
-  });
+  const participants: AddLinksInput['participants'] = [];
+  const about: string[] = [];
+  for (const { link, handle, role, recordId } of missing) {
+    const target = targets.get(recordId);
+    // A record deleted since must not stop the import.
+    if (!target || target.deleted || target.isEvent) continue;
+    if (link === 'about') about.push(recordId);
+    else participants.push({ recordId, ...(handle && { handle }), ...(role && { role }) });
+  }
   await addLinks(tx, workspaceId, schema, next, stored, {
-    participants: normalizeParticipants(
-      kept.flatMap(({ link, handle, role, record_id }) =>
-        link === 'participant' && (role || !handle || listed.has(handle))
-          ? [
-              {
-                ...(handle && { handle }),
-                ...(role && { role }),
-                ...(record_id && { recordId: record_id }),
-              },
-            ]
-          : [],
-      ),
-    ),
-    about: kept.flatMap(({ link, record_id }) => (link === 'about' && record_id ? record_id : [])),
+    participants: normalizeParticipants(participants),
+    about,
     resolveHandles: false,
   });
 }

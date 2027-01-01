@@ -61,7 +61,7 @@ export function systemPrompt(
   definition: AgentDefinition,
   tools: AgentRunTool[],
   /** The API names of the workspace's record types. They change only with its schema. */
-  recordTypes: readonly string[] = [],
+  recordTypes: readonly string[],
 ) {
   return [
     `You are ${name}, an agent working in a Retainer workspace.`,

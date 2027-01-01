@@ -475,12 +475,15 @@ export class AgentRuntime {
       const { host } = this.options;
       const caller = await this.caller(lease, undefined, { name, definition });
       const said = manifest?.context ? await this.contextText(run) : undefined;
-      const extensions = await this.tx(lease, (tx) => this.listed(tx, lease, definition));
-      const tools = await toolList(host, caller, definition, !!mail, { manifest, extensions });
-      const recordTypes = await this.tx(lease, async (tx) => {
+      const { extensions, recordTypes } = await this.tx(lease, async (tx) => {
         await lockSchemaShared(tx, lease.workspaceId);
-        return [...(await getSchema(tx, lease.workspaceId)).objectsByName.keys()];
+        const schema = await getSchema(tx, lease.workspaceId);
+        return {
+          extensions: await this.listed(tx, lease, definition),
+          recordTypes: [...schema.objectsByName.keys()],
+        };
       });
+      const tools = await toolList(host, caller, definition, !!mail, { manifest, extensions });
       const deliveries = await run.events();
       // Taken before the records are read: a later change is newer than what the model saw.
       const position = await this.tx(lease, (tx) => feedPosition(tx, lease.workspaceId));

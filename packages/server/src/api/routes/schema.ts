@@ -28,12 +28,13 @@ function statusFor(result: SchemaChangeResult): 200 | 202 | 409 {
   return 200;
 }
 
+const schemaQuery = z.strictObject({ objects: z.string().optional() });
+
 export function schemaRoutes(app: Hono<AppEnv>, sql: Sql) {
   /** describe_schema: the workspace and its objects and fields (5), or those of `objects`. */
   app.get('/schema', requireScope('read'), async (c) => {
-    readQuery(c, z.strictObject({ objects: z.string().optional() }));
-    const objects = c.req.queries('objects')?.flatMap((names) => names.split(','));
-    return c.json(await describeSchema(sql, c.get('caller'), { objects }));
+    const { objects } = readQuery(c, schemaQuery);
+    return c.json(await describeSchema(sql, c.get('caller'), { objects: objects?.split(',') }));
   });
 
   app.post('/schema/changes', requireScope('schema:write'), async (c) => {

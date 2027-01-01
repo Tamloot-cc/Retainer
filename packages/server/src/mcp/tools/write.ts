@@ -15,7 +15,6 @@ import {
   upsertRecordsInput,
   writeRecord,
 } from '../../http/record-upserts.js';
-import { zodError } from '../../http/request.js';
 import {
   addLinksInputSchema,
   MAX_PARTICIPANTS,
@@ -29,7 +28,7 @@ import { nameEventSpeakers } from '../../recordings/service.js';
 import { decideAssertion, dismissSuggestion } from '../../records/service.js';
 import { requestSchemaChange, schemaChangeRequestSchema } from '../../schema-engine/service.js';
 import { correctSourceEvent } from '../../sources/corrections.js';
-import { run } from '../shared.js';
+import { parsed, run } from '../shared.js';
 
 const syncedEventsReadOnly =
   'Synced events are read-only here. Ask a workspace admin to use Correct synced event in the web app ' +
@@ -309,11 +308,9 @@ export function registerWriteTools(server: McpServer, sql: Sql, caller: Caller):
       },
     },
     ({ event, ...input }) =>
-      run(caller, 'write', async () => {
-        const links = addLinksInputSchema.safeParse(input);
-        if (!links.success) throw zodError(links.error);
-        return addEventLinksFor(sql, caller, event, links.data);
-      }),
+      run(caller, 'write', async () =>
+        addEventLinksFor(sql, caller, event, parsed(addLinksInputSchema.safeParse(input))),
+      ),
   );
 
   server.registerTool(
