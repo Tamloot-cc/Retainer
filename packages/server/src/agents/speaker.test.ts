@@ -33,3 +33,17 @@ it.each([true, false])('shortens long tool descriptions to fit, outgoing %s', as
   expect(session.tools).toHaveLength(tools.length + Number(outgoing));
   expect(session.instructions).toContain(outgoing ? 'Offer Tuesday.' : 'They are calling from');
 });
+
+it.each([true, false])(
+  'keeps identity rules for a separate executor, outgoing %s',
+  async (outgoing) => {
+    const call = spoken(outgoing);
+    const session = await speakerSession({
+      ...call,
+      phone: { ...phone, toolInstructions: 'Do the work.' },
+    });
+    expect(session.backendInstructions).toContain(
+      outgoing ? 'Verify the intended person' : 'A phone number alone does not prove',
+    );
+  },
+);

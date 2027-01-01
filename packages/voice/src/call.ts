@@ -43,7 +43,7 @@ export type ActionRun = { name: string; input: object; result: CustomerActionRes
 
 export type CallReview = {
   /** `mailbox` when only a recording answered, `over` when nothing is left to say. */
-  state: 'open' | 'over' | 'mailbox';
+  state: 'open' | 'stalled' | 'over' | 'mailbox';
   summary: string;
   inputTokens: number;
   outputTokens: number;
@@ -90,6 +90,11 @@ export type CallRecording = {
 export const EARLY_FRAMES = 500;
 /** After a pause this long, a review decides whether the call is finished. */
 const IDLE_MS = 3000;
+// A lost completion event must not keep a quiet call open until its hard deadline.
+const DELEGATION_QUIET_MS = 20_000;
+/** Whether a tool changes or sends something, so its outcome must not be assumed. */
+export const hasSideEffect = (tools: CustomerSession['tools'], name: string) =>
+  tools.some((t) => t.name === name && (t.effect === 'write' || t.effect === 'send'));
 /** People answer a call with a word or two. A first line this long may be a mailbox. */
 const LONG_HELLO_MS = 2500;
 /** A pause this long starts a new line of the transcript. */
@@ -208,6 +213,10 @@ export async function openCustomerCall({
   let wasLost = false;
   let running = 0;
   let activity = 0;
+  let guided = false;
+  const pending = new Map<string, number>();
+  const waitingMs = () => Math.max(0, ...pending.values()) - Date.now();
+  const awaitingAudio = new Set<HandOff>();
   let firstWords: number | undefined;
   let longHello = false;
   let loudMs = 0;
@@ -279,7 +288,7 @@ export async function openCustomerCall({
     return true;
   };
   /** Agents can say goodbye and not hang up, or miss that a mailbox answered. */
-  const hangUpIfOver = async () => {
+  const hangUpIfOver = async (result?: HandOff) => {
     const turn = activity;
     let words = customerWords();
     let state = (await review())?.state;
@@ -290,10 +299,29 @@ export async function openCustomerCall({
     }
     if (closed || ending || running) return;
     const mailbox = state === 'mailbox' && outbound;
-    if (!mailbox && (state !== 'over' || activity !== turn)) return;
-    // Speech reaches the transcript about a second after it is heard.
-    if (speechPending()) active();
-    else void finish(mailbox ? 'voicemail' : undefined);
+    if (!mailbox && (activity !== turn || waitingMs() > 0)) return;
+    if (mailbox || state === 'over') {
+      // Speech reaches the transcript about a second after it is heard.
+      if (speechPending()) active();
+      else void finish(mailbox ? 'voicemail' : undefined);
+      return;
+    }
+    if (!state || !spoke || guided || speechPending()) return;
+    // The backend can supply text without the caller hearing anything.
+    const action =
+      result &&
+      trace.findLast((e): e is TracedAction => e.type === 'action' && e.handoff === result.id);
+    if (action && hasSideEffect(session.tools, action.name)) {
+      guided = true;
+      live.say(
+        `The last tool returned ${action.outcome}. If the caller is waiting for an answer, give only the verified result now. Respect privacy and any instruction to stay silent. Never repeat the action or infer what changed.`,
+      );
+    } else if (state === 'stalled') {
+      guided = true;
+      live.say(
+        'The caller paused after acknowledging you. Offer one useful next step briefly. Do not repeat a question, run a tool, or assume consent.',
+      );
+    }
   };
   const customerWords = () =>
     transcript
@@ -395,15 +423,17 @@ export async function openCustomerCall({
     hangUpAfter(goodbyeMs);
   };
   /** Someone spoke or an action ended: the line is not quiet. */
-  const active = () => {
+  const active = (silentResult?: HandOff) => {
     activity++;
     clearTimeout(silence);
     clearTimeout(idle);
     if (ending || closed || running) return;
-    if (heard) idle = setTimeout(() => void hangUpIfOver(), IDLE_MS);
+    const wait = waitingMs();
+    if (heard) idle = setTimeout(() => void hangUpIfOver(silentResult), Math.max(IDLE_MS, wait));
     silence = setTimeout(
-      () => (speaking() ? active() : end('The line has been quiet. Say one short goodbye now.')),
-      session.limits.silenceSeconds * 1000,
+      () =>
+        speechPending() ? active() : end('The line has been quiet. Say one short goodbye now.'),
+      Math.max(session.limits.silenceSeconds * 1000, wait),
     );
   };
 
@@ -501,7 +531,15 @@ export async function openCustomerCall({
     }
     entry.state = state;
     entry.endedAt = state === 'open' ? undefined : now();
+    if (state === 'open') {
+      pending.set(id, Date.now() + DELEGATION_QUIET_MS);
+      awaitingAudio.delete(entry);
+    } else {
+      pending.delete(id);
+      if (state === 'completed') awaitingAudio.add(entry);
+    }
     if (text) entry.text += `${text}\n`;
+    if (!closed && startedAt) active(state === 'open' ? undefined : entry);
   };
 
   const event = (event: VoiceEvent) => {
@@ -542,6 +580,8 @@ export async function openCustomerCall({
         transport.play(event.pcm);
         recording?.output(event.pcm);
         if (!voiced(event.pcm)) break;
+        for (const handoff of awaitingAudio) handoff.nextAudioAt = now();
+        awaitingAudio.clear();
         spoke = true;
         clearTimeout(greetingTimeout);
         clearTimeout(opening);
@@ -551,6 +591,7 @@ export async function openCustomerCall({
       case 'transcript':
         if (event.role === 'customer') {
           // The model answers by itself, or stays silent through a mailbox's greeting.
+          guided = false;
           clearTimeout(opening);
           firstWords ??= event.startMs;
           if (outbound && !spoke && !longHello && event.endMs - firstWords > LONG_HELLO_MS) {

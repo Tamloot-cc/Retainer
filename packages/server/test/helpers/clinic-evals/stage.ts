@@ -342,7 +342,7 @@ export async function openStage(db: TestDatabase, clock: Clock, name: string) {
           store: false,
           reasoning: { effort: 'low' },
           include: ['reasoning.encrypted_content'],
-          instructions: `${liveInstructions(session)}\n\nAnswer with the words you say. To delegate an action, call its tool. In an action, write a date as YYYY-MM-DD, and a date with a time as ISO 8601 with its UTC offset.`,
+          instructions: `${[liveInstructions(session), session.backendInstructions].filter(Boolean).join('\n\n')}\n\nAnswer with the words you say. To delegate an action, call its tool. In an action, write a date as YYYY-MM-DD, and a date with a time as ISO 8601 with its UTC offset.`,
           tools: session.tools.map(({ name: tool, description, parameters }) => ({
             type: 'function',
             name: tool,

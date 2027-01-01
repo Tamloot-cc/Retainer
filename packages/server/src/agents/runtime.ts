@@ -816,6 +816,7 @@ export class AgentRuntime {
     return spokenTools(
       await toolList(this.options.host, caller, definition, false, { manifest, extensions }),
       allowed,
+      extensions,
     );
   }
 

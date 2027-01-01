@@ -934,3 +934,116 @@ it('refuses malformed arguments without ending the call', async () => {
   ]);
   await call?.stop();
 });
+
+it('keeps listening while a note saves and records the first audio after the backend reply', async () => {
+  const { api, event, words, act, speak, call, model, finished, transport } = await fixture({
+    silenceSeconds: 4,
+    actionMs: 8000,
+  });
+  await speak();
+  await words('customer', 'בבקרים', 0, 300);
+  await event({ type: 'handoff', id: 'note', state: 'open' });
+  await vi.advanceTimersByTimeAsync(4500);
+  expect(model.say).toHaveBeenCalledTimes(1);
+  api.action.mockImplementationOnce(
+    () => new Promise((resolve) => setTimeout(() => resolve({ outcome: 'done' }), 5000)),
+  );
+  await act('lookup', 'save', 'note');
+  call?.audio(voice);
+  expect(model.audio).toHaveBeenCalledWith(voice);
+  await words('customer', 'היא בת חמש עשרה', 4500, 5200);
+  await speak();
+  expect(transport.play).toHaveBeenCalledTimes(2);
+  expect(model.results).not.toHaveBeenCalled();
+  await vi.advanceTimersByTimeAsync(5000);
+  expect(model.results).toHaveBeenCalledOnce();
+  await vi.advanceTimersByTimeAsync(4500);
+  expect(model.review).not.toHaveBeenCalled();
+  expect(model.say).toHaveBeenCalledTimes(1);
+  await event({ type: 'handoff', id: 'note', state: 'completed' });
+  await vi.advanceTimersByTimeAsync(250);
+  const nextAudioAt = new Date().toISOString();
+  await speak();
+  await vi.advanceTimersByTimeAsync(50);
+  await speak();
+  await call?.stop();
+  expect(customerFinish.parse(finished()).trace?.[0]).toMatchObject({ id: 'note', nextAudioAt });
+});
+
+it('offers one next step after a stalled acknowledgment without prompting again on its own speech', async () => {
+  const { model, speak, words } = await fixture();
+  model.review.mockResolvedValue({
+    state: 'stalled',
+    summary: '',
+    inputTokens: 1,
+    outputTokens: 1,
+  });
+  await speak();
+  await words('customer', 'אוקיי, מגניב', 100, 800);
+  await vi.advanceTimersByTimeAsync(3000);
+  expect(model.say).toHaveBeenLastCalledWith(expect.stringContaining('one useful next step'));
+  await speak();
+  await vi.advanceTimersByTimeAsync(5000);
+  expect(model.say).toHaveBeenCalledTimes(2);
+});
+
+it('bounds silence when the provider never completes a delegation', async () => {
+  const { event, speak, model } = await fixture({ silenceSeconds: 4, seconds: 90 });
+  await speak();
+  await event({ type: 'handoff', id: 'lost', state: 'open' });
+  await vi.advanceTimersByTimeAsync(20000);
+  expect(model.say).toHaveBeenLastCalledWith(expect.stringContaining('line has been quiet'));
+});
+
+it('recovers a silent result once without replaying the write', async () => {
+  const { event, speak, words, api, model, act } = await fixture({ message: true });
+  await speak();
+  await words('customer', 'Please call in the morning', 0, 100);
+  await event({ type: 'handoff', id: 'save', state: 'open' });
+  api.action.mockResolvedValueOnce({ outcome: 'refused' });
+  await act('message', 'write', 'save');
+  await event({ type: 'handoff', id: 'save', state: 'completed' });
+  await vi.advanceTimersByTimeAsync(6500);
+  expect(model.say).toHaveBeenLastCalledWith(expect.stringContaining('last tool returned refused'));
+  expect(model.say).toHaveBeenCalledTimes(2);
+  expect(api.action).toHaveBeenCalledOnce();
+});
+
+it.each(['completed', 'failed'] as const)(
+  'checks the goodbye before prompting about a %s write',
+  async (state) => {
+    const { event, speak, act, model, transport, words } = await fixture({ message: true });
+    await speak();
+    await words('customer', 'Thanks, goodbye', 0, 900);
+    await act('message', 'request', 'd');
+    await words('agent', 'Goodbye', 1000, 1600);
+    model.review.mockResolvedValue({ state: 'over', summary: '', inputTokens: 1, outputTokens: 1 });
+    await event({ type: 'handoff', id: 'd', state });
+    await vi.advanceTimersByTimeAsync(3000);
+    expect(transport.close).toHaveBeenCalledOnce();
+    expect(model.say).toHaveBeenCalledOnce();
+  },
+);
+
+it('checks a mailbox while a delegation is still open', async () => {
+  const { event, words, model, finished } = await fixture({ outbound: true });
+  model.review.mockResolvedValue(mailbox);
+  await event({ type: 'handoff', id: 'd', state: 'open' });
+  await words('customer', 'Please leave a message', 0, 4000);
+  expect(finished()?.outcome).toBe('voicemail');
+});
+
+it('waits for a correction and only reminds about the final write if no audio follows', async () => {
+  const { event, speak, act, model, words, api } = await fixture({ message: true });
+  await speak();
+  await words('customer', 'Please call back', 0, 500);
+  await event({ type: 'handoff', id: 'd', state: 'open' });
+  api.action.mockResolvedValueOnce({ outcome: 'refused' });
+  await act('message', 'first', 'd');
+  await vi.advanceTimersByTimeAsync(4000);
+  expect(model.say).toHaveBeenCalledOnce();
+  await act('message', 'corrected', 'd');
+  await event({ type: 'handoff', id: 'd', state: 'completed', text: 'Saved' });
+  await vi.advanceTimersByTimeAsync(3000);
+  expect(model.say).toHaveBeenLastCalledWith(expect.stringContaining('last tool returned done'));
+});

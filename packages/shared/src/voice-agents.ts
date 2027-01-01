@@ -287,6 +287,8 @@ export const customerTrace = z
         id: z.string().min(1).max(250),
         at: z.iso.datetime(),
         endedAt: z.iso.datetime().optional(),
+        /** First voiced output after completion. It may concern a different topic. */
+        nextAudioAt: z.iso.datetime().optional(),
         /** `open`: the call ended before the backend answered. */
         state: z.enum(['completed', 'failed', 'open']),
         /** What the backend model told the voice model. */
@@ -387,6 +389,8 @@ export type CustomerTool = {
   message?: true;
 };
 export type CustomerSession = {
+  /** Separate action policy and call context when the workspace supplies one. */
+  backendInstructions?: string;
   instructions: string;
   /**
    * How many characters at the start of `instructions` are the same for every
@@ -415,8 +419,9 @@ const turnTaking = [
     '- When the other person interrupts, stop speaking immediately, even in the middle of a sentence.',
     "- Listen until they finish. If they pause, don't resume your explanation or start answering early.",
     "- Respond to their latest request. Don't resume an answer they've replaced.",
-    '- After you finish a reply or ask a question, they have the next turn. Give them time to answer. Silence alone is not a reason to follow up, repeat yourself or say goodbye.',
-    '- Do not wait for them when the backend returns a result you owe them, or when you are told to speak.',
+    '- Answer their question first, in one or two short sentences. Let them explore before asking for contact details. Ask one missing question at a time. Give them time to think.',
+    '- After a brief acknowledgment, continue with a useful next step if one is missing. Never repeat the last question or say goodbye just because of silence.',
+    '- When the backend returns a result you owe them, let them finish speaking first. Then give the result without waiting for another question.',
   ].join('\n'),
 ];
 
@@ -432,13 +437,15 @@ export function liveInstructions(session: Pick<CustomerSession, 'instructions' |
     `- Then say one short goodbye, once${end ? `, and delegate ${end} in that same turn` : ''}.`,
   ];
   // The model only speaks and listens, so it must know what to hand over, and when.
-  const delegation = session.tools.length > 0 && [
+  const delegation = [
     'Delegation policy:',
     'Backend tools:',
     ...session.tools.map(({ name, description }) => `- ${name}: ${description}`),
     'Delegate to the backend only to run one of these.',
-    'Never delegate to think or to look up what you already know. When you delegate, you may say a few words such as "one moment, I\'m checking" in that same turn. Only then: never say it when you are thinking or answering from what you know.',
-    'Only an action changes anything. The moment the other person agrees to something an action does, delegate that action, and say it was saved, confirmed, booked or passed on only after it returned done in this call. For pending_review, say only that it was sent for review.',
+    'Never delegate to think or to look up what you already know. When you delegate, you may say "one moment" once if the answer depends on the result. Otherwise never say it when you are thinking or answering from what you know.',
+    'Handle routine notes in the background. Keep listening and answering independent questions while work runs. Never narrate data entry. Group details from the same turn. If they add more while saving, retain them and delegate one update after the first result. Never repeat a pending action.',
+    'Confirm related work together, once, at a natural pause. Acknowledge new details naturally. Report a refusal or uncertainty promptly. Never claim an outcome while waiting.',
+    'Only an action changes anything. When authorized, delegate promptly, and say it was saved, confirmed, booked or passed on only after it returned done in this call. For pending_review, say only that it was sent for review.',
     voicemail &&
       `If what you hear is a mailbox, a recording, an automatic announcement or a beep, nobody is there: do not speak at all, not even a greeting or a goodbye, and delegate ${voicemail} at once.`,
   ];
@@ -446,7 +453,7 @@ export function liveInstructions(session: Pick<CustomerSession, 'instructions' |
     session.instructions,
     ...turnTaking,
     ending.join('\n'),
-    delegation && delegation.filter(Boolean).join('\n'),
+    session.tools.length > 0 && delegation.filter(Boolean).join('\n'),
   ]
     .filter(Boolean)
     .join('\n\n');
