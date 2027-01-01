@@ -29,9 +29,15 @@ import { endsRun, modelSpend } from '../job-runtime/decisions.js';
 import { dispatchState } from '../job-runtime/dispatch.js';
 import type { JobAction, JobActionOutcome, JobLease, Json } from '../job-runtime/types.js';
 import { withoutPageAddresses, withoutPageKeys } from '../page-address.js';
+import { firstMatches, matchPeople } from '../records/phone-matches.js';
+import { getSchema } from '../schema/compiled.js';
+import { ownedAddresses } from './addresses.js';
 import { agentValidation, liveArtifact } from './code.js';
 import { unknownStep } from './run.js';
 import { type DecideContext, decideCall, toolFailure } from './tools.js';
+
+/** Records of one number a function is given. It can query the rest. */
+const CONTACT_RECORDS_MAX = 100;
 
 /**
  * One call of an agent's function (agents-rebuild-step-2 §6): a worker picks it
@@ -167,6 +173,13 @@ export class FunctionQueue {
       from jobs j join workspaces w on w.id=j.workspace_id
       where j.workspace_id=${action.workspace_id} and j.id=${action.job_id}`;
     if (!job) throw new Error('a function call has no assignment');
+    const addresses = await ownedAddresses(tx, action.workspace_id, action.job_id);
+    const people = await matchPeople(
+      tx,
+      action.workspace_id,
+      await getSchema(tx, action.workspace_id),
+      addresses.map(({ person }) => person),
+    );
     return agentFunctionInputsSchema.parse({
       now: job.now.toISOString(),
       timeZone: job.zone ?? 'UTC',
@@ -176,6 +189,15 @@ export class FunctionQueue {
         goal: job.goal ?? '',
         about: job.about,
         notes: job.notes ?? '',
+        contacts: addresses.map(({ channel, person }) => {
+          const records = people.get(person) ?? [];
+          return {
+            channel,
+            number: person,
+            records: firstMatches(records, CONTACT_RECORDS_MAX),
+            total: records.length,
+          };
+        }),
       },
     });
   }

@@ -416,17 +416,32 @@ describe('a call that comes in', () => {
     expect(speaker.session.instructions).toContain('Dana');
   });
 
-  it('knows a new caller only by the one record with their number', async () => {
+  it('tells the voice about every record with the number, and is about the only one', async () => {
     const w = await phoneWorld(db);
-    await w.agent(w.answers());
+    const agent = await w.agent(w.answers());
     const [one, two] = [newPhone(), newPhone()];
-    await w.person(one, 'Noa Single');
-    await w.person(two, 'Rina Double');
-    await w.person(two, 'Tal Double');
+    const noa = await w.person(one, 'Noa Single');
+    const shared = [await w.person(two, 'Rina Double'), await w.person(two, 'Tal Double')];
     const told = async (from?: string) =>
       (await required(await w.ring(from)).claim()).session.instructions;
+    const about = async () => required((await w.jobs(agent.id)).at(-1)).focus_record_id;
     expect(await told(one)).toContain('Noa');
-    expect(await told(two)).not.toMatch(/Rina|Tal/);
+    expect(await about()).toBe(noa);
+    const both = await told(two);
+    for (const id of shared) {
+      expect(both).toContain(`"id":"${id}"`);
+      expect(both).toContain(`"of":"${id}"`);
+    }
+    expect(both).toMatch(/Rina.*Tal/s);
+    expect(both).toContain('decide from what they say which one it is');
+    // Retainer does not choose between them.
+    expect(await about()).toBeNull();
+    expect(both).not.toContain('otherRecordsWithThisNumber');
+    const [many, last] = [newPhone(), newPhone()];
+    for (let n = 0; n < 32; n++) await w.person(many, `Many ${n}`);
+    await w.person(last, 'Only One');
+    expect(await told(many)).toContain('{"otherRecordsWithThisNumber":2}');
+    expect(await told(last)).not.toContain('"of":');
     expect(await told(newPhone())).not.toMatch(/Noa|Rina|Tal/);
   });
 

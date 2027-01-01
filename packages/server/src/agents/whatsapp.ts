@@ -118,7 +118,7 @@ export async function personTargets(tx: Tx, workspaceId: string, person: string)
   const people = await matchPeople(tx, workspaceId, await getSchema(tx, workspaceId), [person]);
   const records = people.get(person) ?? [];
   return {
-    records: records.map(({ id, label }) => ({ id, label })),
+    records,
     targets: [`phone:${person}`, ...records.map(({ id }) => `record:${id}`)].sort(),
   };
 }

@@ -154,7 +154,10 @@ What arrives on a number:
 2. Otherwise an enabled trigger on that number starts an assignment and gives
    it the address and the event, **in the same transaction**. A queued start,
    as email has, would be too late for a ring. If exactly one record matches the
-   number, the assignment is about it. A paused agent's trigger does the same,
+   number, the assignment is about it. If several do, it is about none, and the
+   agent is told all of them: in its runs, on the phone and in its code
+   (`ctx.assignment.contacts`). Retainer does not choose for it. A number on very
+   many records is told as some of every type, with the total. A paused agent's trigger does the same,
    and the work begins on resume. The caller hears the unavailable answer.
 3. Otherwise nobody answers. The message stays in the chat, a call is logged as
    missed, and both reach the timeline (§5.6).
@@ -310,7 +313,8 @@ Fixed voice rules, `phone.instructions`, and:
 | Outgoing                              | The `brief` of `phone_call`, and its `opening` as the first words |
 | Incoming, on a live assignment        | Its standing brief, its open items, and the person's key values   |
 | Incoming, new, one matching record    | The person's key values                                           |
-| Incoming, no match, several, or hidden | Nothing                                                          |
+| Incoming, several matching records    | The records, then the key values of each. The agent decides who it is |
+| Incoming, no match, or hidden         | Nothing                                                           |
 
 - The **standing brief** is a text on the assignment: "if they call, here is
   where things stand". The agent writes it with `call_brief_update`, up to

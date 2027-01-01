@@ -160,6 +160,24 @@ describe('a function', () => {
     expect(w.errors).toEqual([]);
   }, 60_000);
 
+  it('reads who is calling, and every record with their number', async () => {
+    const { w, from, speaker } = await onTheLine(
+      tool('who', 'return { contacts: ctx.assignment.contacts };'),
+      ['who'],
+    );
+    const records: unknown[] = [];
+    const who = () => speaker.act('who', {});
+    const expected = () => ({
+      outcome: 'done',
+      output: { contacts: [{ channel: 'phone', number: from, records, total: records.length }] },
+    });
+    expect(await who()).toEqual(expected());
+    // Two who share the number, saved since the call began.
+    for (const label of ['Rina Double', 'Tal Double'])
+      records.push({ id: await w.person(from, label), object: 'person', label });
+    expect(await who()).toEqual(expected());
+  }, 60_000);
+
   it('cannot take the name of the tool that hangs up on a mailbox', async () => {
     await expect(onTheLine(tool('voicemail', 'return 1;'), ['voicemail'])).rejects.toMatchObject({
       code: 'invalid_input',
