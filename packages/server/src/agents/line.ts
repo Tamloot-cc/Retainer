@@ -1,5 +1,6 @@
 import {
   AGENT_READ_TOOLS,
+  AGENT_WHATSAPP_INFO,
   AGENT_WRITE_TOOLS,
   type AgentDefinition,
   type AgentManifest,
@@ -59,8 +60,7 @@ export const spokenTools = (
       parameters: inputSchema as CustomerTool['parameters'],
       effect:
         AGENT_READ_TOOLS.some((read) => read === name) ||
-        name === 'history_read' ||
-        name === 'whatsapp_info' ||
+        name === AGENT_WHATSAPP_INFO ||
         extensions.some((e) => e.name === name && e.tool.effect === 'read')
           ? 'read'
           : 'write',

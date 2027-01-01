@@ -92,6 +92,9 @@ export const EARLY_FRAMES = 500;
 const IDLE_MS = 3000;
 // A lost completion event must not keep a quiet call open until its hard deadline.
 const DELEGATION_QUIET_MS = 20_000;
+/** Whether a tool changes or sends something, so its outcome must not be assumed. */
+export const hasSideEffect = (tools: CustomerSession['tools'], name: string) =>
+  tools.some((t) => t.name === name && (t.effect === 'write' || t.effect === 'send'));
 /** People answer a call with a word or two. A first line this long may be a mailbox. */
 const LONG_HELLO_MS = 2500;
 /** A pause this long starts a new line of the transcript. */
@@ -308,12 +311,7 @@ export async function openCustomerCall({
     const action =
       result &&
       trace.findLast((e): e is TracedAction => e.type === 'action' && e.handoff === result.id);
-    if (
-      action &&
-      session.tools.some(
-        (t) => t.name === action.name && (t.effect === 'write' || t.effect === 'send'),
-      )
-    ) {
+    if (action && hasSideEffect(session.tools, action.name)) {
       guided = true;
       live.say(
         `The last tool returned ${action.outcome}. If the caller is waiting for an answer, give only the verified result now. Respect privacy and any instruction to stay silent. Never repeat the action or infer what changed.`,

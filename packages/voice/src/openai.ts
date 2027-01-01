@@ -8,6 +8,7 @@ import { WebSocket } from 'ws';
 import {
   type ActionRun,
   type CallReview,
+  hasSideEffect,
   newest,
   type VoiceAction,
   type VoiceEvent,
@@ -69,7 +70,7 @@ const functions = (tools: CustomerTool[]) =>
   );
 /** Added for an agent that can search: a search is not one of its own actions. */
 const SEARCHING =
-  ' You run web_search yourself: when that is what the conversation needs, search, then report what you found in one or two short sentences, with the name of the site and no address or formatting.';
+  'You run web_search yourself: when that is what the conversation needs, search, then report what you found in one or two short sentences, with the name of the site and no address or formatting.';
 
 function backendInstructions(session: CustomerSession) {
   return [
@@ -187,11 +188,10 @@ export function connectOpenAI(
         asked.delete(id);
         if (actions) {
           for (const action of actions) {
-            const tool = session.tools.find((t) => t.name === action.name);
-            if (tool?.effect === 'write' || tool?.effect === 'send') {
-              writes.set(action.id, tool.name);
+            if (hasSideEffect(session.tools, action.name)) {
+              writes.set(action.id, action.name);
               progress(
-                `The current ${tool.name} request is PENDING. Nothing is confirmed for this request yet. Answer independent questions only. Do not predict, promise or announce the result.`,
+                `The current ${action.name} request is PENDING. Nothing is confirmed for this request yet. Answer independent questions only. Do not predict, promise or announce the result.`,
               );
             }
           }
