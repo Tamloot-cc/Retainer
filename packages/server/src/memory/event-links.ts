@@ -64,7 +64,7 @@ type LinkRow = {
   link: EventLink;
 };
 
-type StoredLink = LinkRow & { position: number };
+type StoredLink = LinkRow & { position: number; from_source: boolean };
 
 /** Parses every handle, listing all invalid participants in one error. */
 export function normalizeParticipants(input: readonly ParticipantInput[]): NormalizedParticipant[] {
@@ -242,7 +242,7 @@ export async function loadLinks(
   eventId: string,
 ): Promise<StoredLink[]> {
   return tx<StoredLink[]>`
-    select id, position, handle, role, response, record_id, unmatched_reason, link
+    select id, position, handle, role, response, record_id, unmatched_reason, link, from_source
     from event_links
     where workspace_id = ${workspaceId} and event_id = ${eventId}
     order by position`;

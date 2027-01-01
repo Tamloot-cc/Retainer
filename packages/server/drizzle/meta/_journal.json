@@ -2444,6 +2444,20 @@
       "when": 1798748460323,
       "tag": "0348_whatsapp_reply_choices",
       "breakpoints": true
+    },
+    {
+      "idx": 349,
+      "version": "7",
+      "when": 1798829265583,
+      "tag": "0349_event_link_source",
+      "breakpoints": true
+    },
+    {
+      "idx": 350,
+      "version": "7",
+      "when": 1798829269229,
+      "tag": "0350_mark_source_links",
+      "breakpoints": true
     }
   ]
 }

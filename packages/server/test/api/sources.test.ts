@@ -1,5 +1,5 @@
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { ExtensionManifest } from '@retainer/extension';
@@ -610,6 +610,49 @@ describe('managed source evidence with real RLS Postgres', () => {
       code: 'source_superseded',
       details: { currentEventId: third.body.eventId },
     });
+  });
+
+  it('counts links from before the upgrade as the source’s', async () => {
+    const h = await setup(),
+      source = await h.item();
+    const meeting = h.event('First', [
+      { email: 'stays@example.test' },
+      { email: 'left@example.test' },
+    ]);
+    const first = (await h.sync(source.key, source.itemId, '1', null, meeting)).body;
+    const own = (
+      await h.app.request('/v1/events', {
+        key: h.keys.admin,
+        body: {
+          ...h.event('Logged'),
+          binding: undefined,
+          type: 'conversation',
+          channel: 'phone',
+          participants: [{ handle: 'stays@example.test' }],
+        },
+      })
+    ).body;
+    // As the old version left them.
+    await db.owner`update event_links set from_source=false`;
+    await db.owner.unsafe(
+      await readFile(new URL('../../drizzle/0350_mark_source_links.sql', import.meta.url), 'utf8'),
+    );
+    const marked = await db.owner`select distinct event_id,from_source from event_links
+      where event_id in (${first.eventId},${own.id}) order by from_source`;
+    expect(marked).toEqual([
+      { event_id: own.id, from_source: false },
+      { event_id: first.eventId, from_source: true },
+    ]);
+    const edited = await h.sync(
+      source.key,
+      source.itemId,
+      '2',
+      first.revisionId,
+      h.event('Edited', [{ email: 'stays@example.test' }]),
+    );
+    expect(
+      await db.owner`select handle,from_source from event_links where event_id=${edited.body.eventId}`,
+    ).toEqual([{ handle: 'stays@example.test', from_source: true }]);
   });
 
   it('keeps why a carried participant is unmatched, and knows the source’s own record after a merge', async () => {

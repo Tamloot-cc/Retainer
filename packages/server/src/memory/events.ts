@@ -384,47 +384,32 @@ async function lockEvent(
   return row;
 }
 
-/** The links an import gave an event, before anyone added to them. */
-export type SourceLinks = { handles: string[]; about: string[] };
-
-export async function sourceLinks(
-  tx: Tx,
-  context: WriteContext,
-  eventId: string,
-): Promise<SourceLinks> {
-  const rows = await loadLinks(tx, context.workspaceId, eventId);
-  return {
-    handles: rows.flatMap(({ handle }) => handle ?? []),
-    about: rows.flatMap(({ link, record_id }) => (link === 'about' && record_id ? record_id : [])),
-  };
+/** Marks the links of an event just imported as its source's own, before anyone adds to them. */
+export async function markSourceLinks(tx: Tx, context: WriteContext, eventId: string) {
+  await tx`update event_links set from_source = true
+    where workspace_id = ${context.workspaceId} and event_id = ${eventId}`;
 }
 
 /**
- * Keeps the links people and agents added when an import replaces an event.
- * `given` is what the import gave the replaced event: of those the new version
- * decides, and only the record found for a participant it still lists moves
- * along. Without it nothing tells them apart, so every link is kept. The
- * importer calls this with both events locked.
+ * Keeps the links people and agents added when an import replaces an event. Of
+ * the source's own the new version decides, and only the record found for a
+ * participant it still lists moves along. The importer calls this with both
+ * events locked.
  */
 export async function carryEventLinks(
   tx: Tx,
   context: WriteContext,
   previous: string,
   next: string,
-  given: SourceLinks | undefined,
 ): Promise<void> {
   const { workspaceId, schema } = context;
   const stored = await loadLinks(tx, workspaceId, next);
   const listed = new Set(stored.flatMap(({ handle }) => handle ?? []));
-  // A merge moves the link, not the receipt.
-  const survivors = await canonicalRecordsAll(tx, context, given?.about ?? []);
-  const about = new Set(given?.about.map((id) => survivors.get(id) ?? id));
-  const carried = (await loadLinks(tx, workspaceId, previous)).filter((row) => {
-    if (row.link === 'about') return !about.has(row.record_id ?? '');
-    // No source gives a participant a role.
-    const fromSource = !row.role && !!row.handle && !!given?.handles.includes(row.handle);
-    return !fromSource || (!!row.record_id && listed.has(row.handle ?? ''));
-  });
+  const carried = (await loadLinks(tx, workspaceId, previous)).filter(
+    (row) =>
+      !row.from_source ||
+      (row.link === 'participant' && row.record_id && listed.has(row.handle ?? '')),
+  );
   if (!carried.length) return;
   const targets = await lockLinkTargets(
     tx,
@@ -433,7 +418,7 @@ export async function carryEventLinks(
     carried.flatMap(({ record_id }) => record_id ?? []),
   );
   const participants: AddLinksInput['participants'] = [];
-  const added: string[] = [];
+  const about: string[] = [];
   for (const { link, handle, role, record_id: recordId } of carried) {
     const target = recordId ? targets.get(recordId) : undefined;
     // A record deleted since must not stop the import.
@@ -444,11 +429,11 @@ export async function carryEventLinks(
         ...(handle && { handle }),
         ...(role && { role }),
       });
-    else if (recordId) added.push(recordId);
+    else if (recordId) about.push(recordId);
   }
   await addLinks(tx, workspaceId, schema, next, stored, {
     participants: normalizeParticipants(participants),
-    about: added,
+    about,
   });
 }
 
