@@ -23,7 +23,7 @@ import {
 import { cancelRuns } from '../extension-runtime/locks.js';
 import { requestHash } from '../idempotency.js';
 import { storeEventBody } from '../memory/event-bodies.js';
-import { logEvent, retractEventClaims } from '../memory/events.js';
+import { carryEventLinks, logEvent, retractEventClaims } from '../memory/events.js';
 import { phoneTail } from '../records/derive.js';
 import { withRead, withWrite } from '../records/service.js';
 import { normalizeFieldValue, prepareValues } from '../records/values.js';
@@ -1115,7 +1115,10 @@ export class Sources {
           >`insert into source_revisions(workspace_id,item_id,event_id,content_digest,provider_revision,previous_event_id)
           values(${caller.workspaceId},${item.id},${event.id},${normalized.digest},${input.providerRevision ?? null},${current?.event_id ?? null}) returning id`;
           if (!revision) throw new Error('source revision insert returned no row');
-          if (current) await carrySourceEventCorrections(tx, context, current.event_id, event.id);
+          if (current) {
+            await carrySourceEventCorrections(tx, context, current.event_id, event.id);
+            await carryEventLinks(tx, context, current.event_id, event.id);
+          }
           if (
             await thread?.settle(event.id, {
               first: !current,

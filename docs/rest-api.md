@@ -122,7 +122,7 @@ See the [generated API reference](api/index.mdx) for schemas and examples.
 | --------------------------------------------------- | ---------------- | -------------------------------------------------------------------- |
 | `GET /health`                                       | none             | Server version and database status (503 when the database is down)   |
 | `GET /v1/me`                                        | any              | The caller's workspace, actor and scopes                             |
-| `GET /v1/schema`                                    | `read`           | The workspace schema                                                 |
+| `GET /v1/schema`                                    | `read`           | The workspace schema, or with `?objects=person,company` only those   |
 | `GET /v1/agent-briefing`                            | `read`           | What agents are told: MCP instructions, tools and guides             |
 | `POST /v1/schema/changes`                           | `schema:write`   | Request a schema change (applied, or proposed for approval)          |
 | `GET /v1/schema/changes` · `/:id`                   | `read`           | Change history, or one change                                        |

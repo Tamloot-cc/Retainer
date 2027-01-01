@@ -149,6 +149,7 @@ export const blockedTriggerText = (code: string | undefined, i18n: I18n = englis
 
 /** What each tool of a definition lets the agent do. */
 export const toolLabels: Record<AgentCatalogTool, MessageDescriptor> = {
+  describe_schema: msg`See how records are set up`,
   search: msg`Search the workspace`,
   query_records: msg`Look through records`,
   get_context: msg`Read a record and its history`,
@@ -157,6 +158,7 @@ export const toolLabels: Record<AgentCatalogTool, MessageDescriptor> = {
   upsert_record: msg`Add and change records`,
   remember: msg`Save facts`,
   log_event: msg`Log activity`,
+  link_event: msg`Link activity to records`,
   email_send: msg`Send emails`,
   email_reply: msg`Reply to emails`,
   whatsapp_send: msg`Send WhatsApp messages`,
@@ -175,6 +177,7 @@ const actionNames: Record<string, MessageDescriptor> = {
   upsert_record: msg`Record change`,
   remember: msg`Fact`,
   log_event: msg`Logged activity`,
+  link_event: msg`Linked activity`,
   post_update: msg`Posted update`,
   assignment_message: msg`Message to other work`,
   assignment_start: msg`New work`,

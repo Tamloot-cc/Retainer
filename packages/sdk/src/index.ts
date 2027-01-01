@@ -782,8 +782,9 @@ export class RetainerClient {
   me(signal?: AbortSignal) {
     return this.get<Session>('/v1/me', {}, signal);
   }
-  schema(signal?: AbortSignal) {
-    return this.get<SchemaDescription>('/v1/schema', {}, signal);
+  /** The workspace's schema, or only the `objects` named (singular API names). */
+  schema(signal?: AbortSignal, { objects }: { objects?: string[] } = {}) {
+    return this.get<SchemaDescription>('/v1/schema', { objects: objects?.join(',') }, signal);
   }
   /** What Retainer tells every agent that connects: instructions, tools and guides. */
   agentBriefing(signal?: AbortSignal) {

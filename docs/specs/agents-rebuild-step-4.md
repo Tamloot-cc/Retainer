@@ -180,7 +180,7 @@ real and hold their steps individually.
 | ----------------------------------------------- | --------- |
 | Reads, WhatsApp info, extension tools that read | Real. A lost account fails as usual |
 | History                                         | The sample and this test only |
-| Record writes, `remember`, `log_event`          | Held. Returns the normal result, with the existing ID or a made-up one |
+| Record writes, `remember`, `log_event`, `link_event` | Held. Returns the normal result, with the existing ID or a made-up one |
 | Email, WhatsApp, templates                      | Refused when a real one would be (stop rule, gap, window, template, owner, limit). Else held, and it counts as sent inside the test, so a wait for a reply is accepted |
 | Extension tools that write or send              | Held. The extension is not called |
 | `assignment_start`, `assignment_message`, `action_resolve` | Held. A start returns a made-up reference. Only actions of the test can be resolved |

@@ -3754,6 +3754,14 @@ msgstr "Let what is already in progress finish."
 msgid "Limits"
 msgstr "Limits"
 
+#: src/routes/agents/words.ts
+msgid "Link activity to records"
+msgstr "Link activity to records"
+
+#: src/routes/agents/words.ts
+msgid "Linked activity"
+msgstr "Linked activity"
+
 #: src/routes/builds/preview.tsx
 msgid "linked follow-ups ·"
 msgstr "linked follow-ups ·"
@@ -5877,6 +5885,10 @@ msgstr "seconds per run"
 #: src/routes/jobs/triggers.tsx
 msgid "See examples"
 msgstr "See examples"
+
+#: src/routes/agents/words.ts
+msgid "See how records are set up"
+msgstr "See how records are set up"
 
 #: src/routes/automations/conversations.tsx
 msgid "See the whole story"

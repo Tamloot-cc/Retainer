@@ -79,6 +79,7 @@ const WRITE_TOOLS = new Set([
   'upsert_record',
   'upsert_records',
   'log_event',
+  'link_event',
   'remember',
   'save_view',
   'delete_view',
@@ -311,6 +312,8 @@ export function toolLine(part: ToolPart, i18n: I18n = englishI18n()): string {
       return bulkToolLine(part, i18n);
     case 'log_event':
       return verb(t(i18n)`Logging an event`, t(i18n)`Logged an event`);
+    case 'link_event':
+      return verb(t(i18n)`Linking an event`, t(i18n)`Linked an event`);
     case 'remember':
       return verb(t(i18n)`Remembering a fact`, t(i18n)`Remembered a fact`);
     case 'react_to_message':

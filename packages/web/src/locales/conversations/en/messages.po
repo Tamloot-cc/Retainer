@@ -1499,6 +1499,10 @@ msgstr "Length {0}"
 msgid "Let {name} use your account?"
 msgstr "Let {name} use your account?"
 
+#: src/routes/agent/model.ts
+msgid "Linked an event"
+msgstr "Linked an event"
+
 #: src/routes/events/feed-filters.tsx
 msgid "Linked record"
 msgstr "Linked record"
@@ -1506,6 +1510,10 @@ msgstr "Linked record"
 #: src/routes/events/activity.tsx
 msgid "Linked to"
 msgstr "Linked to"
+
+#: src/routes/agent/model.ts
+msgid "Linking an event"
+msgstr "Linking an event"
 
 #: src/routes/events/activity.tsx
 #: src/routes/events/event-details.tsx

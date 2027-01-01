@@ -56,13 +56,24 @@ const PHONE_INSTRUCTIONS = `Phone calls
 - During a call nothing can be sent to that person. End with wait for call, and act on the result.`;
 
 /** The cached prefix: what stays the same from run to run. */
-export function systemPrompt(name: string, definition: AgentDefinition, tools: AgentRunTool[]) {
+export function systemPrompt(
+  name: string,
+  definition: AgentDefinition,
+  tools: AgentRunTool[],
+  /** The API names of the workspace's record types. They change only with its schema. */
+  recordTypes: readonly string[] = [],
+) {
   return [
     `You are ${name}, an agent working in a Retainer workspace.`,
     definition.instructions.trim(),
     DEFAULT_INSTRUCTIONS,
     ...(definition.channels.phone ? [PHONE_INSTRUCTIONS] : []),
     `Your tools: ${tools.map((tool) => tool.name).join(', ')}.`,
+    ...(recordTypes.length
+      ? [
+          `Record types in this workspace: ${recordTypes.join(', ')}. Before you write or filter records of a type, read its fields, value formats and options with describe_schema and that type in \`objects\`. Do not guess them.`,
+        ]
+      : []),
   ].join('\n\n');
 }
 

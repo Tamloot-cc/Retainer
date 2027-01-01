@@ -548,6 +548,91 @@ describe('managed source evidence with real RLS Postgres', () => {
     expect(recovered?.state).toBe('live');
   });
 
+  it('takes links from agents and carries them to the next version, which a late link is sent to', async () => {
+    const h = await setup(),
+      source = await h.item();
+    const create = async (first: string) =>
+      (
+        await h.app.request('/v1/objects/person/records', {
+          key: h.keys.admin,
+          body: { values: { name: { first, last: 'Stone' } } },
+        })
+      ).body.id as string;
+    const [guest, host, subject, gone] = await Promise.all(
+      ['Robin', 'Kim', 'Alex', 'Sam'].map(create),
+    );
+    const both = [{ email: 'guest@example.test' }, { email: 'left@example.test' }];
+    const first = (await h.sync(source.key, source.itemId, '1', null, h.event('First', both))).body;
+    const link = (event: string, body: unknown) =>
+      h.app.request(`/v1/events/${event}/links`, { key: h.keys.admin, body });
+    const added = await link(first.eventId, {
+      participants: [
+        { handle: 'guest@example.test', recordId: guest },
+        { handle: 'left@example.test', recordId: gone },
+        { recordId: host, role: 'host' },
+      ],
+      about: [subject],
+    });
+    expect(added.status, JSON.stringify(added.body)).toBe(200);
+
+    const edited = await h.sync(
+      source.key,
+      source.itemId,
+      '2',
+      first.revisionId,
+      h.event('Edited', [{ email: 'guest@example.test' }]),
+    );
+    expect(edited.status, JSON.stringify(edited.body)).toBe(200);
+    const links = await db.owner`select link,handle,role,record_id from event_links
+      where event_id=${edited.body.eventId} order by position`;
+    // The source dropped one of its own, so that one is not carried.
+    expect(links).toEqual([
+      { link: 'participant', handle: 'guest@example.test', role: null, record_id: guest },
+      { link: 'participant', handle: null, role: 'host', record_id: host },
+      { link: 'about', handle: null, role: null, record_id: subject },
+    ]);
+    expect((await link(first.eventId, { about: [gone] })).body.error).toMatchObject({
+      code: 'source_superseded',
+      details: { currentEventId: edited.body.eventId },
+    });
+  });
+
+  it('never loses a link made while the source sends a new version', async () => {
+    const h = await setup(),
+      source = await h.item();
+    const person = (
+      await h.app.request('/v1/objects/person/records', {
+        key: h.keys.admin,
+        body: { values: { name: { first: 'Robin', last: 'Stone' } } },
+      })
+    ).body.id as string;
+    let current = (await h.sync(source.key, source.itemId, '1', null)).body;
+    for (let revision = 2; revision < 8; revision++) {
+      const [edited, linked] = await Promise.all([
+        h.sync(
+          source.key,
+          source.itemId,
+          String(revision),
+          current.revisionId,
+          h.event(`Edit ${revision}`),
+        ),
+        h.app.request(`/v1/events/${current.eventId}/links`, {
+          key: h.keys.admin,
+          body: { participants: [{ recordId: person, role: `round ${revision}` }] },
+        }),
+      ]);
+      expect(edited.status, JSON.stringify(edited.body)).toBe(200);
+      const carried = await db.owner`select 1 from event_links
+        where event_id=${edited.body.eventId} and role=${`round ${revision}`}`;
+      if (linked.status === 200) expect(carried).toHaveLength(1);
+      else {
+        expect(linked.body.error.code).toBe('source_superseded');
+        expect(carried).toHaveLength(0);
+      }
+      current = edited.body;
+    }
+  });
+
   it('requires a pinned setup attestation and refuses ordinary credentials', async () => {
     const h = await setup('never', false);
     expect(

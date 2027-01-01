@@ -4,6 +4,7 @@ import { type Caller, readPerson, seesMemberEmails } from '../caller.js';
 import type { Sql } from '../db/client.js';
 import { inWorkspace, lockSchemaShared } from '../db/tx.js';
 import { readWorkspace } from '../db/workspaces.js';
+import { notFound } from '../errors.js';
 import { admitCaller } from '../extension-runtime/admission.js';
 import { readOnlyFieldsFor } from '../extension-runtime/owned-fields.js';
 import { describeMembers } from '../records/members.js';
@@ -19,9 +20,14 @@ export type { SchemaDescription } from '@retainer/shared';
 
 /**
  * describe_schema and GET /v1/schema: the workspace, its objects and fields,
- * and the built-in facts (5).
+ * and the built-in facts (5). With `objects`, only those: a large workspace's
+ * whole schema is more than an agent needs to write one record.
  */
-export async function describeSchema(sql: Sql, caller: Caller): Promise<SchemaDescription> {
+export async function describeSchema(
+  sql: Sql,
+  caller: Caller,
+  { objects: names }: { objects?: readonly string[] | undefined } = {},
+): Promise<SchemaDescription> {
   const { workspaceId } = caller;
   return inWorkspace(sql, workspaceId, async (tx) => {
     await lockSchemaShared(tx, workspaceId);
@@ -33,11 +39,25 @@ export async function describeSchema(sql: Sql, caller: Caller): Promise<SchemaDe
       readOnlyFieldsFor(tx, caller),
       readWorkspaceBindings(tx, workspaceId),
     ]);
-    const objects = presentSchema(schema, readOnly);
-    const members = await describeMembers(tx, schema, {
-      emails: seesMemberEmails(caller),
-      person: readPerson(caller)?.id,
-    });
+    const unknown = names?.filter((name) => !schema.objectsByName.has(name)) ?? [];
+    if (unknown.length)
+      throw notFound(`object ${unknown.map((name) => `"${name}"`).join(', ')}`, {
+        objects: [...schema.objectsByName.keys()],
+      });
+    const objects = presentSchema(schema, readOnly).filter(
+      ({ nameSingular }) => !names || names.includes(nameSingular),
+    );
+    const holdMembers = objects.some(
+      ({ fields, calendar }) =>
+        fields.some(({ type }) => type === 'member') ||
+        (calendar?.blocks && 'member' in calendar.blocks),
+    );
+    const members = holdMembers
+      ? await describeMembers(tx, schema, {
+          emails: seesMemberEmails(caller),
+          person: readPerson(caller)?.id,
+        })
+      : {};
     const connection = trustConnection(caller);
     // Reading trust locks its row, which a read-only (maintenance) database refuses.
     const [mode] = connection

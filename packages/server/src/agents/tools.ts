@@ -7,6 +7,7 @@ import {
   AGENT_PAGE_LINK,
   AGENT_PHONE_CALL,
   AGENT_READ_TOOLS,
+  AGENT_SCHEMA_TOOL,
   AGENT_WHATSAPP_INFO,
   AGENT_WHATSAPP_TEXT_MAX,
   AGENT_WHATSAPP_TOOLS,
@@ -123,8 +124,8 @@ export async function toolList(
   mailbox: boolean,
   own: { manifest?: AgentManifest | null; extensions?: readonly ListedTool[] } = {},
 ): Promise<AgentRunTool[]> {
-  const listed = [...AGENT_READ_TOOLS, ...AGENT_WRITE_TOOLS].filter((name) =>
-    definition.tools.includes(name),
+  const listed = [...AGENT_READ_TOOLS, ...AGENT_WRITE_TOOLS].filter(
+    (name) => name === AGENT_SCHEMA_TOOL || definition.tools.includes(name),
   );
   const retainer = host && listed.length ? await host.list(caller, listed) : [];
   return [
@@ -371,7 +372,11 @@ export async function decideCall(
       },
     };
   }
-  if (ctx.code ? !includes(AGENT_CATALOG_TOOLS, tool) : !includes(ctx.definition.tools, tool))
+  if (
+    ctx.code
+      ? !includes(AGENT_CATALOG_TOOLS, tool)
+      : tool !== AGENT_SCHEMA_TOOL && !includes(ctx.definition.tools, tool)
+  )
     return bad(ctx.code ? `ctx has no ${tool}.` : `This agent has no tool named ${tool}.`);
   if (tool === AGENT_PAGE_LINK) {
     const parsed = pageLinkInputSchema.safeParse(input ?? {});
@@ -638,11 +643,13 @@ export function toolOutput(action: JobAction): unknown {
   }
   const raw = action.error_code ?? 'failed';
   const code = RENAMED[raw] ?? raw;
+  const { message: said, ...rest } = details;
   const [message, fix] = MESSAGES[code] ?? [
     'The call failed.',
-    'Do not repeat it unchanged. Try another way or ask a member.',
+    rest.details
+      ? 'Read details, correct the input and call the tool again. If it cannot be corrected, try another way or ask a member.'
+      : 'Do not repeat it unchanged. Try another way or ask a member.',
   ];
-  const { message: said, ...rest } = details;
   const error: AgentToolError & Record<string, unknown> = {
     code,
     message: typeof said === 'string' && said ? said : message,

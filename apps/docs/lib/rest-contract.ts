@@ -235,6 +235,9 @@ endpoint({
   summary: 'Read the workspace schema',
   access: 'read',
   description: 'Find object and field API names, value formats, and built-in memory tools.',
+  parameters: [
+    query('objects', 'Only these objects, by API name and separated by commas: `person,company`.'),
+  ],
   response: { schema: ref('SchemaDescription') },
 });
 endpoint({

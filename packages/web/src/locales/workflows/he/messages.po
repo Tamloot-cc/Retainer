@@ -3754,6 +3754,14 @@ msgstr "לאפשר למה שכבר בתהליך להסתיים."
 msgid "Limits"
 msgstr "מגבלות"
 
+#: src/routes/agents/words.ts
+msgid "Link activity to records"
+msgstr "קישור פעילות לרשומות"
+
+#: src/routes/agents/words.ts
+msgid "Linked activity"
+msgstr "פעילות שקושרה"
+
 #: src/routes/builds/preview.tsx
 msgid "linked follow-ups ·"
 msgstr "המשכי טיפול מקושרים ·"
@@ -5877,6 +5885,10 @@ msgstr "שניות להרצה"
 #: src/routes/jobs/triggers.tsx
 msgid "See examples"
 msgstr "הצגת דוגמאות"
+
+#: src/routes/agents/words.ts
+msgid "See how records are set up"
+msgstr "צפייה במבנה הרשומות"
 
 #: src/routes/automations/conversations.tsx
 msgid "See the whole story"

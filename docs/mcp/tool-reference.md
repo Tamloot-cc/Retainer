@@ -1,6 +1,6 @@
 # Key MCP tools
 
-Start with `describe_schema` for workspace objects, fields, and views. Your client discovers the tools and input schemas available to its connection.
+Start with `describe_schema` for workspace objects, fields, and views. In a large workspace, pass `objects` to read only the ones you need. Your client discovers the tools and input schemas available to its connection.
 
 | Task | Tools |
 | --- | --- |
@@ -24,6 +24,7 @@ Start with `describe_schema` for workspace objects, fields, and views. Your clie
 | Preview a merge or a bulk delete | `preview_record_action`, `preview_bulk_delete` |
 | Ask a person to delete records | `request_deletion` |
 | Write records and their evidence | `upsert_record`, `upsert_records`, `log_event`, `remember` |
+| Link a logged or imported event to records | `link_event` |
 | Correct a synced event | `correct_synced_event` (workspace admin with a user credential) |
 | Upload and download files | `create_file_upload`, `finalize_file`, `get_file`, `download_file` |
 | Name the speakers of a recorded meeting | `name_speakers` (after reading it with `get_event_content`) |

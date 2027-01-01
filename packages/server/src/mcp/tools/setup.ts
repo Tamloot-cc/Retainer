@@ -7,13 +7,22 @@ import { describeSchema } from '../../schema-engine/service.js';
 import { applyTemplateFor, templatesFor } from '../../templates/service.js';
 import { reachableWorkspaces } from '../../workspaces/reachable.js';
 import { GUIDES, type GuideName, guideText } from '../guides.js';
-import { run } from '../shared.js';
+import { objectName, run } from '../shared.js';
 
 const applyTemplateInput = z.strictObject({
   name: z.string().min(1).describe('Template name from list_templates, e.g. "sales" or "starter".'),
 });
 
 const noInput = z.strictObject({});
+const describeSchemaInput = z.strictObject({
+  objects: z
+    .array(objectName)
+    .min(1)
+    .optional()
+    .describe(
+      'Only these objects, by singular API name, e.g. ["person"]. Leave out for every object.',
+    ),
+});
 
 export function registerSetupTools(
   server: McpServer,
@@ -73,10 +82,10 @@ export function registerSetupTools(
         'and again after a schema change. If initialized is false, ' +
         'the schema has not been set up yet: follow get_guide("discover_schema"), or see ' +
         'list_templates.',
-      inputSchema: noInput,
+      inputSchema: describeSchemaInput,
       annotations: { readOnlyHint: true, openWorldHint: false },
     },
-    () => run(caller, 'read', () => describeSchema(sql, caller)),
+    (input) => run(caller, 'read', () => describeSchema(sql, caller, input)),
   );
 
   server.registerTool(

@@ -86,6 +86,7 @@ describe('agents over MCP', () => {
         'dispatch_unconfirmed',
         'send_gap',
         'not_matched',
+        'no_match',
         'page_link',
         'slot_unavailable',
         'pending_review',

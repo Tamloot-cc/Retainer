@@ -890,7 +890,7 @@ async function execute(ctx: CommandContext, command: string, args: string[]): Pr
   const jobRequestKey = () => required(options['idempotency-key'], '--idempotency-key <key>');
   switch (command) {
     case 'schema':
-      return wrap(await api.schema());
+      return wrap(await api.schema(undefined, { objects: options.object?.split(',') }));
     case 'calendar':
       return wrap(await api.getCalendar(await readInput()));
     case 'guide': {

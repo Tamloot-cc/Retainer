@@ -349,13 +349,6 @@ async function lockEvent(
   id: string,
   participants: boolean,
 ): Promise<{ id: string }> {
-  const [managed] = await tx`select 1 from source_revisions where event_id=${id}`;
-  if (managed)
-    throw new AppError(
-      409,
-      'immutable_source_revision',
-      'managed event participants are immutable; import a new revision',
-    );
   const [row] = await tx<{ id: string; object_type_id: string; deleted_at: Date | null }[]>`
     select r.id, r.object_type_id, r.deleted_at from records r
     where r.id = ${id} and r.workspace_id = ${context.workspaceId}
@@ -374,7 +367,69 @@ async function lockEvent(
     throw new AppError(404, 'record_deleted', `event ${id} was deleted`, { recordId: id });
   }
   if (participants && object.state.class === 'calendar') await refuseManagedEntry(tx, id);
+  // An import locks this row before it replaces the event, so a link is either
+  // here in time to be carried over, or refused here.
+  const [replaced] = await tx<{ event_id: string }[]>`
+    select now.event_id from source_revisions old
+    join source_revisions now on now.item_id = old.item_id and now.is_current
+    where old.event_id = ${id} and not old.is_current`;
+  if (replaced) {
+    throw new AppError(
+      409,
+      'source_superseded',
+      `a later import replaced this event; use its current version ${replaced.event_id}`,
+      { currentEventId: replaced.event_id },
+    );
+  }
   return row;
+}
+
+/**
+ * Keeps the links people and agents added when an import replaces an event.
+ * The source decides who of its own took part: a participant it no longer
+ * lists is not carried. Its participants have a handle and no role, so one
+ * with a role or without a handle was added here. The importer calls this
+ * with both events locked.
+ */
+export async function carryEventLinks(
+  tx: Tx,
+  context: WriteContext,
+  previous: string,
+  next: string,
+): Promise<void> {
+  const { workspaceId, schema } = context;
+  const old = (await loadLinks(tx, workspaceId, previous)).filter((row) => row.record_id);
+  if (!old.length) return;
+  const stored = await loadLinks(tx, workspaceId, next);
+  const listed = new Set(stored.flatMap(({ handle }) => handle ?? []));
+  const targets = await lockLinkTargets(
+    tx,
+    workspaceId,
+    schema,
+    old.flatMap(({ record_id }) => record_id ?? []),
+  );
+  // A record deleted since is left behind: it must not stop the import.
+  const kept = old.filter(({ record_id }) => {
+    const target = targets.get(record_id ?? '');
+    return target && !target.deleted && !target.isEvent;
+  });
+  await addLinks(tx, workspaceId, schema, next, stored, {
+    participants: normalizeParticipants(
+      kept.flatMap(({ link, handle, role, record_id }) =>
+        link === 'participant' && (role || !handle || listed.has(handle))
+          ? [
+              {
+                ...(handle && { handle }),
+                ...(role && { role }),
+                ...(record_id && { recordId: record_id }),
+              },
+            ]
+          : [],
+      ),
+    ),
+    about: kept.flatMap(({ link, record_id }) => (link === 'about' && record_id ? record_id : [])),
+    resolveHandles: false,
+  });
 }
 
 /**
