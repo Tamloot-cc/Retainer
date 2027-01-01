@@ -1227,8 +1227,11 @@ export const eventLinks = pgTable(
     /** Set when `record_id` is null: why the participant stayed unresolved. */
     unmatchedReason: text('unmatched_reason').$type<UnmatchedReason>(),
     link: text('link').$type<EventLink>().notNull(),
-    /** The source of an imported event sent this link; its next version decides about it. */
-    fromSource: boolean('from_source').notNull().default(false),
+    /**
+     * What someone here added this link as. Null on an imported event's link
+     * only its source sent, which the source's next version decides about.
+     */
+    addedAs: text('added_as').$type<EventLink>(),
     /**
      * The person this row is private to (personal memory spec 4.2), or null
      * for a shared row. Set by the server, never by a client; a restrictive

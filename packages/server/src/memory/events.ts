@@ -45,6 +45,7 @@ import { eventActivityTime, eventBodyOrder, linkedInDeltaJoin } from './event-bo
 import {
   type AddLinksInput,
   addLinks,
+  keepAddedAbout,
   linksInputSchema,
   loadLinks,
   lockLinkTargets,
@@ -384,64 +385,75 @@ async function lockEvent(
   return row;
 }
 
-/** Marks the links of an event just imported as its source's own, before anyone adds to them. */
-export async function markSourceLinks(tx: Tx, context: WriteContext, eventId: string) {
-  await tx`update event_links set from_source = true
-    where workspace_id = ${context.workspaceId} and event_id = ${eventId}`;
-}
-
 /**
- * Keeps the links people and agents added when an import replaces an event. Of
- * the source's own the new version decides, and only the record found for a
- * participant it still lists moves along. The importer calls this with both
+ * Settles the links of an event just imported, before anyone can add to them.
+ * They are its source's own. When it replaces another version, a participant
+ * the source still lists keeps the record found for them, and every link
+ * people and agents added moves along. The importer calls this with both
  * events locked.
  */
-export async function carryEventLinks(
+export async function settleSourceLinks(
   tx: Tx,
   context: WriteContext,
-  previous: string,
-  next: string,
+  eventId: string,
+  previous?: string,
 ): Promise<void> {
   const { workspaceId, schema } = context;
-  const stored = await loadLinks(tx, workspaceId, next);
-  const listed = new Set(stored.flatMap(({ handle }) => handle ?? []));
-  const carried = (await loadLinks(tx, workspaceId, previous)).filter(
-    (row) =>
-      !row.from_source ||
-      (row.link === 'participant' && row.record_id && listed.has(row.handle ?? '')),
-  );
-  if (!carried.length) return;
+  const old = previous ? await loadLinks(tx, workspaceId, previous) : [];
   const targets = await lockLinkTargets(
     tx,
     workspaceId,
     schema,
-    carried.flatMap(({ record_id }) => record_id ?? []),
+    old.flatMap(({ record_id }) => record_id ?? []),
   );
-  const participants: AddLinksInput['participants'] = [];
-  const about: string[] = [];
-  for (const { link, handle, role, record_id: recordId } of carried) {
-    const target = recordId ? targets.get(recordId) : undefined;
-    // A record deleted since must not stop the import.
-    if (recordId && (!target || target.deleted || target.isEvent)) continue;
-    if (link === 'participant')
-      participants.push({
-        ...(recordId && { recordId }),
+  // A record deleted since must not stop the import.
+  const usable = old.filter(({ record_id }) => {
+    const target = record_id ? targets.get(record_id) : undefined;
+    return !record_id || (target && !target.deleted && !target.isEvent);
+  });
+  const asParticipants = (rows: typeof old) =>
+    normalizeParticipants(
+      rows.map(({ handle, role, record_id }) => ({
+        ...(record_id && { recordId: record_id }),
         ...(handle && { handle }),
         ...(role && { role }),
-      });
-    else if (recordId) about.push(recordId);
-  }
-  await addLinks(tx, workspaceId, schema, next, stored, {
-    participants: normalizeParticipants(participants),
+      })),
+    );
+  const stored = await loadLinks(tx, workspaceId, eventId);
+  const listed = new Set(stored.flatMap(({ handle }) => handle ?? []));
+  const matched = usable.filter(
+    (row) =>
+      row.link === 'participant' &&
+      row.added_as !== 'participant' &&
+      row.record_id &&
+      listed.has(row.handle ?? ''),
+  );
+  if (matched.length)
+    await addLinks(tx, workspaceId, schema, eventId, stored, {
+      participants: asParticipants(matched),
+      about: [],
+      resolveHandles: false,
+    });
+  await tx`update event_links set added_as = null
+    where workspace_id = ${workspaceId} and event_id = ${eventId}`;
+
+  const participants = usable.filter((row) => row.added_as === 'participant');
+  const about = usable.flatMap((row) =>
+    row.added_as === 'about' && row.record_id ? (targets.get(row.record_id)?.id ?? []) : [],
+  );
+  if (!participants.length && !about.length) return;
+  await addLinks(tx, workspaceId, schema, eventId, await loadLinks(tx, workspaceId, eventId), {
+    participants: asParticipants(participants),
     about,
   });
-  // One the new version has too stays ours, so a later version cannot drop it.
-  await tx`update event_links n set from_source = false from event_links p
-    where n.workspace_id = ${workspaceId} and n.event_id = ${next} and n.from_source
-      and p.workspace_id = ${workspaceId} and p.event_id = ${previous} and not p.from_source
-      and n.link = p.link and n.role is not distinct from p.role
+  // The source may send the same links now. They stay added here as well.
+  await keepAddedAbout(tx, eventId, about);
+  await tx`update event_links n set added_as = 'participant' from event_links p
+    where n.workspace_id = ${workspaceId} and n.event_id = ${eventId} and n.link = 'participant'
+      and p.workspace_id = ${workspaceId} and p.event_id = ${previous ?? null}
+      and p.added_as = 'participant' and n.role is not distinct from p.role
       and n.handle is not distinct from p.handle
-      and (n.link = 'participant' or n.record_id = p.record_id)`;
+      and (n.handle is not null or n.record_id = p.record_id)`;
 }
 
 /**
@@ -504,9 +516,10 @@ export async function resolveSourceParticipants(
     await tx`update event_links set record_id = ${target.id}, unmatched_reason = null
       where id = ${id} and record_id is null`;
     // As in addLinks: a record that now takes part loses its about link.
-    await tx`delete from event_links
+    const [about] = await tx<{ added_as: string | null }[]>`delete from event_links
       where workspace_id = ${context.workspaceId} and event_id = ${eventId}
-        and link = 'about' and record_id = ${target.id}`;
+        and link = 'about' and record_id = ${target.id} returning added_as`;
+    if (about?.added_as) await keepAddedAbout(tx, eventId, [target.id]);
   }
 }
 

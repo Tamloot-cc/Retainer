@@ -1,5 +1,5 @@
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
-import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { ExtensionManifest } from '@retainer/extension';
@@ -612,47 +612,56 @@ describe('managed source evidence with real RLS Postgres', () => {
     });
   });
 
-  it('counts links from before the upgrade as the source’s', async () => {
+  it('keeps an about record added here through an attendance, a merge and their end', async () => {
     const h = await setup(),
       source = await h.item();
-    const meeting = h.event('First', [
-      { email: 'stays@example.test' },
-      { email: 'left@example.test' },
-    ]);
-    const first = (await h.sync(source.key, source.itemId, '1', null, meeting)).body;
-    const own = (
-      await h.app.request('/v1/events', {
+    const create = async (object: string, values: unknown) => {
+      const made = await h.app.request(`/v1/objects/${object}/records`, {
         key: h.keys.admin,
-        body: {
-          ...h.event('Logged'),
-          binding: undefined,
-          type: 'conversation',
-          channel: 'phone',
-          participants: [{ handle: 'stays@example.test' }],
-        },
-      })
+        body: { values },
+      });
+      expect(made.status, JSON.stringify(made.body)).toBe(201);
+      return made.body.id as string;
+    };
+    const guest = await create('person', {
+      name: { first: 'Robin', last: 'Stone' },
+      emails: 'robin@example.test',
+    });
+    const [sent, added] = [
+      await create('company', { name: 'Acme' }),
+      await create('company', { name: 'Acme Ltd' }),
+    ];
+    let current = (
+      await h.sync(source.key, source.itemId, '1', null, { ...h.event(), about: [sent] })
     ).body;
-    // As the old version left them.
-    await db.owner`update event_links set from_source=false`;
-    await db.owner.unsafe(
-      await readFile(new URL('../../drizzle/0350_mark_source_links.sql', import.meta.url), 'utf8'),
-    );
-    const marked = await db.owner`select distinct event_id,from_source from event_links
-      where event_id in (${first.eventId},${own.id}) order by from_source`;
-    expect(marked).toEqual([
-      { event_id: own.id, from_source: false },
-      { event_id: first.eventId, from_source: true },
+    const sync = async (revision: string, event: ReturnType<typeof h.event>) => {
+      const next = await h.sync(source.key, source.itemId, revision, current.revisionId, event);
+      expect(next.status, JSON.stringify(next.body)).toBe(200);
+      current = next.body;
+    };
+    const links = () => db.owner`select link,record_id from event_links
+      where event_id=${current.eventId} order by link,record_id`;
+    const response = await h.app.request(`/v1/events/${current.eventId}/links`, {
+      key: h.keys.admin,
+      body: { about: [guest, added] },
+    });
+    expect(response.status, JSON.stringify(response.body)).toBe(200);
+    const merged = await h.app.request(`/v1/records/${sent}/merge`, {
+      key: h.keys.admin,
+      body: { recordId: added },
+    });
+    expect(merged.status, JSON.stringify(merged.body)).toBe(200);
+
+    // The source invites the guest, so they take part instead.
+    await sync('2', h.event('Invited', [{ email: 'robin@example.test' }]));
+    expect(await links()).toEqual([
+      { link: 'about', record_id: sent },
+      { link: 'participant', record_id: guest },
     ]);
-    const edited = await h.sync(
-      source.key,
-      source.itemId,
-      '2',
-      first.revisionId,
-      h.event('Edited', [{ email: 'stays@example.test' }]),
+    await sync('3', h.event('Uninvited'));
+    expect(await links()).toEqual(
+      [guest, sent].sort().map((record_id) => ({ link: 'about', record_id })),
     );
-    expect(
-      await db.owner`select handle,from_source from event_links where event_id=${edited.body.eventId}`,
-    ).toEqual([{ handle: 'stays@example.test', from_source: true }]);
   });
 
   it('keeps a link added here that the source sends later and then drops', async () => {

@@ -271,7 +271,12 @@ export async function mergeRecords(
   for (const { event_id } of linked) await context.changes?.capture(tx, event_id);
   await tx`update event_links set record_id = ${a} where record_id = ${b}`;
   // An event is about a record once: drop an about link that now repeats
-  // another link to the survivor (1.3).
+  // another link to the survivor (1.3), which remembers if someone added it.
+  await tx`
+    update event_links k set added_as = 'about' from event_links d
+    where d.workspace_id = ${workspaceId} and d.record_id = ${a} and d.link = 'about'
+      and d.added_as is not null and k.added_as is null
+      and k.event_id = d.event_id and k.record_id = ${a} and k.id <> d.id`;
   await tx`
     delete from event_links d using event_links k
     where d.workspace_id = ${workspaceId} and d.record_id = ${a} and d.link = 'about'

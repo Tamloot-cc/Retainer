@@ -1,5 +1,5 @@
 {
-  "id": "a2cd236e-4250-4079-9f33-0cd17e6308be",
+  "id": "4a93a30e-ae64-4741-965a-94f3f32f4b80",
   "prevId": "a6860d57-4821-438a-9982-fbc5d4ea2aae",
   "version": "7",
   "dialect": "postgresql",
@@ -7457,12 +7457,11 @@
           "primaryKey": false,
           "notNull": true
         },
-        "from_source": {
-          "name": "from_source",
-          "type": "boolean",
+        "added_as": {
+          "name": "added_as",
+          "type": "text",
           "primaryKey": false,
-          "notNull": true,
-          "default": false
+          "notNull": false
         },
         "private_to_user": {
           "name": "private_to_user",

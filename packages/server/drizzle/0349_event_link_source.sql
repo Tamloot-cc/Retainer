@@ -1,1 +1,0 @@
-ALTER TABLE "event_links" ADD COLUMN "from_source" boolean DEFAULT false NOT NULL;

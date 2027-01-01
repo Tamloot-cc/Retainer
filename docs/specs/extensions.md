@@ -1164,9 +1164,10 @@ shows prior revisions and supersession, with old citations still resolving.
 `occurredAt` is when the meeting happened, not its edit time. Participant changes
 are represented by the new revision, not `logEvent`'s additive-link retry behavior.
 People and agents can link the current revision to records, as any event. Import
-carries what they added to the next revision. Each link says whether
-the source sent it (`event_links.from_source`): of those the next revision decides,
-and only the record found for a participant it still lists is carried. A link to a superseded revision is refused with
+carries what they added to the next revision. `event_links.added_as`
+says what someone here added a link as, also when the source sends the same one. It is
+empty on a link only the source sent: of those the next revision decides, and only the
+record found for a participant it still lists is carried. A link to a superseded revision is refused with
 `source_superseded` and the current event's ID. A person can remove a link; a
 participant the source still lists comes back with its next revision.
 Map source identity to `(registration, stable provider account, external ID)`
