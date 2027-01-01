@@ -416,8 +416,11 @@ export async function carryEventLinks(
   const { workspaceId, schema } = context;
   const stored = await loadLinks(tx, workspaceId, next);
   const listed = new Set(stored.flatMap(({ handle }) => handle ?? []));
+  // A merge moves the link, not the receipt.
+  const survivors = await canonicalRecordsAll(tx, context, given?.about ?? []);
+  const about = new Set(given?.about.map((id) => survivors.get(id) ?? id));
   const carried = (await loadLinks(tx, workspaceId, previous)).filter((row) => {
-    if (row.link === 'about') return !given?.about.includes(row.record_id ?? '');
+    if (row.link === 'about') return !about.has(row.record_id ?? '');
     // No source gives a participant a role.
     const fromSource = !row.role && !!row.handle && !!given?.handles.includes(row.handle);
     return !fromSource || (!!row.record_id && listed.has(row.handle ?? ''));
@@ -430,7 +433,7 @@ export async function carryEventLinks(
     carried.flatMap(({ record_id }) => record_id ?? []),
   );
   const participants: AddLinksInput['participants'] = [];
-  const about: string[] = [];
+  const added: string[] = [];
   for (const { link, handle, role, record_id: recordId } of carried) {
     const target = recordId ? targets.get(recordId) : undefined;
     // A record deleted since must not stop the import.
@@ -441,12 +444,11 @@ export async function carryEventLinks(
         ...(handle && { handle }),
         ...(role && { role }),
       });
-    else if (recordId) about.push(recordId);
+    else if (recordId) added.push(recordId);
   }
   await addLinks(tx, workspaceId, schema, next, stored, {
     participants: normalizeParticipants(participants),
-    about,
-    resolveHandles: false,
+    about: added,
   });
 }
 

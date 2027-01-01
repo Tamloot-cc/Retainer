@@ -612,6 +612,59 @@ describe('managed source evidence with real RLS Postgres', () => {
     });
   });
 
+  it('keeps why a carried participant is unmatched, and knows the source’s own record after a merge', async () => {
+    const h = await setup(),
+      source = await h.item();
+    const create = async (object: string, values: unknown) => {
+      const made = await h.app.request(`/v1/objects/${object}/records`, {
+        key: h.keys.admin,
+        body: { values },
+      });
+      expect(made.status, JSON.stringify(made.body)).toBe(201);
+      return made.body.id as string;
+    };
+    const [from, into] = [
+      await create('company', { name: 'Acme' }),
+      await create('company', { name: 'Acme Ltd' }),
+    ];
+    const deleted = await create('person', {
+      name: { first: 'Sam', last: 'Stone' },
+      emails: 'deleted@example.test',
+    });
+    const first = (
+      await h.sync(source.key, source.itemId, '1', null, { ...h.event(), about: [from] })
+    ).body;
+    await db.owner`update records set deleted_at=now() where id=${deleted}`;
+    const added = await h.app.request(`/v1/events/${first.eventId}/links`, {
+      key: h.keys.admin,
+      body: { participants: [{ handle: 'deleted@example.test' }] },
+    });
+    expect(added.body.added.participants.unmatched).toMatchObject([{ reason: 'deleted_record' }]);
+    // What a merge does to the record and its links.
+    await db.owner`update records set merged_into_id=${into},deleted_at=now() where id=${from}`;
+    await db.owner`update event_links set record_id=${into} where record_id=${from}`;
+
+    const edited = await h.sync(
+      source.key,
+      source.itemId,
+      '2',
+      first.revisionId,
+      h.event('Edited'),
+    );
+    expect(edited.status, JSON.stringify(edited.body)).toBe(200);
+    expect(
+      await db.owner`select link,handle,record_id,unmatched_reason from event_links
+        where event_id=${edited.body.eventId}`,
+    ).toEqual([
+      {
+        link: 'participant',
+        handle: 'deleted@example.test',
+        record_id: null,
+        unmatched_reason: 'deleted_record',
+      },
+    ]);
+  });
+
   it('never loses a link made while the source sends a new version', async () => {
     const h = await setup(),
       source = await h.item();
