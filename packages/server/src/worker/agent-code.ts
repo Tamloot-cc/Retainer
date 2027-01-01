@@ -223,7 +223,10 @@ export class AgentCodeWorker {
       if (result.status === 'succeeded') return await finish(outputSchema.parse(result.output));
       // The run's time is over or another worker has it: its next attempt carries the call on.
       if (['execution_timeout', 'function_fenced'].includes(result.code ?? '')) return;
-      await gaveOut(result.code ?? 'sandbox_unavailable');
+      const code = result.code ?? 'sandbox_unavailable';
+      // The lease of a phone call cannot be failed, so nothing else would say why its tool hangs.
+      this.options.onError(new Error(`The sandbox did not run a function: ${code}`));
+      await gaveOut(code);
     } catch (error) {
       if (stop.aborted || signal.aborted || over(error)) return;
       this.options.onError(error);

@@ -1,4 +1,5 @@
 import { checkAgentCode, executeAgentFunction } from '@retainer/runner/agent';
+import { CLOSED_INVOCATIONS } from '@retainer/shared';
 import type { CodeRunner } from '../../src/worker/agent-code.js';
 
 const executable = {
@@ -12,11 +13,16 @@ const executable = {
 export const runnerFor = (apiOrigin: string): CodeRunner => ({
   executable,
   apiOrigin,
-  invoke: async (_target, invocation, signal) =>
-    invocation.kind === 'agent_check'
+  invoke: async (_target, invocation, signal) => {
+    // The launcher's own check, which this process does not go through.
+    const remaining = Date.parse(invocation.deadline) - Date.now();
+    if (remaining <= 0 || remaining > CLOSED_INVOCATIONS[invocation.kind].maxSeconds * 1000)
+      return { status: 'failed', code: 'invalid_deadline' };
+    return invocation.kind === 'agent_check'
       ? {
           status: 'succeeded',
           output: (await checkAgentCode(invocation.code, invocation.types, signal)) as never,
         }
-      : executeAgentFunction(invocation, signal),
+      : executeAgentFunction(invocation, signal);
+  },
 });
