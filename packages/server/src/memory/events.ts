@@ -435,6 +435,13 @@ export async function carryEventLinks(
     participants: normalizeParticipants(participants),
     about,
   });
+  // One the new version has too stays ours, so a later version cannot drop it.
+  await tx`update event_links n set from_source = false from event_links p
+    where n.workspace_id = ${workspaceId} and n.event_id = ${next} and n.from_source
+      and p.workspace_id = ${workspaceId} and p.event_id = ${previous} and not p.from_source
+      and n.link = p.link and n.role is not distinct from p.role
+      and n.handle is not distinct from p.handle
+      and (n.link = 'participant' or n.record_id = p.record_id)`;
 }
 
 /**

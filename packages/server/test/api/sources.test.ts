@@ -655,6 +655,42 @@ describe('managed source evidence with real RLS Postgres', () => {
     ).toEqual([{ handle: 'stays@example.test', from_source: true }]);
   });
 
+  it('keeps a link added here that the source sends later and then drops', async () => {
+    const h = await setup(),
+      source = await h.item();
+    const company = (
+      await h.app.request('/v1/objects/company/records', {
+        key: h.keys.admin,
+        body: { values: { name: 'Acme' } },
+      })
+    ).body.id as string;
+    let current = (await h.sync(source.key, source.itemId, '1', null)).body;
+    const added = await h.app.request(`/v1/events/${current.eventId}/links`, {
+      key: h.keys.admin,
+      body: { participants: [{ handle: 'colleague@example.test' }], about: [company] },
+    });
+    expect(added.status, JSON.stringify(added.body)).toBe(200);
+    const both = {
+      ...h.event('Both', [{ email: 'colleague@example.test' }, { email: 'left@example.test' }]),
+      about: [company],
+    };
+    for (const [revision, event] of [
+      ['2', both],
+      ['3', h.event('Neither')],
+    ] as const) {
+      const next = await h.sync(source.key, source.itemId, revision, current.revisionId, event);
+      expect(next.status, JSON.stringify(next.body)).toBe(200);
+      current = next.body;
+    }
+    expect(
+      await db.owner`select link,handle,record_id from event_links
+        where event_id=${current.eventId} order by link`,
+    ).toEqual([
+      { link: 'about', handle: null, record_id: company },
+      { link: 'participant', handle: 'colleague@example.test', record_id: null },
+    ]);
+  });
+
   it('keeps why a carried participant is unmatched, and knows the source’s own record after a merge', async () => {
     const h = await setup(),
       source = await h.item();
