@@ -9,8 +9,8 @@ import { type JsonSchemaSubset, jsonSchemaTypeScript } from './job-sdk.js';
  * exports, and the two things the runner does with it.
  */
 
-/** Raised when compiled code of an earlier release can no longer run. */
-export const AGENT_CODE_PROTOCOL = 1 as const;
+/** Raised when compiled code of an earlier release can no longer run, or `ctx` gives it something else. */
+export const AGENT_CODE_PROTOCOL = 2 as const;
 /** Where the runner reaches the server for one function call. */
 export const AGENT_FUNCTION_PREFIX = '/v1/assignments/functions/';
 export const AGENT_CODE_LIMITS = {
@@ -316,12 +316,12 @@ type StartedBy = { readonly kind: 'member' | 'trigger' | 'assignment'; readonly 
 /** Code reads history as fields. A model reads the same entries as text. */
 type HistoryData = {
   items: (
-    /** event is start, message, call, wakeup, watch, answer, note, peer or another kind. channel and number say who wrote or called, and teammate is true when a member of the workspace wrote it. whatsapp_failure is a message of yours to number that did not arrive. */
-    | { kind: 'event'; at: string; event: string; channel: 'whatsapp' | 'phone' | 'email' | null; direction: 'in' | 'out' | null; number: string | null; teammate: boolean; trigger: string | null; recordId: string | null; text: string | null }
+    /** event is start, message, call, wakeup, watch, answer, note, peer or another kind. channel and number say who wrote or called, and teammate is true when a member of the workspace wrote it. whatsapp_failure is a message of yours to number that did not arrive. callId reads what was said on a call. */
+    | { kind: 'event'; at: string; event: string; channel: 'whatsapp' | 'phone' | 'email' | null; direction: 'in' | 'out' | null; number: string | null; teammate: boolean; callId: string | null; trigger: string | null; recordId: string | null; text: string | null }
     /** status is done, failed, pending or unknown. result is what the tool returned, or { error }. An input or result over 20,000 characters is { truncated: true, text }. */
     | { kind: 'action'; at: string; id: string; tool: string; status: string; input: any; result: any }
-    /** from is you for this assignment, them for the other side, and other for anyone else who wrote from this number. null when not known, as in an email thread. */
-    | { kind: 'message'; at: string; from: 'you' | 'them' | 'other' | null; text: string }
+    /** number is the person whose WhatsApp chat it is in. from is you for this assignment, them for the other side, and other for anyone else who wrote from this number. null when not known, as in an email thread. */
+    | { kind: 'message'; at: string; channel: 'whatsapp' | 'email'; number: string | null; from: 'you' | 'them' | 'other' | null; text: string }
   )[];
   before: string | null;
 };

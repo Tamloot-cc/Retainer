@@ -1,4 +1,4 @@
-import type { AgentCheckProblem } from '@retainer/shared';
+import { AGENT_CODE_PROTOCOL, type AgentCheckProblem } from '@retainer/shared';
 import { beforeAll, describe, expect, it, vi } from 'vitest';
 import { builtInCodeTools, CTX_TOOLS } from '../../src/agents/code.js';
 import { FunctionQueue, stepResult } from '../../src/agents/functions.js';
@@ -13,7 +13,7 @@ import { setWakeup } from '../../src/job-runtime/wakeups.js';
 import { createRecord } from '../../src/records/service.js';
 import { type CodeWorld, codeWorld } from '../helpers/agent-code.js';
 import { runnerFor } from '../helpers/agent-code-runner.js';
-import { call, finish, required, result } from '../helpers/agents.js';
+import { call, expectError, finish, required, result } from '../helpers/agents.js';
 import { useTestDatabase } from '../helpers/db.js';
 
 /** An agent's code: its check, its calls and its steps (docs/specs/agents-rebuild-step-2.md §5, §6). */
@@ -223,7 +223,21 @@ describe.concurrent('the check', () => {
     expect(seen).toEqual([7]);
     const [row] = await w.owner`select validation->'artifact'->'protocol' as protocol
       from job_plan_versions where id=${version}`;
-    expect(row?.protocol).toBe(1);
+    expect(row?.protocol).toBe(AGENT_CODE_PROTOCOL);
+    // What an earlier release let through: an action of a history had a text.
+    const body = act(
+      `const { items } = await ctx.history_read('past', {}); return items.every((x) => x.text.trim());`,
+    );
+    await w.owner`update job_plan_versions
+      set validation=jsonb_set(validation,'{artifact,protocol}','1'),
+        definition=jsonb_set(definition,'{code}',${w.owner.json(body)}) where id=${version}`;
+    await w.run(await w.start(agent.id), [
+      call('act', {}),
+      (turn) => {
+        expectError(turn, 'code_outdated');
+        return finish();
+      },
+    ]);
   }, 30_000);
 });
 

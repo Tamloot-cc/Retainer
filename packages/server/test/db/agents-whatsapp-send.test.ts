@@ -811,7 +811,7 @@ it('tells code who started the work, whose chat it is and what was said, as fiel
             owner: chat?.owner ?? null,
             sends: sends.items.map((x) => x.kind === 'action' ? x.status : x.kind),
             events: items.flatMap((x) => x.kind === 'event' ? [{ event: x.event, channel: x.channel, direction: x.direction, number: x.number, teammate: x.teammate, trigger: x.trigger, text: x.text }] : []),
-            messages: items.flatMap((x) => x.kind === 'message' ? [{ from: x.from, text: x.text }] : []),
+            messages: items.flatMap((x) => x.kind === 'message' ? [{ channel: x.channel, number: x.number, from: x.from, text: x.text }] : []),
             mine: mine.items.map((x) => x.kind === 'action' ? { tool: x.tool, status: x.status, input: x.input, result: x.result } : x.kind),
           };
         },
@@ -849,8 +849,8 @@ it('tells code who started the work, whose chat it is and what was said, as fiel
           },
         ],
         messages: [
-          { from: 'you', text: 'Noted.' },
-          { from: 'them', text: 'Hello' },
+          { channel: 'whatsapp', number: from, from: 'you', text: 'Noted.' },
+          { channel: 'whatsapp', number: from, from: 'them', text: 'Hello' },
         ],
         mine: [{ tool: 'answer', status: 'done', input: {}, result: { noted: true } }],
         // The code of `answer` sent it.

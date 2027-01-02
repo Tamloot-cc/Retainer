@@ -89,6 +89,8 @@ export type ContextMessage = {
   eventId?: string;
   /** Who said it, where a thread has more to tell than whether it was this assignment. */
   by?: string;
+  /** The person's number, in a WhatsApp chat. */
+  number?: string;
 };
 export type ContextParts = {
   assignment: {
@@ -643,6 +645,7 @@ export async function gatherContext(
         at: at ?? asked,
         from: 'agent',
         by: `You wrote to ${to} on WhatsApp`,
+        number: to,
         title: null,
         text,
       });
@@ -662,6 +665,7 @@ export async function gatherContext(
       conversation.push({
         at: m.at,
         from: mine ? 'agent' : m.direction === 'in' ? 'them' : 'other',
+        number: person,
         by:
           m.direction === 'in'
             ? `${person} wrote on WhatsApp`
@@ -828,12 +832,19 @@ type HistoryFacts =
       direction: 'in' | 'out' | null;
       number: string | null;
       teammate: boolean;
+      callId: string | null;
       trigger: string | null;
       recordId: string | null;
       text: string | null;
     }
   | { kind: 'action'; id: string; tool: string; status: string; input: unknown; result: unknown }
-  | { kind: 'message'; from: 'you' | 'them' | 'other' | null; text: string };
+  | {
+      kind: 'message';
+      channel: 'whatsapp' | 'email';
+      number: string | null;
+      from: 'you' | 'them' | 'other' | null;
+      text: string;
+    };
 
 /** A tool result larger than this is cut, and says so (§6.2). */
 export const TOOL_RESULT_MAX = 60_000;
@@ -882,6 +893,7 @@ export function eventFacts({
         ? words(out ? payload.to : payload.from, 100)
         : null,
     teammate: !!payload.teammate || kind === 'answer' || kind === 'note',
+    callId: words(payload.callId, 100),
     trigger: triggered(payload) ?? null,
     recordId: (payload.record as { id?: string } | undefined)?.id ?? words(payload.recordId, 100),
     text: words(
@@ -964,7 +976,7 @@ export async function readHistory(
                 result: pending ? null : fact(toolOutput(a)),
               }
             : {
-                text: `${tool}(${text(asked, 1500)}) [action ${a.id}, ${a.status}] → ${pending ? 'not carried out' : text(toolOutput(a), 2000)}`,
+                text: `${tool}(${text(withoutPageKeys(asked), 1500)}) [action ${a.id}, ${a.status}] → ${pending ? 'not carried out' : text(withoutPageKeys(toolOutput(a)), 2000)}`,
               };
         },
       });
@@ -981,6 +993,8 @@ export async function readHistory(
             input.facts
               ? {
                   kind: 'message',
+                  channel: m.number ? 'whatsapp' : 'email',
+                  number: m.number ?? null,
                   from: m.from === 'agent' ? 'you' : m.from === 'thread' ? null : m.from,
                   text: words(m.text) ?? '',
                 }

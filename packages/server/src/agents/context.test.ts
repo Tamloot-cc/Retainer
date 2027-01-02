@@ -373,6 +373,7 @@ describe('eventFacts', () => {
       channel: 'phone',
       direction: 'in',
       number: '+1',
+      callId: 'c',
       text: 'Asked for a visit.',
     });
     expect(facts('call', { ...call, direction: 'outbound' })).toMatchObject({

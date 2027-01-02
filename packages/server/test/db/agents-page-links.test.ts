@@ -71,9 +71,12 @@ describe('the model', () => {
         url = String(result(turn).url);
         return call('notes_update', { notes: `I gave her ${url}` });
       },
-      call('history_read', { tools: ['notes_update'] }),
+      // The key alone, as a template takes it.
+      () => call('notes_update', { notes: tokenOf(url) }),
+      call('history_read', { kinds: ['action'] }),
       (turn) => {
         expect(JSON.stringify(result(turn))).toContain('I gave her');
+        expect(JSON.stringify(result(turn))).not.toContain(tokenOf(url));
         return finish();
       },
     ]);
