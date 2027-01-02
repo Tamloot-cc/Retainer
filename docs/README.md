@@ -140,6 +140,7 @@ feature was built and keep that voice. For current behavior, read
 | [Enrichment v1 implementation](specs/extensions-company-enrichment-implementation.md) | Built | Output mappings and the first bundle |
 | [treg](specs/extensions-treg.md) | Built | Live lead and web data tools |
 | [Resend Inbox](specs/extensions-resend-inbox.md) | Built | An email address for a workspace |
+| [Workspace email, built in](specs/workspace-email.md) | Proposed | Moves Resend Inbox from an extension into Settings |
 | [WhatsApp Business](specs/whatsapp-coexistence.md) | Built | A business number shared with the phone app |
 | [Slack](specs/extensions-slack.md) | Not built | Importing Slack threads |
 | [PostHog](specs/extensions-posthog.md) | Not built | Product usage on people and companies |

@@ -3,6 +3,9 @@
 Status: built 2026-12-11, enabled on hosted Retainer 2026-12-12 (§7). Choosing
 the address at install (§11) was built 2026-12-22.
 
+Proposed replacement: [workspace-email.md](workspace-email.md) makes this a built-in
+feature.
+
 Builds on the extension platform ([extensions.md](extensions.md)), extension
 tools ([extensions-tools.md](extensions-tools.md)) and the managed source
 importer that Granola uses (extensions.md §10). The operator key follows
