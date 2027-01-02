@@ -1,3 +1,4 @@
+import { AGENT_RUN_SECONDS } from '@retainer/shared';
 import type { Fragment } from 'postgres';
 import { agentHolds } from '../db/agent-work.js';
 import type { Tx } from '../db/tx.js';
@@ -44,6 +45,11 @@ export async function lockJob(tx: Tx, workspaceId: string, jobId: string) {
 
 /** How long after its time a run may still report. */
 export const REPORT_GRACE_MS = 15_000;
+/** How long an agent's run is held without a heartbeat. */
+export const AGENT_LEASE_MS = 120_000;
+/** How long one attempt may take. Older agent versions stored a shorter time. */
+export const runSecondsOf = (job: Pick<JobView, 'plan_kind' | 'limits'>) =>
+  job.plan_kind === 'agent' ? AGENT_RUN_SECONDS : job.limits.runSeconds;
 export const MAX_ATTEMPTS = 3;
 
 export async function openRun(tx: Tx, job: JobView) {

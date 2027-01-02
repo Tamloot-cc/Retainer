@@ -175,7 +175,6 @@ export async function reserveJobAction(
         'This visit has reached its limit of changes. End it now',
       );
   }
-  const effectLimit = version.agent ? RUN_EFFECTS : 20;
   if (
     !prior &&
     (intent.scope === 'call' || intent.scope === 'step') &&
@@ -184,12 +183,12 @@ export async function reserveJobAction(
     operation.kind !== 'function' &&
     // A tool that changes only the assignment's own state, such as its notes or an ending.
     !(operation.kind === 'agent_tool' && operation.own) &&
-    (await runEffects(tx, lease)) >= effectLimit
+    (await runEffects(tx, lease)) >= RUN_EFFECTS
   )
     throw new AppError(
       422,
       'limit_reached',
-      `This run has reached its limit of ${effectLimit} writes and sends. End it now`,
+      `This run has reached its limit of ${RUN_EFFECTS} writes and sends. End it now`,
       { limit: 'effects' },
     );
   const held =

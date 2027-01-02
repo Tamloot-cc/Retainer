@@ -27,7 +27,13 @@ import { claimJobThread, readAction, reserveJobAction } from '../job-runtime/act
 import { admitJob, liveJobMember } from '../job-runtime/authority.js';
 import { modelSpend, type SavedDecision } from '../job-runtime/decisions.js';
 import type { JobEngine } from '../job-runtime/engine.js';
-import { isOnCall, lockJob, testOf } from '../job-runtime/state.js';
+import {
+  AGENT_LEASE_MS,
+  isOnCall,
+  lockJob,
+  REPORT_GRACE_MS,
+  testOf,
+} from '../job-runtime/state.js';
 import type {
   ClaimedJobRun,
   JobAccountBinding,
@@ -157,7 +163,7 @@ export class AgentRuntime {
   async heartbeat(lease: JobLease) {
     await this.tx(lease, async (tx) => {
       const renewed =
-        await tx`update job_runs set lease_until=least(effects_until+interval '15 seconds',clock_timestamp()+interval '120 seconds')
+        await tx`update job_runs set lease_until=least(effects_until+${REPORT_GRACE_MS}*interval '1 millisecond',clock_timestamp()+${AGENT_LEASE_MS}*interval '1 millisecond')
         where workspace_id=${lease.workspaceId} and job_id=${lease.jobId} and id=${lease.runId}
         and fence=${lease.fence}::bigint and state='leased' and lease_until>clock_timestamp() returning id`;
       if (!renewed.length) throw new AppError(409, 'stale_lease', 'The run lease expired.');

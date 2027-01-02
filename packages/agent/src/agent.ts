@@ -46,8 +46,10 @@ export function systemMessages(blocks: string[]) {
   }));
 }
 
-/** Anthropic's server-side web search, used only for its definition (spec §8.1). */
-const anthropicTools = createAnthropic({ apiKey: 'definitions-only' }).tools;
+/** Anthropic's server-side web tools, used only for their definitions (spec §8.1). */
+export const anthropicTools: ReturnType<typeof createAnthropic>['tools'] = createAnthropic({
+  apiKey: 'definitions-only',
+}).tools;
 
 /** Reads the turn token from a tool call's request context. */
 function turnToken(context: unknown): string {

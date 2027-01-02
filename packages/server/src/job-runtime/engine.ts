@@ -18,6 +18,7 @@ import {
 } from './plan-rules.js';
 import { closeMissedStart, missedStart, startWindow } from './start-time.js';
 import {
+  AGENT_LEASE_MS,
   abandonDispatches,
   addRunCause,
   assertJobPlanNotStopping,
@@ -44,6 +45,7 @@ import {
   openRun,
   REPORT_GRACE_MS,
   returnDeliveries,
+  runSecondsOf,
   runsUsed,
   scheduleUnread,
   staleLease,
@@ -476,8 +478,8 @@ export class JobEngine {
     if (job.expires_at <= now && !job.final_due_at) return null;
     if (run?.lease_until && run.lease_until > now) return null;
     if (run?.available_at && run.available_at > now) return null;
-    const windowMs = (agent ? AGENT_RUN_SECONDS : job.limits.runSeconds) * 1000;
-    const leaseMs = agent ? 120_000 : windowMs + REPORT_GRACE_MS;
+    const windowMs = runSecondsOf(job) * 1000;
+    const leaseMs = agent ? AGENT_LEASE_MS : windowMs + REPORT_GRACE_MS;
     const finalWindowMs = windowMs + REPORT_GRACE_MS;
     if (!run && job.final_due_at && shifted(job.final_due_at, finalWindowMs) <= now) return null;
     if (agent && this.options.bindMailbox) {
@@ -774,11 +776,7 @@ export class JobEngine {
       >`select retry_until from job_runs where workspace_id=${workspaceId} and id=${job.final_run_id}`;
       const cutoff =
         finalRun?.retry_until ??
-        shifted(
-          job.final_due_at,
-          (job.plan_kind === 'agent' ? AGENT_RUN_SECONDS : job.limits.runSeconds) * 1000 +
-            REPORT_GRACE_MS,
-        );
+        shifted(job.final_due_at, runSecondsOf(job) * 1000 + REPORT_GRACE_MS);
       if (cutoff > now) return 0;
       await closeJob(tx, job, 'expired', 'final_window_expired');
       return 1;

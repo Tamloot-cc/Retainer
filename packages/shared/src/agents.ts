@@ -54,17 +54,23 @@ export const AGENT_WHATSAPP_INFO = 'whatsapp_info';
 export const AGENT_PAGE_LINK = 'page_link';
 /** Places a call. It ends the run, which goes on once the call is over. */
 export const AGENT_PHONE_CALL = 'phone_call';
-export const AGENT_PHONE_RECORD_TOOLS = [...AGENT_READ_TOOLS, ...AGENT_WRITE_TOOLS].filter(
-  (name) =>
-    ![
-      'upsert_records',
-      'get_record',
-      'aggregate_records',
-      'list_members',
-      'list_views',
-      'get_guide',
-    ].includes(name),
-);
+/** The record tools a call may use. A new tool is not offered on calls until it is listed here. */
+export const AGENT_PHONE_RECORD_TOOLS = [
+  AGENT_SCHEMA_TOOL,
+  'search',
+  'query_records',
+  'get_context',
+  'get_timeline',
+  'get_event_content',
+  'get_calendar',
+  'upsert_record',
+  'remember',
+  'log_event',
+  'link_event',
+] as const satisfies readonly (
+  | (typeof AGENT_READ_TOOLS)[number]
+  | (typeof AGENT_WRITE_TOOLS)[number]
+)[];
 export const AGENT_WEB_TOOLS = ['web_search', 'web_fetch'] as const;
 export const AGENT_RUN_SECONDS = 840;
 export const AGENT_CATALOG_TOOLS = [

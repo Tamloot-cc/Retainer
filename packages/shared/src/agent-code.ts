@@ -21,7 +21,7 @@ export const AGENT_CODE_LIMITS = {
   /** A step's request as JSON. */
   stepBytes: 1024 * 1024,
   steps: 200,
-  /** How long an agent with code may run. */
+  /** How long one function call may run. A run has AGENT_RUN_SECONDS. */
   runSeconds: 300,
   contextSeconds: 20,
   contextChars: 20_000,
@@ -186,7 +186,7 @@ const RESULTS: Record<string, string> = {
   aggregate_records:
     '{total:number;values:JsonObject[];groups?:JsonObject[];tooManyGroups?:true;issues?:string[]}',
   list_members:
-    '{ members: { id:string; name:string; email:string; role:string; [key:string]:any }[]; nextCursor:string|null }',
+    "{ members: { id:string; name:string; email?:string; role?:string; status:'active'|'disabled'|'left'; you?:true }[]; nextCursor:string|null }",
   list_views: '{ views: { id:string; name:string; [key:string]:any }[] }',
   get_guide: 'string',
   upsert_records:

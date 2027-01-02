@@ -6,6 +6,7 @@ import type { Caller, RunBinding } from '../caller.js';
 import type { Sql } from '../db/client.js';
 import { inWorkspace, lockSchemaShared } from '../db/tx.js';
 import { AppError } from '../errors.js';
+import { REPORT_GRACE_MS } from '../job-runtime/state.js';
 import { admitRun } from './admission.js';
 import type { ClaimedJob } from './queue.js';
 
@@ -497,5 +498,7 @@ export class RunTokens {
 
 // The role reports after the effects deadline. Each request still checks the live fence.
 function jobCredentialSeconds(kind: 'agent' | 'plan') {
-  return kind === 'agent' ? AGENT_RUN_SECONDS + 15 : JOB_RUNTIME_LIMITS.maxRunSeconds;
+  return kind === 'agent'
+    ? AGENT_RUN_SECONDS + REPORT_GRACE_MS / 1000
+    : JOB_RUNTIME_LIMITS.maxRunSeconds;
 }

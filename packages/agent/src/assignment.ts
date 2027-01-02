@@ -1,21 +1,28 @@
 import { setTimeout as delay } from 'node:timers/promises';
-import { createAnthropic } from '@ai-sdk/anthropic';
 import { Agent } from '@mastra/core/agent';
 import type { IMastraLogger } from '@mastra/core/logger';
 import type { Processor } from '@mastra/core/processors';
 import { createTool } from '@mastra/core/tools';
 import {
   AGENT_RUN_PREFIX,
+  AGENT_WEB_TOOLS,
   type AgentRunLoad,
   type AgentRunNext,
   type AgentRunResult,
   type AgentRunSaved,
   type AgentRunSettlement,
   type AgentRunStep,
+  cutText,
 } from '@retainer/shared';
-import { ANTHROPIC_PROVIDER_OPTIONS, MODEL_MAX_RETRIES, systemMessages } from './agent.js';
+import {
+  ANTHROPIC_PROVIDER_OPTIONS,
+  anthropicTools,
+  MODEL_MAX_RETRIES,
+  systemMessages,
+} from './agent.js';
 import { MAX_REQUEST_MS } from './api-client.js';
 import { errorFields, logEvent } from './logger.js';
+import { WEB_MAX_USES } from './tools.js';
 import { whileTyping } from './typing.js';
 
 /**
@@ -126,6 +133,27 @@ export function runUsage(
     cacheWriteTokens,
     ...(hour !== undefined && { cacheWrite1hTokens: hour }),
   };
+}
+
+type OutputStep = Parameters<NonNullable<Processor['processOutputStep']>>[0];
+
+/** What a web tool returned, as the text a later attempt recovers from. */
+function webEvidence(messages: OutputStep['messages'], toolCallId: string) {
+  let output: unknown = null;
+  for (const message of messages)
+    for (const part of message.content.parts ?? [])
+      if (
+        part.type === 'tool-invocation' &&
+        part.toolInvocation.toolCallId === toolCallId &&
+        part.toolInvocation.state === 'result'
+      )
+        output = part.toolInvocation.result;
+  const evidence =
+    JSON.stringify(output, (key, value) => (key === 'encryptedContent' ? undefined : value)) ??
+    'missing result';
+  return evidence.length <= 8000
+    ? evidence
+    : `${cutText(evidence, 7900)} [cut for recovery; fetch the URL again for the rest]`;
 }
 
 /**
@@ -284,40 +312,17 @@ async function runAttempt(
       try {
         // Keep provider results in Mastra's message list. Only local calls have actions.
         const all = toolCalls ?? [];
-        const parts = messages.flatMap((message) => message.content.parts ?? []);
         const web: NonNullable<AgentRunStep['web']> = [];
         const calls: (typeof all)[number][] = [];
         for (const call of all) {
-          const name = call.toolName;
-          if (
-            (name !== 'web_search' && name !== 'web_fetch') ||
-            !load.tools.some((tool) => tool.name === name)
-          ) {
-            calls.push(call);
-            continue;
-          }
-          const part = parts.findLast(
-            (p) =>
-              p.type === 'tool-invocation' &&
-              p.toolInvocation.toolCallId === call.toolCallId &&
-              p.toolInvocation.state === 'result',
-          );
-          const output =
-            part?.type === 'tool-invocation' && part.toolInvocation.state === 'result'
-              ? part.toolInvocation.result
-              : null;
-          const evidence =
-            JSON.stringify(output, (key, value) =>
-              key === 'encryptedContent' ? undefined : value,
-            ) ?? 'missing result';
-          web.push({
-            name,
-            input: call.args as Record<string, string>,
-            output:
-              evidence.length <= 8000
-                ? evidence
-                : evidence.slice(0, 7900) + ' [cut for recovery; fetch the URL again for the rest]',
-          });
+          const name = AGENT_WEB_TOOLS.find((web) => web === call.toolName);
+          if (name && load.tools.some((tool) => tool.name === name))
+            web.push({
+              name,
+              input: call.args as Record<string, string>,
+              output: webEvidence(messages, call.toolCallId),
+            });
+          else calls.push(call);
         }
         const saved = await api.save({
           number: number++,
@@ -337,7 +342,7 @@ async function runAttempt(
                   usage?: { server_tool_use?: { web_search_requests?: number } };
                 }
               )?.usage?.server_tool_use?.web_search_requests ??
-              (web.some((call) => call.name === 'web_search') ? 10 : 0),
+              (web.some((call) => call.name === 'web_search') ? WEB_MAX_USES : 0),
           },
         });
         if (saved.ended) {
@@ -370,11 +375,14 @@ async function runAttempt(
   };
 
   const tools: Record<string, unknown> = {};
-  const provider = createAnthropic({ apiKey: 'definitions-only' }).tools;
   for (const tool of load.tools)
-    if (tool.name === 'web_search') tools.web_search = provider.webSearch_20250305({ maxUses: 10 });
+    if (tool.name === 'web_search')
+      tools.web_search = anthropicTools.webSearch_20250305({ maxUses: WEB_MAX_USES });
     else if (tool.name === 'web_fetch')
-      tools.web_fetch = provider.webFetch_20250910({ maxUses: 10, maxContentTokens: 25000 });
+      tools.web_fetch = anthropicTools.webFetch_20250910({
+        maxUses: WEB_MAX_USES,
+        maxContentTokens: 25000,
+      });
     else
       tools[tool.name] = createTool({
         id: tool.name,
@@ -464,7 +472,6 @@ async function runAttempt(
   }
 
   if (ended) return ended;
-
   if (lost instanceof RunLostError) {
     logEvent('warn', 'assignment_run_lost', { code: lost.code });
     return undefined;

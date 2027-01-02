@@ -79,7 +79,7 @@ function batchResult(output: unknown): Json {
       if (item.error && typeof item.error === 'object' && !Array.isArray(item.error)) {
         const { code, message } = item.error;
         return {
-          error: { code: String(code).slice(0, 100), message: String(message).slice(0, 50) },
+          error: { code: String(code).slice(0, 100), message: cutText(String(message), 50) },
         };
       }
       return { id: item.id ?? null, created: item.created ?? false };
@@ -531,19 +531,19 @@ export function localTools(ports: LocalToolPorts) {
       );
     }
     let held: { result: Json } | undefined;
+    const batch = action.operation === 'upsert_records';
+    const shaped = (output: unknown) => (batch ? batchResult(output) : capped(output));
     const result = await host.call(
       await ports.caller(lease, {
         lease,
         actionId: action.id,
         nonce,
-        ...(action.operation === 'upsert_records' && {
+        ...(batch && {
           batch: { saved: (action.result as { results?: unknown[] } | null)?.results ?? [] },
         }),
         ...(test && {
           hold: (output) => {
-            held = {
-              result: action.operation === 'upsert_records' ? batchResult(output) : capped(output),
-            };
+            held = { result: shaped(output) };
             throw new AppError(409, 'held_in_test', 'A test keeps this write as a proposal.');
           },
         }),
@@ -567,15 +567,7 @@ export function localTools(ports: LocalToolPorts) {
         lease.workspaceId,
         action.id,
         nonce,
-        result.ok
-          ? {
-              status: 'done',
-              result:
-                action.operation === 'upsert_records'
-                  ? batchResult(result.output)
-                  : capped(result.output),
-            }
-          : refusal(result.error),
+        result.ok ? { status: 'done', result: shaped(result.output) } : refusal(result.error),
       );
     });
   }
