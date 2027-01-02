@@ -1195,6 +1195,7 @@ const conversationSummarySchema = summaryCursor.extend({
 export type ConversationSummary = z.infer<typeof conversationSummarySchema>;
 
 export const agentRunStepSchema = z.strictObject({
+  webPending: z.literal(true).optional(),
   web: z
     .array(
       z.strictObject({

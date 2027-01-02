@@ -612,6 +612,7 @@ export class AgentRuntime {
         if (
           step.number !== 1 ||
           step.calls.length ||
+          step.webPending ||
           step.web?.length ||
           step.message !== undefined
         )
@@ -657,6 +658,11 @@ export class AgentRuntime {
           ending = null;
           // Already carried out by the provider. Save receipts in the same
           // transaction as the answer, before reserving any local effects.
+          if (
+            step.webPending &&
+            !definition.tools.some((name) => name === 'web_search' || name === 'web_fetch')
+          )
+            throw noEnding();
           for (const read of step.web ?? []) {
             if (!definition.tools.includes(read.name)) throw noEnding();
             decided.push({
@@ -727,7 +733,7 @@ export class AgentRuntime {
         },
       );
       // A model turn that stops without a tool call cannot end the run.
-      if (!step.calls.length && !step.web?.length) throw noEnding();
+      if (!step.calls.length && !step.web?.length && !step.webPending) throw noEnding();
       return {
         calls: saved.calls.slice(step.web?.length ?? 0).map((action) => ({
           actionId: action.id,

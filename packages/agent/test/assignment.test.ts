@@ -283,6 +283,73 @@ describe('one run of an assignment', () => {
     },
   );
 
+  it.each(['pause_turn', 'tool_use'])(
+    'resumes a delayed web result after %s without injecting new events',
+    async (stopReason) => {
+      const { api, steps } = fakeServer({
+        onSave: (step) => (!step.calls.length ? { calls: [] } : undefined),
+      });
+      const load = api.load;
+      api.load = async () => {
+        const current = await load();
+        if ('tools' in current) current.tools.push(tool('web_search'));
+        return current;
+      };
+      api.next = vi.fn(async () => ({ seq: '10', events: 'A delivery arrived during research.' }));
+      anthropic.enqueue(
+        {
+          blocks: [
+            {
+              type: 'server_tool_use',
+              id: 'srvtoolu_1',
+              name: 'web_search',
+              input: { query: 'Acme' },
+            },
+            ...(stopReason === 'tool_use' ? [use('t1', 'get_record')] : []),
+          ],
+          stopReason,
+          usage: { server_tool_use: { web_search_requests: 0 } },
+        },
+        {
+          blocks: [
+            {
+              type: 'web_search_tool_result',
+              tool_use_id: 'srvtoolu_1',
+              content: [
+                {
+                  type: 'web_search_result',
+                  url: 'https://example.org/',
+                  title: 'The delayed answer',
+                  encrypted_content: 'opaque',
+                  page_age: null,
+                },
+              ],
+            },
+            { type: 'text', text: 'I found it.' },
+          ],
+          stopReason: 'end_turn',
+          usage: { server_tool_use: { web_search_requests: 1 } },
+        },
+        answer(use('t3', 'finish')),
+      );
+      const outcome = await runAssignment({ api });
+      const resumed = anthropic.requests[1]?.body.messages;
+      expect(JSON.stringify(resumed)).toContain('server_tool_use');
+      expect(JSON.stringify(resumed)).not.toContain('A delivery arrived');
+      expect(resumed?.at(-1)?.role).toEqual(stopReason === 'pause_turn' ? 'assistant' : 'user');
+      expect(steps[0]?.web).toBeUndefined();
+      expect(steps[0]?.webPending).toBe(true);
+      expect(steps[0]?.message).toContain('Acme');
+      expect(steps[1]?.webPending).toBeUndefined();
+      expect(steps[1]?.web).toHaveLength(1);
+      expect(steps[1]?.web?.[0]?.input).toMatchObject({ query: 'Acme' });
+      expect(JSON.stringify(steps[1]?.web)).toContain('The delayed answer');
+      expect(steps[1]?.usage?.webSearches).toBe(1);
+      expect(JSON.stringify(anthropic.requests[2]?.body.messages)).toContain('A delivery arrived');
+      expect(outcome).toEqual(DONE);
+    },
+  );
+
   it('keeps provider reads on the next request and out of local dispatch', async () => {
     const { api, steps } = fakeServer();
     const load = api.load;

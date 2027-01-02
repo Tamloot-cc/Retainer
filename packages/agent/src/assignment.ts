@@ -1,4 +1,5 @@
 import { setTimeout as delay } from 'node:timers/promises';
+import { createAnthropic } from '@ai-sdk/anthropic';
 import { Agent } from '@mastra/core/agent';
 import type { IMastraLogger } from '@mastra/core/logger';
 import type { Processor } from '@mastra/core/processors';
@@ -135,25 +136,101 @@ export function runUsage(
   };
 }
 
-type OutputStep = Parameters<NonNullable<Processor['processOutputStep']>>[0];
+type WebRead = NonNullable<AgentRunStep['web']>[number];
+type Claude = ReturnType<ReturnType<typeof createAnthropic>['languageModel']>;
+type Request = Parameters<Claude['doStream']>[0];
+type Part =
+  Awaited<ReturnType<Claude['doStream']>>['stream'] extends ReadableStream<infer P> ? P : never;
 
-/** What a web tool returned, as the text a later attempt recovers from. */
-function webEvidence(messages: OutputStep['messages'], toolCallId: string) {
-  let output: unknown = null;
-  for (const message of messages)
-    for (const part of message.content.parts ?? [])
-      if (
-        part.type === 'tool-invocation' &&
-        part.toolInvocation.toolCallId === toolCallId &&
-        part.toolInvocation.state === 'result'
-      )
-        output = part.toolInvocation.result;
-  const evidence =
-    JSON.stringify(output, (key, value) => (key === 'encryptedContent' ? undefined : value)) ??
-    'missing result';
-  return evidence.length <= 8000
-    ? evidence
-    : `${cutText(evidence, 7900)} [cut for recovery; fetch the URL again for the rest]`;
+/** Mastra drops unfinished provider calls from model history. Anthropic needs
+ * the original server_tool_use, by ID, until a later stream returns the result.
+ * Intercept only model protocol objects; the configured Anthropic client owns all I/O.
+ */
+class WebTurn {
+  private readonly pending = new Map<string, Extract<Part, { type: 'tool-call' }>>();
+  private readonly receipts: WebRead[] = [];
+  private paused = false;
+
+  get open() {
+    return this.paused || this.pending.size > 0;
+  }
+
+  answer() {
+    return {
+      completed: this.receipts.splice(0),
+      pending: [...this.pending.values()]
+        .map((call) => `Waiting on Anthropic: ${call.toolName}(${call.input})`)
+        .join('\n'),
+    };
+  }
+
+  model(modelId: string) {
+    const client = createAnthropic().languageModel(modelId.replace(/^anthropic\//, ''));
+    const send = client.doStream.bind(client);
+    client.doStream = async (options: Request) => {
+      this.resume(options.prompt);
+      this.paused = false;
+      const answer = await send(options);
+      return {
+        ...answer,
+        stream: answer.stream.pipeThrough(
+          new TransformStream<Part, Part>({
+            transform: (block, controller) => {
+              this.observe(block);
+              controller.enqueue(block);
+            },
+          }),
+        ),
+      };
+    };
+    return client;
+  }
+
+  private resume(prompt: Request['prompt']) {
+    if (!this.pending.size) return;
+    const assistant = prompt.findLast((message) => message.role === 'assistant');
+    const held = assistant?.role === 'assistant' ? assistant.content : [];
+    for (const call of this.pending.values()) {
+      if (held.some((block) => block.type === 'tool-call' && block.toolCallId === call.toolCallId))
+        continue;
+      held.push({
+        type: 'tool-call',
+        toolCallId: call.toolCallId,
+        toolName: call.toolName,
+        input: JSON.parse(call.input),
+        providerExecuted: true,
+      });
+    }
+    if (assistant?.role !== 'assistant') prompt.push({ role: 'assistant', content: held });
+  }
+
+  private observe(block: Part) {
+    if (block.type === 'finish') this.paused = block.finishReason.raw === 'pause_turn';
+    if (
+      block.type === 'tool-call' &&
+      block.providerExecuted &&
+      AGENT_WEB_TOOLS.some((name) => name === block.toolName)
+    )
+      this.pending.set(block.toolCallId, block);
+    if (block.type !== 'tool-result') return;
+    const call = this.pending.get(block.toolCallId);
+    if (!call) return;
+    this.pending.delete(block.toolCallId);
+    const name = AGENT_WEB_TOOLS.find((name) => name === call.toolName);
+    if (!name) return;
+    const evidence =
+      JSON.stringify(block.result, (key, value) =>
+        key === 'encryptedContent' ? undefined : value,
+      ) ?? 'missing result';
+    this.receipts.push({
+      name,
+      input: JSON.parse(call.input),
+      output:
+        evidence.length <= 8000
+          ? evidence
+          : cutText(evidence, 7900) + ' [cut for recovery; fetch the URL again for the rest]',
+    });
+  }
 }
 
 /**
@@ -282,6 +359,8 @@ async function runAttempt(
 
   // Mastra stops on end_turn even when Anthropic just read the web. Reload
   // the complete model messages if the stream has no local continuation.
+  const webTurn = new WebTurn();
+  const listedWeb = AGENT_WEB_TOOLS.filter((name) => load.tools.some((tool) => tool.name === name));
   let resuming = false;
   let providerOnly = false;
   let continuation: Parameters<Agent['stream']>[0] = load.context;
@@ -311,24 +390,16 @@ async function runAttempt(
       // A request that failed gave no answer to save: the run reports the failure itself.
       if (!finishReason || finishReason === 'error' || signal.aborted) return messages;
       try {
-        // Keep provider results in Mastra's message list. Only local calls have actions.
-        const all = toolCalls ?? [];
-        const web: NonNullable<AgentRunStep['web']> = [];
-        const calls: (typeof all)[number][] = [];
-        for (const call of all) {
-          const name = AGENT_WEB_TOOLS.find((web) => web === call.toolName);
-          if (name && load.tools.some((tool) => tool.name === name))
-            web.push({
-              name,
-              input: call.args as Record<string, string>,
-              output: webEvidence(messages, call.toolCallId),
-            });
-          else calls.push(call);
-        }
+        const { completed: web, pending } = webTurn.answer();
+        const calls = (toolCalls ?? []).filter(
+          (call) => !listedWeb.some((name) => name === call.toolName),
+        );
+        const message = [text, pending].filter(Boolean).join('\n');
         const saved = await api.save({
           number: number++,
           ...(web.length && { web }),
-          ...(text ? { message: text.slice(0, 100_000) } : {}),
+          ...(webTurn.open && { webPending: true }),
+          ...(message ? { message: message.slice(0, 100_000) } : {}),
           calls: calls.map((call) => ({
             id: call.toolCallId,
             tool: call.toolName,
@@ -350,7 +421,7 @@ async function runAttempt(
           end(saved.ended);
           return messages;
         }
-        providerOnly = web.length > 0 && !calls.length;
+        providerOnly = (webTurn.open || web.length > 0) && !calls.length;
         if (providerOnly) continuation = messages;
         results.clear();
         for (const [index, call] of saved.calls.entries()) {
@@ -401,7 +472,7 @@ async function runAttempt(
     name: 'Retainer assignment',
     // Part 1 of the prompt, cached across the runs of every assignment of the agent.
     instructions: systemMessages([load.system]),
-    model: load.model,
+    model: listedWeb.length ? webTurn.model(load.model) : load.model,
     // Only the provider call is retried, before its response starts (see createRetainerAgent).
     maxRetries: 0,
     // biome-ignore lint/suspicious/noExplicitAny: Mastra's ToolsInput.
@@ -425,6 +496,12 @@ async function runAttempt(
         }
         if (next.ended) end(next.ended);
         else {
+          // Still check the budget, but leave the inbox cursor alone. A
+          // resumed provider turn accepts only the outstanding tool results.
+          if (webTurn.open) {
+            if (signal.aborted) throw new Error('run stopped');
+            return { modelSettings: { maxRetries: MODEL_MAX_RETRIES } };
+          }
           seq = next.seq;
           // A stream restarted after a web-only end_turn cannot prefill an
           // assistant response. Always give it a user turn, even with an empty inbox.
