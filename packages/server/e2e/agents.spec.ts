@@ -252,12 +252,12 @@ test('a member runs an agent from its page, Home and a record', async ({
   await setup.getByRole('button', { name: 'Instructions' }).click();
   await expect(page.getByText('You only answer on WhatsApp.')).toBeVisible();
   await plain(page);
-  await expect(page.getByText('Search the web').first()).toBeVisible();
-  await expect(page.getByText('Read a web page').first()).toBeVisible();
   await captureState(page, 'agents-setup');
   for (const [section, text] of [
     ['Starts and ends', 'A WhatsApp message arrives'],
     ['What the agent can do', 'Look through records'],
+    ['What the agent can do', 'Search the web'],
+    ['What the agent can do', 'Read a web page'],
     ['Limits', 'Messages it sends'],
     ['Email', 'Writes and answers'],
     ['WhatsApp', 'Answers'],
@@ -270,10 +270,12 @@ test('a member runs an agent from its page, Home and a record', async ({
   }
   // A phone shows the list, then the section in its place.
   await page.setViewportSize({ width: 390, height: 844 });
-  await page.getByRole('button', { name: 'Setup' }).last().click();
-  await expect(setup).toBeVisible();
+  const back = page.getByRole('button', { name: 'Setup' }).last();
+  await back.click();
+  await expect(setup.getByRole('button', { name: 'WhatsApp' })).toBeFocused();
   await setup.getByRole('button', { name: 'Earlier versions' }).click();
   await expect(setup).toBeHidden();
+  await expect(back).toBeFocused();
   await page.setViewportSize({ width: 1440, height: 1000 });
   await page
     .getByRole('button', { name: /^Restore/ })
@@ -329,7 +331,7 @@ test('a member runs an agent from its page, Home and a record', async ({
     await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
     await expect(page.getByRole('main').getByText('Visit follow-up').first()).toBeVisible();
     await plain(page);
-    if (name === 'setup') await expect(page.getByText('חיפוש ברשת').first()).toBeVisible();
+    if (name === 'setup-can') await expect(page.getByText('חיפוש ברשת').first()).toBeVisible();
     await captureState(page, `agents-he-${name}`);
   }
 });

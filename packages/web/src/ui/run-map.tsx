@@ -1,14 +1,14 @@
 import { ArrowRight, ChevronRight, type LucideIcon } from 'lucide-react';
 import type { ReactNode } from 'react';
 
-export type RunEdge = {
+type RunEdge = {
   label: string;
   /** What starts or ends it: any one of these. */
   titles: string[];
   text: string | null;
   onOpen: () => void;
 };
-export type RunChannel = {
+type RunChannel = {
   key: string;
   icon: LucideIcon;
   name: string;

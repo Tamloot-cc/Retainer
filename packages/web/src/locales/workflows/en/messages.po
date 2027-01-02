@@ -3657,8 +3657,7 @@ msgstr "Its last run failed, or it lost access. It keeps trying; retry to try ag
 msgid "Its last run failed. It tries again."
 msgstr "Its last run failed. It tries again."
 
-#: src/routes/agents/map.tsx
-#: src/routes/agents/setup.tsx
+#: src/routes/agents/words.ts
 msgid "Its mailbox is missing"
 msgstr "Its mailbox is missing"
 
@@ -3670,8 +3669,7 @@ msgstr "its next look came due"
 msgid "Its notes"
 msgstr "Its notes"
 
-#: src/routes/agents/map.tsx
-#: src/routes/agents/setup.tsx
+#: src/routes/agents/words.ts
 msgid "Its number is missing"
 msgstr "Its number is missing"
 

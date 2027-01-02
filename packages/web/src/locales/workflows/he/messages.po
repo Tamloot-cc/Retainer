@@ -3657,8 +3657,7 @@ msgstr "ההרצה האחרונה נכשלה, או שהגישה אבדה. הני
 msgid "Its last run failed. It tries again."
 msgstr "ההרצה האחרונה נכשלה. יהיה ניסיון נוסף."
 
-#: src/routes/agents/map.tsx
-#: src/routes/agents/setup.tsx
+#: src/routes/agents/words.ts
 msgid "Its mailbox is missing"
 msgstr "תיבת האימייל חסרה"
 
@@ -3670,8 +3669,7 @@ msgstr "הגיע מועד הבדיקה הבאה"
 msgid "Its notes"
 msgstr "הערות הסוכן"
 
-#: src/routes/agents/map.tsx
-#: src/routes/agents/setup.tsx
+#: src/routes/agents/words.ts
 msgid "Its number is missing"
 msgstr "המספר חסר"
 

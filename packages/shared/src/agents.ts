@@ -54,6 +54,15 @@ export const AGENT_WHATSAPP_INFO = 'whatsapp_info';
 export const AGENT_PAGE_LINK = 'page_link';
 /** Places a call. It ends the run, which goes on once the call is over. */
 export const AGENT_PHONE_CALL = 'phone_call';
+/** What writes or calls people. */
+export const AGENT_SEND_TOOLS = [
+  ...AGENT_EMAIL_TOOLS,
+  ...AGENT_WHATSAPP_TOOLS,
+  AGENT_PHONE_CALL,
+] as const;
+/** Whether an agent's code calls one of these tools through `ctx`, whatever its definition lists. */
+export const agentCodeUses = (code: string | undefined, ...tools: string[]) =>
+  !!code && new RegExp(`\\bctx\\s*\\.\\s*(${tools.join('|')})\\b`).test(code);
 /** The record tools a call may use. A new tool is not offered on calls until it is listed here. */
 export const AGENT_PHONE_RECORD_TOOLS = [
   AGENT_SCHEMA_TOOL,

@@ -35,6 +35,7 @@ import {
   channelDoes,
   daysText,
   firstSentence,
+  missingAddressText,
   toolKind,
   toolLabels,
 } from './words.js';
@@ -67,7 +68,7 @@ export function AgentSetup({
           },
         ]
       : []),
-    ...(definition && channels.length
+    ...(channels.length
       ? [
           {
             title: t`Channels`,
@@ -173,23 +174,25 @@ function Starts({ agent, definition }: { agent: AgentDetail; definition: AgentDe
             </ul>
           </Fact>
         ))}
-        {button ? (
+        {button || !groups.length ? (
           <Fact label={t({ message: 'When someone starts it', context: 'An agent' })}>
-            <p className="font-medium text-foreground wrap-anywhere">
-              {t`Someone presses “${isolate(button.label)}”`}
-            </p>
-            {buttonOn ? (
-              <p className="wrap-anywhere">{t`The button is on: ${isolate(buttonOn)}`}</p>
-            ) : null}
-            <p dir="auto" className="w-fit max-w-full wrap-anywhere">
-              {button.goal}
-            </p>
+            {button ? (
+              <>
+                <p className="font-medium text-foreground wrap-anywhere">
+                  {t`Someone presses “${isolate(button.label)}”`}
+                </p>
+                {buttonOn ? (
+                  <p className="wrap-anywhere">{t`The button is on: ${isolate(buttonOn)}`}</p>
+                ) : null}
+                <p dir="auto" className="w-fit max-w-full wrap-anywhere">
+                  {button.goal}
+                </p>
+              </>
+            ) : (
+              <Trans>Someone gives it a task</Trans>
+            )}
           </Fact>
-        ) : groups.length ? null : (
-          <Fact label={t({ message: 'When someone starts it', context: 'An agent' })}>
-            <Trans>Someone gives it a task</Trans>
-          </Fact>
-        )}
+        ) : null}
       </Group>
       <Group title={t`Ends`}>
         <Fact label={t`When its work is done`}>
@@ -274,10 +277,8 @@ function Channel({
             <bdi dir="ltr" className="wrap-anywhere">
               {address}
             </bdi>
-          ) : kind === 'email' ? (
-            t`Its mailbox is missing`
           ) : (
-            t`Its number is missing`
+            missingAddressText(kind, i18n)
           )}
         </Fact>
         {does ? (

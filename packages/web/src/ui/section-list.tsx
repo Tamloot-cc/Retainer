@@ -1,5 +1,5 @@
 import { ChevronLeft, ChevronRight, type LucideIcon } from 'lucide-react';
-import type { ReactNode } from 'react';
+import { type ReactNode, useLayoutEffect, useRef } from 'react';
 
 export type SectionGroup<T extends string> = {
   title: string;
@@ -33,9 +33,23 @@ export function SectionList<T extends string>({
   const items = groups.flatMap(({ items }) => items);
   const opened = items.find((item) => item.value === value)?.value;
   const current = opened ?? items[0]?.value;
+  const root = useRef<HTMLDivElement>(null);
+  const back = useRef<HTMLButtonElement>(null);
+  const last = useRef(opened);
+  // On a phone the button just pressed is hidden. Focus goes to what took its place.
+  useLayoutEffect(() => {
+    const from = last.current;
+    last.current = opened;
+    const focused = document.activeElement;
+    if (from === opened || !(focused instanceof HTMLElement) || !root.current?.contains(focused))
+      return;
+    if (focused.offsetParent) return;
+    const row = root.current.querySelector<HTMLElement>(`[data-section="${from}"]`);
+    (opened ? back.current : row)?.focus();
+  }, [opened]);
   if (!current) return null;
   return (
-    <div className="grid gap-8 md:grid-cols-[200px_minmax(0,1fr)] md:gap-10">
+    <div ref={root} className="grid gap-8 md:grid-cols-[200px_minmax(0,1fr)] md:gap-10">
       <nav
         aria-label={label}
         className={`flex-col gap-5 text-sm ${opened ? 'hidden md:flex' : 'flex'}`}
@@ -47,6 +61,7 @@ export function SectionList<T extends string>({
               <button
                 key={value}
                 type="button"
+                data-section={value}
                 aria-current={value === current ? 'page' : undefined}
                 onClick={() => onChange(value)}
                 className={`flex min-h-8 items-center gap-2.5 rounded-md px-2.5 text-start focus-visible:outline-2 focus-visible:outline-ring max-md:min-h-11 ${value === current ? 'md:bg-accent/10 md:font-medium md:text-accent' : 'text-secondary-foreground hover:bg-hover'}`}
@@ -70,6 +85,7 @@ export function SectionList<T extends string>({
       </nav>
       <div className={`min-w-0 flex-col gap-4 ${opened ? 'flex' : 'hidden md:flex'}`}>
         <button
+          ref={back}
           type="button"
           onClick={() => onChange(undefined)}
           className="inline-flex min-h-11 w-fit items-center gap-1 text-sm font-medium md:hidden"

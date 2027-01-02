@@ -5,7 +5,7 @@ import { RunMap } from '../../ui/run-map.js';
 import { channelIcons, channelNames } from '../automations/channel.js';
 import { stopsWhenText } from '../jobs/plain.js';
 import { type AgentSection, useAgentChannels, useAgentWords } from './state.js';
-import { agentTriggerText, channelDoes, daysText } from './words.js';
+import { agentTriggerText, channelDoes, daysText, missingAddressText } from './words.js';
 
 /** Starts named before "And N more". */
 const FIRST_STARTS = 3;
@@ -33,11 +33,6 @@ export function AgentMap({
   ];
   const more = starts.length - FIRST_STARTS;
   const stop = definition.stop && stopsWhenText({ stopWhen: definition.stop }, objects, i18n);
-  const missing = {
-    email: t`Its mailbox is missing`,
-    whatsapp: t`Its number is missing`,
-    phone: t`Its number is missing`,
-  };
   return (
     <RunMap
       label={t`How it works`}
@@ -52,7 +47,7 @@ export function AgentMap({
         key: kind,
         icon: channelIcons[kind],
         name: i18n._(channelNames[kind]),
-        address: address ?? missing[kind],
+        address: address ?? missingAddressText(kind, i18n),
         missing: !address,
         does: channelDoes(definition, kind, i18n),
         onOpen: () => onOpen(kind),

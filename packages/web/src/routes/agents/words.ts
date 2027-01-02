@@ -1,9 +1,7 @@
 import type { I18n, MessageDescriptor } from '@lingui/core';
 import { msg, plural, t } from '@lingui/core/macro';
 import {
-  AGENT_EMAIL_TOOLS,
-  AGENT_PHONE_CALL,
-  AGENT_WHATSAPP_TOOLS,
+  AGENT_SEND_TOOLS,
   AGENT_WRITE_TOOLS,
   type AgentCatalogTool,
   type AgentChannel,
@@ -13,6 +11,7 @@ import {
   type AssignmentAction,
   type AssignmentRun,
   type AssignmentSummary,
+  agentCodeUses,
   assignmentToolInputs,
   type CustomerOutcome,
   type SchemaDescription,
@@ -184,15 +183,16 @@ export const toolLabels: Record<AgentCatalogTool, MessageDescriptor> = {
 
 /** Whether a tool looks something up, changes the workspace, or reaches people. */
 export function toolKind(tool: AgentCatalogTool): 'reads' | 'changes' | 'reaches' {
-  const among = (...tools: string[]) => tools.includes(tool);
-  if (among(...AGENT_WRITE_TOOLS)) return 'changes';
-  if (among(...AGENT_EMAIL_TOOLS, ...AGENT_WHATSAPP_TOOLS, AGENT_PHONE_CALL)) return 'reaches';
-  return 'reads';
+  const among = (tools: readonly string[]) => tools.includes(tool);
+  return among(AGENT_SEND_TOOLS) ? 'reaches' : among(AGENT_WRITE_TOOLS) ? 'changes' : 'reads';
 }
 
-/** Whether the agent can use a tool, itself or only through its code, as the server reads code too. */
+/** Whether the agent can use a tool, itself or only through its code. */
 const uses = ({ tools, code }: AgentDefinition, tool: AgentCatalogTool) =>
-  tools.includes(tool) || (!!code && new RegExp(`\\bctx\\s*\\.\\s*${tool}\\b`).test(code));
+  tools.includes(tool) || agentCodeUses(code, tool);
+
+export const missingAddressText = (channel: AgentChannel, i18n: I18n = englishI18n()) =>
+  channel === 'email' ? t(i18n)`Its mailbox is missing` : t(i18n)`Its number is missing`;
 
 /** What it does in a channel: "Writes and answers". Null when it does nothing there. */
 export function channelDoes(

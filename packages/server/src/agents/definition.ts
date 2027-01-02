@@ -5,8 +5,11 @@ import {
   AGENT_PHONE_CALL,
   AGENT_PHONE_RECORD_TOOLS,
   AGENT_RUN_SECONDS,
+  AGENT_SEND_TOOLS,
+  AGENT_WHATSAPP_INFO,
   AGENT_WHATSAPP_TOOLS,
   type AgentDefinition,
+  agentCodeUses,
   type JobPlanRules,
   storedAgentDefinitionSchema,
 } from '@retainer/shared';
@@ -79,10 +82,7 @@ export async function checkWhatsApp(tx: Tx, workspaceId: string, definition: Age
         'whatsapp_number_required',
         'The WhatsApp tools need a number. Set channels.whatsapp, or take them out of tools.',
       );
-    if (
-      definition.code &&
-      /\bctx\s*\.\s*whatsapp_(send|template_send|info)\b/.test(definition.code)
-    )
+    if (agentCodeUses(definition.code, ...AGENT_WHATSAPP_TOOLS, AGENT_WHATSAPP_INFO))
       throw new AppError(
         422,
         'whatsapp_number_required',
@@ -122,7 +122,7 @@ export async function checkPhone(
   if (!phone) {
     if (
       definition.tools.includes(AGENT_PHONE_CALL) ||
-      (definition.code && /\bctx\s*\.\s*phone_call\b/.test(definition.code))
+      agentCodeUses(definition.code, AGENT_PHONE_CALL)
     )
       throw phoneRefused(
         'phone_number_required',
@@ -226,11 +226,7 @@ export async function versionColumns(
   ports: VersionPorts,
   definition: AgentDefinition,
 ): Promise<{ limits: JobLimits; rules: JobPlanRules | null; grant: JobGrantCeiling }> {
-  if (
-    definition.code &&
-    !definition.channels.email &&
-    /\bctx\s*\.\s*email_(send|reply)\b/.test(definition.code)
-  )
+  if (!definition.channels.email && agentCodeUses(definition.code, ...AGENT_EMAIL_TOOLS))
     throw new AppError(
       422,
       'mailbox_required',
@@ -308,11 +304,7 @@ export function bindAgentAccounts(mailboxes: Mailboxes, extensions?: ExtensionTo
   };
 }
 
-const BUILT_IN_SENDS: readonly string[] = [
-  ...AGENT_EMAIL_TOOLS,
-  ...AGENT_WHATSAPP_TOOLS,
-  AGENT_PHONE_CALL,
-];
+const BUILT_IN_SENDS: readonly string[] = AGENT_SEND_TOOLS;
 
 /** Code can enforce a prerequisite only on paths that actually use it. */
 export function builderWarnings(

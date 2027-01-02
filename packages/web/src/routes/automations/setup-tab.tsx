@@ -107,6 +107,7 @@ export function AutomationSetupTab({
       : []),
     { title: t`History`, items: [{ value: 'changes', label: t`Changes` }] },
   ];
+  const channel = channels.find(({ kind }) => kind === section);
   return (
     <SectionList label={t`Setup`} groups={groups} value={section} onChange={onSection}>
       {(current) =>
@@ -122,18 +123,9 @@ export function AutomationSetupTab({
           <Section title={t`Changes`} hint={t`What changed, and who changed it.`}>
             <AutomationChangeList {...parts} />
           </Section>
-        ) : (
-          channels
-            .filter(({ kind }) => kind === current)
-            .map((channel) => (
-              <ChannelSection
-                key={channel.kind}
-                {...parts}
-                channel={channel}
-                onSection={onSection}
-              />
-            ))
-        )
+        ) : channel ? (
+          <ChannelSection key={channel.kind} {...parts} channel={channel} onSection={onSection} />
+        ) : null
       }
     </SectionList>
   );
