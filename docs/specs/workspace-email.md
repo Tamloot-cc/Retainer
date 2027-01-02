@@ -1,6 +1,6 @@
 # Workspace email, built in
 
-Status: **proposed** January 2, 2027. Nothing is built. Replaces the Resend
+Status: **accepted** January 2, 2027. Not built; waits for PR #579 (§8). Replaces the Resend
 Inbox extension ([extensions-resend-inbox.md](extensions-resend-inbox.md),
 "the old spec" below).
 
@@ -303,9 +303,6 @@ old Jobs and voice code that uses the extension, and it edits many of the same
 files. Building this first would mean porting email into code that is about to go,
 then resolving the conflicts.
 
-If #579 has to wait, build this anyway and let old automations lose email. Their
-sends fail with an error that says to move to an agent.
-
 Then two pull requests:
 
 1. **Prepare.** Split `Sources` and add the client and egress operations. Nothing
@@ -362,10 +359,10 @@ Tests use real Postgres and a fake Resend. No test sends a real email.
 After release, check on hosted that each migrated mailbox is on and polling
 without errors. A live send needs the owner's approval.
 
-## 12. Open questions
+## 12. Owner decisions, January 2, 2027
 
-1. Is choosing a name the right meaning of "turned on" (§1)? This spec assumes so.
-2. Should this wait for #579 (§8)? This spec recommends it.
-3. When the addresses run out, do we pay for more, or move to receiving the whole
-   domain (§9)? This doesn't block the work, but no new workspace can get an
-   address past the limit.
+1. A workspace doesn't get an address automatically. An Admin chooses it (§1).
+2. Resend's inbox limit doesn't shape this work. The owner will move to a paid
+   plan when more addresses are needed. `inbox_limit` (§5.3) stays as the error
+   until then.
+3. This waits for #579 (§8).
