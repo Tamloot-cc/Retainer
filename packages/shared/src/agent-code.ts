@@ -9,8 +9,8 @@ import { type JsonSchemaSubset, jsonSchemaTypeScript } from './job-sdk.js';
  * exports, and the two things the runner does with it.
  */
 
-/** Raised when compiled code of an earlier release can no longer run. */
-export const AGENT_CODE_PROTOCOL = 1 as const;
+/** Raised when compiled code of an earlier release can no longer run, or `ctx` gives it something else. */
+export const AGENT_CODE_PROTOCOL = 2 as const;
 /** Where the runner reaches the server for one function call. */
 export const AGENT_FUNCTION_PREFIX = '/v1/assignments/functions/';
 export const AGENT_CODE_LIMITS = {
@@ -101,6 +101,13 @@ export const agentCheckExecutionResultSchema = z.discriminatedUnion('status', [
 ]);
 
 export const AGENT_FUNCTION_KINDS = ['tool', 'routine', 'context'] as const;
+/** What started an assignment: a member or a client acting for one, a trigger, or other work of its agent. */
+export const agentStartedBySchema = z.strictObject({
+  kind: z.enum(['member', 'trigger', 'assignment']),
+  /** The trigger's name. */
+  trigger: z.string().nullable(),
+});
+export type AgentStartedBy = z.infer<typeof agentStartedBySchema>;
 /** What every attempt of one call is given, saved when the call first starts (§6.2). */
 export const agentFunctionInputsSchema = z.strictObject({
   now: timestamp,
@@ -112,6 +119,8 @@ export const agentFunctionInputsSchema = z.strictObject({
     goal: z.string(),
     about: z.uuid().nullable(),
     notes: z.string(),
+    /** A call saved before this existed has none. */
+    startedBy: agentStartedBySchema.nullable().default(null),
     /** Who its conversations are with. A call saved before this existed has none. */
     contacts: z
       .array(
@@ -191,7 +200,7 @@ const RESULTS: Record<string, string> = {
   whatsapp_send: '{ sent: true; messageId?: string } | Settled',
   whatsapp_template_send: '{ sent: true; messageId?: string } | Settled',
   whatsapp_info: 'WhatsAppInfo',
-  history_read: '{ items: { at: string; kind: string; text: string }[]; before: string | null }',
+  history_read: 'HistoryData',
   post_update: '{ updateId: string }',
   notes_update: '{ saved: true }',
   wakeup_set: '{ id: string; at: string }',
@@ -302,6 +311,20 @@ type Calendar = {
   }[];
   [key: string]: any;
 };
+/** member: a person, or a client acting for one. trigger: the trigger of that name. assignment: other work of this agent. */
+type StartedBy = { readonly kind: 'member' | 'trigger' | 'assignment'; readonly trigger: string | null };
+/** Code reads history as fields. A model reads the same entries as text. */
+type HistoryData = {
+  items: (
+    /** event is start, message, call, wakeup, watch, answer, note, peer or another kind. channel and number say who wrote or called, and teammate is true when a member of the workspace wrote it. whatsapp_failure is a message of yours to number that did not arrive. callId reads what was said on a call, and emailId is the event of an email: get_event_content reads it, and email_reply answers it. truncated says that text is longer than what is here. data is all the event came with, such as the outcome of a call, except the transcript. */
+    | { kind: 'event'; at: string; event: string; channel: 'whatsapp' | 'phone' | 'email' | null; direction: 'in' | 'out' | null; number: string | null; teammate: boolean; callId: string | null; emailId: string | null; trigger: string | null; recordId: string | null; text: string | null; truncated: boolean; data: any }
+    /** status is done, failed, pending or unknown. result is what the tool returned, or { error }. An input, result or data over 20,000 characters is { truncated: true, text }. */
+    | { kind: 'action'; at: string; id: string; tool: string; status: string; input: any; result: any }
+    /** number is the person whose WhatsApp chat it is in. from is you for this assignment, them for the other side, and other for anyone else who wrote from this number. null when not known, as in an email thread. status says whether a WhatsApp message from here arrived. */
+    | { kind: 'message'; at: string; channel: 'whatsapp' | 'email'; number: string | null; from: 'you' | 'them' | 'other' | null; status: 'sent' | 'failed' | 'uncertain' | null; emailId: string | null; title: string | null; text: string; truncated: boolean }
+  )[];
+  before: string | null;
+};
 type WhatsAppTemplate = { id: string; name: string; language: string; body: string; variables: string[]; [key: string]: any };
 type WhatsAppInfo = {
   number: string;
@@ -311,7 +334,8 @@ type WhatsAppInfo = {
     to: string;
     records: { id: string; label: string | null }[];
     freeTextUntil: string | null;
-    owner: { assignmentId: string; agent: string; goal: string | null; you: boolean } | null;
+    /** The live assignment that has the chat. about is the record it works on. */
+    owner: { assignmentId: string; agent: string; goal: string | null; about: string | null; startedBy: StartedBy | null; you: boolean } | null;
   };
 };
 type Written = { id: string; [key: string]: any };
@@ -370,11 +394,15 @@ export function agentCodeDeclarations(tools: readonly AgentCodeTool[]): string {
         `  /** ${tool.effect} */\n  ${quoted(tool.name)}(step: string, input: ${input}): Promise<${output}>;`;
       return tool.name === 'get_context'
         ? `${member(`${input} & { record: 'workspace' | 'me' }`, 'ProfileContext')}\n${member(input, output)}`
-        : member(input, output);
+        : tool.name === 'history_read'
+          ? `${member(`${input} & { callId: string }`, '{ callId: string; transcript: string; before: string | null }')}\n${member(input, output)}`
+          : member(input, output);
     });
   return `${SHARED_TYPES}
 type Ctx = {
   readonly assignment: { readonly id: string; readonly goal: string; readonly about: string | null; readonly notes: string;
+    /** What started it. Decide by this and not by the words of the goal, which people change. */
+    readonly startedBy: StartedBy | null;
     /** Who its WhatsApp chats and phone calls are with: their number, and the records of any type that have it. At most 100 of them, some of every type: total says how many there are. A number alone does not prove who is there. */
     readonly contacts: readonly { readonly channel: 'whatsapp' | 'phone'; readonly number: string; readonly records: readonly { readonly id: string; readonly object: string; readonly label: string | null }[]; readonly total: number }[] };
   /** When this call first started. It is the same on every attempt. */

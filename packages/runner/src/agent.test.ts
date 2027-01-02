@@ -24,6 +24,11 @@ const TOOLS: AgentCodeTool[] = [
     inputSchema: object({ to: { type: 'array', items: text }, subject: text, text }),
   },
   { name: 'wakeup_set', effect: 'write', inputSchema: object({ at: text, reason: text }) },
+  {
+    name: 'history_read',
+    effect: 'read',
+    inputSchema: object({ limit: { type: 'integer' }, callId: text }, []),
+  },
 ];
 const types = agentCodeDeclarations(TOOLS);
 const check = (code: string) => checkAgentCode(code, types, AbortSignal.timeout(20_000));
@@ -201,6 +206,25 @@ describe('a call', () => {
     expect((await reads(`'workspace'`, 'found.facts.length + found.profile')).problems).toEqual([]);
     expect((await reads(`'me'`, 'found.record.fields')).problems).not.toEqual([]);
     expect((await reads('ctx.assignment.goal', 'found.record.fields.email')).problems).toEqual([]);
+  }, 40_000);
+
+  it('knows history as fields, and a call by its transcript', async () => {
+    const reads = (input: string, found: string) =>
+      check(`export const routines = { async a(event: RoutineEvent, ctx: Ctx) {
+        const past = await ctx.history_read('past', ${input});
+        return { outcome: String(${found}) };
+      } };`);
+    const [fields, loose, said] = await Promise.all([
+      reads(
+        '{ limit: 5 }',
+        `past.items.map((x) => x.kind === 'action' ? x.status : x.kind === 'event' ? x.number : x.from)`,
+      ),
+      // An action has no text, and an event can have none.
+      reads('{ limit: 5 }', 'past.items.map((x) => x.text.trim())'),
+      reads(`{ callId: 'c' }`, 'past.transcript.length'),
+    ]);
+    expect([fields.problems, said.problems]).toEqual([[], []]);
+    expect(loose.problems).not.toEqual([]);
   }, 40_000);
 
   it('asks again while a step is pending and after the server failed', async () => {

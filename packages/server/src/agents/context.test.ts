@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import {
   type ContextParts,
   conversationWindow,
+  eventFacts,
   renderContext,
   renderEvent,
   tokens,
@@ -149,6 +150,9 @@ describe('the context of a run', () => {
     const window = conversationWindow(messages, saved, 'UTC');
     expect(window.compact).toBeUndefined();
     expect(renderContext(parts({ conversation: window }))).toContain(reply.text);
+    // A summary saved before a chat's sides were told apart still counts.
+    const sided = messages.map((message) => ({ ...message, from: 'them' as const }));
+    expect(conversationWindow(sided, saved, 'UTC').compact).toBeUndefined();
     expect(
       conversationWindow([{ ...reply, text: 'A'.repeat(256000) }], null, 'UTC').compact,
     ).toBeUndefined();
@@ -359,5 +363,98 @@ describe('what a model answer costs', () => {
   it('prices a model it does not know as the dearest', () => {
     const usage = { inputTokens: 1_000_000, outputTokens: 0 };
     expect(modelUsd({ ...usage, model: 'anthropic/some-new-model' }, 'x')).toBe(8);
+  });
+});
+
+describe('eventFacts', () => {
+  const facts = (kind: string, payload: Record<string, unknown>) =>
+    eventFacts({ kind, payload } as Parameters<typeof eventFacts>[0]);
+
+  it('says on which side and channel a call was', () => {
+    const call = { callId: 'c', from: '+1', to: '+2', summary: 'Asked for a visit.', reason: 'x' };
+    expect(facts('call', { ...call, direction: 'inbound' })).toMatchObject({
+      channel: 'phone',
+      direction: 'in',
+      number: '+1',
+      callId: 'c',
+      text: 'Asked for a visit.',
+    });
+    expect(facts('call', { ...call, direction: 'outbound' })).toMatchObject({
+      channel: 'phone',
+      direction: 'out',
+      number: '+2',
+    });
+  });
+
+  it('tells a teammate’s message and an email from a message of the person', () => {
+    const message = { channel: 'whatsapp', from: '+1', text: 'Hi' };
+    expect(facts('message', message)).toMatchObject({ channel: 'whatsapp', teammate: false });
+    expect(facts('message', { ...message, teammate: { id: 'u', name: 'Ann' } })).toMatchObject({
+      channel: 'whatsapp',
+      teammate: true,
+    });
+    expect(facts('start', { trigger: { name: 'mail' }, email: { eventId: 'e' } })).toMatchObject({
+      channel: 'email',
+      emailId: 'e',
+    });
+    expect(facts('message', { eventId: 'e' })).toMatchObject({
+      channel: 'email',
+      emailId: 'e',
+      direction: 'in',
+      number: null,
+      text: null,
+    });
+  });
+
+  it('knows an answer over WhatsApp, one in the app, and a message that did not arrive', () => {
+    const answer = { questionId: 'q', answer: 'Yes', by: { type: 'user', id: 'u', name: 'Ann' } };
+    expect(facts('answer', { ...answer, channel: 'whatsapp', from: '+1' })).toMatchObject({
+      channel: 'whatsapp',
+      direction: 'in',
+      number: '+1',
+      teammate: true,
+      text: 'Yes',
+    });
+    expect(facts('answer', answer)).toMatchObject({ channel: null, number: null, teammate: true });
+    expect(facts('whatsapp_failure', { to: '+2', reason: 'undelivered' })).toMatchObject({
+      channel: 'whatsapp',
+      direction: 'out',
+      number: '+2',
+      teammate: false,
+      text: 'undelivered',
+    });
+  });
+
+  it('leaves out nothing an event came with', () => {
+    expect(facts('call', { callId: 'c', from: '+1', to: '+2', outcome: 'missed' })).toMatchObject({
+      number: '+1',
+      text: null,
+      data: { callId: 'c', from: '+1', to: '+2', outcome: 'missed' },
+    });
+  });
+
+  it('keeps the outcome of a call whatever its length', () => {
+    const transcript = Array.from({ length: 300 }, () => ({ text: 'x'.repeat(100) }));
+    const call = { callId: 'c', from: '+1', to: '+2', outcome: 'answered' };
+    expect(facts('call', { ...call, transcript })).toMatchObject({ callId: 'c', data: call });
+  });
+
+  it('says when the end of a text is missing', () => {
+    const note = (text: string) => facts('note', { text });
+    expect(note('Short.')).toMatchObject({ text: 'Short.', truncated: false });
+    expect(note('x'.repeat(20_001))).toMatchObject({ text: 'x'.repeat(20_000), truncated: true });
+    expect(note(`See https://example.com/p/${'k'.repeat(43)}`)).toMatchObject({
+      text: 'See https://example.com/p/…',
+      truncated: false,
+    });
+  });
+
+  it('gives a note no channel, whatever its words say', () => {
+    expect(facts('note', { text: 'A phone call from +1 started it.' })).toMatchObject({
+      event: 'note',
+      channel: null,
+      direction: null,
+      number: null,
+    });
   });
 });

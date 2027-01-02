@@ -59,6 +59,32 @@ describe('the model', () => {
     expect(JSON.stringify(items)).not.toContain(tokenOf(url));
   });
 
+  it('reads back what it wrote without showing the address in the log', async () => {
+    const w = await agentWorld(db);
+    const clinic = await clinicOf(w);
+    const [page, dana] = [await clinic.page(), await clinic.patient('Dana')];
+    const id = await w.start((await w.agent({ tools: ['page_link'] })).id);
+    let url = '';
+    await w.run(id, [
+      call('page_link', { page, record: dana }),
+      (turn) => {
+        url = String(result(turn).url);
+        return call('notes_update', { notes: `I gave her ${url}` });
+      },
+      // The key alone, as a template takes it.
+      () => call('notes_update', { notes: tokenOf(url) }),
+      call('history_read', { kinds: ['action'] }),
+      (turn) => {
+        expect(JSON.stringify(result(turn))).toContain('I gave her');
+        expect(JSON.stringify(result(turn))).not.toContain(tokenOf(url));
+        return finish();
+      },
+    ]);
+    const { items } = await w.agents.actions(w.caller, id, { limit: 50 });
+    expect(items.filter(({ tool }) => tool === 'history_read')).toHaveLength(1);
+    expect(JSON.stringify(items)).not.toContain(tokenOf(url));
+  });
+
   it('is offered it only when listed, and told what is wrong with a page', async () => {
     const w = await agentWorld(db);
     const clinic = await clinicOf(w);

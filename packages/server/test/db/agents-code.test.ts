@@ -1,4 +1,4 @@
-import type { AgentCheckProblem } from '@retainer/shared';
+import { AGENT_CODE_PROTOCOL, type AgentCheckProblem } from '@retainer/shared';
 import { beforeAll, describe, expect, it, vi } from 'vitest';
 import { builtInCodeTools, CTX_TOOLS } from '../../src/agents/code.js';
 import { FunctionQueue, stepResult } from '../../src/agents/functions.js';
@@ -13,7 +13,7 @@ import { setWakeup } from '../../src/job-runtime/wakeups.js';
 import { createRecord } from '../../src/records/service.js';
 import { type CodeWorld, codeWorld } from '../helpers/agent-code.js';
 import { runnerFor } from '../helpers/agent-code-runner.js';
-import { call, finish, required, result } from '../helpers/agents.js';
+import { call, expectError, finish, required, result } from '../helpers/agents.js';
 import { useTestDatabase } from '../helpers/db.js';
 
 /** An agent's code: its check, its calls and its steps (docs/specs/agents-rebuild-step-2.md §5, §6). */
@@ -223,7 +223,21 @@ describe.concurrent('the check', () => {
     expect(seen).toEqual([7]);
     const [row] = await w.owner`select validation->'artifact'->'protocol' as protocol
       from job_plan_versions where id=${version}`;
-    expect(row?.protocol).toBe(1);
+    expect(row?.protocol).toBe(AGENT_CODE_PROTOCOL);
+    // What an earlier release let through: an action of a history had a text.
+    const body = act(
+      `const { items } = await ctx.history_read('past', {}); return items.every((x) => x.text.trim());`,
+    );
+    await w.owner`update job_plan_versions
+      set validation=jsonb_set(validation,'{artifact,protocol}','1'),
+        definition=jsonb_set(definition,'{code}',${w.owner.json(body)}) where id=${version}`;
+    await w.run(await w.start(agent.id), [
+      call('act', {}),
+      (turn) => {
+        expectError(turn, 'code_outdated');
+        return finish();
+      },
+    ]);
   }, 30_000);
 });
 
@@ -288,6 +302,46 @@ describe.concurrent('a call and its steps', () => {
       call('act', {}),
       (turn) => {
         expect(turn.results[0]).toBe(true);
+        return finish();
+      },
+    ]);
+  }, 40_000);
+
+  it('pages through a history longer than one result, and loses nothing', async () => {
+    const w = await codeWorld(db);
+    w.work();
+    const agent = await w.codeAgent(
+      act(`
+      const pages: number[] = [], notes: string[] = [];
+      let before: string | null = null;
+      do {
+        const page: HistoryData = await ctx.history_read('page ' + pages.length, {
+          tools: ['notes_update'], limit: 100, ...(before ? { before } : {}),
+        });
+        pages.push(JSON.stringify(page).length);
+        for (const x of page.items)
+          if (x.kind === 'action') notes.push(x.input.truncated ? 'cut' : x.input.notes.slice(0, 50));
+        before = page.before;
+      } while (before);
+      return { pages, notes };`),
+    );
+    const id = await w.start(agent.id);
+    const key = 'k'.repeat(43);
+    const long = [1, 2, 3, 4, 5, 6].map((n) => `${n} ${'x'.repeat(9_000)}`);
+    // JSON writes each backslash as two, so this is longer than it looks.
+    const all = [`https://example.com/p/${key}`, ...long, '\\'.repeat(19_000)];
+    await w.run(id, [
+      { calls: all.map((notes) => ({ tool: 'notes_update' as const, input: { notes } })) },
+      call('act', {}),
+      (turn) => {
+        const { pages, notes } = result(turn) as unknown as { pages: number[]; notes: string[] };
+        expect(pages.length).toBeGreaterThan(1);
+        for (const size of pages) expect(size).toBeLessThan(60_000);
+        expect(notes.toReversed()).toEqual([
+          'https://example.com/p/…',
+          ...long.map((text) => text.slice(0, 50)),
+          'cut',
+        ]);
         return finish();
       },
     ]);

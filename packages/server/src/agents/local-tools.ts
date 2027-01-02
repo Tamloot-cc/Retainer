@@ -33,7 +33,7 @@ import { cancelWakeup, setWakeup } from '../job-runtime/wakeups.js';
 import { cancelWatch, feedPosition, markSeen, setWatch } from '../job-runtime/watches.js';
 import { recordMatchesFilter } from '../records/filter-match.js';
 import { getSchema } from '../schema/compiled.js';
-import { readCall, readHistory } from './context.js';
+import { readCall, readHistory, TOOL_RESULT_MAX } from './context.js';
 import { type Mailboxes, pretendBody } from './mail.js';
 import type { AgentPages } from './page-links.js';
 import { lockAbout, startFromStep } from './start.js';
@@ -43,9 +43,6 @@ import { keepSettledSend, lockUnknownSend } from './whatsapp-send.js';
 
 /** Notes in any script fit the run's report with an ending beside them. */
 const NOTES_MAX_BYTES = 40_000;
-
-/** A tool result larger than this is cut, and says so (§6.2). */
-export const TOOL_RESULT_MAX = 60_000;
 
 /** The tools that change or read only the assignment that calls them. A test runs them as they are. */
 const STAYS: ReadonlySet<string> = new Set([
@@ -312,6 +309,8 @@ export function localTools(ports: LocalToolPorts) {
               mailboxes: ports.mailboxes,
               before: input.before,
               kinds: input.kinds,
+              tools: input.tools,
+              facts: !!action.parent_id,
               limit: input.limit,
             }),
             !!action.parent_id,

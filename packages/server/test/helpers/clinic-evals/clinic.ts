@@ -585,12 +585,10 @@ export const tools = {
     },
     async run(input, ctx) {
       const contact = await contactOf(ctx, await patientOf(ctx, input.patientId));
-      const { items } = (await ctx.history_read('messages', { kinds: ['message'], limit: 100 })) as unknown as {
-        items: { at: string; text: string }[];
-      };
+      const { items } = await ctx.history_read('messages', { kinds: ['message'], limit: 100 });
       const plain = (text: string) => text.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
       const words = plain(input.askedWith);
-      const asked = items.find(({ text }) => !text.includes('] You sent') && plain(text).includes(words));
+      const asked = items.find((x) => x.kind === 'message' && x.from !== 'you' && plain(x.text).includes(words));
       if (words.length < 6 || !asked) refuse('They did not ask for a call in those words. Do not call. Write instead.');
       if (contact.fields.calledAt && Date.parse(contact.fields.calledAt) >= Date.parse(asked.at))
         refuse('They were called since they asked. Call again only when they ask again.');

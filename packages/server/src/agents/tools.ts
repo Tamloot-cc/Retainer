@@ -76,7 +76,7 @@ const ASSIGNMENT_TOOL_DESCRIPTIONS: Record<AgentAssignmentTool, string> = {
     'Wake this assignment when a record changes. With a `condition` (a filter on the record’s fields) it fires once the record matches. If that already happened you get `{ fired: true }` now and no watch is left.',
   watch_cancel: 'Cancel a pending watch by its ID.',
   history_read:
-    'Read older events, messages and actions of this assignment, newest first. Pass `before` from the previous page to go further back. With `callId` it reads what was said on that call instead, from its end backwards.',
+    'Read older events, messages and actions of this assignment, newest first. Pass `before` from the previous page to go further back. `tools` keeps only the actions of those tools, those that your code called as well. With `callId` it reads what was said on that call instead, from its end backwards.',
   assignment_message:
     'Send a short message to another live assignment in this workspace, of this agent or another, by its ID. It wakes that assignment, which can answer you the same way.',
   action_resolve:

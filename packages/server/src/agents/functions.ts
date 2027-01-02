@@ -4,6 +4,7 @@ import {
   type AgentArtifact,
   type AgentDefinition,
   type AgentFunctionInputs,
+  type AgentStartedBy,
   type AgentStepRequest,
   type AgentStepResult,
   agentFunctionInputsSchema,
@@ -34,6 +35,7 @@ import { getSchema } from '../schema/compiled.js';
 import { ownedAddresses } from './addresses.js';
 import { agentValidation, liveArtifact } from './code.js';
 import { unknownStep } from './run.js';
+import { startedBy } from './started-by.js';
 import { type DecideContext, decideCall, toolFailure } from './tools.js';
 
 /** Records of one number a function is given. It can query the rest. */
@@ -165,11 +167,12 @@ export class FunctionQueue {
         goal: string | null;
         about: string | null;
         notes: string | null;
+        startedBy: AgentStartedBy | null;
         zone: string | null;
         now: Date;
       }[]
     >`select j.input->>'goal' as goal,j.focus_record_id as about,j.notes->>'text' as notes,
-        w.settings->>'timeZone' as zone,clock_timestamp() as now
+        ${startedBy(tx)} as "startedBy",w.settings->>'timeZone' as zone,clock_timestamp() as now
       from jobs j join workspaces w on w.id=j.workspace_id
       where j.workspace_id=${action.workspace_id} and j.id=${action.job_id}`;
     if (!job) throw new Error('a function call has no assignment');
@@ -189,6 +192,7 @@ export class FunctionQueue {
         goal: job.goal ?? '',
         about: job.about,
         notes: job.notes ?? '',
+        startedBy: job.startedBy,
         contacts: addresses.map(({ channel, person }) => {
           const records = people.get(person) ?? [];
           return {
