@@ -137,6 +137,7 @@ export async function toolList(
     ...retainer,
     ...AGENT_WEB_TOOLS.filter((name) => definition.tools.includes(name)).map((name) => ({
       name,
+      hostedWeb: true,
       description:
         name === 'web_search'
           ? 'Search the public web for current information.'

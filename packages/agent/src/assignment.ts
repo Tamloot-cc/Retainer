@@ -367,7 +367,9 @@ async function runAttempt(
   // Mastra stops on end_turn even when Anthropic just read the web. Reload
   // the complete model messages if the stream has no local continuation.
   const webTurn = new WebTurn();
-  const listedWeb = AGENT_WEB_TOOLS.filter((name) => load.tools.some((tool) => tool.name === name));
+  const listedWeb = AGENT_WEB_TOOLS.filter((name) =>
+    load.tools.some((tool) => tool.hostedWeb && tool.name === name),
+  );
   let resuming = false;
   let providerOnly = false;
   let continuation: Parameters<Agent['stream']>[0] = load.context;
@@ -455,9 +457,9 @@ async function runAttempt(
 
   const tools: Record<string, unknown> = {};
   for (const tool of load.tools)
-    if (tool.name === 'web_search')
+    if (tool.hostedWeb && tool.name === 'web_search')
       tools.web_search = anthropicTools.webSearch_20250305({ maxUses: WEB_MAX_USES });
-    else if (tool.name === 'web_fetch')
+    else if (tool.hostedWeb && tool.name === 'web_fetch')
       tools.web_fetch = anthropicTools.webFetch_20250910({
         maxUses: WEB_MAX_USES,
         maxContentTokens: 25000,

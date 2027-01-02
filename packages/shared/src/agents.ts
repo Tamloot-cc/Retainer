@@ -342,68 +342,72 @@ export const AGENT_RESERVED_NAMES: readonly string[] = [
 ];
 
 /** What the parts of a definition need of each other (agents-rebuild-step-2 §4). */
-export const agentDefinitionSchema = agentDefinitionShape.superRefine((definition, ctx) => {
-  const problem = (path: (string | number)[], message: string) =>
-    ctx.addIssue({ code: 'custom', path, message });
-  const taken = new Set<string>(AGENT_RESERVED_NAMES);
-  const accounts = new Map<string, string | undefined>();
-  for (const [index, tool] of (definition.extensionTools ?? []).entries()) {
-    if (taken.has(tool.name))
-      problem(['extensionTools', index, 'name'], `${tool.name} is listed already or is built in`);
-    taken.add(tool.name);
-    if (
-      accounts.has(tool.installationId) &&
-      accounts.get(tool.installationId) !== tool.connectionId
-    )
-      problem(
-        ['extensionTools', index, 'connectionId'],
-        'an agent uses one account per extension: give its tools the same connectionId',
-      );
-    accounts.set(tool.installationId, tool.connectionId);
-  }
-  const names = new Set<string>();
-  let email = false;
-  for (const [index, trigger] of (definition.triggers ?? []).entries()) {
-    const at = (...path: string[]) => ['triggers', index, ...path];
-    if (names.has(trigger.name)) problem(at('name'), 'each trigger needs its own name');
-    names.add(trigger.name);
-    if ('routine' in trigger.do && !definition.code)
-      problem(at('do', 'routine'), 'a routine needs code that exports it');
-    if (trigger.on.kind === 'email') {
-      if (email) problem(at('on'), 'an agent has one email trigger');
-      email = true;
-      if (!definition.channels.email)
-        problem(at('on'), 'an email trigger needs a mailbox: set channels.email');
+const definitionSchema = (stored: boolean) =>
+  agentDefinitionShape.superRefine((definition, ctx) => {
+    const problem = (path: (string | number)[], message: string) =>
+      ctx.addIssue({ code: 'custom', path, message });
+    // Immutable versions keep names accepted at save time, even as the catalog grows.
+    const taken = new Set<string>(stored ? definition.tools : AGENT_RESERVED_NAMES);
+    const accounts = new Map<string, string | undefined>();
+    for (const [index, tool] of (definition.extensionTools ?? []).entries()) {
+      if (taken.has(tool.name))
+        problem(['extensionTools', index, 'name'], `${tool.name} is listed already or is built in`);
+      taken.add(tool.name);
+      if (
+        accounts.has(tool.installationId) &&
+        accounts.get(tool.installationId) !== tool.connectionId
+      )
+        problem(
+          ['extensionTools', index, 'connectionId'],
+          'an agent uses one account per extension: give its tools the same connectionId',
+        );
+      accounts.set(tool.installationId, tool.connectionId);
     }
-    if (trigger.on.kind === 'whatsapp') {
-      if (!definition.channels.whatsapp)
-        problem(at('on'), 'a WhatsApp trigger needs a number: set channels.whatsapp');
-      if (!('start' in trigger.do))
-        problem(at('do'), 'a WhatsApp trigger starts an assignment: use start, not a routine');
-      if (trigger.key) problem(at('key'), 'a WhatsApp trigger takes no key');
+    const names = new Set<string>();
+    let email = false;
+    for (const [index, trigger] of (definition.triggers ?? []).entries()) {
+      const at = (...path: string[]) => ['triggers', index, ...path];
+      if (names.has(trigger.name)) problem(at('name'), 'each trigger needs its own name');
+      names.add(trigger.name);
+      if ('routine' in trigger.do && !definition.code)
+        problem(at('do', 'routine'), 'a routine needs code that exports it');
+      if (trigger.on.kind === 'email') {
+        if (email) problem(at('on'), 'an agent has one email trigger');
+        email = true;
+        if (!definition.channels.email)
+          problem(at('on'), 'an email trigger needs a mailbox: set channels.email');
+      }
+      if (trigger.on.kind === 'whatsapp') {
+        if (!definition.channels.whatsapp)
+          problem(at('on'), 'a WhatsApp trigger needs a number: set channels.whatsapp');
+        if (!('start' in trigger.do))
+          problem(at('do'), 'a WhatsApp trigger starts an assignment: use start, not a routine');
+        if (trigger.key) problem(at('key'), 'a WhatsApp trigger takes no key');
+      }
+      if (trigger.on.kind === 'phone') {
+        if (!definition.channels.phone)
+          problem(at('on'), 'a phone trigger needs a number: set channels.phone');
+        if (!('start' in trigger.do))
+          problem(at('do'), 'a phone trigger starts an assignment: use start, not a routine');
+        if (trigger.key) problem(at('key'), 'a phone trigger takes no key');
+      }
+      if (trigger.on.kind === 'record_change') {
+        if (trigger.on.fieldKey && trigger.on.operation === 'create')
+          problem(at('on', 'fieldKey'), 'fieldKey is for update');
+        if (trigger.on.enteredValue !== undefined && !trigger.on.fieldKey)
+          problem(at('on', 'enteredValue'), 'enteredValue needs fieldKey');
+      }
+      const records =
+        trigger.on.kind === 'record_change' ||
+        (trigger.on.kind === 'schedule' && trigger.on.records !== undefined);
+      if (trigger.key === 'record' && !records)
+        problem(at('key'), 'key "record" needs a trigger that is about a record');
+      if (trigger.key === 'trigger' && (trigger.on.kind !== 'schedule' || records))
+        problem(at('key'), 'key "trigger" is for a schedule without records');
     }
-    if (trigger.on.kind === 'phone') {
-      if (!definition.channels.phone)
-        problem(at('on'), 'a phone trigger needs a number: set channels.phone');
-      if (!('start' in trigger.do))
-        problem(at('do'), 'a phone trigger starts an assignment: use start, not a routine');
-      if (trigger.key) problem(at('key'), 'a phone trigger takes no key');
-    }
-    if (trigger.on.kind === 'record_change') {
-      if (trigger.on.fieldKey && trigger.on.operation === 'create')
-        problem(at('on', 'fieldKey'), 'fieldKey is for update');
-      if (trigger.on.enteredValue !== undefined && !trigger.on.fieldKey)
-        problem(at('on', 'enteredValue'), 'enteredValue needs fieldKey');
-    }
-    const records =
-      trigger.on.kind === 'record_change' ||
-      (trigger.on.kind === 'schedule' && trigger.on.records !== undefined);
-    if (trigger.key === 'record' && !records)
-      problem(at('key'), 'key "record" needs a trigger that is about a record');
-    if (trigger.key === 'trigger' && (trigger.on.kind !== 'schedule' || records))
-      problem(at('key'), 'key "trigger" is for a schedule without records');
-  }
-});
+  });
+export const agentDefinitionSchema = definitionSchema(false);
+export const storedAgentDefinitionSchema = definitionSchema(true);
 export type AgentDefinition = z.infer<typeof agentDefinitionSchema>;
 
 const agentName = z.string().trim().min(1).max(JOB_NAME_MAX);
@@ -1236,6 +1240,7 @@ export const agentRunStepSchema = z.strictObject({
 export type AgentRunStep = z.infer<typeof agentRunStepSchema>;
 
 export type AgentRunTool = {
+  hostedWeb?: boolean;
   name: string;
   description: string;
   inputSchema: Record<string, unknown>;

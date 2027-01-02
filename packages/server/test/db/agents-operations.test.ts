@@ -4,6 +4,7 @@ import {
   automationListInput,
   JOB_RUNNER_FUNCTION_ID,
   JOB_RUNNER_REGISTRATION_ID,
+  storedAgentDefinitionSchema,
 } from '@retainer/shared';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { extensionMailboxes } from '../../src/agents/mail.js';
@@ -243,6 +244,12 @@ describe('managing an agent', () => {
         channels: { email: { provider: 'gmail', accountId: randomUUID() } },
       }).success,
     ).toBe(false);
+    const legacy = w.definition({
+      tools: [],
+      extensionTools: [{ installationId: randomUUID(), name: 'web_search' }],
+    });
+    expect(storedAgentDefinitionSchema.parse(legacy).extensionTools).toEqual(legacy.extensionTools);
+    expect(agentDefinitionSchema.safeParse(legacy).success).toBe(false);
     const made = await w.agents.create(w.caller, { name: 'Workspace', definition: w.definition() });
     await w.agents.saveVersion(w.caller, made.id, {
       definition: w.definition({ channels: {}, tools: ['search'] }),

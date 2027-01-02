@@ -7,8 +7,8 @@ import {
   AGENT_RUN_SECONDS,
   AGENT_WHATSAPP_TOOLS,
   type AgentDefinition,
-  agentDefinitionSchema,
   type JobPlanRules,
+  storedAgentDefinitionSchema,
 } from '@retainer/shared';
 import type { Tx } from '../db/tx.js';
 import { AppError } from '../errors.js';
@@ -294,7 +294,7 @@ export async function versionColumns(
  */
 export function bindAgentAccounts(mailboxes: Mailboxes, extensions?: ExtensionTools) {
   return async (tx: Tx, ws: string, version: JobVersion) => {
-    const definition = agentDefinitionSchema.parse(version.definition);
+    const definition = storedAgentDefinitionSchema.parse(version.definition);
     const listed = await extensions?.bind(tx, ws, definition);
     const { accounts = [], tools = [], optionalAccounts = [] } = listed ?? {};
     if (!definition.channels.email) return { accounts, tools, optionalAccounts };

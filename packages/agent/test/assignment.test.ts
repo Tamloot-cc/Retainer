@@ -174,6 +174,19 @@ describe('one run of an assignment', () => {
     },
   );
 
+  it('keeps a saved extension named web_search on the ordinary action log', async () => {
+    const { api, log } = fakeServer();
+    const load = api.load;
+    api.load = async () => {
+      const current = await load();
+      if ('tools' in current) current.tools.push(tool('web_search'));
+      return current;
+    };
+    anthropic.enqueue(answer(use('t1', 'web_search')), answer(use('t2', 'finish')));
+    expect(await runAssignment({ api })).toEqual(DONE);
+    expect(log).toContain('carry web_search');
+  });
+
   it('asks again while a function or the load is still at work, and shows the model its result', async () => {
     const waits = { load: 1, carry: 2, next: 1 };
     const { api, log } = fakeServer();
@@ -246,7 +259,7 @@ describe('one run of an assignment', () => {
       const load = api.load;
       api.load = async () => {
         const current = await load();
-        if ('tools' in current) current.tools.push(tool('web_search'));
+        if ('tools' in current) current.tools.push({ ...tool('web_search'), hostedWeb: true });
         return current;
       };
       anthropic.enqueue(
@@ -292,7 +305,7 @@ describe('one run of an assignment', () => {
       const load = api.load;
       api.load = async () => {
         const current = await load();
-        if ('tools' in current) current.tools.push(tool('web_search'));
+        if ('tools' in current) current.tools.push({ ...tool('web_search'), hostedWeb: true });
         return current;
       };
       api.next = vi.fn(async () => ({
@@ -335,7 +348,7 @@ describe('one run of an assignment', () => {
       const load = api.load;
       api.load = async () => {
         const current = await load();
-        if ('tools' in current) current.tools.push(tool('web_search'));
+        if ('tools' in current) current.tools.push({ ...tool('web_search'), hostedWeb: true });
         return current;
       };
       api.next = vi.fn(async () => ({ seq: '10', events: 'A delivery arrived during research.' }));
@@ -398,7 +411,11 @@ describe('one run of an assignment', () => {
     const load = api.load;
     api.load = async () => {
       const run = await load();
-      if ('tools' in run) run.tools.push(tool('web_search'), tool('web_fetch'));
+      if ('tools' in run)
+        run.tools.push(
+          { ...tool('web_search'), hostedWeb: true },
+          { ...tool('web_fetch'), hostedWeb: true },
+        );
       return run;
     };
     anthropic.enqueue(

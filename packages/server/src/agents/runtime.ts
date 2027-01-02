@@ -12,10 +12,10 @@ import {
   type AgentRunStep,
   type AgentStepRequest,
   type AgentStepResult,
-  agentDefinitionSchema,
   agentRunStepSchema,
   type CustomerTool,
   cutText,
+  storedAgentDefinitionSchema,
 } from '@retainer/shared';
 import type { RetainerToolHost } from '../agent-sessions/tools.js';
 import type { Caller } from '../caller.js';
@@ -192,7 +192,7 @@ export class AgentRuntime {
     version: { definition: unknown; validation: unknown; name: string },
     accounts: JobAccountBinding[],
   ) {
-    const definition = agentDefinitionSchema.parse(version.definition);
+    const definition = storedAgentDefinitionSchema.parse(version.definition);
     return {
       definition,
       name: version.name,
