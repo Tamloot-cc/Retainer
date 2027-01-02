@@ -667,7 +667,10 @@ it('accepts a lease token only for its own runtime', async () => {
   const { tokens } = await testRunTokens();
   const lease = { workspaceId: randomUUID(), jobId: randomUUID(), runId: randomUUID(), fence: '1' };
   const until = new Date(Date.now() + 30000);
-  const assignment = await tokens.issueJob(lease, until, 'agent');
+  // An 840s claim and 15s grace, with a database one second ahead.
+  const assignment = await tokens.issueJob(lease, new Date(Date.now() + 856_000), 'agent');
+  await expect(tokens.issueJob(lease, new Date(Date.now() + 920_000), 'agent')).rejects.toThrow();
+  await expect(tokens.issueJob(lease, new Date(Date.now() + 856_000))).rejects.toThrow();
   const plan = await tokens.issueJob(lease, until);
   expect(await tokens.verifyJob(assignment, 'agent')).toEqual(lease);
   expect(await refusal(tokens.verifyJob(assignment))).toBe('unauthorized');

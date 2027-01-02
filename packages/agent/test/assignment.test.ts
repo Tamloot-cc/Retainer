@@ -232,39 +232,56 @@ describe('one run of an assignment', () => {
     },
   );
 
-  it('continues after a provider-only answer', async () => {
-    const { api, steps } = fakeServer({
-      onSave: (step) => (step.web?.length ? { calls: [] } : undefined),
-    });
-    const load = api.load;
-    api.load = async () => {
-      const current = await load();
-      if ('tools' in current) current.tools.push(tool('web_search'));
-      return current;
-    };
-    anthropic.enqueue(
-      {
-        blocks: [
-          {
-            type: 'server_tool_use',
-            id: 'srvtoolu_1',
-            name: 'web_search',
-            input: { query: 'Acme' },
-          },
-          { type: 'web_search_tool_result', tool_use_id: 'srvtoolu_1', content: [] },
-          { type: 'text', text: 'Nothing here.' },
-        ],
-        stopReason: 'end_turn',
-      },
-      answer(use('t2', 'finish')),
-    );
-    expect(await runAssignment({ api })).toEqual(DONE);
-    expect(steps.map((step) => step.calls.map((call) => call.tool))).toEqual([[], ['finish']]);
-    expect(steps.map((step) => step.number)).toEqual([1, 2]);
-    expect(JSON.stringify(anthropic.requests[1]?.body.messages)).toContain(
-      'web_search_tool_result',
-    );
-  });
+  it.each(['stop', 'events', 'continue'])(
+    'rechecks the budget after a provider-only answer (%s)',
+    async (mode) => {
+      const { api, steps } = fakeServer({
+        onSave: (step) => (step.web?.length ? { calls: [] } : undefined),
+      });
+      api.next = vi.fn(async () =>
+        mode === 'stop'
+          ? { ended: DONE }
+          : { events: mode === 'events' ? 'Check the second website too' : null, seq: '7' },
+      );
+      const load = api.load;
+      api.load = async () => {
+        const current = await load();
+        if ('tools' in current) current.tools.push(tool('web_search'));
+        return current;
+      };
+      anthropic.enqueue(
+        {
+          blocks: [
+            {
+              type: 'server_tool_use',
+              id: 'srvtoolu_1',
+              name: 'web_search',
+              input: { query: 'Acme' },
+            },
+            { type: 'web_search_tool_result', tool_use_id: 'srvtoolu_1', content: [] },
+            { type: 'text', text: 'Nothing here.' },
+          ],
+          stopReason: 'end_turn',
+        },
+        answer(use('t2', 'finish')),
+      );
+      expect(await runAssignment({ api })).toEqual(DONE);
+      expect(api.next).toHaveBeenCalledWith('4');
+      if (mode === 'stop') {
+        expect(anthropic.requests).toHaveLength(1);
+        return;
+      }
+      expect(JSON.stringify(anthropic.requests[1]?.body.messages)).toContain(
+        mode === 'events' ? 'Check the second website too' : 'Continue the assignment.',
+      );
+      expect(anthropic.requests[1]?.body.messages.at(-1)).toMatchObject({ role: 'user' });
+      expect(steps.map((step) => step.calls.map((call) => call.tool))).toEqual([[], ['finish']]);
+      expect(steps.map((step) => step.number)).toEqual([1, 2]);
+      expect(JSON.stringify(anthropic.requests[1]?.body.messages)).toContain(
+        'web_search_tool_result',
+      );
+    },
+  );
 
   it('keeps provider reads on the next request and out of local dispatch', async () => {
     const { api, steps } = fakeServer();

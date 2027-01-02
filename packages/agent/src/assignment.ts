@@ -282,6 +282,7 @@ async function runAttempt(
 
   // Mastra stops on end_turn even when Anthropic just read the web. Reload
   // the complete model messages if the stream has no local continuation.
+  let resuming = false;
   let providerOnly = false;
   let continuation: Parameters<Agent['stream']>[0] = load.context;
   let number = load.nextNumber;
@@ -412,8 +413,10 @@ async function runAttempt(
   if (options.logger) agent.__setLogger(options.logger);
 
   /** Before each further model request: has the run ended, and what arrived meanwhile. */
-  const prepareStep = async (args: { stepNumber?: number; messageList?: unknown }) => {
-    if ((args.stepNumber ?? 0) > 0 && !ended && !lost) {
+  const prepareStep = async (args: { messageList?: unknown }) => {
+    // A provider-only answer may start another stream at Mastra step zero.
+    // Our saved answer number continues across streams, like spend and the inbox.
+    if (number > load.nextNumber && !ended && !lost) {
       try {
         let next = await api.next(seq);
         while (next.pending) {
@@ -423,10 +426,16 @@ async function runAttempt(
         if (next.ended) end(next.ended);
         else {
           seq = next.seq;
-          if (next.events)
+          // A stream restarted after a web-only end_turn cannot prefill an
+          // assistant response. Always give it a user turn, even with an empty inbox.
+          const events =
+            next.events ??
+            (resuming ? 'Continue the assignment. End the run with wait, ask or finish.' : null);
+          resuming = false;
+          if (events)
             (
               args.messageList as { add(message: unknown, source: string): unknown } | undefined
-            )?.add({ role: 'user', content: next.events }, 'input');
+            )?.add({ role: 'user', content: events }, 'input');
         }
       } catch (error) {
         lost ??= error;
@@ -440,6 +449,7 @@ async function runAttempt(
   let failure: unknown;
   const loop = async () => {
     do {
+      resuming = providerOnly;
       providerOnly = false;
       const output = await agent.stream(continuation, {
         // The server counts the answers and ends the run past its limit.

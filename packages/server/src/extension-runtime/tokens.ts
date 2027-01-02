@@ -499,6 +499,8 @@ export class RunTokens {
 // The role reports after the effects deadline. Each request still checks the live fence.
 function jobCredentialSeconds(kind: 'agent' | 'plan') {
   return kind === 'agent'
-    ? AGENT_RUN_SECONDS + REPORT_GRACE_MS / 1000
+    ? // The database sets the absolute deadline. Clock skew changes its
+      // distance from issue time but never moves the signed expiration.
+      AGENT_RUN_SECONDS + REPORT_GRACE_MS / 1000 + 60
     : JOB_RUNTIME_LIMITS.maxRunSeconds;
 }
