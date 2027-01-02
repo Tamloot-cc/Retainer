@@ -36,6 +36,36 @@ test('shows current provider evidence once and preserves immutable historical re
   await expect(reference.getByText('Save field edit')).toHaveCount(0);
 });
 
+test('links a record to an imported event and removes it, while its fields stay read-only', async ({
+  page,
+  retainer: r,
+}) => {
+  const source = await r.sourceEvidence();
+  const { record: company } = await r.request(
+    '/objects/company/records',
+    { values: { name: 'Acme Robotics' } },
+    r.keys.user,
+  );
+  await signIn(page, r.url, r.keys.user);
+  for (const path of [`e/${source.currentEventId}`, `r/${source.currentEventId}`]) {
+    await page.goto(`${r.url}/app/${path}`);
+    await page.getByRole('button', { name: 'Add record…', exact: true }).click();
+    await page.getByLabel('Find a record').fill('Acme Robotics');
+    await page.getByRole('button', { name: /Acme Robotics/ }).click();
+    const remove = page.getByRole('button', { name: `Remove ${isolatedName('about record')}` });
+    await expect(remove).toBeVisible();
+    await expect(page.getByRole('link', { name: 'Acme Robotics' }).first()).toHaveAttribute(
+      'href',
+      new RegExp(company.id),
+    );
+    await expect(
+      page.getByRole('button', { name: `Edit ${isolatedName('Title')}`, exact: true }),
+    ).toHaveCount(0);
+    await remove.click();
+    await expect(page.getByText('Not about any record')).toBeVisible();
+  }
+});
+
 test('lets an admin correct a synced event in the web app and restore the source title', async ({
   page,
   retainer: r,

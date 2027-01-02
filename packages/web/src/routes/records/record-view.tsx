@@ -265,7 +265,9 @@ export function RecordView({
   const [history, setHistory] = useState<FieldView | null>(null);
   const rid = r.id;
   const object = objectByName(schema, r.object),
-    canWrite = !readOnly && canMutate(session) && !r.event?.source && !r.calendar?.managed;
+    canLink = !readOnly && canMutate(session) && !r.calendar?.managed,
+    // An import owns its event's fields, but people and agents can add links to it.
+    canWrite = canLink && !r.event?.source;
   const calendarSummary = !!r.calendar && (readOnly || r.calendar.managed);
   const own =
     object?.fields.filter((f) => !isInverseRelation(f) && (!r.calendar || f.name !== 'source')) ??
@@ -329,7 +331,7 @@ export function RecordView({
             <AgentFacts record={r} object={object} />
             {r.event ? (
               <Section title={t`Event`}>
-                <EventDetailsView id={r.id} event={r.event} editable={canWrite} />
+                <EventDetailsView id={r.id} event={r.event} editable={canLink} />
               </Section>
             ) : null}
             {r.calendar ? <CalendarEntryDetails entry={r} showSummary={calendarSummary} /> : null}

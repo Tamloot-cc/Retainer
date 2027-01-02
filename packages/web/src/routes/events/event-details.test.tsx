@@ -1,5 +1,6 @@
+import { RetainerApiError } from '@retainer/sdk';
 import type { EventDetails, ObjectView, SchemaDescription, Session } from '@retainer/shared';
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { QueryClient, QueryClientProvider, useQuery } from '@tanstack/react-query';
 import { screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { ReactNode } from 'react';
@@ -38,7 +39,11 @@ function renderIn(
   extra: ObjectView[] = [],
 ) {
   const workspace = {
-    session: { workspace: { id: 'w1' } } as unknown as Session,
+    session: {
+      workspace: { id: 'w1' },
+      actor: { type: 'user', id: 'member' },
+      scopes: ['write'],
+    } as unknown as Session,
     schema: { objects: [conversation, company, person, ...extra] } as unknown as SchemaDescription,
   };
   // Without a references map, record labels are fetched per link; answer them without a server.
@@ -168,6 +173,23 @@ const event: EventDetails = {
   about: [],
 };
 
+/** An imported event read through a query, so a refresh shows its new state. */
+function FetchedEvent({ isCurrent }: { isCurrent: () => boolean }) {
+  const { data } = useQuery({
+    queryKey: ['w1', 'event', 'e1'],
+    queryFn: async () => ({
+      ...event,
+      source: {
+        sourceItemId: 's1',
+        revisionId: 'v1',
+        current: isCurrent(),
+        previousEventId: null,
+      },
+    }),
+  });
+  return data ? <EventDetailsView id="e1" event={data} editable /> : null;
+}
+
 describe('EventDetailsView', () => {
   it("shows an event's full text literally and appends further parts in order", async () => {
     const first = {
@@ -185,7 +207,6 @@ describe('EventDetailsView', () => {
     );
     const body = await screen.findByText('<b>First message</b>');
     expect(body.querySelector('b')).toBeNull();
-    expect(screen.queryByRole('button', { name: 'Add participant…' })).toBeNull();
     await userEvent.click(screen.getByRole('button', { name: 'Load more' }));
     expect(await screen.findByText('Second message')).toBeTruthy();
     const list = body.closest('ol');
@@ -193,6 +214,46 @@ describe('EventDetailsView', () => {
       first.text,
       second.text,
     ]);
+  });
+  it('links a record to the current version of an imported event, full text or not', async () => {
+    vi.spyOn(api, 'eventContent').mockResolvedValue({ parts: [], nextAfter: null });
+    vi.spyOn(api, 'search').mockResolvedValue({
+      records: [{ id: 'c1', object: 'company', label: 'Acme', match: 'text' }],
+      facts: [],
+      events: [],
+    });
+    const add = vi.spyOn(api, 'addEventLinks').mockResolvedValue({} as never);
+    renderIn(
+      <EventDetailsView
+        id="e1"
+        event={{
+          ...event,
+          content: true,
+          source: { sourceItemId: 's1', revisionId: 'v2', current: true, previousEventId: null },
+        }}
+        editable
+      />,
+    );
+    expect(screen.getByRole('button', { name: 'Add participant…' })).toBeTruthy();
+    await userEvent.click(screen.getByRole('button', { name: 'Add record…' }));
+    await userEvent.type(screen.getByLabelText('Find a record'), 'ac');
+    await userEvent.click(await screen.findByText('Acme'));
+    expect(add).toHaveBeenCalledWith('e1', { about: ['c1'] });
+  });
+  it('hides the controls when an import replaced the event while it was open', async () => {
+    let current = true;
+    vi.spyOn(api, 'removeParticipant').mockImplementation(async () => {
+      current = false;
+      throw new RetainerApiError(409, 'source_superseded', 'replaced', { currentEventId: 'e2' });
+    });
+    renderIn(<FetchedEvent isCurrent={() => current} />);
+    await userEvent.click(
+      await screen.findByRole('button', { name: 'Remove \u2068+15550100\u2069' }),
+    );
+    expect(await screen.findByText(/A newer version replaced this one/)).toBeTruthy();
+    expect(screen.getByText(/This changed since you opened it/)).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Add record…' })).toBeNull();
+    expect(screen.queryByRole('button', { name: /Remove/ })).toBeNull();
   });
   it('explains superseded provider evidence and keeps its participants immutable', async () => {
     renderIn(
