@@ -1,12 +1,17 @@
 import type { I18n, MessageDescriptor } from '@lingui/core';
 import { msg, plural, t } from '@lingui/core/macro';
 import {
+  AGENT_SEND_TOOLS,
+  AGENT_WRITE_TOOLS,
   type AgentCatalogTool,
+  type AgentChannel,
   type AgentConversationState,
+  type AgentDefinition,
   type AgentTriggerStatus,
   type AssignmentAction,
   type AssignmentRun,
   type AssignmentSummary,
+  agentCodeUses,
   assignmentToolInputs,
   type CustomerOutcome,
   type SchemaDescription,
@@ -175,6 +180,44 @@ export const toolLabels: Record<AgentCatalogTool, MessageDescriptor> = {
   web_fetch: msg`Read a web page`,
   get_calendar: msg`See when people are busy`,
 };
+
+/** Whether a tool looks something up, changes the workspace, or reaches people. */
+export function toolKind(tool: AgentCatalogTool): 'reads' | 'changes' | 'reaches' {
+  const among = (tools: readonly string[]) => tools.includes(tool);
+  return among(AGENT_SEND_TOOLS) ? 'reaches' : among(AGENT_WRITE_TOOLS) ? 'changes' : 'reads';
+}
+
+/** Whether the agent can use a tool, itself or only through its code. */
+const uses = ({ tools, code }: AgentDefinition, tool: AgentCatalogTool) =>
+  tools.includes(tool) || agentCodeUses(code, tool);
+
+export const missingAddressText = (channel: AgentChannel, i18n: I18n = englishI18n()) =>
+  channel === 'email' ? t(i18n)`Its mailbox is missing` : t(i18n)`Its number is missing`;
+
+/** What it does in a channel: "Writes and answers". Null when it does nothing there. */
+export function channelDoes(
+  definition: AgentDefinition,
+  channel: AgentChannel,
+  i18n: I18n = englishI18n(),
+) {
+  const incoming = !!definition.triggers?.some(({ on }) => on.kind === channel);
+  if (channel === 'phone') {
+    if (!uses(definition, 'phone_call')) return incoming ? t(i18n)`Answers` : null;
+    return incoming
+      ? t(i18n)({ message: 'Calls and answers', context: 'An agent in a channel' })
+      : t(i18n)({ message: 'Calls', context: 'An agent in a channel' });
+  }
+  // On WhatsApp only a template can open a conversation. Free text is for answering one.
+  const first = uses(definition, channel === 'email' ? 'email_send' : 'whatsapp_template_send');
+  const answers = uses(definition, channel === 'email' ? 'email_reply' : 'whatsapp_send');
+  if (first)
+    return answers || incoming
+      ? t(i18n)({ message: 'Writes and answers', context: 'An agent in a channel' })
+      : t(i18n)({ message: 'Writes first', context: 'An agent in a channel' });
+  if (answers) return t(i18n)`Answers`;
+  // A message can start work that writes nothing back.
+  return incoming ? t(i18n)`Only receives` : null;
+}
 
 const actionNames: Record<string, MessageDescriptor> = {
   email_send: msg`Email`,

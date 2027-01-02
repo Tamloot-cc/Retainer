@@ -35,6 +35,9 @@ test('a member runs an agent from its page, Home and a record', async ({
     select slug from workspaces where id=${w.workspaceId}`;
   const app = `${accounts.url}/app/w/${required(workspace).slug}`;
 
+  const [type] = await w.owner<{ id: string }[]>`
+    select id from object_types where workspace_id=${w.workspaceId} and name_singular='person'`;
+  const person = required(type).id;
   // A draft with everything a definition can say.
   const tools: AgentDefinition['tools'] = [
     'query_records',
@@ -61,6 +64,12 @@ test('a member runs an agent from its page, Home and a record', async ({
         on: { kind: 'schedule', cron: '0 12 * * 0' },
         do: { start: { goal: 'Look at the week.' } },
       },
+      {
+        name: 'added',
+        on: { kind: 'record_change', objectTypeId: person, operation: 'create' },
+        do: { start: { goal: 'Welcome them.' } },
+      },
+      { name: 'calls', on: { kind: 'phone' }, do: { start: { goal: 'Help the caller.' } } },
     ],
   });
   const { id, versionId } = await w.agents.create(w.caller, {
@@ -78,6 +87,23 @@ test('a member runs an agent from its page, Home and a record', async ({
   await list.getByRole('link', { name: 'Visit follow-up' }).click();
   await expect(page).toHaveURL(new RegExp(`/agents/${id}`));
   await expect(page.getByLabel('Give it a task')).toHaveCount(0);
+
+  // How it works at a glance, and each part leads to its setup.
+  await expect(page.getByText('Follows up with each patient after a visit')).toBeVisible();
+  const map = page.getByRole('region', { name: 'How it works' });
+  await expect(map).toContainText('A WhatsApp message arrives');
+  await expect(map).toContainText('And 1 more');
+  await expect(map.getByRole('button', { name: /^Email/ })).toContainText('Writes and answers');
+  await expect(map.getByRole('button', { name: /^WhatsApp/ })).toContainText('Answers');
+  await expect(map).toContainText('Its work is done');
+  await map.getByRole('button', { name: /^Phone/ }).click();
+  await expect(page).toHaveURL(/tab=setup&section=phone/);
+  await expect(page.getByText('Instructions for calls')).toBeVisible();
+  await captureState(page, 'agents-setup-phone');
+  await page.goBack();
+  await map.getByRole('button', { name: /^Starts when/ }).click();
+  await expect(page.getByText('When a record is added or changes')).toBeVisible();
+  await expect(page.getByText('Someone calls')).toBeVisible();
 
   // A test shows what it would have done, on a page of its own.
   const tried = await w.agents.test(w.caller, id, {
@@ -213,21 +239,49 @@ test('a member runs an agent from its page, Home and a record', async ({
   await page.route(words, (route) => route.fulfill({ status: 500, json: {} }));
   await page.goto(`${app}/agents/${id}`);
   await page.getByRole('button', { name: 'Setup' }).click();
+  const setup = page.getByRole('navigation', { name: 'Setup' });
+  // An earlier version can be restored without them.
+  await setup.getByRole('button', { name: 'Earlier versions' }).click();
+  await expect(page.getByRole('button', { name: /^Restore/ }).first()).toBeEnabled();
+  await setup.getByRole('button', { name: 'Phone' }).click();
   await expect(page.getByText('Couldn’t load the setup')).toBeVisible({ timeout: 20_000 });
   await expect(page.getByText('Its number is missing')).toHaveCount(0);
   await page.unroute(words);
   await page.getByRole('button', { name: /try again|retry/i }).click();
-  await expect(page.getByText('A WhatsApp message arrives')).toBeVisible();
-  await page.getByText('Instructions', { exact: true }).click();
+  await expect(page.getByText('Instructions for calls')).toBeVisible();
+  await setup.getByRole('button', { name: 'Instructions' }).click();
   await expect(page.getByText('You only answer on WhatsApp.')).toBeVisible();
   await plain(page);
-  await expect(page.getByText('Search the web').first()).toBeVisible();
-  await expect(page.getByText('Read a web page').first()).toBeVisible();
   await captureState(page, 'agents-setup');
+  for (const [section, text] of [
+    ['Starts and ends', 'A WhatsApp message arrives'],
+    ['What the agent can do', 'Look through records'],
+    ['What the agent can do', 'Search the web'],
+    ['What the agent can do', 'Read a web page'],
+    ['Limits', 'Messages it sends'],
+    ['Email', 'Writes and answers'],
+    ['WhatsApp', 'Answers'],
+  ] as const) {
+    await setup.getByRole('button', { name: section }).click();
+    const part = page.getByRole('main').getByRole('region', { name: section });
+    await expect(part).toContainText(text);
+    await plain(page);
+    await captureState(page, `agents-setup-${section.toLowerCase().replaceAll(' ', '-')}`);
+  }
+  // A phone shows the list, then the section in its place.
+  await page.setViewportSize({ width: 390, height: 844 });
+  const back = page.getByRole('button', { name: 'Setup' }).last();
+  await back.click();
+  await expect(setup.getByRole('button', { name: 'WhatsApp' })).toBeFocused();
+  await setup.getByRole('button', { name: 'Earlier versions' }).click();
+  await expect(setup).toBeHidden();
+  await expect(back).toBeFocused();
+  await page.setViewportSize({ width: 1440, height: 1000 });
   await page
     .getByRole('button', { name: /^Restore/ })
     .first()
     .click();
+  await setup.getByRole('button', { name: 'Instructions' }).click();
   await expect(page.getByText('You follow up with patients of the clinic.')).toBeVisible();
 
   // The record names the agent, and opens its work.
@@ -247,6 +301,8 @@ test('a member runs an agent from its page, Home and a record', async ({
   await page.goto(`${app}/agents/${id}`);
   await page.getByRole('button', { name: 'Pause' }).click();
   await expect(page.getByRole('button', { name: 'Resume' })).toBeVisible();
+  await expect(page.getByText('It does nothing until you resume.')).toBeVisible();
+  await captureState(page, 'agents-paused');
 
   // What code can do is not known before its check, and is not said to be nothing.
   const coded = await w.agents.create(w.caller, {
@@ -255,7 +311,7 @@ test('a member runs an agent from its page, Home and a record', async ({
     definition: w.definition({ code: 'export const tools = {};', tools: [], channels: {} }),
   });
   expect(coded.versionId).toBeNull();
-  await page.goto(`${app}/agents/${coded.id}?tab=setup`);
+  await page.goto(`${app}/agents/${coded.id}?tab=setup&section=can`);
   await expect(
     page.getByText('What its own code can do shows here once the check passes'),
   ).toBeVisible();
@@ -267,13 +323,15 @@ test('a member runs an agent from its page, Home and a record', async ({
     ['assignments', `/agents/${id}`],
     ['assignment', `/agents/${id}?assignment=${given}`],
     ['setup', `/agents/${id}?tab=setup`],
+    ['setup-starts', `/agents/${id}?tab=setup&section=starts`],
+    ['setup-can', `/agents/${id}?tab=setup&section=can`],
   ] as const) {
     await page.goto(`${app}${path}`);
     await expect(page.locator('html')).toHaveAttribute('dir', 'rtl');
     await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
     await expect(page.getByRole('main').getByText('Visit follow-up').first()).toBeVisible();
     await plain(page);
-    if (name === 'setup') await expect(page.getByText('חיפוש ברשת').first()).toBeVisible();
+    if (name === 'setup-can') await expect(page.getByText('חיפוש ברשת').first()).toBeVisible();
     await captureState(page, `agents-he-${name}`);
   }
 });
@@ -330,7 +388,7 @@ test('a member starts an agent from a record, and finds the work it already has'
   await expect(page).toHaveURL(new RegExp(`assignment=${work}`));
   await expect.poll(async () => (await w.inbox(work)).length).toBe(2);
 
-  await page.goto(`${app}/agents/${id}?tab=setup`);
+  await page.goto(`${app}/agents/${id}?tab=setup&section=starts`);
   await expect(page.getByText('Someone presses')).toBeVisible();
   await plain(page);
 

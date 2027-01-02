@@ -24,6 +24,7 @@ import { AgentLine } from '../view.js';
 import { OpenAssignment } from './assignment.js';
 import { AgentAssignments } from './assignments.js';
 import { AgentConversations, OpenConversation } from './conversations.js';
+import { AgentMap } from './map.js';
 import { AgentBreadcrumbs, AgentStateBadge, ConfirmDialog } from './parts.js';
 import { SendBox } from './send-box.js';
 import { AgentSetup } from './setup.js';
@@ -166,8 +167,14 @@ function AgentView({ agent, failure }: { agent: AgentDetail; failure: ReactNode 
         }
         actions={<EditChatToggle chat={chat} canStart={canChat} label={chatLabel} />}
       >
-        <div className="-mt-4 text-sm">
+        {/* Below the title and its buttons, so the text has the page's full width on a phone. */}
+        <div className="-mt-4 flex flex-wrap items-start gap-x-3 gap-y-1 text-sm text-muted-foreground sm:flex-nowrap">
           <AgentStateBadge state={agent.state} />
+          {agent.description ? (
+            <p dir="auto" className="min-w-0 max-w-[720px] whitespace-pre-line wrap-anywhere">
+              {agent.description}
+            </p>
+          ) : null}
         </div>
         <AgentLine
           id={agent.id}
@@ -204,9 +211,10 @@ function AgentView({ agent, failure }: { agent: AgentDetail; failure: ReactNode 
             {fix}
           </Strip>
         ) : (
-          <p className="-mt-4 text-sm text-muted-foreground">
-            <Trans>It does nothing until you resume. What arrives meanwhile waits.</Trans>
-          </p>
+          <Strip
+            title={t`Paused`}
+            text={t`It does nothing until you resume. What arrives meanwhile waits.`}
+          />
         )}
         {blocked.length ? (
           <Strip
@@ -220,10 +228,18 @@ function AgentView({ agent, failure }: { agent: AgentDetail; failure: ReactNode 
           label={t`Show`}
           value={tab}
           onChange={(value) => go({ tab: AGENT_TABS.find((entry) => entry === value) ?? tab })}
-          items={AGENT_TABS.map((value) => ({ value, label: labels[value] }))}
+          items={AGENT_TABS.map((value) => ({
+            value,
+            label: labels[value],
+            ...(value === 'assignments' && { count: agent.live.work }),
+          }))}
         />
         {tab === 'setup' ? (
-          <AgentSetup agent={agent} />
+          <AgentSetup
+            agent={agent}
+            section={search.section}
+            onSection={(section) => go({ tab, ...(section && { section }) })}
+          />
         ) : tab === 'conversations' && conversation ? (
           <OpenConversation
             key={conversation}
@@ -241,6 +257,7 @@ function AgentView({ agent, failure }: { agent: AgentDetail; failure: ReactNode 
           <OpenAssignment key={assignment} agent={agent} id={assignment} onBack={() => go(list)} />
         ) : (
           <>
+            <AgentMap agent={agent} onOpen={(section) => go({ tab: 'setup', section })} />
             {can('start_assignment') && agent.state === 'on' ? (
               <GiveTask agentId={agent.id} />
             ) : null}

@@ -1,6 +1,5 @@
 import { Trans, useLingui } from '@lingui/react/macro';
 import type {
-  AutomationChannelView,
   AutomationOverview,
   JobPlanDetail,
   JobPlanStats,
@@ -9,10 +8,10 @@ import type {
 } from '@retainer/shared';
 import { useInfiniteQuery, useMutation, useQuery } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
-import { ArrowRight, ChevronRight } from 'lucide-react';
 import { Fragment, type ReactNode, useState } from 'react';
 import { api, canMutate, useWorkspace } from '../../api/client.js';
 import { Badge, Button, Empty, Loading, Notice } from '../../ui/index.js';
+import { RunMap } from '../../ui/run-map.js';
 import { JobDialog } from '../jobs/dialog.js';
 import { planKey, useJobWords, useRefreshJobs } from '../jobs/model.js';
 import {
@@ -55,107 +54,40 @@ export function AutomationMap({
   const rule = first && startText(first.source, objects, first.mode, first.keyMode, i18n);
   const more = rules.length - 1;
   const starts = rule
-    ? { title: rule.title, text: more > 0 ? t`And ${more} more` : rule.text }
+    ? { titles: [rule.title], text: more > 0 ? t`And ${more} more` : rule.text }
     : active?.recordAction
-      ? { title: t`When someone starts it`, text: t`From the ${focus.one}’s page` }
+      ? { titles: [t`When someone starts it`], text: t`From the ${focus.one}’s page` }
       : active
-        ? { title: t`When someone or an agent starts it`, text: null }
-        : { title: t`When someone gets in touch`, text: null };
+        ? { titles: [t`When someone or an agent starts it`], text: null }
+        : { titles: [t`When someone gets in touch`], text: null };
   const ends = active
-    ? { title: active.completionCriteria, text: null }
-    : { title: t`When the conversation ends`, text: t`It doesn’t follow up` };
-  const arrow = (
-    <span aria-hidden className="flex items-center justify-center text-muted-foreground">
-      <ArrowRight size={16} className="rotate-90 lg:rotate-0 lg:rtl:rotate-180" />
-    </span>
-  );
+    ? { titles: [active.completionCriteria], text: null }
+    : { titles: [t`When the conversation ends`], text: t`It doesn’t follow up` };
   return (
-    <section
-      aria-label={t`How it runs`}
-      className="grid gap-3 rounded-xl bg-muted p-2 text-sm lg:grid-cols-[minmax(0,1fr)_1.5rem_minmax(0,2.4fr)_1.5rem_minmax(0,1fr)] lg:items-center"
-    >
-      <Edge label={t`Starts`} {...starts} onOpen={() => onOpen('starts')} />
-      {arrow}
-      <div className="flex min-w-0 flex-col gap-1 rounded-lg border border-border bg-background px-2 py-3 sm:px-4">
-        <h2 className="px-2 text-xs font-medium text-muted-foreground sm:px-0">
-          {overview.follows ? t`Reaches ${focus.many} by` : t`Reaches people by`}
-        </h2>
-        {overview.channels.length ? (
-          <ul className="flex flex-col">
-            {overview.channels.map((channel) => (
-              <li key={channel.kind}>
-                <ChannelRow channel={channel} onOpen={() => onOpen(channel.kind)} />
-              </li>
-            ))}
-          </ul>
-        ) : (
-          <p className="px-2 sm:px-0">
-            <span className="block font-medium">
-              <Trans>Nobody</Trans>
-            </span>
-            <span className="text-muted-foreground">
-              <Trans>It only works inside Retainer.</Trans>
-            </span>
-          </p>
-        )}
-      </div>
-      {arrow}
-      <Edge label={t`Ends`} {...ends} onOpen={() => onOpen('starts')} />
-    </section>
-  );
-}
-
-function Edge({
-  label,
-  title,
-  text,
-  onOpen,
-}: {
-  label: string;
-  title: string;
-  text: string | null;
-  onOpen: () => void;
-}) {
-  return (
-    <button
-      type="button"
-      onClick={onOpen}
-      className="group flex min-w-0 flex-col gap-0.5 rounded-lg px-3 py-2 text-start focus-visible:outline-2 focus-visible:outline-ring"
-    >
-      <span className="text-xs font-medium text-muted-foreground">{label}</span>
-      <span
-        dir="auto"
-        className="line-clamp-3 font-medium wrap-anywhere underline-offset-4 group-hover:underline"
-      >
-        {title}
-      </span>
-      {text ? (
-        <span dir="auto" className="line-clamp-3 text-muted-foreground wrap-anywhere">
-          {text}
-        </span>
-      ) : null}
-    </button>
-  );
-}
-
-function ChannelRow({ channel, onOpen }: { channel: AutomationChannelView; onOpen: () => void }) {
-  const { t, i18n } = useLingui();
-  const Icon = channelIcons[channel.kind];
-  const address = channel.addresses.join(', ') || (channel.webLink ? t`From a web page` : '');
-  return (
-    <button
-      type="button"
-      onClick={onOpen}
-      className="grid min-h-9 w-full grid-cols-[1rem_5rem_minmax(0,1fr)_auto_1rem] items-center gap-x-2.5 rounded-md px-2 text-start hover:bg-hover focus-visible:outline-2 focus-visible:outline-ring max-sm:grid-cols-[1rem_minmax(0,1fr)_auto_1rem] max-sm:py-1.5 sm:-mx-2 sm:w-[calc(100%+1rem)] pointer-coarse:min-h-11"
-    >
-      <Icon size={16} aria-hidden className="text-muted-foreground" />
-      <span className="font-medium">{i18n._(channelNames[channel.kind])}</span>
-      <span className="truncate max-sm:order-last max-sm:col-span-2 max-sm:col-start-2 max-sm:text-muted-foreground">
-        <bdi dir="ltr">{address}</bdi>
-      </span>
-      <span className="text-muted-foreground">{channelDoes(channel, i18n)}</span>
-      <ChevronRight size={14} aria-hidden className="text-muted-foreground rtl:rotate-180" />
-    </button>
+    <RunMap
+      label={t`How it runs`}
+      starts={{ label: t`Starts`, ...starts, onOpen: () => onOpen('starts') }}
+      reaches={overview.follows ? t`Reaches ${focus.many} by` : t`Reaches people by`}
+      channels={overview.channels.map((channel) => ({
+        key: channel.kind,
+        icon: channelIcons[channel.kind],
+        name: i18n._(channelNames[channel.kind]),
+        address: channel.addresses.join(', ') || (channel.webLink ? t`From a web page` : ''),
+        does: channelDoes(channel, i18n),
+        onOpen: () => onOpen(channel.kind),
+      }))}
+      nobody={
+        <p>
+          <span className="block font-medium">
+            <Trans>Nobody</Trans>
+          </span>
+          <span className="text-muted-foreground">
+            <Trans>It only works inside Retainer.</Trans>
+          </span>
+        </p>
+      }
+      ends={{ label: t`Ends`, ...ends, onOpen: () => onOpen('starts') }}
+    />
   );
 }
 
