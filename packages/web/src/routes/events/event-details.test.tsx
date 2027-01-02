@@ -173,6 +173,23 @@ const event: EventDetails = {
   about: [],
 };
 
+/** An imported event read through a query, so a refresh shows its new state. */
+function FetchedEvent({ isCurrent }: { isCurrent: () => boolean }) {
+  const { data } = useQuery({
+    queryKey: ['w1', 'event', 'e1'],
+    queryFn: async () => ({
+      ...event,
+      source: {
+        sourceItemId: 's1',
+        revisionId: 'v1',
+        current: isCurrent(),
+        previousEventId: null,
+      },
+    }),
+  });
+  return data ? <EventDetailsView id="e1" event={data} editable /> : null;
+}
+
 describe('EventDetailsView', () => {
   it("shows an event's full text literally and appends further parts in order", async () => {
     const first = {
@@ -229,17 +246,7 @@ describe('EventDetailsView', () => {
       current = false;
       throw new RetainerApiError(409, 'source_superseded', 'replaced', { currentEventId: 'e2' });
     });
-    function OpenEvent() {
-      const { data } = useQuery({
-        queryKey: ['w1', 'event', 'e1'],
-        queryFn: async () => ({
-          ...event,
-          source: { sourceItemId: 's1', revisionId: 'v1', current, previousEventId: null },
-        }),
-      });
-      return data ? <EventDetailsView id="e1" event={data} editable /> : null;
-    }
-    renderIn(<OpenEvent />);
+    renderIn(<FetchedEvent isCurrent={() => current} />);
     await userEvent.click(
       await screen.findByRole('button', { name: 'Remove \u2068+15550100\u2069' }),
     );
