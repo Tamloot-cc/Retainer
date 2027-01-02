@@ -78,6 +78,7 @@ describe('agents over MCP', () => {
         'whatsapp_send',
         'whatsapp_template_send',
         'whatsapp_info',
+        'history_read',
         'address_owned',
         'visit_reminder',
         'assignment_message',
