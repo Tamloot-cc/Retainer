@@ -891,7 +891,8 @@ export function eventFacts({
   kind,
   payload: raw,
 }: Pick<JobDelivery, 'kind' | 'payload'>): HistoryFacts {
-  const payload = raw as Record<string, unknown>;
+  // What was said on a call is read with its callId. Here it would crowd out the rest.
+  const { transcript: _, ...payload } = raw as Record<string, unknown>;
   const mail = payload.email as { eventId?: string } | undefined;
   const failed = kind === 'whatsapp_failure';
   const channel =

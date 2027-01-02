@@ -433,6 +433,12 @@ describe('eventFacts', () => {
     });
   });
 
+  it('keeps the outcome of a call whatever its length', () => {
+    const transcript = Array.from({ length: 300 }, () => ({ text: 'x'.repeat(100) }));
+    const call = { callId: 'c', from: '+1', to: '+2', outcome: 'answered' };
+    expect(facts('call', { ...call, transcript })).toMatchObject({ callId: 'c', data: call });
+  });
+
   it('says when the end of a text is missing', () => {
     const note = (text: string) => facts('note', { text });
     expect(note('Short.')).toMatchObject({ text: 'Short.', truncated: false });
