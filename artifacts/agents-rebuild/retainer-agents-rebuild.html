@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Retainer agents rebuild</title>
-<meta name="claude:search" content="A visual explainer of the rebuild of Retainer automations as one agent entity. A diagram switches between four example agents and shows events, assignments, runs and routines. Tables map today's design to the rebuilt one and walk through a clinic example. It also covers code as tools, loaded context, two levels of safety and durability.">
+<meta name="claude:search" content="A visual explainer of the rebuild of Retainer automations as one agent entity. A diagram switches between four example agents and shows events, assignments, runs and routines. Tables map today's design to the rebuilt one and walk through a clinic example. It also covers code as tools, loaded context, two levels of safety, a full list of today's limits and guardrails, and durability.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600;700&display=swap">
 <style>
@@ -462,6 +462,56 @@ svg .off { opacity: 0.16; }
     <div class="panel"><h3>Kept, because it is built</h3><div class="chips"><span>limits on days, runs, sends and spend</span><span>the stop rule</span><span>the gap between proactive sends</span><span>workspace isolation</span><span>undo</span></div></div>
     <div class="panel"><h3>Not built until someone asks</h3><div class="chips"><span>a data fence</span><span>contact hours as a setting</span><span>"send once" as a setting</span><span>per-action approval</span><span>injection detection</span></div></div>
   </div>
+</section>
+
+<section id="limits">
+  <h2>Limits and guardrails today</h2>
+  <p class="prose">Permissions are loose: an agent acts across the workspace with no approval per action. What holds it back is how few tools it has and how short each run is. Read from the code on 2 January 2027. The defaults marked * can be changed by whoever runs the server.</p>
+  <h3>What it cannot reach</h3>
+  <div class="tablewrap"><table class="grid">
+    <thead><tr><th>Area</th><th>Agent today</th><th>Direction</th></tr></thead>
+    <tbody>
+      <tr><td><b>Web</b></td><td>No search and no page fetch. The Assistant has search</td><td><span class="tag r">next</span></td></tr>
+      <tr><td><b>Retainer tools</b></td><td>No bulk writes or totals, and no building of views, dashboards, pages or agents</td><td><span class="tag r">next</span> for the record tools</td></tr>
+      <tr><td><b>Outside tools</b></td><td>Installed Retainer extensions only. No MCP servers</td><td><span class="tag k">to design</span></td></tr>
+      <tr><td><b>Shell and files</b></td><td>None</td><td><span class="tag none">deferred</span></td></tr>
+      <tr><td><b>Its own code</b></td><td>One TypeScript file with no imports, network or files. The builder writes it; a run cannot change it</td><td><span class="tag none">deferred</span></td></tr>
+      <tr><td><b>Email</b></td><td>The workspace's Resend Inbox only. No personal mailbox</td><td><span class="tag none">by choice</span></td></tr>
+      <tr><td><b>More agents</b></td><td>Only its code can start another assignment, and only of the same agent</td><td><span class="tag none">no plan</span></td></tr>
+    </tbody>
+  </table></div>
+  <h3>How much it can do</h3>
+  <div class="tablewrap"><table class="grid">
+    <thead><tr><th>Scope</th><th>Limit</th><th>At the limit</th></tr></thead>
+    <tbody>
+      <tr><td><b>One assignment</b></td><td>Days, runs, sends and model spend. The builder must set all four, up to 36,500 days, 100,000 runs, 100,000 sends and $10,000</td><td>It gets a last chance to finish or hand over. Past the send limit, sends are refused</td></tr>
+      <tr><td><b>One run</b></td><td>20 model answers, and 20 writes and sends together</td><td>It is warned when 3 answers are left. It can set a wake-up and go on in a new run</td></tr>
+      <tr><td><b>Run time</b></td><td>2 minutes, or 5 when the agent has a code file</td><td>The run fails and is tried again, up to 3 attempts</td></tr>
+      <tr><td><b>Loaded context</b></td><td>About 60,000 tokens, half of it for the conversation</td><td>Older conversation is summarized. Notes are always whole</td></tr>
+      <tr><td><b>One tool result</b></td><td>60,000 characters</td><td>Cut, and the agent is told</td></tr>
+      <tr><td><b>One code call</b></td><td>200 steps, 192 MB of memory. The <code>context</code> function gets 20 seconds</td><td>The call fails with a reason</td></tr>
+      <tr><td><b>Model steps in code</b></td><td>1,000 a day per workspace *</td><td>The step is refused</td></tr>
+      <tr><td><b>Parallel runs</b></td><td>4 per workspace *</td><td>The rest wait, with conversations first</td></tr>
+      <tr><td><b>Calls</b></td><td>10 minutes each. Per workspace, 120 minutes a day and 3 at once *, with part of both kept for incoming calls. One number can call in 6 times an hour</td><td>The call is refused, or logged as missed</td></tr>
+      <tr><td><b>Schedules</b></td><td>Every 15 minutes at most. 20 triggers per agent</td><td>Refused when saved</td></tr>
+    </tbody>
+  </table></div>
+  <h3>Guardrails that are always on</h3>
+  <div class="rules">
+    <div class="rule"><h3>Who can change it</h3><p>Only an Editor, an Admin, or an agent connection that person trusts can turn an agent on. It acts for that member and stops if they lose access.</p></div>
+    <div class="rule"><h3>Member accounts</h3><p>Only the owner of a connected account can give its tools to an agent, or change code that alone controls them.</p></div>
+    <div class="rule"><h3>Record writes</h3><p>Every write is saved under the agent's name, with history and undo. It does not overrule a value a person set: that waits for review.</p></div>
+    <div class="rule"><h3>Booking</h3><p>An agent cannot book time that is taken, or that cannot be confirmed as free. This is checked as the record is saved.</p></div>
+    <div class="rule"><h3>Unknown sends</h3><p>If a send may have gone out, nothing more goes to that person on any channel until it is settled.</p></div>
+    <div class="rule"><h3>One owner per conversation</h3><p>A chat or email thread belongs to one live assignment. Another one cannot write into it.</p></div>
+    <div class="rule"><h3>WhatsApp window</h3><p>Free text only within 23 hours of the person's last message. After that, an approved template.</p></div>
+    <div class="rule"><h3>During a call</h3><p>The voice can look up and update records but cannot send messages. Sends wait for the run after the call.</p></div>
+    <div class="rule"><h3>No loops</h3><p>An agent's own writes do not fire its own triggers, and a chain of starts ends 8 deep.</p></div>
+    <div class="rule"><h3>Ends must be real</h3><p>A run cannot end with unread messages or a failed call in its last answer, or wait for something that will never come.</p></div>
+    <div class="rule"><h3>Tests and pause</h3><p>A test holds every send and record write. Pause stops all effects at once and keeps what arrives.</p></div>
+    <div class="rule"><h3>Standing instructions</h3><p>Fixed text tells every agent to treat outside messages as data, respect limits across channels and not reveal what a record says to an unverified person.</p></div>
+  </div>
+  <p class="prose">The builder can add two more: a <b>stop rule</b>, which ends the work when its record matches a filter, and a <b>gap between proactive sends</b>, in hours.</p>
 </section>
 
 <section id="durable">

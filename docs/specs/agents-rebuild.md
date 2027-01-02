@@ -465,6 +465,53 @@ Not built until someone asks:
 Each has an obvious home when its time comes: a declared rule on the agent,
 checked where tools are dispatched.
 
+### 8.1 Limits and guardrails today
+
+Read from the code on 2027-01-02. The defaults marked * are server settings.
+
+**What an agent cannot reach.**
+
+- The web: no search and no page fetch.
+- Bulk writes and totals, and building views, dashboards, pages or agents.
+- MCP servers. Outside tools are installed extensions only.
+- A shell or files. Its code file has no imports, network or files, and a run
+  cannot change it.
+- Personal mailboxes (§7.2).
+- Other agents: only code starts an assignment, and only of the same agent.
+
+**How much it can do.**
+
+- **Assignment**: days, runs, sends and model spend, all set by the builder.
+- **Run**: 20 model answers, and 20 writes and sends together.
+- **Run time**: 120 seconds, or 300 with a code file, in up to 3 attempts.
+- **Context**: about 60,000 tokens, 30,000 of them for the conversation. A
+  tool result is cut at 60,000 characters.
+- **Code call**: 200 steps and 192 MB. `context` gets 20 seconds. `ctx.model`
+  has 1,000 calls a day per workspace *.
+- **Workspace**: 4 runs at once *.
+- **Calls**: 10 minutes each, 120 minutes a day and 3 at once per workspace *,
+  and 6 incoming calls an hour from one number.
+- **Triggers**: 20 per agent. A schedule fires at most every 15 minutes.
+
+**Guardrails that are always on.**
+
+- An Editor, an Admin or a connection that person trusts turns an agent on. It
+  acts for that member and stops when they lose access.
+- Only an account's owner gives its tools to an agent.
+- Writes carry the agent as actor, with history and undo, and do not overrule
+  a value a person set.
+- A booking is refused when the time is taken or cannot be confirmed as free.
+- An unknown send holds every other send to that person (§9).
+- A conversation has one owner (§6), and WhatsApp free text has its window.
+- The voice on a call updates records and sends nothing.
+- An agent's own writes do not fire its triggers. A chain of starts ends 8 deep.
+- An ending stands only when it is real (§9).
+- A test holds sends and record writes. Pause stops effects at once.
+
+**Decided on 2027-01-02.** Make the agent more capable first: web search and
+fetch, the Assistant's record tools, and longer runs. MCP servers as tools need
+a design. A computer of its own, with a shell, files and network, is deferred.
+
 ## 9. Durability
 
 "Durable" covers three guarantees. They are built in different places.
