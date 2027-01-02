@@ -67,6 +67,7 @@ feature was built and keep that voice. For current behavior, read
 | --- | --- | --- |
 | [Automations](specs/automations.md) | Built | Start here: one place for Jobs and calling |
 | [Persistent agents](specs/persistent-agents.md) | V1 design | Agents pursue assignments across runs, events and communication channels |
+| [Outside services for agents](specs/agents-services.md) | Proposed | MCP servers and HTTP APIs as agent tools |
 | [Authoring and managing](specs/automation-authoring.md) | Built | Preparing, editing and retiring work across Chat, MCP, CLI and SDK |
 | [Simpler publishing](specs/automation-publishing.md) | Built | One review to publish, Editor permissions, account consent |
 | [Jobs](specs/jobs.md) | Built | The engine: plan, trigger, job, run |

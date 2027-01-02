@@ -793,6 +793,17 @@ Product choices:
 | 13 | **Names** | Agent, assignment, run, routine. Keep "assignment" unless a tester trips on it |
 | 14 | **Dropping the family fence.** Two unrelated patients share a workspace, and the agent answers outsiders. A review argued to keep the fence as an optional runtime rule on context and tools | Drop it, by principle 3. Add "a stranger asks about another patient" to the clinic's eval in step 5. If it fails, bring the fence back as one declared rule (§8), not as a tool check |
 
+Outside services, meaning MCP servers and HTTP APIs as tools
+([proposed](agents-services.md), waiting for the owner):
+
+| #  | Open item | Suggested answer |
+| -- | --------- | ---------------- |
+| 15 | **A key the agent cannot see.** May a member's agent pass one on by naming an environment variable or a file? | Yes, in the CLI, as an exception in [agent trust](agent-trust.md) §4 |
+| 16 | **A call not known to only read.** A write or a send? | A write: held in a test and never repeated blindly, without using up the assignment's sends |
+| 17 | **Who may add a service** | Any Editor, for the whole workspace |
+| 18 | **Services that need OAuth** | Not in the first version. They also need an owner |
+| 19 | **Setting a key without the CLI** | Not at first. A page with one field if someone needs it |
+
 The numbers in items 6 and 7 are starting values, not measurements.
 
 ## Assignment reliability
