@@ -73,8 +73,8 @@ SDK.
 
 - `--secret-env NAME` or `--secret-file PATH`: the agent runs the command and
   sees the name, not the value.
-- `retainer service secret linear`: a hidden prompt for the person. In Claude
-  Code they type it with `!` in front.
+- `retainer service secret linear`: a hidden prompt, which the person runs in a
+  terminal of their own.
 
 MCP tools have no field for a key, because their input is part of the chat. When
 a service needs one, the answer says which command sets it. If a service repeats
