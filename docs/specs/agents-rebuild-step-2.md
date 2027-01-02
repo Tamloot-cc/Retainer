@@ -259,7 +259,9 @@ cannot load a run, save an answer or carry out another call.
 A function has until its run's `effects_until`. An agent with code gets runs
 of 840 seconds like any other agent. A single function still has 300 seconds. A sandbox timeout returns a function error while the run is live.
 If its worker disappears, the waiting run can grant the function again after
-300 seconds from pickup with a fresh nonce. It waits for any uncertain step
+300 seconds from pickup with a fresh nonce. The same transaction revokes
+submitted local steps that still lack results. Replay checks the request and
+model budget before assigning them again. Late answers lose their authority. It waits for any uncertain step
 to settle first. A replacement run can also resume it after lease expiry.
 Finished steps return their saved results.
 

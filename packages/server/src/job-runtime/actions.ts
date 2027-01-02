@@ -465,6 +465,16 @@ export async function reopenAction(
     String(now.dispatch_fence) === String(lease.fence)
   )
     return now;
+  // The run can still be live after the function worker dies. Invalidate
+  // unanswered local steps with the parent. Leave them unassigned until
+  // replay checks the request hash and budget. Never replay an uncertain send.
+  if (now.kind === 'function' && state === 'in_flight') {
+    await tx`update job_actions set dispatch_state='reserved', dispatch_nonce=null,
+      dispatch_run_id=null, dispatch_fence=null, dispatch_at=null, picked_up_at=null
+      where workspace_id=${lease.workspaceId} and job_id=${lease.jobId}
+        and parent_id=${actionId} and status='pending' and dispatch_state='submitted'
+        and (kind in ('model','agent_tool','record_write') or (kind='tool' and effect_class='read'))`;
+  }
   const [saved] = await tx<
     JobAction[]
   >`update job_actions set status='pending',dispatch_state='reserved',
