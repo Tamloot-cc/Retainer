@@ -783,6 +783,7 @@ export class AgentRuntime {
       const events = await this.events(lease, deliveries, claimed.timeZone, budget.answersLeft);
       if (budget.handover) events.push(handoverNotice(!!claimed.run.final_reason));
       return {
+        ...(budget.handover && { handover: true as const }),
         events: events.length ? events.join('\n\n') : null,
         seq: deliveries.at(-1)?.seq ?? after,
       };

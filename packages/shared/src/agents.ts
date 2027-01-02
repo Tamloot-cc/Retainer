@@ -1279,7 +1279,7 @@ export type AgentRunResult = {
 export type AgentRunNext =
   | { ended: AgentRunSettlement; pending?: undefined }
   | AgentRunPending
-  | { ended?: undefined; pending?: undefined; events: string | null; seq: string };
+  | { ended?: undefined; pending?: undefined; events: string | null; seq: string; handover?: true };
 
 /** Where the agent role reaches the server for one run, with the run's own credential. */
 export const AGENT_RUN_PREFIX = '/v1/assignments/runtime/';

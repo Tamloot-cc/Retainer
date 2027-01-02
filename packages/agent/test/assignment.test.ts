@@ -284,6 +284,49 @@ describe('one run of an assignment', () => {
   );
 
   it.each(['pause_turn', 'tool_use'])(
+    'interrupts a pending web turn for the last budgeted answer after %s',
+    async (stopReason) => {
+      const { api, steps } = fakeServer({
+        onSave: (step) => (!step.calls.length ? { calls: [] } : undefined),
+      });
+      const load = api.load;
+      api.load = async () => {
+        const current = await load();
+        if ('tools' in current) current.tools.push(tool('web_search'));
+        return current;
+      };
+      api.next = vi.fn(async () => ({
+        seq: '10',
+        handover: true as const,
+        events: 'The model budget is spent. This is your only remaining answer.',
+      }));
+      anthropic.enqueue(
+        {
+          blocks: [
+            {
+              type: 'server_tool_use',
+              id: 'srvtoolu_1',
+              name: 'web_search',
+              input: { query: 'Acme' },
+            },
+            ...(stopReason === 'tool_use' ? [use('t1', 'get_record')] : []),
+          ],
+          stopReason,
+          usage: { server_tool_use: { web_search_requests: 0 } },
+        },
+        answer(use('final', 'finish')),
+      );
+      expect(await runAssignment({ api })).toEqual(DONE);
+      const messages = anthropic.requests[1]?.body.messages;
+      expect(JSON.stringify(messages)).not.toContain('server_tool_use');
+      expect(JSON.stringify(messages)).toContain('only remaining answer');
+      expect(messages?.at(-1)?.role).toBe('user');
+      expect(steps[1]?.seq).toBe('10');
+      expect(anthropic.requests).toHaveLength(2);
+    },
+  );
+
+  it.each(['pause_turn', 'tool_use'])(
     'resumes a delayed web result after %s without injecting new events',
     async (stopReason) => {
       const { api, steps } = fakeServer({

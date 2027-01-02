@@ -155,6 +155,13 @@ class WebTurn {
     return this.paused || this.pending.size > 0;
   }
 
+  // Handover is the final budgeted request. Start a user turn with its
+  // instructions instead of resuming unfinished research.
+  handover() {
+    this.pending.clear();
+    this.paused = false;
+  }
+
   answer() {
     return {
       completed: this.receipts.splice(0),
@@ -498,6 +505,7 @@ async function runAttempt(
         else {
           // Still check the budget, but leave the inbox cursor alone. A
           // resumed provider turn accepts only the outstanding tool results.
+          if (next.handover) webTurn.handover();
           if (webTurn.open) {
             if (signal.aborted) throw new Error('run stopped');
             return { modelSettings: { maxRetries: MODEL_MAX_RETRIES } };
