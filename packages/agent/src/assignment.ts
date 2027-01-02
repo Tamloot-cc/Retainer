@@ -164,7 +164,8 @@ class WebTurn {
 
   answer() {
     return {
-      completed: this.receipts.splice(0),
+      // Provider errors can exceed the number of allowed executions.
+      completed: this.receipts.splice(0).slice(0, WEB_MAX_USES * AGENT_WEB_TOOLS.length),
       pending: [...this.pending.values()]
         .map((call) => `Waiting on Anthropic: ${call.toolName}(${call.input})`)
         .join('\n'),
@@ -225,6 +226,15 @@ class WebTurn {
     this.pending.delete(block.toolCallId);
     const name = AGENT_WEB_TOOLS.find((name) => name === call.toolName);
     if (!name) return;
+    // A rejected use did not read anything. Keep the error in the model
+    // conversation without consuming a receipt or dropping the answer's cost.
+    if (
+      block.result &&
+      typeof block.result === 'object' &&
+      'errorCode' in block.result &&
+      block.result.errorCode === 'max_uses_exceeded'
+    )
+      return;
     const evidence =
       JSON.stringify(block.result, (key, value) =>
         key === 'encryptedContent' ? undefined : value,

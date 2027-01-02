@@ -460,6 +460,19 @@ describe('one run of an assignment', () => {
               },
             },
           },
+          ...Array.from({ length: 21 }, (_, index) => [
+            {
+              type: 'server_tool_use',
+              id: `srvtoolu_denied${index}`,
+              name: 'web_search',
+              input: { query: 'denied' },
+            },
+            {
+              type: 'web_search_tool_result',
+              tool_use_id: `srvtoolu_denied${index}`,
+              content: { type: 'web_search_tool_result_error', error_code: 'max_uses_exceeded' },
+            },
+          ]).flat(),
           use('t1', 'get_record'),
         ],
         stopReason: 'tool_use',
@@ -470,6 +483,7 @@ describe('one run of an assignment', () => {
     expect(await runAssignment({ api })).toEqual(DONE);
     expect(steps[0]?.calls.map((call) => call.tool)).toEqual(['get_record']);
     expect(steps[0]?.usage?.webSearches).toBe(2);
+    expect(steps[0]?.web).toHaveLength(2);
     expect(JSON.stringify(steps[0]?.web)).toContain('acme');
     expect(JSON.stringify(steps[0]?.web)).toContain('Founded in Portland');
     expect(JSON.stringify(anthropic.requests[1]?.body.messages)).toContain('web_fetch_tool_result');
