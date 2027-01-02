@@ -525,3 +525,9 @@ Ask before changing anything in §2, §4.1 or §5.3.
 | Instructions on Setup, closed | Leaving them out: a person could not tell how the agent behaves, or ask for a precise change |
 | New `/agents` screens reusing components | Adding agents to the Automations page, which step 5 deletes |
 | One run | A test that waits for more pretend messages: a simulator nobody asked for |
+
+## Assignment tools and recovery
+
+The model worker renews a two-minute lease every 30 seconds, including while waiting on the provider or code. Renewal checks the same run and fence and a live lease. It cannot extend the 840-second attempt plus 15 seconds to report. Recovery increments the fence and reuses saved decisions. Provider search and fetch are reads in tests too. They stay in the model conversation and their bounded evidence is saved with the answer for recovery. Each search costs $0.01 plus tokens, each fetch just tokens. Each tool has ten uses per answer.
+
+One upsert_records action spends one write. Each successful item saves its prefix with the record under the action fence. A retry skips that prefix. Tests roll back each item and show the proposed batch.

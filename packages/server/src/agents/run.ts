@@ -43,7 +43,7 @@ import { jobRules } from './rules.js';
 import { isEndingTool } from './tools.js';
 
 /** The answers a run may take from the model, counted over its attempts (§5.1). */
-export const RUN_ANSWERS = 20;
+export const RUN_ANSWERS = 100;
 /** The model is told once so few are left, so it ends the run in time. */
 export const RUN_ANSWERS_WARNING = 3;
 

@@ -38,6 +38,14 @@ test('a member runs an agent from its page, Home and a record', async ({
   // A draft with everything a definition can say.
   const tools: AgentDefinition['tools'] = [
     'query_records',
+    'web_search',
+    'web_fetch',
+    'get_record',
+    'list_members',
+    'list_views',
+    'get_guide',
+    'aggregate_records',
+    'upsert_records',
     'upsert_record',
     'email_send',
     'email_reply',
@@ -213,6 +221,8 @@ test('a member runs an agent from its page, Home and a record', async ({
   await page.getByText('Instructions', { exact: true }).click();
   await expect(page.getByText('You only answer on WhatsApp.')).toBeVisible();
   await plain(page);
+  await expect(page.getByText('Search the web').first()).toBeVisible();
+  await expect(page.getByText('Read a web page').first()).toBeVisible();
   await captureState(page, 'agents-setup');
   await page
     .getByRole('button', { name: /^Restore/ })
@@ -263,6 +273,7 @@ test('a member runs an agent from its page, Home and a record', async ({
     await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
     await expect(page.getByRole('main').getByText('Visit follow-up').first()).toBeVisible();
     await plain(page);
+    if (name === 'setup') await expect(page.getByText('חיפוש ברשת').first()).toBeVisible();
     await captureState(page, `agents-he-${name}`);
   }
 });

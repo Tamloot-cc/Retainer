@@ -193,6 +193,10 @@ export function agentRunRoutes(
     if (!token) throw new AppError(401, 'unauthorized', 'send the run credential');
     return tokens.verifyJob(token, 'agent');
   };
+  app.post(`${AGENT_RUN_PREFIX}heartbeat`, async (c) => {
+    await runtime.heartbeat(await lease(c));
+    return c.json({ ok: true });
+  });
   app.post(`${AGENT_RUN_PREFIX}load`, async (c) => c.json(await runtime.load(await lease(c))));
   app.post(`${AGENT_RUN_PREFIX}steps`, async (c) => {
     const held = await lease(c);

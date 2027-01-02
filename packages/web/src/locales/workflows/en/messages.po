@@ -3766,6 +3766,14 @@ msgstr "Linked activity"
 msgid "linked follow-ups ·"
 msgstr "linked follow-ups ·"
 
+#: src/routes/agents/words.ts
+msgid "List saved views"
+msgstr "List saved views"
+
+#: src/routes/agents/words.ts
+msgid "List workspace members"
+msgstr "List workspace members"
+
 #: src/routes/jobs/version-page.tsx
 msgid "Live"
 msgstr "Live"
@@ -5248,12 +5256,24 @@ msgid "Read {0}"
 msgstr "Read {0}"
 
 #: src/routes/agents/words.ts
+msgid "Read a record"
+msgstr "Read a record"
+
+#: src/routes/agents/words.ts
 msgid "Read a record and its history"
 msgstr "Read a record and its history"
 
 #: src/routes/agents/words.ts
 msgid "Read a record’s timeline"
 msgstr "Read a record’s timeline"
+
+#: src/routes/agents/words.ts
+msgid "Read a Retainer guide"
+msgstr "Read a Retainer guide"
+
+#: src/routes/agents/words.ts
+msgid "Read a web page"
+msgstr "Read a web page"
 
 #: src/routes/agents/words.ts
 msgid "Read emails, calls and notes"
@@ -5788,6 +5808,10 @@ msgstr "Save facts about {0}"
 msgid "Save settings"
 msgstr "Save settings"
 
+#: src/routes/agents/words.ts
+msgid "Save several records"
+msgstr "Save several records"
+
 #: src/routes/builds/preview.tsx
 msgid "Save view"
 msgstr "Save view"
@@ -5857,6 +5881,7 @@ msgstr "Search automations"
 msgid "Search by name…"
 msgstr "Search by name…"
 
+#: src/routes/agents/words.ts
 #: src/routes/automations/abilities.ts
 msgid "Search the web"
 msgstr "Search the web"
@@ -6531,6 +6556,10 @@ msgstr "Suggest destinations"
 #: src/routes/extensions/decisions.tsx
 msgid "Suggested"
 msgstr "Suggested"
+
+#: src/routes/agents/words.ts
+msgid "Summarize records"
+msgstr "Summarize records"
 
 #: src/routes/extensions/model.ts
 msgid "Supply the required settings to finish this update."

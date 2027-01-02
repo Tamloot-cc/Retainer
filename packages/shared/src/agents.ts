@@ -32,8 +32,19 @@ export const AGENT_READ_TOOLS = [
   'get_timeline',
   'get_event_content',
   'get_calendar',
+  'get_record',
+  'aggregate_records',
+  'list_members',
+  'list_views',
+  'get_guide',
 ] as const;
-export const AGENT_WRITE_TOOLS = ['upsert_record', 'remember', 'log_event', 'link_event'] as const;
+export const AGENT_WRITE_TOOLS = [
+  'upsert_record',
+  'upsert_records',
+  'remember',
+  'log_event',
+  'link_event',
+] as const;
 export const AGENT_EMAIL_TOOLS = ['email_send', 'email_reply'] as const;
 export const AGENT_WHATSAPP_TOOLS = ['whatsapp_send', 'whatsapp_template_send'] as const;
 export type AgentWhatsAppTool = (typeof AGENT_WHATSAPP_TOOLS)[number];
@@ -43,7 +54,21 @@ export const AGENT_WHATSAPP_INFO = 'whatsapp_info';
 export const AGENT_PAGE_LINK = 'page_link';
 /** Places a call. It ends the run, which goes on once the call is over. */
 export const AGENT_PHONE_CALL = 'phone_call';
+export const AGENT_PHONE_RECORD_TOOLS = [...AGENT_READ_TOOLS, ...AGENT_WRITE_TOOLS].filter(
+  (name) =>
+    ![
+      'upsert_records',
+      'get_record',
+      'aggregate_records',
+      'list_members',
+      'list_views',
+      'get_guide',
+    ].includes(name),
+);
+export const AGENT_WEB_TOOLS = ['web_search', 'web_fetch'] as const;
+export const AGENT_RUN_SECONDS = 840;
 export const AGENT_CATALOG_TOOLS = [
+  ...AGENT_WEB_TOOLS,
   ...AGENT_READ_TOOLS,
   ...AGENT_WRITE_TOOLS,
   ...AGENT_EMAIL_TOOLS,
@@ -1164,6 +1189,16 @@ const conversationSummarySchema = summaryCursor.extend({
 export type ConversationSummary = z.infer<typeof conversationSummarySchema>;
 
 export const agentRunStepSchema = z.strictObject({
+  web: z
+    .array(
+      z.strictObject({
+        name: z.enum(AGENT_WEB_TOOLS),
+        input: z.record(z.string(), z.string()),
+        output: z.string().max(10000),
+      }),
+    )
+    .max(20)
+    .optional(),
   summary: conversationSummarySchema.nullable().optional(),
   /** The answer's number within the run, from 1. */
   number: z.int().positive().max(1000),
@@ -1186,6 +1221,7 @@ export const agentRunStepSchema = z.strictObject({
       outputTokens: z.number().nonnegative().optional(),
       cacheReadTokens: z.number().nonnegative().optional(),
       cacheWriteTokens: z.number().nonnegative().optional(),
+      webSearches: z.int().nonnegative().optional(),
       cacheWrite1hTokens: z.number().nonnegative().optional(),
     })
     .optional(),

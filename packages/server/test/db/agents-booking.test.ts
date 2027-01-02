@@ -31,6 +31,20 @@ const booking = (...args: Parameters<typeof book>): ScriptedAnswer =>
 const tools: AgentDefinition['tools'] = ['get_calendar', 'query_records', 'upsert_record'];
 
 describe('a booking', () => {
+  it('checks every batch item and retains the first booking across a conflict', async () => {
+    const w = await agentWorld(db);
+    await clinicOf(w);
+    const agent = await w.agent({ tools: ['upsert_records'] });
+    await w.run(await w.start(agent.id), [
+      call('upsert_records', { items: [book(w.eve.id), book(w.eve.id)] }),
+      (turn) => {
+        expect(result(turn)).toMatchObject({
+          results: [{ id: expect.any(String) }, { error: { code: 'slot_unavailable' } }],
+        });
+        return finish();
+      },
+    ]);
+  });
   it('goes to one of two assignments that take the time at once', async () => {
     const w = await agentWorld(db);
     const clinic = await clinicOf(w);

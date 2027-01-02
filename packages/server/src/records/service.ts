@@ -185,7 +185,10 @@ export async function withWrite<T>(
               assignment.lease,
               assignment.actionId,
               assignment.nonce,
-              assignment.result(result),
+              assignment.batch
+                ? { results: [...(assignment.batch.prefix ?? []), result] }
+                : assignment.result(result),
+              assignment.batch?.prefix?.length,
             );
             // A no-op upsert still shows the record. Keep an earlier observation across writes.
             await markSeen(

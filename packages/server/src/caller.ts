@@ -46,6 +46,8 @@ export type Caller = {
     actionId: string;
     /** The grant this request holds. A newer grant of the same action refuses it. */
     nonce: string;
+    /** A batch saves its committed prefix under the same action and dispatch fence. */
+    batch?: { saved: unknown[]; prefix?: unknown[] };
     result: (output: unknown) => unknown;
     recordIds: (output: unknown) => string[];
     /** Looks at a record right after its fields are written, and throws to undo the write. */

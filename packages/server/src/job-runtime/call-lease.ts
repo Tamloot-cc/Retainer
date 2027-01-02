@@ -1,3 +1,4 @@
+import { AGENT_RUN_SECONDS } from '@retainer/shared';
 import { jsonValue, type Tx } from '../db/tx.js';
 import { refuseReserved } from './actions.js';
 import {
@@ -73,7 +74,7 @@ export async function endCallLease(tx: Tx, job: JobView, runId: string) {
   if (last)
     await tx`update job_runs set attempt=least(attempt,${MAX_ATTEMPTS - 1}),
       retry_until=greatest(retry_until,clock_timestamp()
-        +make_interval(secs=>${job.limits.runSeconds + REPORT_GRACE_MS / 1000})) where id=${last.id}`;
+        +make_interval(secs=>${AGENT_RUN_SECONDS + REPORT_GRACE_MS / 1000})) where id=${last.id}`;
   else await restartLastDay(tx, job);
   return true;
 }

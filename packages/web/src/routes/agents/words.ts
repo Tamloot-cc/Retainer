@@ -165,6 +165,14 @@ export const toolLabels: Record<AgentCatalogTool, MessageDescriptor> = {
   whatsapp_template_send: msg`Send approved WhatsApp templates`,
   phone_call: msg`Make phone calls`,
   page_link: msg`Give links to published pages`,
+  get_record: msg`Read a record`,
+  aggregate_records: msg`Summarize records`,
+  list_members: msg`List workspace members`,
+  list_views: msg`List saved views`,
+  get_guide: msg`Read a Retainer guide`,
+  upsert_records: msg`Save several records`,
+  web_search: msg`Search the web`,
+  web_fetch: msg`Read a web page`,
   get_calendar: msg`See when people are busy`,
 };
 

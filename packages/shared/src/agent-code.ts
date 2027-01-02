@@ -182,6 +182,15 @@ const RESULTS: Record<string, string> = {
   get_timeline: 'Timeline',
   get_event_content: 'EventContent',
   get_calendar: 'Calendar',
+  get_record: 'RecordRow',
+  aggregate_records:
+    '{total:number;values:JsonObject[];groups?:JsonObject[];tooManyGroups?:true;issues?:string[]}',
+  list_members:
+    '{ members: { id:string; name:string; email:string; role:string; [key:string]:any }[]; nextCursor:string|null }',
+  list_views: '{ views: { id:string; name:string; [key:string]:any }[] }',
+  get_guide: 'string',
+  upsert_records:
+    '{ compact?: boolean; results: (Written | { error: { code: string; message: string } })[] }',
   upsert_record: 'Written',
   remember: 'Written',
   log_event: 'Written',

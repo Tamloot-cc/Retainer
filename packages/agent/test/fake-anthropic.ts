@@ -9,9 +9,10 @@ export type FakeBlock =
   | {
       type: 'server_tool_use';
       id: string;
-      name: 'web_search';
+      name: 'web_search' | 'web_fetch';
       input: unknown;
     }
+  | { type: 'web_fetch_tool_result'; tool_use_id: string; content: unknown }
   | { type: 'web_search_tool_result'; tool_use_id: string; content: unknown[] };
 
 export type FakeUsage = {
@@ -209,6 +210,7 @@ function sseEvents(answer: Extract<FakeAnswer, { blocks: FakeBlock[] }>): Array<
           ],
         );
         break;
+      case 'web_fetch_tool_result':
       case 'web_search_tool_result':
         events.push([
           'content_block_start',
@@ -216,7 +218,7 @@ function sseEvents(answer: Extract<FakeAnswer, { blocks: FakeBlock[] }>): Array<
             type: 'content_block_start',
             index,
             content_block: {
-              type: 'web_search_tool_result',
+              type: block.type,
               tool_use_id: block.tool_use_id,
               content: block.content,
             },

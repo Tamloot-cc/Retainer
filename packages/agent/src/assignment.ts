@@ -1,4 +1,5 @@
 import { setTimeout as delay } from 'node:timers/promises';
+import { createAnthropic } from '@ai-sdk/anthropic';
 import { Agent } from '@mastra/core/agent';
 import type { IMastraLogger } from '@mastra/core/logger';
 import type { Processor } from '@mastra/core/processors';
@@ -23,6 +24,7 @@ import { whileTyping } from './typing.js';
  * its action ID, and events are read from a cursor.
  */
 export type AssignmentApi = {
+  heartbeat?(): Promise<unknown>;
   load(): Promise<AgentRunLoad>;
   save(step: AgentRunStep): Promise<AgentRunSaved>;
   carry(actionId: string): Promise<AgentRunResult>;
@@ -86,6 +88,7 @@ export function assignmentApi(options: {
     }
   }
   return {
+    heartbeat: () => call('POST', 'heartbeat'),
     load: () => call('POST', 'load'),
     save: (step) => call('POST', 'steps', step),
     carry: (actionId) =>
@@ -212,6 +215,29 @@ export async function runAssignment(options: {
   logger?: IMastraLogger;
   signal?: AbortSignal;
 }): Promise<AgentRunSettlement | undefined> {
+  const stop = new AbortController();
+  const signal = options.signal ? AbortSignal.any([options.signal, stop.signal]) : stop.signal;
+  // The worker owns the pulse, even during initial recovery, routines and compaction.
+  const pulse = setInterval(() => {
+    if (!signal.aborted)
+      void options.api.heartbeat?.().catch((error) => {
+        if (
+          error instanceof RunLostError &&
+          ['stale_lease', 'unauthorized', 'http_401'].includes(error.code)
+        )
+          stop.abort(error);
+      });
+  }, 30_000);
+  try {
+    return await runAttempt({ ...options, signal });
+  } finally {
+    clearInterval(pulse);
+  }
+}
+
+async function runAttempt(
+  options: Parameters<typeof runAssignment>[0],
+): ReturnType<typeof runAssignment> {
   const { api } = options;
   let load = await api.load();
   while (load.pending) {
@@ -223,9 +249,14 @@ export async function runAssignment(options: {
     const saved = await api.save(await summaryStep(load, load.compact, options));
     if (saved.ended) return saved.ended;
     // Reload under the same lease to recheck spend and include arrivals during compaction.
-    return runAssignment(options);
+    return runAttempt(options);
   }
 
+  // Mastra stops on end_turn even when Anthropic just read the web. Reload
+  // the complete model messages if the stream has no local continuation.
+  let providerOnly = false;
+  let continuation: Parameters<Agent['stream']>[0] = load.context;
+  let number = load.nextNumber;
   let ended: AgentRunSettlement | undefined;
   let lost: unknown;
   let seq = load.seq;
@@ -247,21 +278,50 @@ export async function runAssignment(options: {
   /** Saves the answer before any tool runs, then carries its calls out in order. */
   const saveStep: Required<Pick<Processor, 'id' | 'processOutputStep'>> = {
     id: 'retainer-assignment-step',
-    async processOutputStep({
-      stepNumber,
-      text,
-      toolCalls,
-      usage,
-      providerMetadata,
-      messages,
-      finishReason,
-    }) {
+    async processOutputStep({ text, toolCalls, usage, providerMetadata, messages, finishReason }) {
       // A request that failed gave no answer to save: the run reports the failure itself.
       if (!finishReason || finishReason === 'error' || signal.aborted) return messages;
       try {
-        const calls = toolCalls ?? [];
+        // Keep provider results in Mastra's message list. Only local calls have actions.
+        const all = toolCalls ?? [];
+        const parts = messages.flatMap((message) => message.content.parts ?? []);
+        const web: NonNullable<AgentRunStep['web']> = [];
+        const calls: (typeof all)[number][] = [];
+        for (const call of all) {
+          const name = call.toolName;
+          if (
+            (name !== 'web_search' && name !== 'web_fetch') ||
+            !load.tools.some((tool) => tool.name === name)
+          ) {
+            calls.push(call);
+            continue;
+          }
+          const part = parts.findLast(
+            (p) =>
+              p.type === 'tool-invocation' &&
+              p.toolInvocation.toolCallId === call.toolCallId &&
+              p.toolInvocation.state === 'result',
+          );
+          const output =
+            part?.type === 'tool-invocation' && part.toolInvocation.state === 'result'
+              ? part.toolInvocation.result
+              : null;
+          const evidence =
+            JSON.stringify(output, (key, value) =>
+              key === 'encryptedContent' ? undefined : value,
+            ) ?? 'missing result';
+          web.push({
+            name,
+            input: call.args as Record<string, string>,
+            output:
+              evidence.length <= 8000
+                ? evidence
+                : evidence.slice(0, 7900) + ' [cut for recovery; fetch the URL again for the rest]',
+          });
+        }
         const saved = await api.save({
-          number: load.nextNumber + stepNumber,
+          number: number++,
+          ...(web.length && { web }),
           ...(text ? { message: text.slice(0, 100_000) } : {}),
           calls: calls.map((call) => ({
             id: call.toolCallId,
@@ -269,12 +329,23 @@ export async function runAssignment(options: {
             input: call.args,
           })),
           seq,
-          usage: runUsage(load.model, usage as StepUsage, providerMetadata?.anthropic),
+          usage: {
+            ...runUsage(load.model, usage as StepUsage, providerMetadata?.anthropic),
+            webSearches:
+              (
+                providerMetadata?.anthropic as {
+                  usage?: { server_tool_use?: { web_search_requests?: number } };
+                }
+              )?.usage?.server_tool_use?.web_search_requests ??
+              (web.some((call) => call.name === 'web_search') ? 10 : 0),
+          },
         });
         if (saved.ended) {
           end(saved.ended);
           return messages;
         }
+        providerOnly = web.length > 0 && !calls.length;
+        if (providerOnly) continuation = messages;
         results.clear();
         for (const [index, call] of saved.calls.entries()) {
           const id = call.id ?? calls[index]?.toolCallId;
@@ -299,17 +370,22 @@ export async function runAssignment(options: {
   };
 
   const tools: Record<string, unknown> = {};
+  const provider = createAnthropic({ apiKey: 'definitions-only' }).tools;
   for (const tool of load.tools)
-    tools[tool.name] = createTool({
-      id: tool.name,
-      description: tool.description,
-      inputSchema: tool.inputSchema as never,
-      // The server has carried the call out already: this returns its saved result.
-      execute: async (_input, context) => {
-        const id = (context as { agent?: { toolCallId?: string } })?.agent?.toolCallId;
-        return (id && results.has(id) ? results.get(id) : stopped) as never;
-      },
-    });
+    if (tool.name === 'web_search') tools.web_search = provider.webSearch_20250305({ maxUses: 10 });
+    else if (tool.name === 'web_fetch')
+      tools.web_fetch = provider.webFetch_20250910({ maxUses: 10, maxContentTokens: 25000 });
+    else
+      tools[tool.name] = createTool({
+        id: tool.name,
+        description: tool.description,
+        inputSchema: tool.inputSchema as never,
+        // The server has carried the call out already: this returns its saved result.
+        execute: async (_input, context) => {
+          const id = (context as { agent?: { toolCallId?: string } })?.agent?.toolCallId;
+          return (id && results.has(id) ? results.get(id) : stopped) as never;
+        },
+      });
 
   const agent = new Agent({
     id: 'retainer-assignment',
@@ -355,27 +431,30 @@ export async function runAssignment(options: {
 
   let failure: unknown;
   const loop = async () => {
-    const output = await agent.stream(load.context, {
-      // The server counts the answers and ends the run past its limit.
-      maxSteps: 1000,
-      stopWhen: () => ended !== undefined || lost !== undefined,
-      providerOptions: { anthropic: ANTHROPIC_PROVIDER_OPTIONS as never },
-      abortSignal: signal,
-      prepareStep: prepareStep as never,
-      hooks: {
-        // The server has carried the call out already, by its own check of the input:
-        // the model reads that result, whatever Mastra would make of the input.
-        beforeToolCall: ({ context }: { context?: { toolCallId?: string } }) => {
-          const id = context?.toolCallId;
-          return { proceed: false, output: id && results.has(id) ? results.get(id) : stopped };
+    do {
+      providerOnly = false;
+      const output = await agent.stream(continuation, {
+        // The server counts the answers and ends the run past its limit.
+        maxSteps: 1000,
+        stopWhen: () => ended !== undefined || lost !== undefined,
+        providerOptions: { anthropic: ANTHROPIC_PROVIDER_OPTIONS as never },
+        abortSignal: signal,
+        prepareStep: prepareStep as never,
+        hooks: {
+          // The server has carried the call out already, by its own check of the input:
+          // the model reads that result, whatever Mastra would make of the input.
+          beforeToolCall: ({ context }: { context?: { toolCallId?: string } }) => {
+            const id = context?.toolCallId;
+            return { proceed: false, output: id && results.has(id) ? results.get(id) : stopped };
+          },
         },
-      },
-    } as never);
-    for await (const chunk of output.fullStream as AsyncIterable<{
-      type: string;
-      payload?: { error?: unknown };
-    }>)
-      if (chunk.type === 'error') failure ??= chunk.payload?.error;
+      } as never);
+      for await (const chunk of output.fullStream as AsyncIterable<{
+        type: string;
+        payload?: { error?: unknown };
+      }>)
+        if (chunk.type === 'error') failure ??= chunk.payload?.error;
+    } while (providerOnly && !signal.aborted && !failure && !lost);
   };
   try {
     const typing = load.typing && api.typing;
@@ -385,6 +464,7 @@ export async function runAssignment(options: {
   }
 
   if (ended) return ended;
+
   if (lost instanceof RunLostError) {
     logEvent('warn', 'assignment_run_lost', { code: lost.code });
     return undefined;

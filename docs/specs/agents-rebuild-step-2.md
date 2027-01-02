@@ -257,7 +257,7 @@ The sandbox child holds no token. The token has its own audience, so it
 cannot load a run, save an answer or carry out another call.
 
 A function has until its run's `effects_until`. An agent with code gets runs
-of 300 seconds instead of 120. A call still running then goes on in the next
+of 840 seconds like any other agent. A single function still has 300 seconds. A call still running then goes on in the next
 attempt. There is no separate lease or heartbeat for a function: when its
 worker dies the run's lease ends, the next attempt grants the call again, and
 finished steps return their saved results.
@@ -277,7 +277,7 @@ finished steps return their saved results.
   fixed by the call, not by the attempt. A wake-up time that has passed by the
   time a call is carried on becomes the earliest one allowed, and the result
   says which time was set.
-- Writes and sends made in steps count toward the run's 20 effects, and the
+- Writes and sends made in steps count toward the run's 100 effects, and the
   function call itself does not. A call has at most 200 steps.
 - A model step's cost is added to the run with its result. At the assignment's
   `modelUsd` it is refused with `limit_reached`, also in a routine and also when
@@ -688,3 +688,9 @@ decided.
 ## Assignment reliability
 
 Settlement stores the latest model finish and its time on the assignment, clearing both on another model ending. Routines read it and leave it intact. Activation checks the current schema under its shared lock. Schema changes hold the exclusive lock and report newly broken references before proposal and again on approval.
+
+## Assignment tools and recovery
+
+The model worker renews a two-minute lease every 30 seconds, including while waiting on the provider or code. Renewal checks the same run and fence and a live lease. It cannot extend the 840-second attempt plus 15 seconds to report. Recovery increments the fence and reuses saved decisions. Provider search and fetch are reads in tests too. They stay in the model conversation and their bounded evidence is saved with the answer for recovery. Each search costs $0.01 plus tokens, each fetch just tokens. Each tool has ten uses per answer.
+
+One upsert_records action spends one write. Each successful item saves its prefix with the record under the action fence. A retry skips that prefix. Tests roll back each item and show the proposed batch.

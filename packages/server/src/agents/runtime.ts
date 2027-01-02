@@ -154,6 +154,16 @@ export class AgentRuntime {
     });
   }
 
+  async heartbeat(lease: JobLease) {
+    await this.tx(lease, async (tx) => {
+      const renewed =
+        await tx`update job_runs set lease_until=least(effects_until+interval '15 seconds',clock_timestamp()+interval '120 seconds')
+        where workspace_id=${lease.workspaceId} and job_id=${lease.jobId} and id=${lease.runId}
+        and fence=${lease.fence}::bigint and state='leased' and lease_until>clock_timestamp() returning id`;
+      if (!renewed.length) throw new AppError(409, 'stale_lease', 'The run lease expired.');
+    });
+  }
+
   private tx<T>(lease: JobLease, fn: (tx: Tx) => Promise<T>) {
     return inWorkspace(this.options.sql, lease.workspaceId, fn);
   }
@@ -593,7 +603,13 @@ export class AgentRuntime {
     try {
       if (step.number > RUN_ANSWERS) throw noEnding();
       if (step.summary !== undefined) {
-        if (step.number !== 1 || step.calls.length || step.message !== undefined) throw noEnding();
+        if (
+          step.number !== 1 ||
+          step.calls.length ||
+          step.web?.length ||
+          step.message !== undefined
+        )
+          throw noEnding();
         await run.save(
           {
             number: step.number,
@@ -633,6 +649,18 @@ export class AgentRuntime {
           const test = await testOf(tx, lease.workspaceId, lease.jobId);
           decided.length = 0;
           ending = null;
+          // Already carried out by the provider. Save receipts in the same
+          // transaction as the answer, before reserving any local effects.
+          for (const read of step.web ?? []) {
+            if (!definition.tools.includes(read.name)) throw noEnding();
+            decided.push({
+              call: {
+                operation: { kind: 'agent_tool', operation: read.name, effect: 'read' },
+                input: read.input,
+                call: { tool: read.name },
+              },
+            });
+          }
           for (const call of step.calls) {
             let next = await decideCall(
               tx,
@@ -676,6 +704,11 @@ export class AgentRuntime {
           // A reply's thread becomes the assignment's as its call is reserved.
           for (const [index, item] of decided.entries()) {
             const action = stored.calls[index];
+            const read = step.web?.[index];
+            if (read && action?.status === 'pending') {
+              await tx`update job_actions set status='done',finished_at=clock_timestamp(),result=${tx.json({ content: read.output })}
+                where workspace_id=${lease.workspaceId} and id=${action.id}`;
+            }
             if (item.thread && action?.status === 'pending' && action.dispatch_state === 'reserved')
               await claimJobThread(
                 tx,
@@ -688,9 +721,9 @@ export class AgentRuntime {
         },
       );
       // A model turn that stops without a tool call cannot end the run.
-      if (!step.calls.length) throw noEnding();
+      if (!step.calls.length && !step.web?.length) throw noEnding();
       return {
-        calls: saved.calls.map((action) => ({
+        calls: saved.calls.slice(step.web?.length ?? 0).map((action) => ({
           actionId: action.id,
           tool: action.tool ?? action.operation,
           id: action.tool_call_id,

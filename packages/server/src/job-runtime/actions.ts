@@ -42,7 +42,7 @@ import { withoutWakes } from './wake.js';
 /** The most effects one visit may have through capabilities, so a confused agent stops early. */
 const VISIT_EFFECTS = 20;
 /** The most writes and sends one run of an agent may ask for, over all its attempts. */
-export const RUN_EFFECTS = 20;
+export const RUN_EFFECTS = 100;
 
 /** The key that makes an action one of a kind in its job. */
 export function intentKeyOf(runId: string, intent: JobIntent) {
@@ -175,6 +175,7 @@ export async function reserveJobAction(
         'This visit has reached its limit of changes. End it now',
       );
   }
+  const effectLimit = version.agent ? RUN_EFFECTS : 20;
   if (
     !prior &&
     (intent.scope === 'call' || intent.scope === 'step') &&
@@ -183,12 +184,12 @@ export async function reserveJobAction(
     operation.kind !== 'function' &&
     // A tool that changes only the assignment's own state, such as its notes or an ending.
     !(operation.kind === 'agent_tool' && operation.own) &&
-    (await runEffects(tx, lease)) >= RUN_EFFECTS
+    (await runEffects(tx, lease)) >= effectLimit
   )
     throw new AppError(
       422,
       'limit_reached',
-      `This run has reached its limit of ${RUN_EFFECTS} writes and sends. End it now`,
+      `This run has reached its limit of ${effectLimit} writes and sends. End it now`,
       { limit: 'effects' },
     );
   const held =
@@ -892,6 +893,7 @@ export async function completeLocalWrite(
   actionId: string,
   nonce: string,
   result: unknown,
+  batchIndex?: number,
 ) {
   // The write may fire a watch of another assignment of this agent as it commits.
   // That takes the agent's routing lock, which comes before any job's.
@@ -905,6 +907,12 @@ export async function completeLocalWrite(
       and dispatch_state='submitted' and dispatch_run_id=${lease.runId}
       and dispatch_fence=${lease.fence}::bigint and dispatch_nonce=${nonce} for update`;
   if (!action || action.status === 'failed' || action.status === 'unknown') throw staleLease();
+  if (batchIndex !== undefined) {
+    const saved = await tx`update job_actions set result=${tx.json(jsonValue(result))}
+      where id=${actionId} and status='pending' and coalesce(jsonb_array_length(result->'results'),0)<=${batchIndex} returning id`;
+    if (!saved.length) throw staleLease();
+    return;
+  }
   if (action.status === 'pending')
     await tx`update job_actions set status='done',result=${tx.json(jsonValue(result))},
       finished_at=clock_timestamp() where id=${actionId}`;

@@ -623,12 +623,12 @@ describe.concurrent('a call and its steps', () => {
     await importing;
   }, 40_000);
 
-  it('refuses the 21st effect of a run, counted across its steps', async () => {
+  it('refuses the 101st effect of a run, counted across its steps', async () => {
     const w = await codeWorld(db);
     w.work();
     const agent = await w.codeAgent(
       act(
-        `for (let i = 0; i < 25; i++)
+        `for (let i = 0; i < 101; i++)
            await ctx.upsert_record('task ' + i, { object: 'task', values: { title: 'T' + i } });
          return 'all';`,
       ),
@@ -640,7 +640,7 @@ describe.concurrent('a call and its steps', () => {
         return finish();
       },
     ]);
-    expect(await titles(w)).toHaveLength(20);
+    expect(await titles(w)).toHaveLength(100);
   }, 40_000);
 
   it('asks a model beside the sandbox, and counts what it cost', async () => {

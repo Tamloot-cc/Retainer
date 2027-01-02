@@ -59,6 +59,101 @@ const loseWorker = (w: AgentWorld, runId: string) =>
   w.owner`update job_runs set lease_until=clock_timestamp()-interval '1 second',
     effects_until=clock_timestamp()-interval '1 second' where id=${runId}`;
 
+it('recovers a committed batch prefix and only applies outstanding items', async () => {
+  const w = await agentWorld(db);
+  const agent = await w.agent({ tools: ['upsert_records'] });
+  const id = await w.start(agent.id, { goal: 'Recover a batch.' });
+  const first = required(await w.claim(id));
+  await first.open();
+  const answer = call('upsert_records', {
+    items: ['First', 'Second'].map((title) => ({
+      object: 'person',
+      values: { name: { first: title } },
+    })),
+  });
+  const saved = await first.save(answer);
+  if (saved.ended) throw new Error('missing batch');
+  const actionId = required(saved.calls[0]).actionId;
+  const one = await createRecord(w.sql, w.caller, 'person', { name: { first: 'First' } });
+  // A worker lost after the first transaction, before it returned the item to the loop.
+  await w.owner`update job_actions set result=${w.owner.json({ results: [{ id: one.id }] })} where id=${actionId}`;
+  await loseWorker(w, first.lease.runId);
+  const [checkpoint] = await w.actions(id);
+  expect(checkpoint?.result).toEqual({ results: [{ id: one.id }] });
+  const second = required(await w.claim(id));
+  await second.open();
+  const [action] = await w.actions(id);
+  expect(action).toMatchObject({
+    status: 'done',
+    result: { results: [{ id: one.id }, { id: expect.any(String) }] },
+  });
+  const ids = (required(action).result as { results: { id: string }[] }).results.map(
+    (item) => item.id,
+  );
+  expect(new Set(ids).size).toBe(2);
+  expect(
+    await w.owner`select id from records where workspace_id=${w.workspaceId} and id=any(${ids}::uuid[])`,
+  ).toHaveLength(2);
+});
+
+it('records a provider-only answer once and shows its evidence to a replacement', async () => {
+  const w = await agentWorld(db);
+  const agent = await w.agent({ tools: ['web_search', 'web_fetch'] });
+  const id = await w.start(agent.id, { goal: 'Find Acme.' });
+  const first = required(await w.claim(id));
+  await first.open();
+  if (!('tools' in first.load)) throw new Error('missing tools');
+  const step = {
+    number: 1,
+    seq: first.load.seq,
+    calls: [],
+    web: [
+      {
+        name: 'web_search' as const,
+        input: { query: 'Acme' },
+        output: 'Public result in Portland',
+      },
+    ],
+    usage: { webSearches: 2 },
+  };
+  expect(await w.runtime.save(first.lease, step)).toEqual({ calls: [] });
+  expect(await w.runtime.save(first.lease, step)).toEqual({ calls: [] });
+  expect(await w.actions(id)).toMatchObject([{ tool: 'web_search', status: 'done' }]);
+  const [run] =
+    await w.owner`select model_usd::float as cost,model_answers as answers from job_runs where id=${first.lease.runId}`;
+  expect(run).toMatchObject({ cost: 0.02, answers: 1 });
+  await w.owner`update job_runs set lease_until=clock_timestamp()-interval '1 second' where id=${first.lease.runId}`;
+  const next = required(await w.claim(id));
+  await next.open();
+  expect(next.turns[0]?.context).toContain('Public result in Portland');
+  expect(await w.actions(id)).toHaveLength(1);
+});
+
+it('renews a short lease only for its current worker and recovers before the effects deadline', async () => {
+  const w = await agentWorld(db);
+  const agent = await w.agent();
+  const id = await w.start(agent.id, { goal: 'Check recovery.' });
+  const first = required(await w.claim(id));
+  const shorten = () =>
+    w.owner`update job_runs set lease_until=clock_timestamp()+interval '10 seconds' where id=${first.lease.runId}`;
+  await shorten();
+  await w.runtime.heartbeat(first.lease);
+  const [row] =
+    await w.owner`select lease_until>now()+interval '100 seconds' and lease_until<=now()+interval '121 seconds' as live,effects_until>now()+interval '13 minutes' as long from job_runs where id=${first.lease.runId}`;
+  expect(row).toMatchObject({ live: true, long: true });
+  await w.owner`update job_runs set lease_until=clock_timestamp()-interval '1 second' where id=${first.lease.runId}`;
+  const [replacement, stale] = await Promise.allSettled([
+    w.claim(id),
+    w.runtime.heartbeat(first.lease),
+  ]);
+  expect(stale.status).toBe('rejected');
+  if (replacement.status === 'rejected') throw replacement.reason;
+  const current = required(replacement.value);
+  expect(current.lease.fence).not.toBe(first.lease.fence);
+  await w.runtime.heartbeat(current.lease);
+  await expect(w.runtime.heartbeat(first.lease)).rejects.toThrow();
+});
+
 it('reads a settled report once across retries and filters by agent', async () => {
   const w = await agentWorld(db, MAIL_PROVIDERS[0]);
   const agent = await w.agent();
