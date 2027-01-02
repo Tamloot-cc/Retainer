@@ -150,6 +150,9 @@ describe('the context of a run', () => {
     const window = conversationWindow(messages, saved, 'UTC');
     expect(window.compact).toBeUndefined();
     expect(renderContext(parts({ conversation: window }))).toContain(reply.text);
+    // A summary saved before a chat's sides were told apart still counts.
+    const sided = messages.map((message) => ({ ...message, from: 'them' as const }));
+    expect(conversationWindow(sided, saved, 'UTC').compact).toBeUndefined();
     expect(
       conversationWindow([{ ...reply, text: 'A'.repeat(256000) }], null, 'UTC').compact,
     ).toBeUndefined();
@@ -419,6 +422,14 @@ describe('eventFacts', () => {
       number: '+2',
       teammate: false,
       text: 'undelivered',
+    });
+  });
+
+  it('leaves out nothing an event came with', () => {
+    expect(facts('call', { callId: 'c', from: '+1', to: '+2', outcome: 'missed' })).toMatchObject({
+      number: '+1',
+      text: null,
+      data: { callId: 'c', from: '+1', to: '+2', outcome: 'missed' },
     });
   });
 

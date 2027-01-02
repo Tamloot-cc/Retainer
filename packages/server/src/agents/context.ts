@@ -91,6 +91,8 @@ export type ContextMessage = {
   by?: string;
   /** The person's number, in a WhatsApp chat. */
   number?: string;
+  /** What became of a WhatsApp message of this side. */
+  status?: 'sent' | 'failed' | 'uncertain' | null;
 };
 export type ContextParts = {
   assignment: {
@@ -153,8 +155,11 @@ const stamp = (at: Date, timeZone: string) => {
 // A timestamp alone misses late imports and messages tied at the boundary.
 function digest(messages: ContextMessage[], count: number) {
   const hash = createHash('sha256');
-  for (const item of messages.slice(0, count))
-    hash.update(JSON.stringify([item.at, item.from, item.by, item.title, item.text]));
+  for (const item of messages.slice(0, count)) {
+    // Saved summaries know only two sides. `by` tells the others apart.
+    const from = item.from === 'agent' ? 'agent' : 'thread';
+    hash.update(JSON.stringify([item.at, from, item.by, item.title, item.text]));
+  }
   return hash.digest('hex');
 }
 
@@ -666,6 +671,7 @@ export async function gatherContext(
         at: m.at,
         from: mine ? 'agent' : m.direction === 'in' ? 'them' : 'other',
         number: person,
+        status: m.status,
         by:
           m.direction === 'in'
             ? `${person} wrote on WhatsApp`
@@ -838,6 +844,7 @@ type HistoryFacts =
       recordId: string | null;
       text: string | null;
       truncated: boolean;
+      data: unknown;
     }
   | { kind: 'action'; id: string; tool: string; status: string; input: unknown; result: unknown }
   | {
@@ -845,6 +852,7 @@ type HistoryFacts =
       channel: 'whatsapp' | 'email';
       number: string | null;
       from: 'you' | 'them' | 'other' | null;
+      status: 'sent' | 'failed' | 'uncertain' | null;
       emailId: string | null;
       title: string | null;
       text: string | null;
@@ -878,7 +886,7 @@ const fact = (value: unknown): unknown => {
   return raw.length > FACT_CHARS ? { truncated: true, text: words(raw) } : shown;
 };
 
-/** What an event says, as fields. */
+/** What an event says: all it came with, and what code asks of every kind under one name. */
 export function eventFacts({
   kind,
   payload: raw,
@@ -910,6 +918,7 @@ export function eventFacts({
     recordId: (payload.record as { id?: string } | undefined)?.id ?? words(payload.recordId, 100),
     emailId: channel === 'email' ? words(mail?.eventId ?? payload.eventId, 100) : null,
     ...said(payload.text ?? payload.answer ?? payload.summary ?? payload.reason ?? payload.goal),
+    data: fact(payload),
   };
 }
 
@@ -1007,6 +1016,7 @@ export async function readHistory(
                   channel: m.number ? 'whatsapp' : 'email',
                   number: m.number ?? null,
                   from: m.from === 'agent' ? 'you' : m.from === 'thread' ? null : m.from,
+                  status: m.status ?? null,
                   emailId: m.eventId ?? null,
                   title: words(m.title, 1000),
                   ...said(m.text),

@@ -316,12 +316,12 @@ type StartedBy = { readonly kind: 'member' | 'trigger' | 'assignment'; readonly 
 /** Code reads history as fields. A model reads the same entries as text. */
 type HistoryData = {
   items: (
-    /** event is start, message, call, wakeup, watch, answer, note, peer or another kind. channel and number say who wrote or called, and teammate is true when a member of the workspace wrote it. whatsapp_failure is a message of yours to number that did not arrive. callId reads what was said on a call, and emailId is the event of an email: get_event_content reads it, and email_reply answers it. truncated says that text is longer than what is here. */
-    | { kind: 'event'; at: string; event: string; channel: 'whatsapp' | 'phone' | 'email' | null; direction: 'in' | 'out' | null; number: string | null; teammate: boolean; callId: string | null; emailId: string | null; trigger: string | null; recordId: string | null; text: string | null; truncated: boolean }
-    /** status is done, failed, pending or unknown. result is what the tool returned, or { error }. An input or result over 20,000 characters is { truncated: true, text }. */
+    /** event is start, message, call, wakeup, watch, answer, note, peer or another kind. channel and number say who wrote or called, and teammate is true when a member of the workspace wrote it. whatsapp_failure is a message of yours to number that did not arrive. callId reads what was said on a call, and emailId is the event of an email: get_event_content reads it, and email_reply answers it. truncated says that text is longer than what is here. data is all the event came with, such as the outcome of a call. */
+    | { kind: 'event'; at: string; event: string; channel: 'whatsapp' | 'phone' | 'email' | null; direction: 'in' | 'out' | null; number: string | null; teammate: boolean; callId: string | null; emailId: string | null; trigger: string | null; recordId: string | null; text: string | null; truncated: boolean; data: any }
+    /** status is done, failed, pending or unknown. result is what the tool returned, or { error }. An input, result or data over 20,000 characters is { truncated: true, text }. */
     | { kind: 'action'; at: string; id: string; tool: string; status: string; input: any; result: any }
-    /** number is the person whose WhatsApp chat it is in. from is you for this assignment, them for the other side, and other for anyone else who wrote from this number. null when not known, as in an email thread. */
-    | { kind: 'message'; at: string; channel: 'whatsapp' | 'email'; number: string | null; from: 'you' | 'them' | 'other' | null; emailId: string | null; title: string | null; text: string; truncated: boolean }
+    /** number is the person whose WhatsApp chat it is in. from is you for this assignment, them for the other side, and other for anyone else who wrote from this number. null when not known, as in an email thread. status says whether a WhatsApp message from here arrived. */
+    | { kind: 'message'; at: string; channel: 'whatsapp' | 'email'; number: string | null; from: 'you' | 'them' | 'other' | null; status: 'sent' | 'failed' | 'uncertain' | null; emailId: string | null; title: string | null; text: string; truncated: boolean }
   )[];
   before: string | null;
 };
