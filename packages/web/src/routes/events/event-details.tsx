@@ -1,6 +1,7 @@
 import type { MessageDescriptor } from '@lingui/core';
 import { msg } from '@lingui/core/macro';
 import { Trans, useLingui } from '@lingui/react/macro';
+import { RetainerApiError } from '@retainer/sdk';
 import type {
   EventDetails,
   ObjectView,
@@ -202,7 +203,8 @@ export function EventTime({ at }: { at: string }) {
 
 /**
  * An event's built-in columns, participants and `about` records. With
- * `editable`, links can be added and removed (a person's key only).
+ * `editable`, links can be added and removed (a person's key only), unless a
+ * later import replaced the event: the server refuses those.
  */
 export function EventDetailsView({
   id,
@@ -218,19 +220,22 @@ export function EventDetailsView({
   const { session, staff } = useWorkspace(),
     client = useQueryClient(),
     apiName = useApiName();
-  const editable = allowEditing && !event.source && !event.content;
+  const editable = allowEditing && event.source?.current !== false;
   const [busy, setBusy] = useState(false),
     [error, setError] = useState<MessageDescriptor>();
   /** Runs one link change and refreshes; true when it succeeded. */
   async function change(run: () => Promise<unknown>) {
+    const refresh = () => client.invalidateQueries({ queryKey: [session.workspace.id] });
     setBusy(true);
     setError(undefined);
     try {
       await run();
-      await client.invalidateQueries({ queryKey: [session.workspace.id] });
+      await refresh();
       return true;
     } catch (e) {
       setError(recordWriteFailure(e));
+      // An import replaced the event while it was open: show that, without the controls.
+      if (e instanceof RetainerApiError && e.code === 'source_superseded') await refresh();
       return false;
     } finally {
       setBusy(false);
