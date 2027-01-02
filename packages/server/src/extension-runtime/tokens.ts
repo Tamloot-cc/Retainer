@@ -1,11 +1,12 @@
 import { randomUUID } from 'node:crypto';
-import { JOB_RUNTIME_LIMITS } from '@retainer/shared';
+import { AGENT_RUN_SECONDS, JOB_RUNTIME_LIMITS } from '@retainer/shared';
 import { decodeProtectedHeader, importJWK, jwtVerify, SignJWT } from 'jose';
 import { z } from 'zod';
 import type { Caller, RunBinding } from '../caller.js';
 import type { Sql } from '../db/client.js';
 import { inWorkspace, lockSchemaShared } from '../db/tx.js';
 import { AppError } from '../errors.js';
+import { REPORT_GRACE_MS } from '../job-runtime/state.js';
 import { admitRun } from './admission.js';
 import type { ClaimedJob } from './queue.js';
 
@@ -364,11 +365,7 @@ export class RunTokens {
     if (!key) throw new Error('run signing key is unavailable');
     const expiry = Math.floor(until.getTime() / 1000);
     const now = Math.floor(Date.now() / 1000);
-    if (
-      !Number.isFinite(expiry) ||
-      expiry <= now ||
-      expiry - now > JOB_RUNTIME_LIMITS.maxRunSeconds
-    )
+    if (!Number.isFinite(expiry) || expiry <= now || expiry - now > jobCredentialSeconds(kind))
       throw new AppError(409, 'stale_lease', 'the job attempt deadline is invalid or has passed');
     const token = await new SignJWT({ job: jobLease.parse(lease) })
       .setProtectedHeader({ alg: 'EdDSA', typ: jobTokenType, kid: this.options.keyId })
@@ -391,7 +388,7 @@ export class RunTokens {
           algorithms: ['EdDSA'],
           issuer: this.options.issuer,
           audience: jobAudience(kind),
-          maxTokenAge: JOB_RUNTIME_LIMITS.maxRunSeconds,
+          maxTokenAge: jobCredentialSeconds(kind),
           requiredClaims: ['iat', 'exp', 'jti'],
         },
       );
@@ -400,7 +397,7 @@ export class RunTokens {
         protectedHeader.kid !== this.options.keyId ||
         typeof payload.iat !== 'number' ||
         typeof payload.exp !== 'number' ||
-        payload.exp - payload.iat > JOB_RUNTIME_LIMITS.maxRunSeconds
+        payload.exp - payload.iat > jobCredentialSeconds(kind)
       )
         throw new Error('invalid job token header or lifetime');
       return jobLease.parse(payload.job);
@@ -497,4 +494,13 @@ export class RunTokens {
       throw new AppError(401, 'unauthorized', 'run credential is invalid or expired');
     }
   }
+}
+
+// The role reports after the effects deadline. Each request still checks the live fence.
+function jobCredentialSeconds(kind: 'agent' | 'plan') {
+  return kind === 'agent'
+    ? // The database sets the absolute deadline. Clock skew changes its
+      // distance from issue time but never moves the signed expiration.
+      AGENT_RUN_SECONDS + REPORT_GRACE_MS / 1000 + 60
+    : JOB_RUNTIME_LIMITS.maxRunSeconds;
 }

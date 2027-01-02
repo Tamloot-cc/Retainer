@@ -174,6 +174,19 @@ describe('one run of an assignment', () => {
     },
   );
 
+  it('keeps a saved extension named web_search on the ordinary action log', async () => {
+    const { api, log } = fakeServer();
+    const load = api.load;
+    api.load = async () => {
+      const current = await load();
+      if ('tools' in current) current.tools.push(tool('web_search'));
+      return current;
+    };
+    anthropic.enqueue(answer(use('t1', 'web_search')), answer(use('t2', 'finish')));
+    expect(await runAssignment({ api })).toEqual(DONE);
+    expect(log).toContain('carry web_search');
+  });
+
   it('asks again while a function or the load is still at work, and shows the model its result', async () => {
     const waits = { load: 1, carry: 2, next: 1 };
     const { api, log } = fakeServer();
@@ -199,6 +212,284 @@ describe('one run of an assignment', () => {
       expect(await runAssignment({ api })).toEqual(DONE);
       expect(typing).toHaveBeenCalledTimes(asked ? 1 : 0);
     }
+  });
+
+  it.each(['http_503', 'stale_lease'])(
+    'keeps the run only after a transient heartbeat failure (%s)',
+    async (code) => {
+      vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+      const { api } = fakeServer();
+      const load = api.load;
+      const beat = vi
+        .fn()
+        .mockRejectedValueOnce(new RunLostError(code))
+        .mockResolvedValue(undefined);
+      api.heartbeat = beat;
+      api.load = async () => {
+        await vi.advanceTimersByTimeAsync(60_000);
+        return load();
+      };
+      try {
+        anthropic.enqueue(answer(use('t1', 'finish')));
+        const ended = await runAssignment({ api });
+        if (code === 'http_503') {
+          expect(beat).toHaveBeenCalledTimes(2);
+          expect(ended).toEqual(DONE);
+        } else {
+          expect(beat).toHaveBeenCalledTimes(1);
+          expect(anthropic.requests).toHaveLength(0);
+        }
+      } finally {
+        vi.useRealTimers();
+      }
+    },
+  );
+
+  it.each(['stop', 'events', 'continue'])(
+    'rechecks the budget after a provider-only answer (%s)',
+    async (mode) => {
+      const { api, steps } = fakeServer({
+        onSave: (step) => (step.web?.length ? { calls: [] } : undefined),
+      });
+      api.next = vi.fn(async () =>
+        mode === 'stop'
+          ? { ended: DONE }
+          : { events: mode === 'events' ? 'Check the second website too' : null, seq: '7' },
+      );
+      const load = api.load;
+      api.load = async () => {
+        const current = await load();
+        if ('tools' in current) current.tools.push({ ...tool('web_search'), hostedWeb: true });
+        return current;
+      };
+      anthropic.enqueue(
+        {
+          blocks: [
+            {
+              type: 'server_tool_use',
+              id: 'srvtoolu_1',
+              name: 'web_search',
+              input: { query: 'Acme' },
+            },
+            { type: 'web_search_tool_result', tool_use_id: 'srvtoolu_1', content: [] },
+            { type: 'text', text: 'Nothing here.' },
+          ],
+          stopReason: 'end_turn',
+        },
+        answer(use('t2', 'finish')),
+      );
+      expect(await runAssignment({ api })).toEqual(DONE);
+      expect(api.next).toHaveBeenCalledWith('4');
+      if (mode === 'stop') {
+        expect(anthropic.requests).toHaveLength(1);
+        return;
+      }
+      expect(JSON.stringify(anthropic.requests[1]?.body.messages)).toContain(
+        mode === 'events' ? 'Check the second website too' : 'Continue the assignment.',
+      );
+      expect(anthropic.requests[1]?.body.messages.at(-1)).toMatchObject({ role: 'user' });
+      expect(steps.map((step) => step.calls.map((call) => call.tool))).toEqual([[], ['finish']]);
+      expect(steps.map((step) => step.number)).toEqual([1, 2]);
+      expect(JSON.stringify(anthropic.requests[1]?.body.messages)).toContain(
+        'web_search_tool_result',
+      );
+    },
+  );
+
+  it.each(['pause_turn', 'tool_use'])(
+    'interrupts a pending web turn for the last budgeted answer after %s',
+    async (stopReason) => {
+      const { api, steps } = fakeServer({
+        onSave: (step) => (!step.calls.length ? { calls: [] } : undefined),
+      });
+      const load = api.load;
+      api.load = async () => {
+        const current = await load();
+        if ('tools' in current) current.tools.push({ ...tool('web_search'), hostedWeb: true });
+        return current;
+      };
+      api.next = vi.fn(async () => ({
+        seq: '10',
+        handover: true as const,
+        events: 'The model budget is spent. This is your only remaining answer.',
+      }));
+      anthropic.enqueue(
+        {
+          blocks: [
+            {
+              type: 'server_tool_use',
+              id: 'srvtoolu_1',
+              name: 'web_search',
+              input: { query: 'Acme' },
+            },
+            ...(stopReason === 'tool_use' ? [use('t1', 'get_record')] : []),
+          ],
+          stopReason,
+          usage: { server_tool_use: { web_search_requests: 0 } },
+        },
+        answer(use('final', 'finish')),
+      );
+      expect(await runAssignment({ api })).toEqual(DONE);
+      const messages = anthropic.requests[1]?.body.messages;
+      expect(JSON.stringify(messages)).not.toContain('server_tool_use');
+      expect(JSON.stringify(messages)).toContain('only remaining answer');
+      expect(messages?.at(-1)?.role).toBe('user');
+      expect(steps[1]?.seq).toBe('10');
+      expect(anthropic.requests).toHaveLength(2);
+    },
+  );
+
+  it.each(['pause_turn', 'tool_use'])(
+    'resumes a delayed web result after %s without injecting new events',
+    async (stopReason) => {
+      const { api, steps } = fakeServer({
+        onSave: (step) => (!step.calls.length ? { calls: [] } : undefined),
+      });
+      const load = api.load;
+      api.load = async () => {
+        const current = await load();
+        if ('tools' in current) current.tools.push({ ...tool('web_search'), hostedWeb: true });
+        return current;
+      };
+      api.next = vi.fn(async () => ({ seq: '10', events: 'A delivery arrived during research.' }));
+      anthropic.enqueue(
+        {
+          blocks: [
+            {
+              type: 'server_tool_use',
+              id: 'srvtoolu_1',
+              name: 'web_search',
+              input: { query: 'Acme' },
+            },
+            ...(stopReason === 'tool_use' ? [use('t1', 'get_record')] : []),
+          ],
+          stopReason,
+          usage: { server_tool_use: { web_search_requests: 0 } },
+        },
+        {
+          blocks: [
+            {
+              type: 'web_search_tool_result',
+              tool_use_id: 'srvtoolu_1',
+              content: [
+                {
+                  type: 'web_search_result',
+                  url: 'https://example.org/',
+                  title: 'The delayed answer',
+                  encrypted_content: 'opaque',
+                  page_age: null,
+                },
+              ],
+            },
+            { type: 'text', text: 'I found it.' },
+          ],
+          stopReason: 'end_turn',
+          usage: { server_tool_use: { web_search_requests: 1 } },
+        },
+        answer(use('t3', 'finish')),
+      );
+      const outcome = await runAssignment({ api });
+      const resumed = anthropic.requests[1]?.body.messages;
+      expect(JSON.stringify(resumed)).toContain('server_tool_use');
+      expect(JSON.stringify(resumed)).not.toContain('A delivery arrived');
+      expect(resumed?.at(-1)?.role).toEqual(stopReason === 'pause_turn' ? 'assistant' : 'user');
+      expect(steps[0]?.web).toBeUndefined();
+      expect(steps[0]?.webPending).toBe(true);
+      expect(steps[0]?.message).toContain('Acme');
+      expect(steps[1]?.webPending).toBeUndefined();
+      expect(steps[1]?.web).toHaveLength(1);
+      expect(steps[1]?.web?.[0]?.input).toMatchObject({ query: 'Acme' });
+      expect(JSON.stringify(steps[1]?.web)).toContain('The delayed answer');
+      expect(steps[1]?.usage?.webSearches).toBe(1);
+      expect(JSON.stringify(anthropic.requests[2]?.body.messages)).toContain('A delivery arrived');
+      expect(outcome).toEqual(DONE);
+    },
+  );
+
+  it('keeps provider reads on the next request and out of local dispatch', async () => {
+    const { api, steps } = fakeServer();
+    const load = api.load;
+    api.load = async () => {
+      const run = await load();
+      if ('tools' in run)
+        run.tools.push(
+          { ...tool('web_search'), hostedWeb: true },
+          { ...tool('web_fetch'), hostedWeb: true },
+        );
+      return run;
+    };
+    anthropic.enqueue(
+      {
+        blocks: [
+          {
+            type: 'server_tool_use',
+            id: 'srvtoolu_1',
+            name: 'web_search',
+            input: { query: 'acme' },
+          },
+          {
+            type: 'web_search_tool_result',
+            tool_use_id: 'srvtoolu_1',
+            content: [
+              {
+                type: 'web_search_result',
+                url: 'https://example.org/',
+                title: 'Acme',
+                encrypted_content: 'opaque',
+                page_age: null,
+              },
+            ],
+          },
+          {
+            type: 'server_tool_use',
+            id: 'srvtoolu_2',
+            name: 'web_fetch',
+            input: { url: 'https://example.org/' },
+          },
+          {
+            type: 'web_fetch_tool_result',
+            tool_use_id: 'srvtoolu_2',
+            content: {
+              type: 'web_fetch_result',
+              url: 'https://example.org/',
+              retrieved_at: '2026-12-31T00:00:00Z',
+              content: {
+                type: 'document',
+                title: 'About',
+                source: { type: 'text', media_type: 'text/plain', data: 'Founded in Portland' },
+              },
+            },
+          },
+          ...Array.from({ length: 21 }, (_, index) => [
+            {
+              type: 'server_tool_use',
+              id: `srvtoolu_denied${index}`,
+              name: 'web_search',
+              input: { query: 'denied' },
+            },
+            {
+              type: 'web_search_tool_result',
+              tool_use_id: `srvtoolu_denied${index}`,
+              content: { type: 'web_search_tool_result_error', error_code: 'max_uses_exceeded' },
+            },
+          ]).flat(),
+          use('t1', 'get_record'),
+        ],
+        stopReason: 'tool_use',
+        usage: { server_tool_use: { web_search_requests: 2 } },
+      },
+      answer(use('t2', 'finish')),
+    );
+    expect(await runAssignment({ api })).toEqual(DONE);
+    expect(steps[0]?.calls.map((call) => call.tool)).toEqual(['get_record']);
+    expect(steps[0]?.usage?.webSearches).toBe(2);
+    expect(steps[0]?.web).toHaveLength(2);
+    expect(JSON.stringify(steps[0]?.web)).toContain('acme');
+    expect(JSON.stringify(steps[0]?.web)).toContain('Founded in Portland');
+    expect(JSON.stringify(anthropic.requests[1]?.body.messages)).toContain('web_fetch_tool_result');
+    expect(JSON.stringify(anthropic.requests[1]?.body.messages)).toContain(
+      'web_search_tool_result',
+    );
   });
 
   it('saves each answer before its calls, carries them in order, and stops on the ending', async () => {

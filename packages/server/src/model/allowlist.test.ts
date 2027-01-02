@@ -126,6 +126,25 @@ describe('allowed body fields and content', () => {
 });
 
 describe('beta flags', () => {
+  it('passes the fetch beta and the two hosted read tools', () => {
+    expect(refusedBeta('web-fetch-2025-09-10')).toBeUndefined();
+    expect(
+      refusedBody({
+        model: 'claude-sonnet-5-6',
+        messages: [],
+        max_tokens: 128,
+        tools: [
+          { name: 'web_search', type: 'web_search_20250305', max_uses: 10 },
+          {
+            name: 'web_fetch',
+            type: 'web_fetch_20250910',
+            max_uses: 10,
+            max_content_tokens: 25000,
+          },
+        ],
+      }),
+    ).toBeUndefined();
+  });
   it('allows listed flags alone and together', () => {
     expect(refusedBeta(null)).toBeUndefined();
     expect(refusedBeta([...ALLOWED_BETAS].join(', '))).toBeUndefined();

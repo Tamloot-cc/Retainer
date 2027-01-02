@@ -4,6 +4,7 @@ import {
   automationListInput,
   JOB_RUNNER_FUNCTION_ID,
   JOB_RUNNER_REGISTRATION_ID,
+  storedAgentDefinitionSchema,
 } from '@retainer/shared';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { extensionMailboxes } from '../../src/agents/mail.js';
@@ -243,6 +244,12 @@ describe('managing an agent', () => {
         channels: { email: { provider: 'gmail', accountId: randomUUID() } },
       }).success,
     ).toBe(false);
+    const legacy = w.definition({
+      tools: [],
+      extensionTools: [{ installationId: randomUUID(), name: 'web_search' }],
+    });
+    expect(storedAgentDefinitionSchema.parse(legacy).extensionTools).toEqual(legacy.extensionTools);
+    expect(agentDefinitionSchema.safeParse(legacy).success).toBe(false);
     const made = await w.agents.create(w.caller, { name: 'Workspace', definition: w.definition() });
     await w.agents.saveVersion(w.caller, made.id, {
       definition: w.definition({ channels: {}, tools: ['search'] }),
@@ -667,7 +674,10 @@ it('accepts a lease token only for its own runtime', async () => {
   const { tokens } = await testRunTokens();
   const lease = { workspaceId: randomUUID(), jobId: randomUUID(), runId: randomUUID(), fence: '1' };
   const until = new Date(Date.now() + 30000);
-  const assignment = await tokens.issueJob(lease, until, 'agent');
+  // An 840s claim and 15s grace, with a database one second ahead.
+  const assignment = await tokens.issueJob(lease, new Date(Date.now() + 856_000), 'agent');
+  await expect(tokens.issueJob(lease, new Date(Date.now() + 920_000), 'agent')).rejects.toThrow();
+  await expect(tokens.issueJob(lease, new Date(Date.now() + 856_000))).rejects.toThrow();
   const plan = await tokens.issueJob(lease, until);
   expect(await tokens.verifyJob(assignment, 'agent')).toEqual(lease);
   expect(await refusal(tokens.verifyJob(assignment))).toBe('unauthorized');

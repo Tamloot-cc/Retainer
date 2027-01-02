@@ -3766,6 +3766,14 @@ msgstr "פעילות שקושרה"
 msgid "linked follow-ups ·"
 msgstr "המשכי טיפול מקושרים ·"
 
+#: src/routes/agents/words.ts
+msgid "List saved views"
+msgstr "הצגת תצוגות שמורות"
+
+#: src/routes/agents/words.ts
+msgid "List workspace members"
+msgstr "הצגת חברי סביבת העבודה"
+
 #: src/routes/jobs/version-page.tsx
 msgid "Live"
 msgstr "פעיל"
@@ -5248,12 +5256,24 @@ msgid "Read {0}"
 msgstr "קריאת {0}"
 
 #: src/routes/agents/words.ts
+msgid "Read a record"
+msgstr "קריאת רשומה"
+
+#: src/routes/agents/words.ts
 msgid "Read a record and its history"
 msgstr "קריאת רשומה וההיסטוריה שלה"
 
 #: src/routes/agents/words.ts
 msgid "Read a record’s timeline"
 msgstr "קריאת ציר הזמן של רשומה"
+
+#: src/routes/agents/words.ts
+msgid "Read a Retainer guide"
+msgstr "קריאת מדריך של Retainer"
+
+#: src/routes/agents/words.ts
+msgid "Read a web page"
+msgstr "קריאת דף אינטרנט"
 
 #: src/routes/agents/words.ts
 msgid "Read emails, calls and notes"
@@ -5788,6 +5808,10 @@ msgstr "שמירת עובדות על {0}"
 msgid "Save settings"
 msgstr "שמירת הגדרות"
 
+#: src/routes/agents/words.ts
+msgid "Save several records"
+msgstr "שמירת כמה רשומות"
+
 #: src/routes/builds/preview.tsx
 msgid "Save view"
 msgstr "שמירת תצוגה"
@@ -5857,6 +5881,7 @@ msgstr "חיפוש אוטומציות"
 msgid "Search by name…"
 msgstr "חיפוש לפי שם…"
 
+#: src/routes/agents/words.ts
 #: src/routes/automations/abilities.ts
 msgid "Search the web"
 msgstr "חיפוש ברשת"
@@ -6531,6 +6556,10 @@ msgstr "הצעת יעדים"
 #: src/routes/extensions/decisions.tsx
 msgid "Suggested"
 msgstr "הוצע"
+
+#: src/routes/agents/words.ts
+msgid "Summarize records"
+msgstr "סיכום רשומות"
 
 #: src/routes/extensions/model.ts
 msgid "Supply the required settings to finish this update."

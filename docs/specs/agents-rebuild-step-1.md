@@ -264,10 +264,10 @@ worker: claim ──► agent role: load ──► model step ──► save ste
 
 A model turn that stops without a tool call, or a run that reaches its
 step or time limit without an ending, fails with `run_no_ending`. A run
-takes 20 answers, counted across attempts, and the model is told when three
+takes 100 answers, counted across attempts, and the model is told when three
 are left. Three failed attempts flag the assignment. It stays live.
 
-The core's limit of 20 effects per run applies to new write and send calls,
+The core's limit of 100 effects per run applies to new write and send calls,
 counted across attempts. Reads, endings and the replay of saved actions use
 none of it. Past it a call returns `limit_reached`.
 
@@ -719,3 +719,9 @@ What this teaches the next steps:
 - The exact wording of the default instructions.
 
 Ask before changing anything in §2, §4's rules, §5.2, §5.3, §5.5 or §6.2.
+
+## Assignment tools and recovery
+
+The model worker renews a two-minute lease every 30 seconds, including while waiting on the provider or code. Renewal checks the same run and fence and a live lease. It cannot extend the 840-second attempt plus 15 seconds to report. Recovery increments the fence and reuses saved decisions. Provider search and fetch are reads in tests too. They stay in the model conversation and their bounded evidence is saved with the answer for recovery. Each search costs $0.01 plus tokens, each fetch just tokens. Each tool has ten uses per answer.
+
+One upsert_records action spends one write. Each successful item saves its prefix with the record under the action fence. A retry skips that prefix. Tests roll back each item and show the proposed batch.

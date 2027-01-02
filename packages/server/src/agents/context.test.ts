@@ -322,6 +322,10 @@ describe('an ending', () => {
 });
 
 describe('what a model answer costs', () => {
+  it('adds the provider search charge to tokens', () => {
+    expect(modelUsd({ webSearches: 3 }, 'unknown')).toBe(0.03);
+  });
+
   it('prices plain input, output, cache reads and cache writes apart', () => {
     expect(
       modelUsd(

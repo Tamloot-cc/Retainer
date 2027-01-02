@@ -1,7 +1,7 @@
 import {
+  AGENT_PHONE_RECORD_TOOLS,
   AGENT_READ_TOOLS,
   AGENT_WHATSAPP_INFO,
-  AGENT_WRITE_TOOLS,
   type AgentDefinition,
   type AgentManifest,
   type AgentRunTool,
@@ -40,7 +40,7 @@ export type LineTools = {
 /** What a call can offer at all. Which of it the voice may use is what `channels.phone.tools` names. */
 export function onTheLine({ definition, manifest, extensions }: LineTools): LineTools {
   return {
-    definition: { ...definition, tools: [...AGENT_READ_TOOLS, ...AGENT_WRITE_TOOLS] },
+    definition: { ...definition, tools: [...AGENT_PHONE_RECORD_TOOLS] },
     manifest,
     extensions: extensions.filter(({ tool }) => tool.effect !== 'send'),
   };

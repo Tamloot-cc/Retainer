@@ -48,6 +48,7 @@ export const ALLOWED_BODY_FIELDS: ReadonlySet<string> = new Set([
 
 /** Beta flags for features that keep nothing in the account. */
 export const ALLOWED_BETAS: ReadonlySet<string> = new Set([
+  'web-fetch-2025-09-10',
   'compact-2026-01-12',
   'context-management-2025-06-27',
   'server-side-fallback-2026-07-01',

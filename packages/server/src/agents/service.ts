@@ -25,7 +25,6 @@ import {
   type AssignmentRun,
   type AssignmentSummary,
   agentConversationFilterSchema,
-  agentDefinitionSchema,
   agentFilterSchema,
   agentMessageSchema,
   agentStateSchema,
@@ -41,6 +40,7 @@ import {
   type StartAssignmentInput,
   saveAgentVersionSchema,
   startAssignmentSchema,
+  storedAgentDefinitionSchema,
   type TestAgentInput,
   testAgentSchema,
 } from '@retainer/shared';
@@ -911,7 +911,7 @@ export class Agents {
         {
           tx,
           workspaceId: ws,
-          definition: agentDefinitionSchema.parse(version.definition),
+          definition: storedAgentDefinitionSchema.parse(version.definition),
           mailboxes: this.mailboxes,
           by: who(caller, member),
           now: await jobClock(tx),
@@ -1178,7 +1178,7 @@ export class Agents {
       if (!row) throw notFound('assignment');
       const [version] = await tx<{ definition: AgentDefinition | null; runs: number }[]>`
         select definition, ${runsUsed(tx, row.id)} as runs from job_plan_versions where workspace_id=${ws} and id=${row.version_id}`;
-      const limits = agentDefinitionSchema.shape.limits.parse(version?.definition?.limits);
+      const limits = storedAgentDefinitionSchema.shape.limits.parse(version?.definition?.limits);
       const wakeups = await pendingWakeups(tx, ws, row.id);
       const watches = await tx<
         { id: string; record_id: string; label: string | null; reason: string }[]

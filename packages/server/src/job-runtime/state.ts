@@ -1,3 +1,4 @@
+import { AGENT_RUN_SECONDS } from '@retainer/shared';
 import type { Fragment } from 'postgres';
 import { agentHolds } from '../db/agent-work.js';
 import type { Tx } from '../db/tx.js';
@@ -44,6 +45,11 @@ export async function lockJob(tx: Tx, workspaceId: string, jobId: string) {
 
 /** How long after its time a run may still report. */
 export const REPORT_GRACE_MS = 15_000;
+/** How long an agent's run is held without a heartbeat. */
+export const AGENT_LEASE_MS = 120_000;
+/** How long one attempt may take. Older agent versions stored a shorter time. */
+export const runSecondsOf = (job: Pick<JobView, 'plan_kind' | 'limits'>) =>
+  job.plan_kind === 'agent' ? AGENT_RUN_SECONDS : job.limits.runSeconds;
 export const MAX_ATTEMPTS = 3;
 
 export async function openRun(tx: Tx, job: JobView) {
@@ -80,17 +86,23 @@ export async function testOf(tx: Tx, workspaceId: string, jobId: string) {
 export const answeringVersion = (tx: Tx) =>
   tx`case when j.test is null then p.active_version_id else j.version_id end`;
 
-/** A submitted operation can still receive evidence using its original nonce. */
-export async function abandonDispatches(tx: Tx, run: JobRun) {
-  const pending = await tx<JobAction[]>`select * from job_actions
-    where dispatch_run_id=${run.id} and dispatch_fence=${run.fence}::bigint and status='pending'
-    and dispatch_state='submitted' for update`;
+/** The caller holds the job and submitted action locks. Revoke the old
+ * result nonce and detach any read worker before a replacement can start. */
+export async function resetLocalDispatches(tx: Tx, pending: JobAction[]) {
   const local = pending.filter((a) => dispatchState(a, false) === 'retry_local').map((a) => a.id);
   if (local.length)
     await tx`update job_actions set dispatch_state='reserved',dispatch_nonce=null,
     dispatch_run_id=null,dispatch_fence=null,dispatch_at=null,
     extension_job_id=case when effect_class='read' then null else extension_job_id end
     where id=any(${local}::uuid[])`;
+}
+
+/** A submitted operation can still receive evidence using its original nonce. */
+export async function abandonDispatches(tx: Tx, run: JobRun) {
+  const pending = await tx<JobAction[]>`select * from job_actions
+    where dispatch_run_id=${run.id} and dispatch_fence=${run.fence}::bigint and status='pending'
+    and dispatch_state='submitted' for update`;
+  await resetLocalDispatches(tx, pending);
   const unknown = pending.filter((a) => dispatchState(a, false) === 'unknown').map((a) => a.id);
   if (unknown.length)
     await tx`update job_actions set status='unknown',error_code='dispatch_unconfirmed',finished_at=clock_timestamp()

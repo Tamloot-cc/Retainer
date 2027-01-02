@@ -4,6 +4,7 @@ import { invokeEvent, type LambdaEventInvoke } from '../agent-sessions/dispatch.
 import { AppError } from '../errors.js';
 import type { RunTokens } from '../extension-runtime/tokens.js';
 import type { JobEngine } from '../job-runtime/engine.js';
+import { REPORT_GRACE_MS } from '../job-runtime/state.js';
 import { wakeNow, withoutWakes } from '../job-runtime/wake.js';
 
 /**
@@ -83,9 +84,11 @@ export class AgentWorker {
     while (Date.now() < deadline) {
       const claimed = await engine.claim(workspaceId, assignmentId, 'agent');
       if (!claimed) break;
-      // Until the lease ends, not only the time for effects: a run that used all of that time
+      // Until the reporting deadline, not only the time for effects: a run that used all of that time
       // still reports its failure. `admitJob` refuses an effect after `effects_until`.
-      const until = claimed.run.lease_until ?? claimed.run.effects_until;
+      const until =
+        claimed.run.effects_until &&
+        new Date(claimed.run.effects_until.getTime() + REPORT_GRACE_MS);
       try {
         if (!until) throw new Error('a claimed run has no deadline');
         await driver.deliver({ runToken: await tokens.issueJob(claimed.lease, until, 'agent') });

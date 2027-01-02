@@ -6,7 +6,7 @@ import {
   type AgentCheckResult,
   type AgentDefinition,
   type AgentManifest,
-  agentDefinitionSchema,
+  storedAgentDefinitionSchema,
 } from '@retainer/shared';
 import type { Sql } from '../db/client.js';
 import { inWorkspace, jsonValue, lockSchemaShared, type Tx } from '../db/tx.js';
@@ -174,7 +174,7 @@ export class AgentChecks {
         from candidate where v.id=candidate.id
         returning v.id,v.plan_id,v.definition,(v.validation->>'attempt')::int as attempt`;
       if (!row) return null;
-      const definition = agentDefinitionSchema.parse(row.definition);
+      const definition = storedAgentDefinitionSchema.parse(row.definition);
       return {
         workspaceId,
         planId: row.plan_id,

@@ -65,6 +65,25 @@ const matches = async (tx: Tx, workspaceId: string, recordId: string, condition:
     condition as JobRecordFilter,
   );
 
+// A batch may have committed all 50 writes before its last result is returned.
+// Preserve one outcome per item even for a code step with a strict return limit.
+function batchResult(output: unknown): Json {
+  if (JSON.stringify(output).length <= TOOL_RESULT_MAX) return output as Json;
+  const { results } = output as { results: Record<string, Json>[] };
+  return {
+    compact: true,
+    results: results.map((item): Json => {
+      if (item.error && typeof item.error === 'object' && !Array.isArray(item.error)) {
+        const { code, message } = item.error;
+        return {
+          error: { code: String(code).slice(0, 100), message: cutText(String(message), 50) },
+        };
+      }
+      return { id: item.id ?? null, created: item.created ?? false };
+    }),
+  };
+}
+
 function capped(output: unknown, whole = false): Json {
   const text = JSON.stringify(output ?? null);
   if (text.length <= TOOL_RESULT_MAX) return (output ?? null) as Json;
@@ -511,14 +530,19 @@ export function localTools(ports: LocalToolPorts) {
       );
     }
     let held: { result: Json } | undefined;
+    const batch = action.operation === 'upsert_records';
+    const shaped = (output: unknown) => (batch ? batchResult(output) : capped(output));
     const result = await host.call(
       await ports.caller(lease, {
         lease,
         actionId: action.id,
         nonce,
+        ...(batch && {
+          batch: { saved: (action.result as { results?: unknown[] } | null)?.results ?? [] },
+        }),
         ...(test && {
           hold: (output) => {
-            held = { result: capped(output) };
+            held = { result: shaped(output) };
             throw new AppError(409, 'held_in_test', 'A test keeps this write as a proposal.');
           },
         }),
@@ -542,7 +566,7 @@ export function localTools(ports: LocalToolPorts) {
         lease.workspaceId,
         action.id,
         nonce,
-        result.ok ? { status: 'done', result: capped(result.output) } : refusal(result.error),
+        result.ok ? { status: 'done', result: shaped(result.output) } : refusal(result.error),
       );
     });
   }

@@ -1,5 +1,5 @@
 import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
-import { jobStartDeadline } from '@retainer/shared';
+import { AGENT_RUN_SECONDS, jobStartDeadline } from '@retainer/shared';
 import type { Fragment } from 'postgres';
 import { planWaits } from '../db/agent-work.js';
 import type { Sql } from '../db/client.js';
@@ -18,6 +18,7 @@ import {
 } from './plan-rules.js';
 import { closeMissedStart, missedStart, startWindow } from './start-time.js';
 import {
+  AGENT_LEASE_MS,
   abandonDispatches,
   addRunCause,
   assertJobPlanNotStopping,
@@ -44,6 +45,7 @@ import {
   openRun,
   REPORT_GRACE_MS,
   returnDeliveries,
+  runSecondsOf,
   runsUsed,
   scheduleUnread,
   staleLease,
@@ -476,7 +478,8 @@ export class JobEngine {
     if (job.expires_at <= now && !job.final_due_at) return null;
     if (run?.lease_until && run.lease_until > now) return null;
     if (run?.available_at && run.available_at > now) return null;
-    const windowMs = job.limits.runSeconds * 1000;
+    const windowMs = runSecondsOf(job) * 1000;
+    const leaseMs = agent ? AGENT_LEASE_MS : windowMs + REPORT_GRACE_MS;
     const finalWindowMs = windowMs + REPORT_GRACE_MS;
     if (!run && job.final_due_at && shifted(job.final_due_at, finalWindowMs) <= now) return null;
     if (agent && this.options.bindMailbox) {
@@ -523,8 +526,11 @@ export class JobEngine {
       job.final_due_at ? shifted(deadline, -REPORT_GRACE_MS) : deadline,
     );
     const leaseUntil = earlier(
-      shifted(effectsUntil, REPORT_GRACE_MS),
-      job.final_due_at ? deadline : shifted(deadline, REPORT_GRACE_MS),
+      shifted(now, leaseMs),
+      earlier(
+        shifted(effectsUntil, REPORT_GRACE_MS),
+        job.final_due_at ? deadline : shifted(deadline, REPORT_GRACE_MS),
+      ),
     );
     if (effectsUntil <= now) return null;
     if (
@@ -591,7 +597,7 @@ export class JobEngine {
       insert into job_runs(workspace_id,job_id,number,version_id,state,lease_until,effects_until,retry_until,
         available_at,claimed_at,final_reason,timer_at_claim,timer_reason_at_claim,notes_at_claim,focus_at_claim,cause,cause_depth)
         select ${workspaceId},${jobId},${number},${job.version_id},'leased',
-          effects_until+${REPORT_GRACE_MS}*interval '1 millisecond',effects_until,
+          least(claimed_at+${leaseMs}*interval '1 millisecond',effects_until+${REPORT_GRACE_MS}*interval '1 millisecond'),effects_until,
           ${deadline},claimed_at,claimed_at,${finalReason},
           ${job.timer_at},${job.timer_reason},${tx.json(jsonValue(job.notes))},${job.focus_record_id},${tx.json(cause)},${depth}
         from lease where ${firstStart}::timestamptz is null
@@ -718,7 +724,7 @@ export class JobEngine {
       and ((j.final_due_at is null and j.expires_at<=clock_timestamp())
         or (j.runs_started=0 and j.start_at<=statement_timestamp()-${startWindow(tx)})
         or (j.final_due_at is not null and coalesce(r.retry_until,
-          j.final_due_at+make_interval(secs => (j.limits->>'runSeconds')::integer + ${REPORT_GRACE_MS / 1000}))<=clock_timestamp())
+          j.final_due_at+make_interval(secs => (case when j.plan_kind='agent' then ${AGENT_RUN_SECONDS} else (j.limits->>'runSeconds')::integer end) + ${REPORT_GRACE_MS / 1000}))<=clock_timestamp())
         or (j.timer_at<=clock_timestamp() and not ${planWaits(tx, tx`p`)}))
       order by least(j.timer_at,j.expires_at,
         case when j.runs_started=0 then j.start_at+${startWindow(tx)} end),j.id
@@ -770,7 +776,7 @@ export class JobEngine {
       >`select retry_until from job_runs where workspace_id=${workspaceId} and id=${job.final_run_id}`;
       const cutoff =
         finalRun?.retry_until ??
-        shifted(job.final_due_at, job.limits.runSeconds * 1000 + REPORT_GRACE_MS);
+        shifted(job.final_due_at, runSecondsOf(job) * 1000 + REPORT_GRACE_MS);
       if (cutoff > now) return 0;
       await closeJob(tx, job, 'expired', 'final_window_expired');
       return 1;

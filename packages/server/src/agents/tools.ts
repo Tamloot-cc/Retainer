@@ -8,6 +8,7 @@ import {
   AGENT_PHONE_CALL,
   AGENT_READ_TOOLS,
   AGENT_SCHEMA_TOOL,
+  AGENT_WEB_TOOLS,
   AGENT_WHATSAPP_INFO,
   AGENT_WHATSAPP_TEXT_MAX,
   AGENT_WHATSAPP_TOOLS,
@@ -134,6 +135,15 @@ export async function toolList(
   const retainer = host && listed.length ? await host.list(caller, listed) : [];
   return [
     ...retainer,
+    ...AGENT_WEB_TOOLS.filter((name) => definition.tools.includes(name)).map((name) => ({
+      name,
+      hostedWeb: true,
+      description:
+        name === 'web_search'
+          ? 'Search the public web for current information.'
+          : 'Read a URL from a user message or search result.',
+      inputSchema: { type: 'object' },
+    })),
     ...AGENT_EMAIL_TOOLS.filter((name) => mailbox && definition.tools.includes(name)).map(
       (name) => ({
         name,

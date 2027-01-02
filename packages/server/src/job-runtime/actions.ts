@@ -15,7 +15,7 @@ import {
 import { dispatchState } from './dispatch.js';
 import { checkFamilyTool } from './family-fence.js';
 import { sendRefusal } from './plan-rules.js';
-import { lockJob, staleLease } from './state.js';
+import { lockJob, resetLocalDispatches, staleLease } from './state.js';
 import { toolRole } from './tool-roles.js';
 import {
   agentStepSchema,
@@ -42,7 +42,7 @@ import { withoutWakes } from './wake.js';
 /** The most effects one visit may have through capabilities, so a confused agent stops early. */
 const VISIT_EFFECTS = 20;
 /** The most writes and sends one run of an agent may ask for, over all its attempts. */
-export const RUN_EFFECTS = 20;
+export const RUN_EFFECTS = 100;
 
 /** The key that makes an action one of a kind in its job. */
 export function intentKeyOf(runId: string, intent: JobIntent) {
@@ -440,12 +440,24 @@ export async function refuseSteps(tx: Tx, workspaceId: string, callId: string, c
  * is safe to repeat: an agent's turn, a function whose steps keep their own
  * entries, and a request the provider recognizes by the action's ID.
  */
-export async function reopenAction(tx: Tx, lease: JobLease, actionId: string) {
+export async function reopenAction(
+  tx: Tx,
+  lease: JobLease,
+  actionId: string,
+  expiredFunction?: string | null,
+) {
   await admitJob(tx, lease);
   // Under the job's lock: another request may have sent it again meanwhile, or have its result.
   const now = await readAction(tx, lease.workspaceId, lease.jobId, actionId, true);
   const state = dispatchState(now, lease);
-  if (state === 'finished' || state === 'in_flight') return now;
+  // Only the expired function dispatch that the caller just checked under
+  // this lock may be replaced without changing the enclosing run's lease.
+  if (
+    state === 'finished' ||
+    (state === 'in_flight' &&
+      !(now.kind === 'function' && expiredFunction && now.dispatch_nonce === expiredFunction))
+  )
+    return now;
   // It has already reopened it for this lease, and may have queued it since.
   if (
     state === 'ready' &&
@@ -453,6 +465,16 @@ export async function reopenAction(tx: Tx, lease: JobLease, actionId: string) {
     String(now.dispatch_fence) === String(lease.fence)
   )
     return now;
+  // The run can still be live after the function worker dies. Invalidate
+  // unanswered local steps with the parent. Leave them unassigned until
+  // replay checks the request hash and budget. Never replay an uncertain send.
+  if (now.kind === 'function' && state === 'in_flight') {
+    const steps = await tx<JobAction[]>`select * from job_actions
+      where workspace_id=${lease.workspaceId} and job_id=${lease.jobId}
+        and parent_id=${actionId} and status='pending' and dispatch_state='submitted'
+      for update`;
+    await resetLocalDispatches(tx, steps);
+  }
   const [saved] = await tx<
     JobAction[]
   >`update job_actions set status='pending',dispatch_state='reserved',
@@ -892,6 +914,7 @@ export async function completeLocalWrite(
   actionId: string,
   nonce: string,
   result: unknown,
+  batchIndex?: number,
 ) {
   // The write may fire a watch of another assignment of this agent as it commits.
   // That takes the agent's routing lock, which comes before any job's.
@@ -905,6 +928,12 @@ export async function completeLocalWrite(
       and dispatch_state='submitted' and dispatch_run_id=${lease.runId}
       and dispatch_fence=${lease.fence}::bigint and dispatch_nonce=${nonce} for update`;
   if (!action || action.status === 'failed' || action.status === 'unknown') throw staleLease();
+  if (batchIndex !== undefined) {
+    const saved = await tx`update job_actions set result=${tx.json(jsonValue(result))}
+      where id=${actionId} and status='pending' and coalesce(jsonb_array_length(result->'results'),0)<=${batchIndex} returning id`;
+    if (!saved.length) throw staleLease();
+    return;
+  }
   if (action.status === 'pending')
     await tx`update job_actions set status='done',result=${tx.json(jsonValue(result))},
       finished_at=clock_timestamp() where id=${actionId}`;

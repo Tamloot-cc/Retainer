@@ -107,6 +107,7 @@ describe.concurrent('a test', () => {
           'get_context',
           'query_records',
           'upsert_record',
+          'upsert_records',
           'remember',
           'log_event',
           'email_send',
@@ -130,6 +131,15 @@ describe.concurrent('a test', () => {
             {
               tool: 'upsert_record',
               input: { object: 'task', values: { title: 'Call Dana' }, idempotencyKey: 'task' },
+            },
+            {
+              tool: 'upsert_records',
+              input: {
+                items: [
+                  { object: 'task', values: { title: 'Proposed one' } },
+                  { object: 'task', values: { title: 'Proposed two' } },
+                ],
+              },
             },
             { tool: 'remember', input: { record: dana, text: 'Prefers mornings.' } },
           ],
@@ -175,6 +185,7 @@ describe.concurrent('a test', () => {
     ).toEqual([
       ['upsert_record', dana],
       ['upsert_record', undefined],
+      ['upsert_records', undefined],
       ['remember', dana],
       ['email_send', DANA],
       ['whatsapp_template_send', to],

@@ -1,16 +1,14 @@
 import {
   AGENT_ASSIGNMENT_TOOLS,
   AGENT_CATALOG_TOOLS,
-  AGENT_CODE_LIMITS,
   AGENT_EMAIL_TOOLS,
   AGENT_PHONE_CALL,
-  AGENT_READ_TOOLS,
+  AGENT_PHONE_RECORD_TOOLS,
+  AGENT_RUN_SECONDS,
   AGENT_WHATSAPP_TOOLS,
-  AGENT_WRITE_TOOLS,
   type AgentDefinition,
-  agentDefinitionSchema,
-  JOB_RUNTIME_LIMITS,
   type JobPlanRules,
+  storedAgentDefinitionSchema,
 } from '@retainer/shared';
 import type { Tx } from '../db/tx.js';
 import { AppError } from '../errors.js';
@@ -151,7 +149,7 @@ export async function checkPhone(
       'conversation_type_required',
       'Calls are logged on the timeline, so the workspace must first bind its conversation event type. Read the guide discover_schema for how.',
     );
-  const builtIn: readonly string[] = [...AGENT_READ_TOOLS, ...AGENT_WRITE_TOOLS];
+  const builtIn: readonly string[] = AGENT_PHONE_RECORD_TOOLS;
   const known: readonly string[] = [...AGENT_CATALOG_TOOLS, ...AGENT_ASSIGNMENT_TOOLS];
   const listed = (await extensions?.listed(tx, workspaceId, definition)) ?? [];
   for (const name of tools) {
@@ -279,9 +277,7 @@ export async function versionColumns(
       maxDays: definition.limits.days,
       maxRuns: definition.limits.runs,
       maxSends: definition.limits.sends,
-      runSeconds: definition.code
-        ? AGENT_CODE_LIMITS.runSeconds
-        : JOB_RUNTIME_LIMITS.defaultRunSeconds,
+      runSeconds: AGENT_RUN_SECONDS,
     },
     rules: Object.keys(rules).length ? rules : null,
     grant: {
@@ -298,7 +294,7 @@ export async function versionColumns(
  */
 export function bindAgentAccounts(mailboxes: Mailboxes, extensions?: ExtensionTools) {
   return async (tx: Tx, ws: string, version: JobVersion) => {
-    const definition = agentDefinitionSchema.parse(version.definition);
+    const definition = storedAgentDefinitionSchema.parse(version.definition);
     const listed = await extensions?.bind(tx, ws, definition);
     const { accounts = [], tools = [], optionalAccounts = [] } = listed ?? {};
     if (!definition.channels.email) return { accounts, tools, optionalAccounts };

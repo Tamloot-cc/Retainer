@@ -4,7 +4,7 @@ import { builtInCodeTools, CTX_TOOLS } from '../../src/agents/code.js';
 import { FunctionQueue, stepResult } from '../../src/agents/functions.js';
 import { agentsGuide } from '../../src/agents/guide.js';
 import { inWorkspace, type Tx } from '../../src/db/tx.js';
-import { submitJobAction } from '../../src/job-runtime/actions.js';
+import { resolveJobAction, submitJobAction } from '../../src/job-runtime/actions.js';
 import { admitJob } from '../../src/job-runtime/authority.js';
 import { lockJobThread, lockPlanRouting } from '../../src/job-runtime/delivery.js';
 import { promptingDelivery } from '../../src/job-runtime/plan-rules.js';
@@ -677,12 +677,12 @@ describe.concurrent('a call and its steps', () => {
     await importing;
   }, 40_000);
 
-  it('refuses the 21st effect of a run, counted across its steps', async () => {
+  it('refuses the 101st effect of a run, counted across its steps', async () => {
     const w = await codeWorld(db);
     w.work();
     const agent = await w.codeAgent(
       act(
-        `for (let i = 0; i < 25; i++)
+        `for (let i = 0; i < 101; i++)
            await ctx.upsert_record('task ' + i, { object: 'task', values: { title: 'T' + i } });
          return 'all';`,
       ),
@@ -694,7 +694,7 @@ describe.concurrent('a call and its steps', () => {
         return finish();
       },
     ]);
-    expect(await titles(w)).toHaveLength(20);
+    expect(await titles(w)).toHaveLength(100);
   }, 40_000);
 
   it('asks a model beside the sandbox, and counts what it cost', async () => {
@@ -743,6 +743,28 @@ describe.concurrent('a call and its steps', () => {
     expect(run?.usd).toBeGreaterThan(9.7);
   }, 40_000);
 });
+
+it('returns a function timeout to the model while the assignment can continue', async () => {
+  const w = await codeWorld(db);
+  const id = await w.start((await w.codeAgent(act('return 1;'))).id);
+  const session = required(await w.claim(id));
+  await session.open();
+  const saved = await session.save(call('act', {}));
+  if (saved.ended) throw new Error('missing call');
+  const { actionId } = required(saved.calls[0]);
+  const carried = w.runtime.carry(session.lease, actionId);
+  await w.waitFor(async () => expect((await w.callOf(id)).dispatch_state).toBe('submitted'));
+  const worker = w.make({
+    runner: {
+      ...runnerFor(w.origin),
+      invoke: async () => ({ status: 'failed', code: 'execution_timeout' }),
+    },
+  });
+  expect(await worker.runFunction(w.workspaceId, signal(), actionId)).toBe(true);
+  expect(await carried).toMatchObject({ output: { error: { code: 'function_timeout' } } });
+  expect(await w.callOf(id)).toMatchObject({ status: 'failed', error_code: 'function_timeout' });
+  await w.runtime.heartbeat(session.lease);
+}, 40000);
 
 it('lets the sandbox end itself at its deadline', async () => {
   const w = await codeWorld(db);
@@ -869,7 +891,7 @@ describe('model steps', () => {
   }, 60_000);
 });
 
-describe.concurrent('who may go on with a call', () => {
+describe('who may go on with a call', () => {
   let w: CodeWorld;
   let agentId: string;
   beforeAll(async () => {
@@ -889,6 +911,77 @@ describe.concurrent('who may go on with a call', () => {
     await w.waitFor(async () => expect((await w.callOf(id)).dispatch_state).toBe('submitted'));
     return { id, session, actionId, carried };
   }
+
+  it('regrants a function after its worker dies while its model lease stays alive', async () => {
+    const { id, actionId, session, carried } = await queued();
+    const old = required(await w.functions.take(w.workspaceId, actionId));
+    const ask = async (grant: typeof old) => {
+      const token = await w.tokens.issueFunction(grant.call, grant.effectsUntil);
+      return fetch(`${w.origin}/v1/assignments/functions/step`, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          step: 'sort',
+          tool: 'model',
+          input: {
+            instructions: 'Sort it.',
+            input: {},
+            output: { type: 'string' },
+          },
+        }),
+      });
+    };
+    const first = ask(old);
+    const submit = () =>
+      w.waitFor(async () => {
+        const [row] =
+          await w.owner`select id from job_actions where parent_id=${actionId} and kind='model'
+        and dispatch_state='reserved' and dispatch_run_id=${session.lease.runId}`;
+        return inWorkspace(w.sql, w.workspaceId, (tx) =>
+          submitJobAction(tx, session.lease, required(row).id),
+        );
+      });
+    const lost = await submit();
+    // Also leave a read queued on an extension worker. Its old job must
+    // not prevent the replacement from enqueueing a new read.
+    await w.owner`insert into job_actions (workspace_id,job_id,first_run_id,intent_key,
+      kind,operation,request_hash,request,effect_class,created_by,parent_id,step,
+      dispatch_state,dispatch_nonce,dispatch_run_id,dispatch_fence,dispatch_at,extension_job_id)
+      select workspace_id,job_id,first_run_id,'lost-read','tool','find_slots',request_hash,
+        request,'read',created_by,parent_id,'slots','submitted',uuidv7(),dispatch_run_id,
+        dispatch_fence,dispatch_at,uuidv7() from job_actions where id=${lost.id}`;
+    await w.owner`update job_actions set picked_up_at=clock_timestamp()-interval '301 seconds' where id=${actionId}`;
+    await w.runtime.heartbeat(session.lease);
+    const replacement = await w.waitFor(async () =>
+      required(await w.functions.take(w.workspaceId, actionId)),
+    );
+    expect(
+      await w.owner`select dispatch_state,extension_job_id from job_actions
+      where parent_id=${actionId} and step='slots'`,
+    ).toMatchObject([{ dispatch_state: 'reserved', extension_job_id: null }]);
+    const replay = ask(replacement);
+    const fresh = await submit();
+    expect(fresh.id).toBe(lost.id);
+    expect(fresh.dispatch_nonce).not.toBe(lost.dispatch_nonce);
+    const answer = (nonce: string, result: string) =>
+      inWorkspace(w.sql, w.workspaceId, (tx) =>
+        resolveJobAction(tx, w.workspaceId, fresh.id, nonce, { status: 'done', result }),
+      );
+    await expect(answer(required(lost.dispatch_nonce), 'late')).rejects.toMatchObject({
+      code: 'stale_dispatch',
+    });
+    await answer(required(fresh.dispatch_nonce), 'fresh');
+    expect(await (await replay).text()).toContain('fresh');
+    await first;
+    expect(replacement.call.fence).toBe(old.call.fence);
+    expect(replacement.call.nonce).not.toBe(old.call.nonce);
+    await expect(
+      w.functions.finish(old.call, { ok: false, code: 'function_timeout', message: 'late' }),
+    ).rejects.toThrow();
+    await w.functions.finish(replacement.call, { ok: true, result: 'replacement' });
+    await carried;
+    expect(await w.callOf(id)).toMatchObject({ status: 'done', result: 'replacement' });
+  }, 30000);
 
   it('gives it to one of two workers, and a late first one saves nothing', async () => {
     const { id, actionId, carried } = await queued();

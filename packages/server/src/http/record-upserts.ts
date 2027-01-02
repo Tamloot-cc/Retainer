@@ -80,25 +80,51 @@ export function writeRecord(
   return upsertRecord(sql, caller, object, input);
 }
 
+class HeldItem extends Error {
+  constructor(readonly output: unknown) {
+    super('Proposed batch item');
+  }
+}
+
 export async function upsertRecords(
   sql: Sql,
   caller: Caller,
   items: unknown[],
 ): Promise<UpsertRecordsResponse> {
-  const results: UpsertRecordsResponse['results'] = [];
+  const assignment = caller.assignment;
+  const results: UpsertRecordsResponse['results'] = [
+    ...(assignment?.batch?.saved ?? []),
+  ] as UpsertRecordsResponse['results'];
   // Each write acquires and releases its own locks, and admits its caller again.
   // Input order also lets a later write see earlier commits.
-  for (const item of items) {
+  for (const item of items.slice(results.length)) {
     const parsed = upsertRecordInput.safeParse(item);
     if (!parsed.success) {
       results.push(errorBody(zodError(parsed.error)));
       continue;
     }
     try {
-      results.push(await writeRecord(sql, caller, parsed.data));
+      const writer = assignment?.batch
+        ? {
+            ...caller,
+            assignment: {
+              ...assignment,
+              batch: { ...assignment.batch, prefix: [...results] },
+              ...(assignment.hold && {
+                hold: (output: unknown): never => {
+                  throw new HeldItem(output);
+                },
+              }),
+            },
+          }
+        : caller;
+      results.push(await writeRecord(sql, writer, parsed.data));
     } catch (error) {
-      results.push(errorBody(toAppError(error)));
+      if (error instanceof HeldItem)
+        results.push(error.output as UpsertRecordsResponse['results'][number]);
+      else results.push(errorBody(toAppError(error)));
     }
   }
+  assignment?.hold?.({ results });
   return { results };
 }

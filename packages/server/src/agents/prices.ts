@@ -16,6 +16,7 @@ const LONG_HAIKU: Price = { input: 0.5, output: 2.5, cacheRead: 0.05 };
 
 export type ModelUsage = {
   model?: string | undefined;
+  webSearches?: number | undefined;
   inputTokens?: number | undefined;
   outputTokens?: number | undefined;
   cacheReadTokens?: number | undefined;
@@ -34,10 +35,11 @@ export function modelUsd(usage: ModelUsage | undefined, fallbackModel: string): 
   const price =
     name === 'claude-haiku-5-5' && prompt > 100_000 ? LONG_HAIKU : (PRICES[name] ?? UNKNOWN);
   const usd =
+    (usage.webSearches ?? 0) * 0.01 +
     ((usage.inputTokens ?? 0) * price.input +
       (usage.outputTokens ?? 0) * price.output +
       (usage.cacheReadTokens ?? 0) * price.cacheRead +
       ((writes - hour) * 1.25 + hour * 2) * price.input) /
-    1_000_000;
+      1_000_000;
   return Math.round(usd * 1_000_000) / 1_000_000;
 }

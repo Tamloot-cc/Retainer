@@ -219,6 +219,9 @@ export class FunctionQueue {
       await lockJobAdmission(tx, call, { settleChild: true });
       await admitJob(tx, call);
       const action = await readAction(tx, call.workspaceId, call.jobId, call.actionId, true);
+      // A renewal can regrant the call under the same run fence. Reject the
+      // previous worker before touching its replacement's child steps.
+      if (action.dispatch_nonce !== call.nonce) throw staleCall();
       // Settled since or not, the code went on without the result: the call is carried on instead.
       const stopped = await isStopped(tx, call, action);
       if (!output.ok && !stopped)

@@ -1,6 +1,6 @@
 import { checkAgentCode } from '@retainer/runner/agent';
 import type { AgentCapabilities } from '@retainer/shared';
-import { AGENT_TOOLS, FIELD_TYPES } from '@retainer/shared';
+import { AGENT_TOOLS, AGENT_WEB_TOOLS, FIELD_TYPES } from '@retainer/shared';
 import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { codeSurface } from '../../src/agents/surface.js';
 import { AgentChecks } from '../../src/agents/versions.js';
@@ -69,6 +69,7 @@ describe('agents over MCP', () => {
     const known = new Set<string>([
       ...names,
       ...GUIDE_NAMES,
+      ...AGENT_WEB_TOOLS,
       ...FIELD_TYPES,
       // A Jobs tool, on wherever agents are: both need RETAINER_JOB_ENDING_SECRET.
       'get_job_capabilities',

@@ -32,8 +32,19 @@ export const AGENT_READ_TOOLS = [
   'get_timeline',
   'get_event_content',
   'get_calendar',
+  'get_record',
+  'aggregate_records',
+  'list_members',
+  'list_views',
+  'get_guide',
 ] as const;
-export const AGENT_WRITE_TOOLS = ['upsert_record', 'remember', 'log_event', 'link_event'] as const;
+export const AGENT_WRITE_TOOLS = [
+  'upsert_record',
+  'upsert_records',
+  'remember',
+  'log_event',
+  'link_event',
+] as const;
 export const AGENT_EMAIL_TOOLS = ['email_send', 'email_reply'] as const;
 export const AGENT_WHATSAPP_TOOLS = ['whatsapp_send', 'whatsapp_template_send'] as const;
 export type AgentWhatsAppTool = (typeof AGENT_WHATSAPP_TOOLS)[number];
@@ -43,7 +54,27 @@ export const AGENT_WHATSAPP_INFO = 'whatsapp_info';
 export const AGENT_PAGE_LINK = 'page_link';
 /** Places a call. It ends the run, which goes on once the call is over. */
 export const AGENT_PHONE_CALL = 'phone_call';
+/** The record tools a call may use. A new tool is not offered on calls until it is listed here. */
+export const AGENT_PHONE_RECORD_TOOLS = [
+  AGENT_SCHEMA_TOOL,
+  'search',
+  'query_records',
+  'get_context',
+  'get_timeline',
+  'get_event_content',
+  'get_calendar',
+  'upsert_record',
+  'remember',
+  'log_event',
+  'link_event',
+] as const satisfies readonly (
+  | (typeof AGENT_READ_TOOLS)[number]
+  | (typeof AGENT_WRITE_TOOLS)[number]
+)[];
+export const AGENT_WEB_TOOLS = ['web_search', 'web_fetch'] as const;
+export const AGENT_RUN_SECONDS = 840;
 export const AGENT_CATALOG_TOOLS = [
+  ...AGENT_WEB_TOOLS,
   ...AGENT_READ_TOOLS,
   ...AGENT_WRITE_TOOLS,
   ...AGENT_EMAIL_TOOLS,
@@ -311,68 +342,72 @@ export const AGENT_RESERVED_NAMES: readonly string[] = [
 ];
 
 /** What the parts of a definition need of each other (agents-rebuild-step-2 §4). */
-export const agentDefinitionSchema = agentDefinitionShape.superRefine((definition, ctx) => {
-  const problem = (path: (string | number)[], message: string) =>
-    ctx.addIssue({ code: 'custom', path, message });
-  const taken = new Set<string>(AGENT_RESERVED_NAMES);
-  const accounts = new Map<string, string | undefined>();
-  for (const [index, tool] of (definition.extensionTools ?? []).entries()) {
-    if (taken.has(tool.name))
-      problem(['extensionTools', index, 'name'], `${tool.name} is listed already or is built in`);
-    taken.add(tool.name);
-    if (
-      accounts.has(tool.installationId) &&
-      accounts.get(tool.installationId) !== tool.connectionId
-    )
-      problem(
-        ['extensionTools', index, 'connectionId'],
-        'an agent uses one account per extension: give its tools the same connectionId',
-      );
-    accounts.set(tool.installationId, tool.connectionId);
-  }
-  const names = new Set<string>();
-  let email = false;
-  for (const [index, trigger] of (definition.triggers ?? []).entries()) {
-    const at = (...path: string[]) => ['triggers', index, ...path];
-    if (names.has(trigger.name)) problem(at('name'), 'each trigger needs its own name');
-    names.add(trigger.name);
-    if ('routine' in trigger.do && !definition.code)
-      problem(at('do', 'routine'), 'a routine needs code that exports it');
-    if (trigger.on.kind === 'email') {
-      if (email) problem(at('on'), 'an agent has one email trigger');
-      email = true;
-      if (!definition.channels.email)
-        problem(at('on'), 'an email trigger needs a mailbox: set channels.email');
+const definitionSchema = (stored: boolean) =>
+  agentDefinitionShape.superRefine((definition, ctx) => {
+    const problem = (path: (string | number)[], message: string) =>
+      ctx.addIssue({ code: 'custom', path, message });
+    // Immutable versions keep names accepted at save time, even as the catalog grows.
+    const taken = new Set<string>(stored ? definition.tools : AGENT_RESERVED_NAMES);
+    const accounts = new Map<string, string | undefined>();
+    for (const [index, tool] of (definition.extensionTools ?? []).entries()) {
+      if (taken.has(tool.name))
+        problem(['extensionTools', index, 'name'], `${tool.name} is listed already or is built in`);
+      taken.add(tool.name);
+      if (
+        accounts.has(tool.installationId) &&
+        accounts.get(tool.installationId) !== tool.connectionId
+      )
+        problem(
+          ['extensionTools', index, 'connectionId'],
+          'an agent uses one account per extension: give its tools the same connectionId',
+        );
+      accounts.set(tool.installationId, tool.connectionId);
     }
-    if (trigger.on.kind === 'whatsapp') {
-      if (!definition.channels.whatsapp)
-        problem(at('on'), 'a WhatsApp trigger needs a number: set channels.whatsapp');
-      if (!('start' in trigger.do))
-        problem(at('do'), 'a WhatsApp trigger starts an assignment: use start, not a routine');
-      if (trigger.key) problem(at('key'), 'a WhatsApp trigger takes no key');
+    const names = new Set<string>();
+    let email = false;
+    for (const [index, trigger] of (definition.triggers ?? []).entries()) {
+      const at = (...path: string[]) => ['triggers', index, ...path];
+      if (names.has(trigger.name)) problem(at('name'), 'each trigger needs its own name');
+      names.add(trigger.name);
+      if ('routine' in trigger.do && !definition.code)
+        problem(at('do', 'routine'), 'a routine needs code that exports it');
+      if (trigger.on.kind === 'email') {
+        if (email) problem(at('on'), 'an agent has one email trigger');
+        email = true;
+        if (!definition.channels.email)
+          problem(at('on'), 'an email trigger needs a mailbox: set channels.email');
+      }
+      if (trigger.on.kind === 'whatsapp') {
+        if (!definition.channels.whatsapp)
+          problem(at('on'), 'a WhatsApp trigger needs a number: set channels.whatsapp');
+        if (!('start' in trigger.do))
+          problem(at('do'), 'a WhatsApp trigger starts an assignment: use start, not a routine');
+        if (trigger.key) problem(at('key'), 'a WhatsApp trigger takes no key');
+      }
+      if (trigger.on.kind === 'phone') {
+        if (!definition.channels.phone)
+          problem(at('on'), 'a phone trigger needs a number: set channels.phone');
+        if (!('start' in trigger.do))
+          problem(at('do'), 'a phone trigger starts an assignment: use start, not a routine');
+        if (trigger.key) problem(at('key'), 'a phone trigger takes no key');
+      }
+      if (trigger.on.kind === 'record_change') {
+        if (trigger.on.fieldKey && trigger.on.operation === 'create')
+          problem(at('on', 'fieldKey'), 'fieldKey is for update');
+        if (trigger.on.enteredValue !== undefined && !trigger.on.fieldKey)
+          problem(at('on', 'enteredValue'), 'enteredValue needs fieldKey');
+      }
+      const records =
+        trigger.on.kind === 'record_change' ||
+        (trigger.on.kind === 'schedule' && trigger.on.records !== undefined);
+      if (trigger.key === 'record' && !records)
+        problem(at('key'), 'key "record" needs a trigger that is about a record');
+      if (trigger.key === 'trigger' && (trigger.on.kind !== 'schedule' || records))
+        problem(at('key'), 'key "trigger" is for a schedule without records');
     }
-    if (trigger.on.kind === 'phone') {
-      if (!definition.channels.phone)
-        problem(at('on'), 'a phone trigger needs a number: set channels.phone');
-      if (!('start' in trigger.do))
-        problem(at('do'), 'a phone trigger starts an assignment: use start, not a routine');
-      if (trigger.key) problem(at('key'), 'a phone trigger takes no key');
-    }
-    if (trigger.on.kind === 'record_change') {
-      if (trigger.on.fieldKey && trigger.on.operation === 'create')
-        problem(at('on', 'fieldKey'), 'fieldKey is for update');
-      if (trigger.on.enteredValue !== undefined && !trigger.on.fieldKey)
-        problem(at('on', 'enteredValue'), 'enteredValue needs fieldKey');
-    }
-    const records =
-      trigger.on.kind === 'record_change' ||
-      (trigger.on.kind === 'schedule' && trigger.on.records !== undefined);
-    if (trigger.key === 'record' && !records)
-      problem(at('key'), 'key "record" needs a trigger that is about a record');
-    if (trigger.key === 'trigger' && (trigger.on.kind !== 'schedule' || records))
-      problem(at('key'), 'key "trigger" is for a schedule without records');
-  }
-});
+  });
+export const agentDefinitionSchema = definitionSchema(false);
+export const storedAgentDefinitionSchema = definitionSchema(true);
 export type AgentDefinition = z.infer<typeof agentDefinitionSchema>;
 
 const agentName = z.string().trim().min(1).max(JOB_NAME_MAX);
@@ -1170,6 +1205,17 @@ const conversationSummarySchema = summaryCursor.extend({
 export type ConversationSummary = z.infer<typeof conversationSummarySchema>;
 
 export const agentRunStepSchema = z.strictObject({
+  webPending: z.literal(true).optional(),
+  web: z
+    .array(
+      z.strictObject({
+        name: z.enum(AGENT_WEB_TOOLS),
+        input: z.record(z.string(), z.string()),
+        output: z.string().max(10000),
+      }),
+    )
+    .max(20)
+    .optional(),
   summary: conversationSummarySchema.nullable().optional(),
   /** The answer's number within the run, from 1. */
   number: z.int().positive().max(1000),
@@ -1192,6 +1238,7 @@ export const agentRunStepSchema = z.strictObject({
       outputTokens: z.number().nonnegative().optional(),
       cacheReadTokens: z.number().nonnegative().optional(),
       cacheWriteTokens: z.number().nonnegative().optional(),
+      webSearches: z.int().nonnegative().optional(),
       cacheWrite1hTokens: z.number().nonnegative().optional(),
     })
     .optional(),
@@ -1199,6 +1246,7 @@ export const agentRunStepSchema = z.strictObject({
 export type AgentRunStep = z.infer<typeof agentRunStepSchema>;
 
 export type AgentRunTool = {
+  hostedWeb?: boolean;
   name: string;
   description: string;
   inputSchema: Record<string, unknown>;
@@ -1242,7 +1290,7 @@ export type AgentRunResult = {
 export type AgentRunNext =
   | { ended: AgentRunSettlement; pending?: undefined }
   | AgentRunPending
-  | { ended?: undefined; pending?: undefined; events: string | null; seq: string };
+  | { ended?: undefined; pending?: undefined; events: string | null; seq: string; handover?: true };
 
 /** Where the agent role reaches the server for one run, with the run's own credential. */
 export const AGENT_RUN_PREFIX = '/v1/assignments/runtime/';

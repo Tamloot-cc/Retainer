@@ -112,7 +112,10 @@ Drop == /\ lease = 0 /\ call.status = "unknown" /\ dropped' = TRUE /\ inbox' = T
         /\ step' = IF step.status = "reserved" THEN [step EXCEPT !.status = "failed"] ELSE step
         /\ UNCHANGED <<lease, fence, box, req, sent, batch, seen, role>>
 
-Next == Claim \/ LoseLease \/ GrantCall \/ Look \/ ModelSettles \/ Settle \/ Member \/ Drop
+\* Between claim and loss a heartbeat can only retain the current fence.
+\* Time is abstract: a slow provider can stutter; a dead worker stops renewing.
+Renew(f) == /\ f # 0 /\ f = lease /\ f = fence /\ UNCHANGED vars
+Next == (\E f \in 1..Attempts : Renew(f)) \/ Claim \/ LoseLease \/ GrantCall \/ Look \/ ModelSettles \/ Settle \/ Member \/ Drop
         \/ \E f \in Fences : Ask(f) \/ GrantStep(f) \/ Perform(f) \/ Die(f) \/ TimeOut(f) \/ Record(f)
                              \/ Read(f) \/ Finish(f, TRUE) \/ Finish(f, FALSE)
 Spec == Init /\ [][Next]_vars

@@ -471,8 +471,7 @@ Read from the code on 2027-01-02. The defaults marked * are server settings.
 
 **What an agent cannot reach.**
 
-- The web: no search and no page fetch.
-- Bulk writes and totals, and building views, dashboards, pages or agents.
+- Building views, dashboards, pages or agents. The model can search and fetch through Anthropic. It and code can read individual records, totals, members, saved views and guides and write batches of up to 50 records.
 - MCP servers. Outside tools are installed extensions only.
 - A shell or files. Its code file has no imports, network or files, and a run
   cannot change it.
@@ -482,8 +481,8 @@ Read from the code on 2027-01-02. The defaults marked * are server settings.
 **How much it can do.**
 
 - **Assignment**: days, runs, sends and model spend, all set by the builder.
-- **Run**: 20 model answers, and 20 writes and sends together.
-- **Run time**: 120 seconds, or 300 with a code file, in up to 3 attempts.
+- **Run**: 100 model answers, and 100 writes and sends together.
+- **Run time**: 840 seconds per attempt, with or without code, in up to 3 attempts.
 - **Context**: about 60,000 tokens, 30,000 of them for the conversation. A
   tool result is cut at 60,000 characters.
 - **Code call**: 200 steps and 192 MB. `context` gets 20 seconds. `ctx.model`
@@ -809,3 +808,9 @@ The numbers in items 6 and 7 are starting values, not measurements.
 ## Assignment reliability
 
 Live agents block schema changes that newly invalidate their stop rule, record action, trigger filters or watched fields. Paused agents warn. Repair a held assignment by saving a valid version. The model gets one final answer at its cost limit. The responsible member sees failed handovers and invalid stop rules in attention "mine".
+
+## Assignment tools and recovery
+
+The model worker renews a two-minute lease every 30 seconds, including while waiting on the provider or code. Renewal checks the same run and fence and a live lease. It cannot extend the 840-second attempt plus 15 seconds to report. Recovery increments the fence and reuses saved decisions. Provider search and fetch are reads in tests too. They stay in the model conversation and their bounded evidence is saved with the answer for recovery. Each search costs $0.01 plus tokens, each fetch just tokens. Each tool has ten uses per answer.
+
+One upsert_records action spends one write. Each successful item saves its prefix with the record under the action fence. A retry skips that prefix. Tests roll back each item and show the proposed batch.

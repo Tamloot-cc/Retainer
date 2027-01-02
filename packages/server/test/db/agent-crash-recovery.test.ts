@@ -372,8 +372,8 @@ function gate(kind: string) {
 const point = (kind: string) => (at: { kind: string }) => at.kind === kind;
 
 describe.concurrent('case 1: the worker dies after saving the decision, before dispatch', () => {
-  it('carries the saved request out once, after the real lease runs out, without the model', async () => {
-    const f = await fixture({ runSeconds: 5 });
+  it('carries the saved request out once, after the lease runs out, without the model', async () => {
+    const f = await fixture();
     f.world.script = [() => ({ calls: [f.send('Hello')], report: finish })];
     await f.killed(point('saved'));
     const [saved] = await f.actions();
@@ -381,6 +381,7 @@ describe.concurrent('case 1: the worker dies after saving the decision, before d
     expect(f.world.mails.size).toBe(0);
     // Nothing takes over while the lease stands.
     expect(await f.worker()).toMatchObject({ claimed: false });
+    await f.expireLease();
     let replaced = await f.worker();
     for (; !replaced.claimed; replaced = await f.worker())
       await new Promise((resolve) => setTimeout(resolve, 1_000));
