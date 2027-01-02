@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import {
   type ContextParts,
   conversationWindow,
+  eventFacts,
   renderContext,
   renderEvent,
   tokens,
@@ -359,5 +360,68 @@ describe('what a model answer costs', () => {
   it('prices a model it does not know as the dearest', () => {
     const usage = { inputTokens: 1_000_000, outputTokens: 0 };
     expect(modelUsd({ ...usage, model: 'anthropic/some-new-model' }, 'x')).toBe(8);
+  });
+});
+
+describe('eventFacts', () => {
+  const facts = (kind: string, payload: Record<string, unknown>) =>
+    eventFacts({ kind, payload } as Parameters<typeof eventFacts>[0]);
+
+  it('says on which side and channel a call was', () => {
+    const call = { callId: 'c', from: '+1', to: '+2', summary: 'Asked for a visit.', reason: 'x' };
+    expect(facts('call', { ...call, direction: 'inbound' })).toMatchObject({
+      channel: 'phone',
+      direction: 'in',
+      number: '+1',
+      text: 'Asked for a visit.',
+    });
+    expect(facts('call', { ...call, direction: 'outbound' })).toMatchObject({
+      channel: 'phone',
+      direction: 'out',
+      number: '+2',
+    });
+  });
+
+  it('tells a teammate’s message and an email from a message of the person', () => {
+    const message = { channel: 'whatsapp', from: '+1', text: 'Hi' };
+    expect(facts('message', message)).toMatchObject({ channel: 'whatsapp', teammate: false });
+    expect(facts('message', { ...message, teammate: { id: 'u', name: 'Ann' } })).toMatchObject({
+      channel: 'whatsapp',
+      teammate: true,
+    });
+    expect(facts('message', { eventId: 'e' })).toMatchObject({
+      channel: 'email',
+      direction: 'in',
+      number: null,
+      text: null,
+    });
+  });
+
+  it('knows an answer over WhatsApp, one in the app, and a message that did not arrive', () => {
+    const answer = { questionId: 'q', answer: 'Yes', by: { type: 'user', id: 'u', name: 'Ann' } };
+    expect(facts('answer', { ...answer, channel: 'whatsapp', from: '+1' })).toMatchObject({
+      channel: 'whatsapp',
+      direction: 'in',
+      number: '+1',
+      teammate: true,
+      text: 'Yes',
+    });
+    expect(facts('answer', answer)).toMatchObject({ channel: null, number: null, teammate: true });
+    expect(facts('whatsapp_failure', { to: '+2', reason: 'undelivered' })).toMatchObject({
+      channel: 'whatsapp',
+      direction: 'out',
+      number: '+2',
+      teammate: false,
+      text: 'undelivered',
+    });
+  });
+
+  it('gives a note no channel, whatever its words say', () => {
+    expect(facts('note', { text: 'A phone call from +1 started it.' })).toMatchObject({
+      event: 'note',
+      channel: null,
+      direction: null,
+      number: null,
+    });
   });
 });

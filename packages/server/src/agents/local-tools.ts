@@ -300,6 +300,12 @@ export function localTools(ports: LocalToolPorts) {
           if (!job) throw new AppError(409, 'stale_lease', 'the assignment is gone');
           const [workspace] = await tx<{ zone: string | null }[]>`
             select settings->>'timeZone' as zone from workspaces where id=${ws}`;
+          if (input.callId && (input.data || input.tools))
+            throw new AppError(
+              422,
+              'invalid_input',
+              'callId reads what was said on a call, as text. Leave out data and tools.',
+            );
           if (input.callId)
             return capped(
               await readCall(tx, ws, lease.jobId, input.callId, input.before),
@@ -312,6 +318,8 @@ export function localTools(ports: LocalToolPorts) {
               mailboxes: ports.mailboxes,
               before: input.before,
               kinds: input.kinds,
+              tools: input.tools,
+              data: input.data,
               limit: input.limit,
             }),
             !!action.parent_id,

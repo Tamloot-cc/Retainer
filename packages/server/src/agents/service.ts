@@ -1378,7 +1378,7 @@ export class Agents {
           input: withoutPageKeys((a.request as { input?: unknown } | null)?.input),
           names: names(a),
           resolved: withoutPageKeys(a.resolved_input),
-          result: a.status === 'pending' ? null : toolOutput(a),
+          result: a.status === 'pending' ? null : withoutPageKeys(toolOutput(a)),
           createdAt: a.created_at.toISOString(),
           finishedAt: a.finished_at?.toISOString() ?? null,
           delivery: deliveryOf(a),

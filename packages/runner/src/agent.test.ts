@@ -24,6 +24,11 @@ const TOOLS: AgentCodeTool[] = [
     inputSchema: object({ to: { type: 'array', items: text }, subject: text, text }),
   },
   { name: 'wakeup_set', effect: 'write', inputSchema: object({ at: text, reason: text }) },
+  {
+    name: 'history_read',
+    effect: 'read',
+    inputSchema: object({ limit: { type: 'integer' }, data: { type: 'boolean' } }, []),
+  },
 ];
 const types = agentCodeDeclarations(TOOLS);
 const check = (code: string) => checkAgentCode(code, types, AbortSignal.timeout(20_000));
@@ -201,6 +206,27 @@ describe('a call', () => {
     expect((await reads(`'workspace'`, 'found.facts.length + found.profile')).problems).toEqual([]);
     expect((await reads(`'me'`, 'found.record.fields')).problems).not.toEqual([]);
     expect((await reads('ctx.assignment.goal', 'found.record.fields.email')).problems).toEqual([]);
+  }, 40_000);
+
+  it('types history as text, or as fields only when the code says so', async () => {
+    const reads = (input: string, rest: string, before = '') =>
+      check(`export const routines = { async a(event: RoutineEvent, ctx: Ctx) {
+        ${before}
+        const { items } = await ctx.history_read('past', ${input});
+        return { outcome: String(items.map((x) => ${rest})) };
+      } };`);
+    const asText = 'x.text.trim()';
+    const asFields = `x.kind === 'action' ? x.status : x.kind === 'event' ? x.number : x.from`;
+    const [plain, fields, mixed, stored, dynamic] = await Promise.all([
+      reads('{ limit: 5 }', asText),
+      reads('{ data: true }', asFields),
+      reads('{ data: true }', asText),
+      // An action has no text, so a flag the check cannot read must not pass as the text form.
+      reads('options', asText, 'const options = { data: true };'),
+      reads('{ data: !!event.wakeup }', asText),
+    ]);
+    expect([plain.problems, fields.problems]).toEqual([[], []]);
+    for (const { problems } of [mixed, stored, dynamic]) expect(problems).not.toEqual([]);
   }, 40_000);
 
   it('asks again while a step is pending and after the server failed', async () => {

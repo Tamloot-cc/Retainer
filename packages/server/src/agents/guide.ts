@@ -304,6 +304,7 @@ export const agentsGuide = [
   '```ts',
   EXAMPLE_CODE,
   '```',
+  '- Decide by facts, never by words. A goal, a title and a note are text people change, so code that looks for a word in them stops working without an error. ctx.assignment.startedBy says what started the work ({kind: "member" | "trigger" | "assignment", trigger}), about is its record, and whatsapp_info gives both for the work that has a chat. history_read with data: true gives events, actions and messages as fields, and tools: ["name"] keeps the actions of those tools. Keep what code must find again in a field of its own on the record. What only a reader can tell, leave to the model.',
   '- tools: the model can call them. To make an email go out only through your check, leave email_send out of definition.tools and call ctx.email_send in the code. refuse(message) stops the call, and the model reads the message. A rule in one tool holds only if no other tool of the agent can do the same: when the follow-up must wait for the summary, the tool that sends any message has to check it too.',
   '- routines: what a trigger runs with do {routine}. Return nothing or {outcome} when done, or {wait: {at, reason}} to be called again at that time with event.wakeup. If it throws, it is not run again by itself.',
   '- context: export async function context(ctx: Ctx) returns text added to the prompt of every run. It can only read.',

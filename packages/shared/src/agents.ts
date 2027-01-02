@@ -634,6 +634,16 @@ export const assignmentToolInputs = {
     before: z.string().min(1).max(200).optional(),
     kinds: z.array(z.enum(AGENT_HISTORY_KINDS)).min(1).max(3).optional(),
     limit: z.int().min(1).max(100).optional(),
+    tools: z
+      .array(z.string().min(1).max(200))
+      .min(1)
+      .max(20)
+      .optional()
+      .describe('Only the actions of these tools, those that code called as well.'),
+    data: z
+      .boolean()
+      .optional()
+      .describe('Gives every entry as fields, for code to read, instead of text.'),
     /** Reads what was said on this call instead. */
     callId: z.uuid().optional(),
   }),

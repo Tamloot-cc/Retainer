@@ -408,7 +408,7 @@ Every agent has these. They are not listed in the definition.
 | `wakeup_cancel`    | `{ id }`                                           | `{ cancelled: true }`                    |
 | `watch_set`        | `{ recordId, condition?: RecordFilter, reason }`   | `{ id }`, or `{ fired: true, change }` when it already happened |
 | `watch_cancel`     | `{ id }`                                           | `{ cancelled: true }`                    |
-| `history_read`     | `{ before?: cursor, kinds?: [...], limit?: number }` | Older events, messages and actions of this assignment |
+| `history_read`     | `{ before?: cursor, kinds?: [...], limit?: number, tools?: [...], data?: boolean }` | Older events, messages and actions of this assignment |
 | `assignment_message` | `{ assignmentId, text }`, same agent only        | `{ delivered: true }`                    |
 | `action_resolve`   | `{ actionId, outcome: 'done' or 'not_done', evidence }`, for an `unknown` action | `{ resolved: true }`    |
 | `wait`             | `{ for: 'wakeup' or 'watch' or 'reply' or 'answer' or 'routine', note }` | Ends the run         |

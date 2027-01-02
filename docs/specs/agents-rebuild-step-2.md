@@ -154,17 +154,22 @@ names and inputs, plus a step name in front:
 | `describe_schema`, `search`, `query_records`, `get_context`, `get_timeline` | read | The Retainer tools of the same names |
 | `upsert_record`, `remember`, `log_event`, `link_event` | write |                                        |
 | `email_send`, `email_reply`                          | send   | Same ownership, gap, stop and limit rules |
-| `history_read`                                       | read   |                                        |
+| `history_read`                                       | read   | `data: true` gives each entry as fields instead of text. `tools` keeps the actions of those tools |
 | `post_update` | workspace | Plain text, 1–4,000 characters. A completed action is one update. Tests hold it. |
 | `notes_update`, `wakeup_set`, `wakeup_cancel`, `watch_set`, `watch_cancel` | own | |
 | `assignment_start`                                   | write  | `{ goal, instructions?, about?, key? }` for this same agent, acting for the same member. With `key: 'record'` it needs `about`, and a live assignment is woken. The start and the step's result commit together |
 | each listed extension tool                           | its own | On the bound account                  |
 | `model`                                              | read   | The request `retainer.model` takes in Jobs. Its cost counts in the assignment's `modelUsd` |
 
-Also `ctx.assignment` (`id`, `goal`, `about`, `notes`, and `contacts`: the
-number of each person it talks to, with the records that have it), `ctx.now`
-and `ctx.timeZone`, which are values and not steps. They are saved with the call
+Also `ctx.assignment` (`id`, `goal`, `about`, `notes`, `startedBy`, and
+`contacts`: the number of each person it talks to, with the records that have
+it), `ctx.now` and `ctx.timeZone`, which are values and not steps. They are saved with the call
 when it first starts, so a second attempt sees the same ones.
+
+Code decides by these facts and not by the words of a goal, which people change
+when they start work. `startedBy` is `{ kind, trigger }`: a `member` or a client
+acting for one, a `trigger` with its name, or an `assignment` of the same agent.
+`whatsapp_info` gives `about` and `startedBy` for the work that owns a chat.
 
 A step goes through the same decision code as the model's call of that tool
 (`decideCall`), so validation, targets and refusals have one implementation.

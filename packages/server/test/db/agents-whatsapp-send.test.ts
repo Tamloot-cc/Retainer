@@ -776,3 +776,111 @@ it('gives code typed results, and the text of an earlier conversation', async ()
     },
   ]);
 }, 60_000);
+
+it('tells code who started the work, whose chat it is and what was said, as fields', async () => {
+  const w = await whatsappWorld(db, (options) => codeWorld(db, options));
+  const from = newPhone();
+  const person = await w.person(from);
+  // Each line only compiles when the results have their types.
+  const agent = await w.codeAgent(
+    `const none = { type: 'object', properties: {}, additionalProperties: false } as const;
+    export const tools = {
+      answer: tool({
+        description: 'Answer the person.',
+        input: none,
+        async run(_input, ctx) {
+          await ctx.whatsapp_send('send', { to: '${from}', text: 'Noted.' });
+          return { noted: true };
+        },
+      }),
+      more: tool({
+        description: 'Starts more work.',
+        input: none,
+        run: (_input, ctx) => ctx.assignment_start('more', { goal: 'Check.', about: '${person}', key: 'record' }),
+      }),
+      facts: tool({
+        description: 'Reads the facts.',
+        input: none,
+        async run(_input, ctx) {
+          const { chat } = await ctx.whatsapp_info('look', { to: '${from}' });
+          const { items } = await ctx.history_read('past', { data: true });
+          const mine = await ctx.history_read('mine', { data: true, tools: ['answer'] });
+          const sends = await ctx.history_read('sends', { data: true, tools: ['whatsapp_send'] });
+          return {
+            startedBy: ctx.assignment.startedBy,
+            owner: chat?.owner ?? null,
+            sends: sends.items.map((x) => x.kind === 'action' ? x.status : x.kind),
+            events: items.flatMap((x) => x.kind === 'event' ? [{ event: x.event, channel: x.channel, direction: x.direction, number: x.number, teammate: x.teammate, trigger: x.trigger, text: x.text }] : []),
+            messages: items.flatMap((x) => x.kind === 'message' ? [{ from: x.from, text: x.text }] : []),
+            mine: mine.items.map((x) => x.kind === 'action' ? { tool: x.tool, status: x.status, input: x.input, result: x.result } : x.kind),
+          };
+        },
+      }),
+    };`,
+    w.answering,
+  );
+  w.work();
+  await w.write(from, 'Hello');
+  const chat = required((await w.jobs(agent.id))[0]).id;
+  const trigger = { kind: 'trigger', trigger: expect.any(String) };
+  await w.run(chat, [
+    call('answer', {}),
+    call('facts', {}),
+    (turn) => {
+      expect(result(turn)).toEqual({
+        startedBy: trigger,
+        owner: {
+          assignmentId: chat,
+          agent: agent.name,
+          goal: expect.any(String),
+          about: person,
+          startedBy: trigger,
+          you: true,
+        },
+        events: [
+          {
+            event: 'start',
+            channel: 'whatsapp',
+            direction: 'in',
+            number: from,
+            teammate: false,
+            trigger: expect.any(String),
+            text: 'Hello',
+          },
+        ],
+        messages: [
+          { from: 'you', text: 'Noted.' },
+          { from: 'them', text: 'Hello' },
+        ],
+        mine: [{ tool: 'answer', status: 'done', input: {}, result: { noted: true } }],
+        // The code of `answer` sent it.
+        sends: ['done'],
+      });
+      return call('wait', { for: 'reply', note: 'Waiting.' });
+    },
+  ]);
+  // Work a member started about the same person, next to the chat that someone else's message opened.
+  const member = { kind: 'member', trigger: null };
+  const started = await w.start(agent.id, { goal: 'Any words at all.', about: person });
+  await w.run(started, [
+    call('facts', {}),
+    (turn) => {
+      expect(result(turn)).toMatchObject({
+        startedBy: member,
+        owner: { assignmentId: chat, about: person, startedBy: trigger, you: false },
+        events: [{ event: 'start', channel: null, number: null, trigger: null }],
+        mine: [],
+      });
+      return call('more', {});
+    },
+    finish(),
+  ]);
+  const more = required((await w.jobs(agent.id)).find(({ id }) => id !== chat && id !== started));
+  await w.run(more.id, [
+    call('facts', {}),
+    (turn) => {
+      expect(result(turn)).toMatchObject({ startedBy: { kind: 'assignment', trigger: null } });
+      return finish();
+    },
+  ]);
+}, 60_000);

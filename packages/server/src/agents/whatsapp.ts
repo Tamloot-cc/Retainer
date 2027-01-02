@@ -249,6 +249,8 @@ export async function whatsappInfo(
             assignmentId: owner.jobId,
             agent: owner.agent,
             goal: owner.goal,
+            about: owner.about,
+            startedBy: owner.startedBy,
             you: owner.jobId === jobId,
           }
         : null,

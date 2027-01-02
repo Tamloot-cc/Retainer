@@ -17,6 +17,7 @@ import { runsUsed } from '../job-runtime/state.js';
 import type { JobAccountBinding, JobAction, JobDelivery, JobView } from '../job-runtime/types.js';
 import { jobThreadAccount } from '../job-runtime/types.js';
 import { pendingWatches } from '../job-runtime/watches.js';
+import { withoutPageAddresses, withoutPageKeys } from '../page-address.js';
 import { matchPeople } from '../records/phone-matches.js';
 import { getSchema } from '../schema/compiled.js';
 import { type Address, isAddress, ownedAddresses } from './addresses.js';
@@ -86,6 +87,8 @@ export type ContextMessage = {
   eventId?: string;
   /** Who said it, where a thread has more to tell than whether it was this assignment. */
   by?: string;
+  /** Which side of a chat wrote it. Not known of an email thread. */
+  side?: 'them' | 'other';
 };
 export type ContextParts = {
   assignment: {
@@ -659,6 +662,7 @@ export async function gatherContext(
       conversation.push({
         at: m.at,
         from: mine ? 'agent' : 'thread',
+        ...(!mine && { side: m.direction === 'in' ? ('them' as const) : ('other' as const) }),
         by:
           m.direction === 'in'
             ? `${person} wrote on WhatsApp`
@@ -814,7 +818,70 @@ export async function readCall(
   return { callId, transcript: text, before: earlier };
 }
 
-export type HistoryItem = { at: string; kind: 'event' | 'message' | 'action'; text: string };
+type HistoryKind = 'event' | 'message' | 'action';
+export type HistoryItem = { at: string; kind: HistoryKind; text: string };
+/** An entry as code reads it: facts in fields, so none has to be found in the words of `text`. */
+type HistoryFacts =
+  | {
+      event: string;
+      channel: 'whatsapp' | 'phone' | 'email' | null;
+      direction: 'in' | 'out' | null;
+      number: string | null;
+      teammate: boolean;
+      trigger: string | null;
+      recordId: string | null;
+      text: string | null;
+    }
+  | { id: string; tool: string; status: string; input: unknown; result: unknown }
+  | { from: 'you' | 'them' | 'other' | null; text: string };
+export type HistoryData = { at: string; kind: HistoryKind } & HistoryFacts;
+
+/** One value of an entry, and all entries of a page. Code cannot read a result cut in the middle. */
+const FACT_CHARS = 20_000;
+const FACTS_PAGE_CHARS = 50_000;
+
+/** Text whose JSON fits: a quote or a backslash in it takes two characters. */
+function words(value: unknown, max = FACT_CHARS): string | null {
+  if (typeof value !== 'string') return null;
+  let text = cutText(withoutPageAddresses(value), max);
+  for (let size = JSON.stringify(text).length; size > max + 2; size = JSON.stringify(text).length)
+    text = cutText(text, Math.floor((text.length * max) / size));
+  return text;
+}
+
+/** An input or a result without the key of a page, as this is saved with the step that read it. */
+const fact = (value: unknown): unknown => {
+  const shown = withoutPageKeys(value);
+  const raw = JSON.stringify(shown);
+  return raw.length > FACT_CHARS ? { truncated: true, text: words(raw) } : shown;
+};
+
+/** What an event says, as fields. */
+export function eventFacts({
+  kind,
+  payload: raw,
+}: Pick<JobDelivery, 'kind' | 'payload'>): HistoryFacts {
+  const payload = raw as Record<string, unknown>;
+  const id = (value: unknown) => (value as { id?: string } | undefined)?.id;
+  const call = kind === 'call' || (kind === 'start' && !!payload.callId);
+  const failed = kind === 'whatsapp_failure';
+  const written =
+    failed || (payload.channel === 'whatsapp' && ['start', 'message', 'answer'].includes(kind));
+  const mail = !written && !call && !!(payload.email ?? payload.eventId);
+  const outbound = failed || (call && payload.direction === 'outbound');
+  return {
+    event: kind,
+    channel: written ? 'whatsapp' : call ? 'phone' : mail ? 'email' : null,
+    direction: outbound ? 'out' : written || call || mail ? 'in' : null,
+    number: written || call ? words(outbound ? payload.to : payload.from, 100) : null,
+    teammate: !!payload.teammate || kind === 'answer' || kind === 'note',
+    trigger: triggered(payload) ?? null,
+    recordId: id(payload.record) ?? words(payload.recordId, 100),
+    text: words(
+      payload.text ?? payload.answer ?? payload.summary ?? payload.reason ?? payload.goal,
+    ),
+  };
+}
 
 /** Older events, messages and actions of an assignment, newest first (`history_read`). */
 export async function readHistory(
@@ -824,10 +891,13 @@ export async function readHistory(
     timeZone: string;
     mailboxes: Mailboxes;
     before?: string | undefined;
-    kinds?: readonly HistoryItem['kind'][] | undefined;
+    kinds?: readonly HistoryKind[] | undefined;
+    /** Only the actions of these tools, those that code called as well. */
+    tools?: readonly string[] | undefined;
+    data?: boolean | undefined;
     limit?: number | undefined;
   },
-): Promise<{ items: HistoryItem[]; before: string | null }> {
+): Promise<{ items: (HistoryItem | HistoryData)[]; before: string | null }> {
   const { job, timeZone } = input;
   const limit = input.limit ?? 20;
   // The cursor is a time and how many entries of exactly that time were already read:
@@ -836,8 +906,10 @@ export async function readHistory(
   const before = at && Number.isFinite(Date.parse(at)) ? new Date(at) : null;
   const skip = before && /^\d{1,6}$/.test(count ?? '') ? Number(count) : 0;
   const fetch = limit + skip;
-  const want = (kind: HistoryItem['kind']) => !input.kinds || input.kinds.includes(kind);
-  const items: (HistoryItem & { time: number; key: string })[] = [];
+  const want = (kind: HistoryKind) =>
+    (!input.kinds || input.kinds.includes(kind)) && (!input.tools || kind === 'action');
+  const tools = input.tools ? [...input.tools] : null;
+  const items: ((HistoryItem | HistoryData) & { time: number; key: string })[] = [];
   if (want('event')) {
     const rows = await tx<
       JobDelivery[]
@@ -851,14 +923,16 @@ export async function readHistory(
         time: row.received_at.getTime(),
         key: row.seq.padStart(20, '0'),
         kind: 'event',
-        text: renderEvent(row, timeZone),
+        ...(input.data ? eventFacts(row) : { text: renderEvent(row, timeZone) }),
       });
   }
   if (want('action')) {
     const rows = await tx<
       LoggedAction[]
     >`select * from job_actions where workspace_id=${job.workspace_id}
-      and job_id=${job.id} and decision_id is not null
+      and job_id=${job.id}
+      and (decision_id is not null or (${tools}::text[] is not null and parent_id is not null))
+      and (${tools}::text[] is null or coalesce(tool,operation)=any(${tools}::text[]))
       and (${before}::timestamptz is null or date_trunc('milliseconds',created_at)<=${before}) order by date_trunc('milliseconds',created_at) desc,id desc limit ${fetch}`;
     for (const a of rows)
       items.push({
@@ -866,7 +940,17 @@ export async function readHistory(
         time: a.created_at.getTime(),
         key: a.id,
         kind: 'action',
-        text: `${a.tool ?? a.operation}(${text((a.request as { input?: unknown } | null)?.input, 1500)}) [action ${a.id}, ${a.status}] → ${a.status === 'pending' ? 'not carried out' : text(toolOutput(a), 2000)}`,
+        ...(input.data
+          ? {
+              id: a.id,
+              tool: a.tool ?? a.operation,
+              status: a.status,
+              input: fact((a.request as { input?: unknown } | null)?.input),
+              result: a.status === 'pending' ? null : fact(toolOutput(a)),
+            }
+          : {
+              text: `${a.tool ?? a.operation}(${text((a.request as { input?: unknown } | null)?.input, 1500)}) [action ${a.id}, ${a.status}] → ${a.status === 'pending' ? 'not carried out' : text(toolOutput(a), 2000)}`,
+            }),
       });
   }
   if (want('message')) {
@@ -878,7 +962,12 @@ export async function readHistory(
           time: m.at.getTime(),
           key: `${m.from}:${m.title ?? ''}:${m.text.length}`,
           kind: 'message',
-          text: message(m, timeZone),
+          ...(input.data
+            ? {
+                from: m.from === 'agent' ? 'you' : (m.side ?? null),
+                text: words(m.text) ?? '',
+              }
+            : { text: message(m, timeZone) }),
         });
   }
   const order = { event: 0, action: 1, message: 2 };
@@ -891,7 +980,11 @@ export async function readHistory(
   // Timestamps are compared to the millisecond, as the cursor carries them.
   const tied = (item: { time: number }) => !!before && item.time === before.getTime();
   const rest = items.filter((item, index) => !tied(item) || index >= skip);
-  const page = rest.slice(0, limit);
+  let size = 0;
+  const page = rest.slice(0, limit).filter((item, index) => {
+    if (input.data) size += JSON.stringify(item).length;
+    return index === 0 || size <= FACTS_PAGE_CHARS;
+  });
   const last = page.at(-1);
   const more = rest.length > page.length || items.length >= fetch;
   return {
