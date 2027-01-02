@@ -27,7 +27,7 @@ const TOOLS: AgentCodeTool[] = [
   {
     name: 'history_read',
     effect: 'read',
-    inputSchema: object({ limit: { type: 'integer' }, data: { type: 'boolean' } }, []),
+    inputSchema: object({ limit: { type: 'integer' }, callId: text }, []),
   },
 ];
 const types = agentCodeDeclarations(TOOLS);
@@ -208,25 +208,23 @@ describe('a call', () => {
     expect((await reads('ctx.assignment.goal', 'found.record.fields.email')).problems).toEqual([]);
   }, 40_000);
 
-  it('types history as text, or as fields only when the code says so', async () => {
-    const reads = (input: string, rest: string, before = '') =>
+  it('knows history as fields, and a call by its transcript', async () => {
+    const reads = (input: string, found: string) =>
       check(`export const routines = { async a(event: RoutineEvent, ctx: Ctx) {
-        ${before}
-        const { items } = await ctx.history_read('past', ${input});
-        return { outcome: String(items.map((x) => ${rest})) };
+        const past = await ctx.history_read('past', ${input});
+        return { outcome: String(${found}) };
       } };`);
-    const asText = 'x.text.trim()';
-    const asFields = `x.kind === 'action' ? x.status : x.kind === 'event' ? x.number : x.from`;
-    const [plain, fields, mixed, stored, dynamic] = await Promise.all([
-      reads('{ limit: 5 }', asText),
-      reads('{ data: true }', asFields),
-      reads('{ data: true }', asText),
-      // An action has no text, so a flag the check cannot read must not pass as the text form.
-      reads('options', asText, 'const options = { data: true };'),
-      reads('{ data: !!event.wakeup }', asText),
+    const [fields, loose, said] = await Promise.all([
+      reads(
+        '{ limit: 5 }',
+        `past.items.map((x) => x.kind === 'action' ? x.status : x.kind === 'event' ? x.number : x.from)`,
+      ),
+      // An action has no text, and an event can have none.
+      reads('{ limit: 5 }', 'past.items.map((x) => x.text.trim())'),
+      reads(`{ callId: 'c' }`, 'past.transcript.length'),
     ]);
-    expect([plain.problems, fields.problems]).toEqual([[], []]);
-    for (const { problems } of [mixed, stored, dynamic]) expect(problems).not.toEqual([]);
+    expect([fields.problems, said.problems]).toEqual([[], []]);
+    expect(loose.problems).not.toEqual([]);
   }, 40_000);
 
   it('asks again while a step is pending and after the server failed', async () => {

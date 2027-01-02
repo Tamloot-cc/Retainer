@@ -640,10 +640,6 @@ export const assignmentToolInputs = {
       .max(20)
       .optional()
       .describe('Only the actions of these tools, those that code called as well.'),
-    data: z
-      .boolean()
-      .optional()
-      .describe('Gives every entry as fields, for code to read, instead of text.'),
     /** Reads what was said on this call instead. */
     callId: z.uuid().optional(),
   }),

@@ -1,4 +1,3 @@
-import type { AgentStartedBy } from '@retainer/shared';
 import type { Sql } from '../db/client.js';
 import { inWorkspace, jsonValue, type Tx } from '../db/tx.js';
 import { AppError } from '../errors.js';
@@ -13,7 +12,6 @@ import {
   type Json,
   liveJobStates,
 } from '../job-runtime/types.js';
-import { startedBy } from './started-by.js';
 
 /**
  * Whose conversation it is (agents-rebuild-step-3 §5.1). An address is a
@@ -36,8 +34,6 @@ export type AddressOwner = {
   planId: string;
   agent: string;
   goal: string | null;
-  about: string | null;
-  startedBy: AgentStartedBy | null;
 };
 
 /** Whether the row `t` of `job_threads` is an address. The rest are email threads. */
@@ -76,8 +72,7 @@ export async function addressOwner(
   { channel, numberId, person }: Pick<Address, 'channel' | 'numberId' | 'person'>,
 ): Promise<AddressOwner | undefined> {
   const [row] = await tx<AddressOwner[]>`select j.id as "jobId",j.plan_id as "planId",
-      v.name as agent,j.input->>'goal' as goal,j.focus_record_id as about,
-      ${startedBy(tx)} as "startedBy"
+      v.name as agent,j.input->>'goal' as goal
     from job_threads t join jobs j on j.workspace_id=t.workspace_id and j.id=t.job_id
       join job_plans p on p.workspace_id=j.workspace_id and p.id=j.plan_id
       join job_plan_versions v on v.workspace_id=p.workspace_id and v.id=p.active_version_id

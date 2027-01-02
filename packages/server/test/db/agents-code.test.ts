@@ -293,6 +293,46 @@ describe.concurrent('a call and its steps', () => {
     ]);
   }, 40_000);
 
+  it('pages through a history longer than one result, and loses nothing', async () => {
+    const w = await codeWorld(db);
+    w.work();
+    const agent = await w.codeAgent(
+      act(`
+      const pages: number[] = [], notes: string[] = [];
+      let before: string | null = null;
+      do {
+        const page: HistoryData = await ctx.history_read('page ' + pages.length, {
+          tools: ['notes_update'], limit: 100, ...(before ? { before } : {}),
+        });
+        pages.push(JSON.stringify(page).length);
+        for (const x of page.items)
+          if (x.kind === 'action') notes.push(x.input.truncated ? 'cut' : x.input.notes.slice(0, 50));
+        before = page.before;
+      } while (before);
+      return { pages, notes };`),
+    );
+    const id = await w.start(agent.id);
+    const key = 'k'.repeat(43);
+    const long = [1, 2, 3, 4, 5, 6].map((n) => `${n} ${'x'.repeat(9_000)}`);
+    // JSON writes each backslash as two, so this is longer than it looks.
+    const all = [`https://example.com/p/${key}`, ...long, '\\'.repeat(19_000)];
+    await w.run(id, [
+      { calls: all.map((notes) => ({ tool: 'notes_update' as const, input: { notes } })) },
+      call('act', {}),
+      (turn) => {
+        const { pages, notes } = result(turn) as unknown as { pages: number[]; notes: string[] };
+        expect(pages.length).toBeGreaterThan(1);
+        for (const size of pages) expect(size).toBeLessThan(60_000);
+        expect(notes.toReversed()).toEqual([
+          'https://example.com/p/…',
+          ...long.map((text) => text.slice(0, 50)),
+          'cut',
+        ]);
+        return finish();
+      },
+    ]);
+  }, 40_000);
+
   it('gives a second attempt the same clock and the same refusals', async () => {
     const w = await codeWorld(db);
     w.work();

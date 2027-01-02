@@ -59,29 +59,26 @@ describe('the model', () => {
     expect(JSON.stringify(items)).not.toContain(tokenOf(url));
   });
 
-  it('reads its address in history as fields, and shows it in no log, without the key', async () => {
+  it('reads back what it wrote without showing the address in the log', async () => {
     const w = await agentWorld(db);
     const clinic = await clinicOf(w);
     const [page, dana] = [await clinic.page(), await clinic.patient('Dana')];
     const id = await w.start((await w.agent({ tools: ['page_link'] })).id);
     let url = '';
-    const read = (more: object) => call('history_read', { tools: ['notes_update'], ...more });
     await w.run(id, [
       call('page_link', { page, record: dana }),
       (turn) => {
         url = String(result(turn).url);
         return call('notes_update', { notes: `I gave her ${url}` });
       },
-      read({}),
-      read({ data: true }),
+      call('history_read', { tools: ['notes_update'] }),
       (turn) => {
         expect(JSON.stringify(result(turn))).toContain('I gave her');
-        expect(JSON.stringify(result(turn))).not.toContain(tokenOf(url));
         return finish();
       },
     ]);
     const { items } = await w.agents.actions(w.caller, id, { limit: 50 });
-    expect(items.filter(({ tool }) => tool === 'history_read')).toHaveLength(2);
+    expect(items.filter(({ tool }) => tool === 'history_read')).toHaveLength(1);
     expect(JSON.stringify(items)).not.toContain(tokenOf(url));
   });
 

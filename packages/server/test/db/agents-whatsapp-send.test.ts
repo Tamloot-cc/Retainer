@@ -803,9 +803,9 @@ it('tells code who started the work, whose chat it is and what was said, as fiel
         input: none,
         async run(_input, ctx) {
           const { chat } = await ctx.whatsapp_info('look', { to: '${from}' });
-          const { items } = await ctx.history_read('past', { data: true });
-          const mine = await ctx.history_read('mine', { data: true, tools: ['answer'] });
-          const sends = await ctx.history_read('sends', { data: true, tools: ['whatsapp_send'] });
+          const { items } = await ctx.history_read('past', {});
+          const mine = await ctx.history_read('mine', { tools: ['answer'] });
+          const sends = await ctx.history_read('sends', { tools: ['whatsapp_send'] });
           return {
             startedBy: ctx.assignment.startedBy,
             owner: chat?.owner ?? null,

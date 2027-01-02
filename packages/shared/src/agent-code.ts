@@ -200,7 +200,7 @@ const RESULTS: Record<string, string> = {
   whatsapp_send: '{ sent: true; messageId?: string } | Settled',
   whatsapp_template_send: '{ sent: true; messageId?: string } | Settled',
   whatsapp_info: 'WhatsAppInfo',
-  history_read: '{ items: { at: string; kind: string; text: string }[]; before: string | null }',
+  history_read: 'HistoryData',
   post_update: '{ updateId: string }',
   notes_update: '{ saved: true }',
   wakeup_set: '{ id: string; at: string }',
@@ -313,7 +313,7 @@ type Calendar = {
 };
 /** member: a person, or a client acting for one. trigger: the trigger of that name. assignment: other work of this agent. */
 type StartedBy = { readonly kind: 'member' | 'trigger' | 'assignment'; readonly trigger: string | null };
-/** What history_read gives with data: true. */
+/** Code reads history as fields. A model reads the same entries as text. */
 type HistoryData = {
   items: (
     /** event is start, message, call, wakeup, watch, answer, note, peer or another kind. channel and number say who wrote or called, and teammate is true when a member of the workspace wrote it. whatsapp_failure is a message of yours to number that did not arrive. */
@@ -395,7 +395,7 @@ export function agentCodeDeclarations(tools: readonly AgentCodeTool[]): string {
       return tool.name === 'get_context'
         ? `${member(`${input} & { record: 'workspace' | 'me' }`, 'ProfileContext')}\n${member(input, output)}`
         : tool.name === 'history_read'
-          ? `${member(`${input} & { data: true }`, 'HistoryData')}\n${member(`${input} & { data?: false }`, output)}`
+          ? `${member(`${input} & { callId: string }`, '{ callId: string; transcript: string; before: string | null }')}\n${member(input, output)}`
           : member(input, output);
     });
   return `${SHARED_TYPES}

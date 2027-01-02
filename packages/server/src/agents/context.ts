@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 import {
+  type AGENT_HISTORY_KINDS,
   AGENT_TEXT_MAX,
   type AgentDefinition,
   type AgentRunTool,
@@ -80,15 +81,14 @@ export function systemPrompt(
 
 export type ContextMessage = {
   at: Date;
-  from: 'agent' | 'thread';
+  /** In a chat also which side wrote it. An email thread does not tell. */
+  from: 'agent' | 'thread' | 'them' | 'other';
   title: string | null;
   text: string;
   /** Which inbox event brought this email into the assignment. */
   eventId?: string;
   /** Who said it, where a thread has more to tell than whether it was this assignment. */
   by?: string;
-  /** Which side of a chat wrote it. Not known of an email thread. */
-  side?: 'them' | 'other';
 };
 export type ContextParts = {
   assignment: {
@@ -661,8 +661,7 @@ export async function gatherContext(
             : '';
       conversation.push({
         at: m.at,
-        from: mine ? 'agent' : 'thread',
-        ...(!mine && { side: m.direction === 'in' ? ('them' as const) : ('other' as const) }),
+        from: mine ? 'agent' : m.direction === 'in' ? 'them' : 'other',
         by:
           m.direction === 'in'
             ? `${person} wrote on WhatsApp`
@@ -818,11 +817,12 @@ export async function readCall(
   return { callId, transcript: text, before: earlier };
 }
 
-type HistoryKind = 'event' | 'message' | 'action';
+type HistoryKind = (typeof AGENT_HISTORY_KINDS)[number];
 export type HistoryItem = { at: string; kind: HistoryKind; text: string };
 /** An entry as code reads it: facts in fields, so none has to be found in the words of `text`. */
 type HistoryFacts =
   | {
+      kind: 'event';
       event: string;
       channel: 'whatsapp' | 'phone' | 'email' | null;
       direction: 'in' | 'out' | null;
@@ -832,20 +832,20 @@ type HistoryFacts =
       recordId: string | null;
       text: string | null;
     }
-  | { id: string; tool: string; status: string; input: unknown; result: unknown }
-  | { from: 'you' | 'them' | 'other' | null; text: string };
-export type HistoryData = { at: string; kind: HistoryKind } & HistoryFacts;
+  | { kind: 'action'; id: string; tool: string; status: string; input: unknown; result: unknown }
+  | { kind: 'message'; from: 'you' | 'them' | 'other' | null; text: string };
 
+/** A tool result larger than this is cut, and says so (§6.2). */
+export const TOOL_RESULT_MAX = 60_000;
 /** One value of an entry, and all entries of a page. Code cannot read a result cut in the middle. */
 const FACT_CHARS = 20_000;
-const FACTS_PAGE_CHARS = 50_000;
+const FACTS_PAGE_CHARS = TOOL_RESULT_MAX - 10_000;
 
 /** Text whose JSON fits: a quote or a backslash in it takes two characters. */
 function words(value: unknown, max = FACT_CHARS): string | null {
   if (typeof value !== 'string') return null;
   let text = cutText(withoutPageAddresses(value), max);
-  for (let size = JSON.stringify(text).length; size > max + 2; size = JSON.stringify(text).length)
-    text = cutText(text, Math.floor((text.length * max) / size));
+  while (JSON.stringify(text).length > max + 2) text = cutText(text, Math.floor(text.length * 0.9));
   return text;
 }
 
@@ -862,21 +862,28 @@ export function eventFacts({
   payload: raw,
 }: Pick<JobDelivery, 'kind' | 'payload'>): HistoryFacts {
   const payload = raw as Record<string, unknown>;
-  const id = (value: unknown) => (value as { id?: string } | undefined)?.id;
-  const call = kind === 'call' || (kind === 'start' && !!payload.callId);
   const failed = kind === 'whatsapp_failure';
-  const written =
-    failed || (payload.channel === 'whatsapp' && ['start', 'message', 'answer'].includes(kind));
-  const mail = !written && !call && !!(payload.email ?? payload.eventId);
-  const outbound = failed || (call && payload.direction === 'outbound');
+  const channel =
+    failed || payload.channel === 'whatsapp'
+      ? 'whatsapp'
+      : payload.callId
+        ? 'phone'
+        : (payload.email ?? payload.eventId)
+          ? 'email'
+          : null;
+  const out = failed || payload.direction === 'outbound';
   return {
+    kind: 'event',
     event: kind,
-    channel: written ? 'whatsapp' : call ? 'phone' : mail ? 'email' : null,
-    direction: outbound ? 'out' : written || call || mail ? 'in' : null,
-    number: written || call ? words(outbound ? payload.to : payload.from, 100) : null,
+    channel,
+    direction: channel && (out ? 'out' : 'in'),
+    number:
+      channel === 'whatsapp' || channel === 'phone'
+        ? words(out ? payload.to : payload.from, 100)
+        : null,
     teammate: !!payload.teammate || kind === 'answer' || kind === 'note',
     trigger: triggered(payload) ?? null,
-    recordId: id(payload.record) ?? words(payload.recordId, 100),
+    recordId: (payload.record as { id?: string } | undefined)?.id ?? words(payload.recordId, 100),
     text: words(
       payload.text ?? payload.answer ?? payload.summary ?? payload.reason ?? payload.goal,
     ),
@@ -894,10 +901,11 @@ export async function readHistory(
     kinds?: readonly HistoryKind[] | undefined;
     /** Only the actions of these tools, those that code called as well. */
     tools?: readonly string[] | undefined;
-    data?: boolean | undefined;
+    /** Code calls, which reads fields. A model reads text. */
+    facts?: boolean | undefined;
     limit?: number | undefined;
   },
-): Promise<{ items: (HistoryItem | HistoryData)[]; before: string | null }> {
+): Promise<{ items: (HistoryItem | ({ at: string } & HistoryFacts))[]; before: string | null }> {
   const { job, timeZone } = input;
   const limit = input.limit ?? 20;
   // The cursor is a time and how many entries of exactly that time were already read:
@@ -908,8 +916,9 @@ export async function readHistory(
   const fetch = limit + skip;
   const want = (kind: HistoryKind) =>
     (!input.kinds || input.kinds.includes(kind)) && (!input.tools || kind === 'action');
-  const tools = input.tools ? [...input.tools] : null;
-  const items: ((HistoryItem | HistoryData) & { time: number; key: string })[] = [];
+  // Shown only once it is known to be on the page.
+  type Shown = { text: string } | HistoryFacts;
+  const items: { at: Date; kind: HistoryKind; key: string; show: () => Shown }[] = [];
   if (want('event')) {
     const rows = await tx<
       JobDelivery[]
@@ -919,38 +928,45 @@ export async function readHistory(
       order by date_trunc('milliseconds',received_at) desc,job_inbox.seq desc limit ${fetch}`;
     for (const row of rows)
       items.push({
-        at: row.received_at.toISOString(),
-        time: row.received_at.getTime(),
+        at: row.received_at,
         key: row.seq.padStart(20, '0'),
         kind: 'event',
-        ...(input.data ? eventFacts(row) : { text: renderEvent(row, timeZone) }),
+        show: () => (input.facts ? eventFacts(row) : { text: renderEvent(row, timeZone) }),
       });
   }
   if (want('action')) {
     const rows = await tx<
       LoggedAction[]
     >`select * from job_actions where workspace_id=${job.workspace_id}
-      and job_id=${job.id}
-      and (decision_id is not null or (${tools}::text[] is not null and parent_id is not null))
-      and (${tools}::text[] is null or coalesce(tool,operation)=any(${tools}::text[]))
+      and job_id=${job.id} and ${
+        input.tools
+          ? tx`(decision_id is not null or parent_id is not null)
+              and coalesce(tool,operation)=any(${[...input.tools]}::text[])`
+          : tx`decision_id is not null`
+      }
       and (${before}::timestamptz is null or date_trunc('milliseconds',created_at)<=${before}) order by date_trunc('milliseconds',created_at) desc,id desc limit ${fetch}`;
     for (const a of rows)
       items.push({
-        at: a.created_at.toISOString(),
-        time: a.created_at.getTime(),
+        at: a.created_at,
         key: a.id,
         kind: 'action',
-        ...(input.data
-          ? {
-              id: a.id,
-              tool: a.tool ?? a.operation,
-              status: a.status,
-              input: fact((a.request as { input?: unknown } | null)?.input),
-              result: a.status === 'pending' ? null : fact(toolOutput(a)),
-            }
-          : {
-              text: `${a.tool ?? a.operation}(${text((a.request as { input?: unknown } | null)?.input, 1500)}) [action ${a.id}, ${a.status}] → ${a.status === 'pending' ? 'not carried out' : text(toolOutput(a), 2000)}`,
-            }),
+        show: () => {
+          const tool = a.tool ?? a.operation;
+          const asked = (a.request as { input?: unknown } | null)?.input;
+          const pending = a.status === 'pending';
+          return input.facts
+            ? {
+                kind: 'action',
+                id: a.id,
+                tool,
+                status: a.status,
+                input: fact(asked),
+                result: pending ? null : fact(toolOutput(a)),
+              }
+            : {
+                text: `${tool}(${text(asked, 1500)}) [action ${a.id}, ${a.status}] → ${pending ? 'not carried out' : text(toolOutput(a), 2000)}`,
+              };
+        },
       });
   }
   if (want('message')) {
@@ -958,40 +974,46 @@ export async function readHistory(
     for (const m of conversation)
       if (!before || m.at <= before)
         items.push({
-          at: m.at.toISOString(),
-          time: m.at.getTime(),
+          at: m.at,
           key: `${m.from}:${m.title ?? ''}:${m.text.length}`,
           kind: 'message',
-          ...(input.data
-            ? {
-                from: m.from === 'agent' ? 'you' : (m.side ?? null),
-                text: words(m.text) ?? '',
-              }
-            : { text: message(m, timeZone) }),
+          show: () =>
+            input.facts
+              ? {
+                  kind: 'message',
+                  from: m.from === 'agent' ? 'you' : m.from === 'thread' ? null : m.from,
+                  text: words(m.text) ?? '',
+                }
+              : { text: message(m, timeZone) },
         });
   }
   const order = { event: 0, action: 1, message: 2 };
   items.sort(
     (a, b) =>
-      b.time - a.time ||
+      b.at.getTime() - a.at.getTime() ||
       order[a.kind] - order[b.kind] ||
       (a.key < b.key ? 1 : a.key > b.key ? -1 : 0),
   );
   // Timestamps are compared to the millisecond, as the cursor carries them.
-  const tied = (item: { time: number }) => !!before && item.time === before.getTime();
+  const tied = (item: { at: Date }) => item.at.getTime() === before?.getTime();
   const rest = items.filter((item, index) => !tied(item) || index >= skip);
+  const page: typeof items = [];
+  const shown: (HistoryItem | ({ at: string } & HistoryFacts))[] = [];
   let size = 0;
-  const page = rest.slice(0, limit).filter((item, index) => {
-    if (input.data) size += JSON.stringify(item).length;
-    return index === 0 || size <= FACTS_PAGE_CHARS;
-  });
+  for (const item of rest.slice(0, limit)) {
+    const entry = { at: item.at.toISOString(), kind: item.kind, ...item.show() } as HistoryItem;
+    if (input.facts) size += JSON.stringify(entry).length;
+    if (page.length && size > FACTS_PAGE_CHARS) break;
+    page.push(item);
+    shown.push(entry);
+  }
   const last = page.at(-1);
   const more = rest.length > page.length || items.length >= fetch;
   return {
-    items: page.map(({ time: _time, key: _key, ...item }) => item),
+    items: shown,
     before:
       last && more
-        ? `${last.at}~${(tied(last) ? skip : 0) + page.filter((item) => item.time === last.time).length}`
+        ? `${last.at.toISOString()}~${(tied(last) ? skip : 0) + page.filter(({ at }) => at.getTime() === last.at.getTime()).length}`
         : null,
   };
 }

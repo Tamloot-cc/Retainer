@@ -33,7 +33,7 @@ import { cancelWakeup, setWakeup } from '../job-runtime/wakeups.js';
 import { cancelWatch, feedPosition, markSeen, setWatch } from '../job-runtime/watches.js';
 import { recordMatchesFilter } from '../records/filter-match.js';
 import { getSchema } from '../schema/compiled.js';
-import { readCall, readHistory } from './context.js';
+import { readCall, readHistory, TOOL_RESULT_MAX } from './context.js';
 import { type Mailboxes, pretendBody } from './mail.js';
 import type { AgentPages } from './page-links.js';
 import { lockAbout, startFromStep } from './start.js';
@@ -43,9 +43,6 @@ import { keepSettledSend, lockUnknownSend } from './whatsapp-send.js';
 
 /** Notes in any script fit the run's report with an ending beside them. */
 const NOTES_MAX_BYTES = 40_000;
-
-/** A tool result larger than this is cut, and says so (§6.2). */
-export const TOOL_RESULT_MAX = 60_000;
 
 /** The tools that change or read only the assignment that calls them. A test runs them as they are. */
 const STAYS: ReadonlySet<string> = new Set([
@@ -300,12 +297,6 @@ export function localTools(ports: LocalToolPorts) {
           if (!job) throw new AppError(409, 'stale_lease', 'the assignment is gone');
           const [workspace] = await tx<{ zone: string | null }[]>`
             select settings->>'timeZone' as zone from workspaces where id=${ws}`;
-          if (input.callId && (input.data || input.tools))
-            throw new AppError(
-              422,
-              'invalid_input',
-              'callId reads what was said on a call, as text. Leave out data and tools.',
-            );
           if (input.callId)
             return capped(
               await readCall(tx, ws, lease.jobId, input.callId, input.before),
@@ -319,7 +310,7 @@ export function localTools(ports: LocalToolPorts) {
               before: input.before,
               kinds: input.kinds,
               tools: input.tools,
-              data: input.data,
+              facts: !!action.parent_id,
               limit: input.limit,
             }),
             !!action.parent_id,

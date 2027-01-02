@@ -1,5 +1,6 @@
 import {
   type AgentDefinition,
+  type AgentStartedBy,
   type AgentWhatsAppTool,
   type WhatsAppTemplate,
   whatsappInfoInputSchema,
@@ -15,6 +16,7 @@ import { matchPeople } from '../records/phone-matches.js';
 import { getSchema } from '../schema/compiled.js';
 import { renderWhatsAppTemplate } from '../voice-agent-runtime/whatsapp-provider.js';
 import { type Address, addressOwner, refuseOwned, SendRefused } from './addresses.js';
+import { startedBy } from './started-by.js';
 
 /**
  * WhatsApp as an agent sees it (agents-rebuild-step-3 §5.5): its number, when
@@ -236,6 +238,11 @@ export async function whatsappInfo(
     numberId: number.id,
     person: to,
   });
+  const [work] = owner
+    ? await tx<{ about: string | null; startedBy: AgentStartedBy | null }[]>`
+        select j.focus_record_id as about,${startedBy(tx)} as "startedBy"
+        from jobs j where j.workspace_id=${workspaceId} and j.id=${owner.jobId}`
+    : [];
   const { records } = await personTargets(tx, workspaceId, to);
   return {
     number: number.number,
@@ -249,8 +256,8 @@ export async function whatsappInfo(
             assignmentId: owner.jobId,
             agent: owner.agent,
             goal: owner.goal,
-            about: owner.about,
-            startedBy: owner.startedBy,
+            about: work?.about ?? null,
+            startedBy: work?.startedBy ?? null,
             you: owner.jobId === jobId,
           }
         : null,
