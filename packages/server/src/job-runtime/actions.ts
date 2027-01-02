@@ -15,7 +15,7 @@ import {
 import { dispatchState } from './dispatch.js';
 import { checkFamilyTool } from './family-fence.js';
 import { sendRefusal } from './plan-rules.js';
-import { lockJob, staleLease } from './state.js';
+import { lockJob, resetLocalDispatches, staleLease } from './state.js';
 import { toolRole } from './tool-roles.js';
 import {
   agentStepSchema,
@@ -469,11 +469,11 @@ export async function reopenAction(
   // unanswered local steps with the parent. Leave them unassigned until
   // replay checks the request hash and budget. Never replay an uncertain send.
   if (now.kind === 'function' && state === 'in_flight') {
-    await tx`update job_actions set dispatch_state='reserved', dispatch_nonce=null,
-      dispatch_run_id=null, dispatch_fence=null, dispatch_at=null, picked_up_at=null
+    const steps = await tx<JobAction[]>`select * from job_actions
       where workspace_id=${lease.workspaceId} and job_id=${lease.jobId}
         and parent_id=${actionId} and status='pending' and dispatch_state='submitted'
-        and (kind in ('model','agent_tool','record_write') or (kind='tool' and effect_class='read'))`;
+      for update`;
+    await resetLocalDispatches(tx, steps);
   }
   const [saved] = await tx<
     JobAction[]

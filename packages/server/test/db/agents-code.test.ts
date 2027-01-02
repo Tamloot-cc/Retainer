@@ -880,18 +880,31 @@ describe('who may go on with a call', () => {
     const first = ask(old);
     const submit = () =>
       w.waitFor(async () => {
-        const [row] = await w.owner`select id from job_actions where parent_id=${actionId}
+        const [row] =
+          await w.owner`select id from job_actions where parent_id=${actionId} and kind='model'
         and dispatch_state='reserved' and dispatch_run_id=${session.lease.runId}`;
         return inWorkspace(w.sql, w.workspaceId, (tx) =>
           submitJobAction(tx, session.lease, required(row).id),
         );
       });
     const lost = await submit();
+    // Also leave a read queued on an extension worker. Its old job must
+    // not prevent the replacement from enqueueing a new read.
+    await w.owner`insert into job_actions (workspace_id,job_id,first_run_id,intent_key,
+      kind,operation,request_hash,request,effect_class,created_by,parent_id,step,
+      dispatch_state,dispatch_nonce,dispatch_run_id,dispatch_fence,dispatch_at,extension_job_id)
+      select workspace_id,job_id,first_run_id,'lost-read','tool','find_slots',request_hash,
+        request,'read',created_by,parent_id,'slots','submitted',uuidv7(),dispatch_run_id,
+        dispatch_fence,dispatch_at,uuidv7() from job_actions where id=${lost.id}`;
     await w.owner`update job_actions set picked_up_at=clock_timestamp()-interval '301 seconds' where id=${actionId}`;
     await w.runtime.heartbeat(session.lease);
     const replacement = await w.waitFor(async () =>
       required(await w.functions.take(w.workspaceId, actionId)),
     );
+    expect(
+      await w.owner`select dispatch_state,extension_job_id from job_actions
+      where parent_id=${actionId} and step='slots'`,
+    ).toMatchObject([{ dispatch_state: 'reserved', extension_job_id: null }]);
     const replay = ask(replacement);
     const fresh = await submit();
     expect(fresh.id).toBe(lost.id);
