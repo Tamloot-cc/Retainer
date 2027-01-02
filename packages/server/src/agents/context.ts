@@ -833,9 +833,11 @@ type HistoryFacts =
       number: string | null;
       teammate: boolean;
       callId: string | null;
+      emailId: string | null;
       trigger: string | null;
       recordId: string | null;
       text: string | null;
+      truncated: boolean;
     }
   | { kind: 'action'; id: string; tool: string; status: string; input: unknown; result: unknown }
   | {
@@ -843,7 +845,10 @@ type HistoryFacts =
       channel: 'whatsapp' | 'email';
       number: string | null;
       from: 'you' | 'them' | 'other' | null;
-      text: string;
+      emailId: string | null;
+      title: string | null;
+      text: string | null;
+      truncated: boolean;
     };
 
 /** A tool result larger than this is cut, and says so (§6.2). */
@@ -860,6 +865,12 @@ function words(value: unknown, max = FACT_CHARS): string | null {
   return text;
 }
 
+/** What somebody said, and whether its end is missing here. */
+function said(value: unknown) {
+  const text = words(value);
+  return { text, truncated: text !== null && text !== withoutPageAddresses(String(value)) };
+}
+
 /** An input or a result without the key of a page, as this is saved with the step that read it. */
 const fact = (value: unknown): unknown => {
   const shown = withoutPageKeys(value);
@@ -873,13 +884,14 @@ export function eventFacts({
   payload: raw,
 }: Pick<JobDelivery, 'kind' | 'payload'>): HistoryFacts {
   const payload = raw as Record<string, unknown>;
+  const mail = payload.email as { eventId?: string } | undefined;
   const failed = kind === 'whatsapp_failure';
   const channel =
     failed || payload.channel === 'whatsapp'
       ? 'whatsapp'
       : payload.callId
         ? 'phone'
-        : (payload.email ?? payload.eventId)
+        : (mail ?? payload.eventId)
           ? 'email'
           : null;
   const out = failed || payload.direction === 'outbound';
@@ -896,9 +908,8 @@ export function eventFacts({
     callId: words(payload.callId, 100),
     trigger: triggered(payload) ?? null,
     recordId: (payload.record as { id?: string } | undefined)?.id ?? words(payload.recordId, 100),
-    text: words(
-      payload.text ?? payload.answer ?? payload.summary ?? payload.reason ?? payload.goal,
-    ),
+    emailId: channel === 'email' ? words(mail?.eventId ?? payload.eventId, 100) : null,
+    ...said(payload.text ?? payload.answer ?? payload.summary ?? payload.reason ?? payload.goal),
   };
 }
 
@@ -996,7 +1007,9 @@ export async function readHistory(
                   channel: m.number ? 'whatsapp' : 'email',
                   number: m.number ?? null,
                   from: m.from === 'agent' ? 'you' : m.from === 'thread' ? null : m.from,
-                  text: words(m.text) ?? '',
+                  emailId: m.eventId ?? null,
+                  title: words(m.title, 1000),
+                  ...said(m.text),
                 }
               : { text: message(m, timeZone) },
         });

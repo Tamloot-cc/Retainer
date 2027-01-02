@@ -390,8 +390,13 @@ describe('eventFacts', () => {
       channel: 'whatsapp',
       teammate: true,
     });
+    expect(facts('start', { trigger: { name: 'mail' }, email: { eventId: 'e' } })).toMatchObject({
+      channel: 'email',
+      emailId: 'e',
+    });
     expect(facts('message', { eventId: 'e' })).toMatchObject({
       channel: 'email',
+      emailId: 'e',
       direction: 'in',
       number: null,
       text: null,
@@ -414,6 +419,16 @@ describe('eventFacts', () => {
       number: '+2',
       teammate: false,
       text: 'undelivered',
+    });
+  });
+
+  it('says when the end of a text is missing', () => {
+    const note = (text: string) => facts('note', { text });
+    expect(note('Short.')).toMatchObject({ text: 'Short.', truncated: false });
+    expect(note('x'.repeat(20_001))).toMatchObject({ text: 'x'.repeat(20_000), truncated: true });
+    expect(note(`See https://example.com/p/${'k'.repeat(43)}`)).toMatchObject({
+      text: 'See https://example.com/p/…',
+      truncated: false,
     });
   });
 
