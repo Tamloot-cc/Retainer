@@ -257,10 +257,11 @@ The sandbox child holds no token. The token has its own audience, so it
 cannot load a run, save an answer or carry out another call.
 
 A function has until its run's `effects_until`. An agent with code gets runs
-of 840 seconds like any other agent. A single function still has 300 seconds. A call still running then goes on in the next
-attempt. There is no separate lease or heartbeat for a function: when its
-worker dies the run's lease ends, the next attempt grants the call again, and
-finished steps return their saved results.
+of 840 seconds like any other agent. A single function still has 300 seconds. A sandbox timeout returns a function error while the run is live.
+If its worker disappears, the waiting run can grant the function again after
+300 seconds from pickup with a fresh nonce. It waits for any uncertain step
+to settle first. A replacement run can also resume it after lease expiry.
+Finished steps return their saved results.
 
 ### 6.2 Steps
 

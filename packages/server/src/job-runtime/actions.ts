@@ -440,12 +440,24 @@ export async function refuseSteps(tx: Tx, workspaceId: string, callId: string, c
  * is safe to repeat: an agent's turn, a function whose steps keep their own
  * entries, and a request the provider recognizes by the action's ID.
  */
-export async function reopenAction(tx: Tx, lease: JobLease, actionId: string) {
+export async function reopenAction(
+  tx: Tx,
+  lease: JobLease,
+  actionId: string,
+  expiredFunction?: string | null,
+) {
   await admitJob(tx, lease);
   // Under the job's lock: another request may have sent it again meanwhile, or have its result.
   const now = await readAction(tx, lease.workspaceId, lease.jobId, actionId, true);
   const state = dispatchState(now, lease);
-  if (state === 'finished' || state === 'in_flight') return now;
+  // Only the expired function dispatch that the caller just checked under
+  // this lock may be replaced without changing the enclosing run's lease.
+  if (
+    state === 'finished' ||
+    (state === 'in_flight' &&
+      !(now.kind === 'function' && expiredFunction && now.dispatch_nonce === expiredFunction))
+  )
+    return now;
   // It has already reopened it for this lease, and may have queued it since.
   if (
     state === 'ready' &&

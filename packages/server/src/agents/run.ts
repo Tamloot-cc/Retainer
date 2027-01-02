@@ -1,4 +1,4 @@
-import { AGENT_PHONE_CALL } from '@retainer/shared';
+import { AGENT_CODE_LIMITS, AGENT_PHONE_CALL } from '@retainer/shared';
 import type { Sql } from '../db/client.js';
 import { inWorkspace, type Tx } from '../db/tx.js';
 import { AppError } from '../errors.js';
@@ -25,7 +25,7 @@ import {
 } from '../job-runtime/decisions.js';
 import { dispatchState } from '../job-runtime/dispatch.js';
 import type { JobEngine } from '../job-runtime/engine.js';
-import { addRunCause, heldByCall, testOf } from '../job-runtime/state.js';
+import { addRunCause, heldByCall, jobClock, testOf } from '../job-runtime/state.js';
 import type {
   ClaimedJobRun,
   JobAction,
@@ -436,6 +436,14 @@ export class AgentRun {
         return readAction(tx, this.lease.workspaceId, this.lease.jobId, action.id);
       });
       if (dispatchState(now, this.lease) !== 'in_flight') return now;
+      // A call can outlive a worker inside the same run, whose model
+      // role is still renewing. Check the dispatch again under the action lock.
+      if (
+        now.kind === 'function' &&
+        now.picked_up_at &&
+        Date.now() - now.picked_up_at.getTime() >= AGENT_CODE_LIMITS.runSeconds * 1000
+      )
+        return this.callFunction(now);
     }
   }
 
@@ -596,7 +604,15 @@ export class AgentRun {
       await admitJob(tx, this.lease);
       const now = await readAction(tx, this.lease.workspaceId, this.lease.jobId, action.id, true);
       const state = dispatchState(now, this.lease);
-      if (state === 'finished' || state === 'in_flight') return now;
+      if (state === 'finished') return now;
+      if (state === 'in_flight') {
+        if (
+          !now.picked_up_at ||
+          (await jobClock(tx)).getTime() - now.picked_up_at.getTime() <
+            AGENT_CODE_LIMITS.runSeconds * 1000
+        )
+          return now;
+      }
       if (now.dispatch_state === 'submitted') {
         const [step] = await tx<{ unknown: boolean }[]>`
           select ${unknownStep(tx, tx`${action.id}::uuid`)} as unknown`;
@@ -604,7 +620,7 @@ export class AgentRun {
         if (step?.unknown) return now;
         // What it does from here on is still caused by what started it (§8.4).
         await addRunCause(tx, this.lease, [now.first_run_id, now.dispatch_run_id]);
-        await reopenAction(tx, this.lease, action.id);
+        await reopenAction(tx, this.lease, action.id, now.dispatch_nonce);
       }
       return submitJobAction(tx, this.lease, action.id);
     });

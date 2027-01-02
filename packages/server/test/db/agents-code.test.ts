@@ -690,6 +690,28 @@ describe.concurrent('a call and its steps', () => {
   }, 40_000);
 });
 
+it('returns a function timeout to the model while the assignment can continue', async () => {
+  const w = await codeWorld(db);
+  const id = await w.start((await w.codeAgent(act('return 1;'))).id);
+  const session = required(await w.claim(id));
+  await session.open();
+  const saved = await session.save(call('act', {}));
+  if (saved.ended) throw new Error('missing call');
+  const { actionId } = required(saved.calls[0]);
+  const carried = w.runtime.carry(session.lease, actionId);
+  await w.waitFor(async () => expect((await w.callOf(id)).dispatch_state).toBe('submitted'));
+  const worker = w.make({
+    runner: {
+      ...runnerFor(w.origin),
+      invoke: async () => ({ status: 'failed', code: 'execution_timeout' }),
+    },
+  });
+  expect(await worker.runFunction(w.workspaceId, signal(), actionId)).toBe(true);
+  expect(await carried).toMatchObject({ output: { error: { code: 'function_timeout' } } });
+  expect(await w.callOf(id)).toMatchObject({ status: 'failed', error_code: 'function_timeout' });
+  await w.runtime.heartbeat(session.lease);
+}, 40000);
+
 it('lets the sandbox end itself at its deadline', async () => {
   const w = await codeWorld(db);
   const id = await w.start((await w.codeAgent(act('return 1;'))).id);
@@ -815,7 +837,7 @@ describe('model steps', () => {
   }, 60_000);
 });
 
-describe.concurrent('who may go on with a call', () => {
+describe('who may go on with a call', () => {
   let w: CodeWorld;
   let agentId: string;
   beforeAll(async () => {
@@ -835,6 +857,24 @@ describe.concurrent('who may go on with a call', () => {
     await w.waitFor(async () => expect((await w.callOf(id)).dispatch_state).toBe('submitted'));
     return { id, session, actionId, carried };
   }
+
+  it('regrants a function after its worker dies while its model lease stays alive', async () => {
+    const { id, actionId, session, carried } = await queued();
+    const old = required(await w.functions.take(w.workspaceId, actionId));
+    await w.owner`update job_actions set picked_up_at=clock_timestamp()-interval '301 seconds' where id=${actionId}`;
+    await w.runtime.heartbeat(session.lease);
+    const replacement = await w.waitFor(async () =>
+      required(await w.functions.take(w.workspaceId, actionId)),
+    );
+    expect(replacement.call.fence).toBe(old.call.fence);
+    expect(replacement.call.nonce).not.toBe(old.call.nonce);
+    await expect(
+      w.functions.finish(old.call, { ok: false, code: 'function_timeout', message: 'late' }),
+    ).rejects.toThrow();
+    await w.functions.finish(replacement.call, { ok: true, result: 'replacement' });
+    await carried;
+    expect(await w.callOf(id)).toMatchObject({ status: 'done', result: 'replacement' });
+  }, 30000);
 
   it('gives it to one of two workers, and a late first one saves nothing', async () => {
     const { id, actionId, carried } = await queued();

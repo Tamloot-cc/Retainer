@@ -221,8 +221,16 @@ export class AgentCodeWorker {
       const result = await runner.invoke(runner.executable, invocation, signal);
       returned = true;
       if (result.status === 'succeeded') return await finish(outputSchema.parse(result.output));
-      // The run's time is over or another worker has it: its next attempt carries the call on.
-      if (['execution_timeout', 'function_fenced'].includes(result.code ?? '')) return;
+      if (result.code === 'function_fenced') return;
+      // The function has its own deadline. Only a still-live run can accept
+      // this result. A fenced attempt leaves the call to its replacement.
+      if (result.code === 'execution_timeout')
+        return await finish({
+          ok: false,
+          code: 'function_timeout',
+          message:
+            'This function used its five minutes. Check the saved steps before deciding what to do next.',
+        });
       const code = result.code ?? 'sandbox_unavailable';
       // The lease of a phone call cannot be failed, so nothing else would say why its tool hangs.
       this.options.onError(new Error(`The sandbox did not run a function: ${code}`));
