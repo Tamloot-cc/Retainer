@@ -325,7 +325,9 @@ is next and the state. An open assignment shows:
 **Conversations**: the list of §6.2. A row opens the thread, chat or call and
 links to its assignment. There is no composer to the customer.
 
-**Setup**: what the definition says, with no generated text.
+**Setup**: what the definition says, with no generated text. Since 2027-01-02
+it shows one section at a time, the description is under the agent's name, and
+a map above the assignments sums up how it works (FRONTEND.md 5.17).
 
 - the description;
 - **Starts when**: each trigger as a sentence, filters worded as the Jobs

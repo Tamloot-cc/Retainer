@@ -21,11 +21,22 @@ export const LIST_POLL_MS = 15_000;
 
 export const AGENT_TABS = ['assignments', 'conversations', 'setup'] as const;
 export type AgentTab = (typeof AGENT_TABS)[number];
+/** The parts of Setup, one shown at a time. */
+export const AGENT_SECTIONS = [
+  'instructions',
+  'starts',
+  'can',
+  'limits',
+  ...AGENT_CHANNELS,
+  'versions',
+] as const;
+export type AgentSection = (typeof AGENT_SECTIONS)[number];
 /** An agent page's address: its tab, what the tab shows, and what is open in it. */
 export type AgentSearch = {
   tab?: AgentTab;
   show?: 'ended' | 'routines';
   channel?: AgentChannel;
+  section?: AgentSection;
   assignment?: string;
   conversation?: string;
 };
@@ -33,6 +44,7 @@ export type AgentSearch = {
 export function validateAgentSearch(raw: Record<string, unknown>): AgentSearch {
   const tab = AGENT_TABS.find((value) => value === raw.tab);
   const channel = AGENT_CHANNELS.find((value) => value === raw.channel);
+  const section = AGENT_SECTIONS.find((value) => value === raw.section);
   const text = (value: unknown) => (typeof value === 'string' && value ? value : undefined);
   const assignment = text(raw.assignment);
   const conversation = text(raw.conversation);
@@ -40,6 +52,7 @@ export function validateAgentSearch(raw: Record<string, unknown>): AgentSearch {
     ...(tab && { tab }),
     ...((raw.show === 'ended' || raw.show === 'routines') && { show: raw.show }),
     ...(channel && { channel }),
+    ...(section && { section }),
     ...(assignment && { assignment }),
     ...(conversation && { conversation }),
   };
@@ -193,4 +206,17 @@ export function useOnceKey() {
     },
     done: () => setSent(undefined),
   };
+}
+
+/** The ways an agent reaches people, each with its mailbox or number while that is still there. */
+export function useAgentChannels({ definition, mailbox }: AgentDetail) {
+  const { numbers } = useAgentWords();
+  const { email, whatsapp, phone } = definition?.channels ?? {};
+  const numberOf = (id: string) => numbers.find((entry) => entry.id === id)?.number ?? null;
+  const channels: { kind: AgentChannel; address: string | null }[] = [
+    ...(email ? [{ kind: 'email' as const, address: mailbox?.label ?? null }] : []),
+    ...(whatsapp ? [{ kind: 'whatsapp' as const, address: numberOf(whatsapp.numberId) }] : []),
+    ...(phone ? [{ kind: 'phone' as const, address: numberOf(phone.numberId) }] : []),
+  ];
+  return channels;
 }

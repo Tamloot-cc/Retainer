@@ -10,10 +10,10 @@ import {
   type VoiceAgentDefinition,
 } from '@retainer/shared';
 import { useQuery } from '@tanstack/react-query';
-import { ChevronLeft, ChevronRight } from 'lucide-react';
 import { type ReactNode, useState } from 'react';
 import { api, canMutate, useWorkspace } from '../../api/client.js';
 import { Badge, Button, Notice, WithHint } from '../../ui/index.js';
+import { type SectionGroup, SectionList } from '../../ui/section-list.js';
 import { TemplatePreview } from '../../ui/whatsapp-message.js';
 import { linkClass } from '../jobs/decision.js';
 import { Clamped, Fact, Group, Lines } from '../jobs/how.js';
@@ -79,7 +79,7 @@ export function AutomationSetupTab({
             addresses: [],
           },
         ];
-  const groups: { title: string; items: { value: SetupSection; label: string }[] }[] = [
+  const groups: SectionGroup<SetupSection>[] = [
     {
       title: t`What it does`,
       items: [
@@ -93,70 +93,24 @@ export function AutomationSetupTab({
       ? [
           {
             title: t`Channels`,
-            items: channels.map(({ kind }) => ({
-              value: kind,
-              label: i18n._(channelNames[kind]),
+            items: channels.map((channel) => ({
+              value: channel.kind,
+              label: i18n._(channelNames[channel.kind]),
+              icon: channelIcons[channel.kind],
+              status: {
+                label: !isSetUp(channel) ? t`Not set up` : channel.on ? t`On` : t`Off`,
+                good: channel.on && isSetUp(channel),
+              },
             })),
           },
         ]
       : []),
     { title: t`History`, items: [{ value: 'changes', label: t`Changes` }] },
   ];
-  const known = groups.flatMap(({ items }) => items).some(({ value }) => value === section);
-  const current = known && section ? section : 'goal';
-  const channel = channels.find(({ kind }) => kind === current);
-  // On a phone the list comes first, and a section opens in its place.
-  const opened = known && !!section;
   return (
-    <div className="grid gap-8 md:grid-cols-[200px_minmax(0,1fr)] md:gap-10">
-      <nav
-        aria-label={t`Setup`}
-        className={`flex-col gap-5 text-sm ${opened ? 'hidden md:flex' : 'flex'}`}
-      >
-        {groups.map(({ title, items }) => (
-          <div key={title} className="flex flex-col gap-0.5">
-            <h2 className="px-2.5 pb-1 text-xs font-medium text-muted-foreground">{title}</h2>
-            {items.map(({ value, label }) => {
-              const own = channels.find(({ kind }) => kind === value);
-              const Icon = own ? channelIcons[own.kind] : null;
-              return (
-                <button
-                  key={value}
-                  type="button"
-                  aria-current={value === current ? 'page' : undefined}
-                  onClick={() => onSection(value)}
-                  className={`flex min-h-8 items-center gap-2.5 rounded-md px-2.5 text-start focus-visible:outline-2 focus-visible:outline-ring max-md:min-h-11 ${value === current ? 'md:bg-accent/10 md:font-medium md:text-accent' : 'text-secondary-foreground hover:bg-hover'}`}
-                >
-                  {Icon ? <Icon size={16} aria-hidden className="shrink-0" /> : null}
-                  <span className="min-w-0 flex-1">{label}</span>
-                  {own ? (
-                    <span
-                      className={own.on && isSetUp(own) ? 'text-success' : 'text-muted-foreground'}
-                    >
-                      {!isSetUp(own) ? t`Not set up` : own.on ? t`On` : t`Off`}
-                    </span>
-                  ) : null}
-                  <ChevronRight
-                    size={14}
-                    aria-hidden
-                    className="text-muted-foreground md:hidden rtl:rotate-180"
-                  />
-                </button>
-              );
-            })}
-          </div>
-        ))}
-      </nav>
-      <div className={`min-w-0 flex-col gap-4 ${opened ? 'flex' : 'hidden md:flex'}`}>
-        <button
-          type="button"
-          onClick={() => onSection(undefined)}
-          className="inline-flex min-h-11 w-fit items-center gap-1 text-sm font-medium md:hidden"
-        >
-          <ChevronLeft size={16} aria-hidden className="rtl:rotate-180" />
-          <Trans>Setup</Trans>
-        </button>
-        {current === 'goal' ? (
+    <SectionList label={t`Setup`} groups={groups} value={section} onChange={onSection}>
+      {(current) =>
+        current === 'goal' ? (
           <GoalSection {...parts} />
         ) : current === 'starts' ? (
           <StartsSection {...parts} />
@@ -168,11 +122,20 @@ export function AutomationSetupTab({
           <Section title={t`Changes`} hint={t`What changed, and who changed it.`}>
             <AutomationChangeList {...parts} />
           </Section>
-        ) : channel ? (
-          <ChannelSection key={channel.kind} {...parts} channel={channel} onSection={onSection} />
-        ) : null}
-      </div>
-    </div>
+        ) : (
+          channels
+            .filter(({ kind }) => kind === current)
+            .map((channel) => (
+              <ChannelSection
+                key={channel.kind}
+                {...parts}
+                channel={channel}
+                onSection={onSection}
+              />
+            ))
+        )
+      }
+    </SectionList>
   );
 }
 

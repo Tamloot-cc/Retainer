@@ -1,4 +1,4 @@
-import type { AssignmentSummary } from '@retainer/shared';
+import type { AgentDefinition, AssignmentSummary } from '@retainer/shared';
 import { expect, it } from 'vitest';
 import {
   actionLabel,
@@ -6,12 +6,14 @@ import {
   actionWords,
   assignmentState,
   assignmentTitle,
+  channelDoes,
   deliveryState,
   firstSentence,
   isBookkeeping,
   needsSomeone,
   nextText,
   reasonText,
+  toolKind,
   toolLabels,
 } from './words.js';
 
@@ -110,4 +112,49 @@ it('puts work with an open question for the reader among what needs someone', ()
 it('describes a repair only while the assignment can resume', () => {
   expect(reasonText({ state: 'waiting', reason: 'invalid_stop_rule' })).toContain('resume');
   expect(reasonText({ state: 'expired', reason: 'invalid_stop_rule' })).toContain('take over');
+});
+
+it('says what the agent does in a channel, also when only its code can write first', () => {
+  const agent = (changes: object) =>
+    ({ tools: [], channels: {}, ...changes }) as unknown as AgentDefinition;
+  const on = (kind: string) => ({ triggers: [{ name: kind, on: { kind } }] });
+  expect(channelDoes(agent({}), 'email')).toBeNull();
+  expect(channelDoes(agent({ tools: ['email_send'] }), 'email')).toBe('Writes first');
+  expect(channelDoes(agent({ tools: ['email_send', 'email_reply'] }), 'email')).toBe(
+    'Writes and answers',
+  );
+  // A trigger alone answers nobody.
+  expect(channelDoes(agent(on('email')), 'email')).toBe('Only receives');
+  expect(channelDoes(agent(on('whatsapp')), 'whatsapp')).toBe('Only receives');
+  // Free text can only answer on WhatsApp.
+  expect(channelDoes(agent({ tools: ['whatsapp_send'] }), 'whatsapp')).toBe('Answers');
+  expect(
+    channelDoes(agent({ tools: ['whatsapp_template_send'], ...on('whatsapp') }), 'whatsapp'),
+  ).toBe('Writes and answers');
+  expect(channelDoes(agent(on('phone')), 'phone')).toBe('Answers');
+  expect(
+    channelDoes(agent({ code: 'await ctx.phone_call("remind", {})', ...on('phone') }), 'phone'),
+  ).toBe('Calls and answers');
+  expect(channelDoes(agent({ tools: ['phone_call'] }), 'phone')).toBe('Calls');
+});
+
+it('says only messages and calls reach people', () => {
+  const names = Object.keys(toolLabels) as (keyof typeof toolLabels)[];
+  const of = (kind: ReturnType<typeof toolKind>) =>
+    names.filter((name) => toolKind(name) === kind).sort();
+  expect(of('reaches')).toEqual([
+    'email_reply',
+    'email_send',
+    'phone_call',
+    'whatsapp_send',
+    'whatsapp_template_send',
+  ]);
+  expect(of('changes')).toEqual([
+    'link_event',
+    'log_event',
+    'remember',
+    'upsert_record',
+    'upsert_records',
+  ]);
+  expect(of('reads')).toEqual(expect.arrayContaining(['page_link', 'query_records', 'web_search']));
 });

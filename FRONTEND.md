@@ -1131,6 +1131,12 @@ say "Agents are unavailable" where the session has no `agentsAvailable`.
 - **An agent** (`/app/agents/:id`) has **Assignments**, **Conversations** and
   **Setup**. The tab, the filter and what is open are in the address.
   **Change with chat** opens one chat for as long as the page is open.
+  Under the name are its state and description. Assignments starts with a map
+  (`ui/run-map.tsx`): what starts it, how it reaches people and when it ends.
+  Each part opens its section of Setup.
+- **Setup** shows one section at a time (`ui/section-list.tsx`): instructions,
+  starts and ends, what it can do, limits, each channel and earlier versions.
+  The section is in the address. On a phone the list comes first.
 - **An open assignment** starts with what it needs: a question, or an action
   whose result is unknown. Then a message, **Stop**, what was said, and what
   happened. Its bookkeeping (notes, wake-ups, looking things up) shows only in
